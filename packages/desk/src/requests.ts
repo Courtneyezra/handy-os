@@ -111,7 +111,15 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     const part = statement
       .trim()
       .replace(/^(?:actually|instead)[,:]?\s*/i, '')
-      .replace(/^[,\s]*(?:(?:and|but)\s+)?/i, '');
+      .replace(/^[,\s]*(?:(?:and|but)\s+)?/i, '')
+      .replace(
+        /\b(?:(?:needs?|requires?)\s+(?:no|not\s+any)|(?:(?:do|does|did)\s+not|don['’]t|doesn['’]t|didn['’]t|never)\s+(?:need|require))\s+(?:(?:any|a|further|additional|more|new|other)\s+)*(?:changes?|corrections?|amendments?|revisions?)\b/gi,
+        ' ',
+      )
+      .replace(
+        /\b(?:not|never|isn['’]t|aren['’]t|wasn['’]t|weren['’]t)\s+(?:(?:actually|really|at\s+all)\s+)?(?:wrong|incorrect(?:ly)?)\b|\bno\s+(?:(?:further|additional|more|new|other)\s+)*(?:corrections?|errors?)\b/gi,
+        ' ',
+      );
     if (
       /^(?:please\s+)?(?:cancel|withdraw|remove|drop)\b[^.?!]{0,80}\b(?:both|either|other|jobs)\b/i.test(part)
     )

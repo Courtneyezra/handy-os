@@ -292,3 +292,89 @@ it('reports legacy and empty-candidate sources as UNKNOWN without writes or inve
     await t.close();
   }
 }, 30000);
+
+it.each(
+  [
+    { words: 'Actually, the quote needs no changes.', material: false },
+    { words: 'Actually, the measurements are not wrong.', material: false },
+    { words: 'Actually, the quote needs changes.', material: true },
+  ].flatMap((entry) => [false, true].map((legacy) => ({ ...entry, legacy }))),
+)('material hold polarity: legacy=$legacy $words', async ({ words, material, legacy }) => {
+  const t = await createTestDatabase();
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const now = () => new Date('2026-10-06T10:00:00Z');
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', now());
+    const A = await seedQuoteFixture(t.db, business, { handyman });
+    const B = await seedQuoteFixture(t.db, business, { handyman });
+    const by = partyActor(business.parties.operator);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const job of [A, B])
+        await setConversationControl(scope, {
+          conversationId: business.conversationId,
+          control: 'handyman',
+          jobId: job.jobId,
+          by,
+          at: new Date(),
+        });
+      await linkConversationJob(scope, { conversationId: business.conversationId, jobId: A.jobId, by });
+    });
+    const turn = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: words,
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (turn.outcome !== 'recorded') throw new Error(turn.outcome);
+    if (legacy)
+      await withBusiness(t.db, business, (scope) =>
+        appendEvent(scope, {
+          type: 'turn.held_for_job',
+          actor: by,
+          subjectId: turn.turnId,
+          payload: { jobIds: [A.jobId, B.jobId], turnIds: [turn.turnId] },
+          idempotencyKey: `turn.held_for_job:${turn.turnId}`,
+        }),
+      );
+    const models = vi.fn(() => {
+      throw new Error('routing holds must not call models');
+    });
+    const providers = createFakeProviders();
+    await workDeskQueue(t.db, business, {
+      providers,
+      now,
+      quietMs: 0,
+      desk: { client: new FakeModelClient({ router: models }) },
+    });
+    const held = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId));
+    expect(held?.materialReviewRequired).toBe(material);
+    expect(held?.messages[0]?.body).toBe(words);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeHeldTurn(scope, { turnId: turn.turnId, jobId: B.jobId, by }),
+      ),
+    ).toBe('routed');
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, A.jobId, A.versionId)),
+    ).toBe(false);
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
+    ).toBe(material);
+    const rows = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      rows.filter(
+        (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${turn.turnId}`,
+      ),
+    ).toHaveLength(material ? 1 : 0);
+    expect(models).not.toHaveBeenCalled();
+    expect(providers.messaging.sent).toHaveLength(0);
+  } finally {
+    await t.close();
+  }
+});

@@ -209,7 +209,37 @@ const retainedCorrections = [
     evidence: 'A declarative measurement correction remains material regardless of discourse wording.',
   },
 ];
+const negativeConfirmations = [
+  'Actually, the quote needs no changes.',
+  'Actually, the measurements are not wrong.',
+];
+const polarityCases = [
+  ...[
+    ...negativeConfirmations,
+    "Actually, the quote doesn't need changes.",
+    "Actually, the measurements aren't wrong.",
+    'Actually, the quote needs no further correction.',
+    'Actually, the measurements are not incorrect.',
+    'Actually, the quote does not require any changes.',
+    'No correction is needed to the quote.',
+  ].map((words) => ({ mode: 'question', words })),
+  ...permutations(negativeConfirmations).flatMap((parts) =>
+    separators.map((separator) => ({ mode: 'question', words: parts.join(separator) })),
+  ),
+  ...negativeConfirmations.flatMap((confirmation) =>
+    permutations([confirmation, 'The wall is tiled, not plaster']).flatMap((parts) =>
+      separators.map((separator) => ({ mode: 'blocked', words: parts.join(separator) })),
+    ),
+  ),
+  ...['Actually, the quote needs changes.', 'Actually, the measurements are wrong.'].flatMap((words) =>
+    ['blocked', 'released'].map((mode) => ({ mode, words })),
+  ),
+  ...negativeConfirmations.flatMap((followupWords) =>
+    ['blocked', 'released'].map((mode) => ({ mode, words: 'The wall is tiled, not plaster', followupWords })),
+  ),
+];
 const cases = [
+  ...polarityCases,
   {
     mode: 'blocked',
     words: 'Actually, the wall is tiled.',
@@ -315,6 +345,7 @@ const cases = [
 ];
 const explainedCases = cases.map((entry) => ({
   ...entry,
+  followupWords: 'followupWords' in entry ? String(entry.followupWords) : undefined,
   evidence:
     'evidence' in entry
       ? entry.evidence
@@ -324,7 +355,8 @@ const explainedCases = cases.map((entry) => ({
           ? 'Material uncertainty requires owner review, followed by an explicit unchanged-work resolution.'
           : 'A work correction, withdrawal or ambiguous job reference requires review before existing work can proceed.',
 }));
-it.each(explainedCases)('restricted processed scope review: $mode $words', async ({ mode, words }) => {
+it.each(explainedCases)('restricted processed scope review: $mode $words', async (entry) => {
+  const { mode, words, followupWords } = entry;
   const business = seeded.first;
   const now = () => NOW;
   const providers = createFakeProviders();
@@ -412,6 +444,32 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
   expect(models).not.toHaveBeenCalled();
   expect(providers.messaging.sent).toHaveLength(0);
   const item = stored.file.held.find((item) => item.reason.startsWith('scope_changed:'));
+  if (followupWords) {
+    const followup = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: followupWords,
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (followup.outcome !== 'recorded') throw new Error(followup.outcome);
+    await workDeskQueue(t.db, business, {
+      providers,
+      now,
+      quietMs: 0,
+      desk: { client: new FakeModelClient({ router: models }) },
+    });
+    const current = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, stored.file.id)))!;
+    expect(current.file.turns.find((turn) => turn.id === followup.turnId)?.handledBy).toBeTruthy();
+    expect(current.file.held.filter((held) => held.reason.startsWith('scope_changed:'))).toEqual([item]);
+    expect(models).not.toHaveBeenCalled();
+    expect(providers.messaging.sent).toHaveLength(0);
+  }
   if (mode !== 'question') {
     expect(item?.approver).toEqual({ kind: 'human', id: partyActor(business.parties.operator) });
     if (/both|other/.test(words)) expect(item?.reason).toContain('clarify which job');
