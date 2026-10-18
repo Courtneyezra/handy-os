@@ -271,6 +271,9 @@ importers:
       '@fontsource/poppins':
         specifier: ^5.3.0
         version: 5.3.0
+      '@handy-os/agents':
+        specifier: workspace:*
+        version: link:../../packages/agents
       '@handy-os/comms':
         specifier: workspace:*
         version: link:../../packages/comms

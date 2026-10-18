@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@fontsource/poppins": "^5.3.0",
+    "@handy-os/agents": "workspace:*",
     "@handy-os/comms": "workspace:*",
     "@handy-os/compliance": "workspace:*",
     "@handy-os/contracts": "workspace:*",

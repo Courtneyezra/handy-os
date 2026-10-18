@@ -7,7 +7,7 @@
  * this process does not.
  * The durable workflow runtime starts here; telemetry is preloaded and flushed on shutdown.
  */
-import { createMediaDescriber, modelLayer, prewarmModelCache } from '@handy-os/agents';
+import { createMediaDescriber, modelLayer, prewarmModelCache, tracedRecording } from '@handy-os/agents';
 import {
   createResendProvider,
   createTwilioProvider,
@@ -86,7 +86,7 @@ export function workerComposition(
     onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
       reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
   };
-  const transcriber = createDeepgramCallTranscriber({
+  const recordingTranscriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...fetched,
     readAudio: async ({ recordingDocumentId }) => {
@@ -101,6 +101,9 @@ export function workerComposition(
       return audio;
     },
   });
+  const transcriber: typeof recordingTranscriber = {
+    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), 'nova-2'),
+  };
   return {
     providers,
     bridge,

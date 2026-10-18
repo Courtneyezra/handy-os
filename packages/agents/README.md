@@ -118,3 +118,5 @@ If an assessed task with assumptions cannot be associated with exactly one intak
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.
+
+Media override telemetry is proved by `apps/worker/src/production.test.ts`; recording spans are proved there and in `models/layer.test.ts`. Both use the existing trace collector with scripted providers.

@@ -26,6 +26,7 @@ import type {
   StructuredResult,
   TranscribeCall,
   TranscribeResult,
+  TranscribeRecordingResult,
 } from './shape';
 
 /** How many web searches a call ran, beside the conventions. */
@@ -85,6 +86,7 @@ export function tracedModelClient(inner: ModelClient): ModelClient {
 export function tracedDescribe(
   call: DescribeCall,
   run: () => Promise<DescribeResult>,
+  provider?: string,
 ): Promise<DescribeResult> {
   if (!tracing()) return run();
   return span(
@@ -104,7 +106,8 @@ export function tracedDescribe(
           output: { description: res.description, confidence: res.confidence },
           metadata: modelCallAttributes({
             operation: 'describe',
-            provider: providerOf(res.route),
+            provider: provider ?? providerOf(res.route),
+            responseModel: res.reportedModel,
             requestModel: res.model,
             ...usage,
             cached: res.cached ?? false,
@@ -153,6 +156,32 @@ export function tracedTranscribe(
       return res;
     },
     { input: { mime: call.mime, bytes: call.bytes.length } },
+  );
+}
+
+export function tracedRecording<T extends TranscribeRecordingResult | string | null>(
+  run: () => Promise<T>,
+  model: string | null = null,
+): Promise<T> {
+  if (!tracing()) return run();
+  return span(
+    'model',
+    'transcribe recording',
+    async (s) => {
+      const result = await run();
+      s.set({
+        output: typeof result === 'string' ? { text: result } : result?.ok ? { text: result.text } : null,
+        error: result && typeof result === 'object' && !result.ok ? result.reason : null,
+      });
+      return result;
+    },
+    {
+      metadata: modelCallAttributes({
+        operation: 'transcribe',
+        provider: 'deepgram',
+        requestModel: model,
+      }),
+    },
   );
 }
 

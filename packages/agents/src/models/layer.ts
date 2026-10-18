@@ -58,7 +58,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
-import { tracedDescribe, tracedStructured, tracedTranscribe } from './traced';
+import { tracedDescribe, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 /** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
@@ -370,7 +370,7 @@ class TranslatingModelLayer implements ModelLayer {
   }
   async transcribeRecording(call: TranscribeRecordingCall): Promise<TranscribeRecordingResult> {
     const route = this.routes.transcribeRecording;
-    return route ? route(call) : { ok: false, reason: NO_TRANSCRIBE_ROUTE };
+    return tracedRecording(async () => (route ? route(call) : { ok: false, reason: NO_TRANSCRIBE_ROUTE }));
   }
 }
 

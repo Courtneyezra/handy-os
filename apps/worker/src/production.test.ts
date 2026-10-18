@@ -1,8 +1,10 @@
 /** The production worker's composition, on the test database with a fake `fetch`: nothing leaves the process. */
 import { randomUUID } from 'node:crypto';
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
-import { receiveMessage } from '@handy-os/comms';
+import { createDeepgramCallTranscriber, receiveMessage } from '@handy-os/comms';
+import { tracedRecording } from '@handy-os/agents';
 import { systemActor, type ProductionConfig } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -153,20 +155,23 @@ describe('the production worker composition', () => {
           { now: () => at },
         );
         if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
-        await workDeskQueue(t.db, seeded.first, {
-          providers: parts.providers,
-          media: parts.media,
-          quietMs: 0,
-          now: () => at,
-          desk: {
-            scoping: parts.scoping,
-            client: new FakeModelClient({
-              router: () => routerReading(),
-              specialist: () => scopingReading(),
-              composer: () => composerWrites('Thanks.'),
-            }),
-          },
-        });
+        const trace = new TraceCollector();
+        await withTrace(trace, () =>
+          workDeskQueue(t.db, seeded.first, {
+            providers: parts.providers,
+            media: parts.media,
+            quietMs: 0,
+            now: () => at,
+            desk: {
+              scoping: parts.scoping,
+              client: new FakeModelClient({
+                router: () => routerReading(),
+                specialist: () => scopingReading(),
+                composer: () => composerWrites('Thanks.'),
+              }),
+            },
+          }),
+        );
         const [doc] = await t.admin<{
           id: string;
           storage_key: string;
@@ -183,6 +188,18 @@ describe('the production worker composition', () => {
           authorization: `Basic ${Buffer.from('ACtest:test-token').toString('base64')}`,
         });
         if (status === 200) {
+          expect(trace.since().filter((span) => span.name === 'describe image')).toMatchObject([
+            {
+              kind: 'model',
+              metadata: {
+                'gen_ai.operation.name': 'describe',
+                'gen_ai.provider.name': 'gemini',
+                'gen_ai.request.model': 'gemini-3.6-flash',
+                'gen_ai.usage.input_tokens': 10,
+                'gen_ai.usage.output_tokens': 10,
+              },
+            },
+          ]);
           expect(doc).toMatchObject({
             durability: 'stored',
             content_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -327,4 +344,34 @@ describe('the production worker composition', () => {
         .map((r) => [r.body.get('To'), r.body.get('From')]),
     ).toEqual([[BEN, seeded.first.businessPhone]]);
   });
+});
+
+it('traces a Deepgram recording with its model and preserves the labelled transcript', async () => {
+  const transcriber = createDeepgramCallTranscriber({
+    apiKey: 'invented-test-key',
+    readAudio: async () => ({ bytes: new Uint8Array([1, 2]), contentType: 'audio/wav' }),
+    fetch: async () =>
+      Response.json({
+        results: { channels: [{ alternatives: [{ transcript: 'Invented words' }] }] },
+      }),
+  });
+  const trace = new TraceCollector();
+  const result = await withTrace(trace, () =>
+    tracedRecording(
+      () => transcriber.transcribe({ bridgeId: 'invented', recordingDocumentId: null }),
+      'nova-2',
+    ),
+  );
+  expect(result).toBe('[Handyman]: Invented words');
+  expect(trace.since()).toMatchObject([
+    {
+      kind: 'model',
+      metadata: {
+        'gen_ai.operation.name': 'transcribe',
+        'gen_ai.provider.name': 'deepgram',
+        'gen_ai.request.model': 'nova-2',
+      },
+      output: { text: result },
+    },
+  ]);
 });

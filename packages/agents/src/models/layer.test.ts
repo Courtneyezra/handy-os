@@ -17,6 +17,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import type { Turn } from '@handy-os/desk';
 import { readTurnMedia } from '../scoping-tools';
 import { keepingRawText, modelLayer } from './layer';
@@ -291,4 +292,21 @@ describe('the shape counts tokens in our own names', () => {
     expect(audioExtFor('audio/mpeg')).toBe('.mp3');
     expect(audioExtFor('audio/unknown')).toBe('.ogg');
   });
+});
+
+it('traces the recording route without changing its result or its audio', async () => {
+  const call = { bytes: Buffer.from('invented audio'), audio: 'file' as const };
+  const result = { ok: true as const, text: 'Invented words', utterances: [] };
+  const route = vi.fn(async () => result);
+  const layer = modelLayer({ transcribeRecording: route }, {});
+  const trace = new TraceCollector();
+  expect(await withTrace(trace, () => layer.transcribeRecording(call))).toBe(result);
+  expect(route).toHaveBeenCalledExactlyOnceWith(call);
+  expect(trace.since()).toMatchObject([
+    {
+      kind: 'model',
+      metadata: { 'gen_ai.operation.name': 'transcribe', 'gen_ai.provider.name': 'deepgram' },
+      output: { text: result.text },
+    },
+  ]);
 });

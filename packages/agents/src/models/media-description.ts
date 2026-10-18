@@ -1,5 +1,6 @@
 /** Stored media in, a bounded description out. Provider formats stay inside the model layer. */
 import { z } from 'zod';
+import { tracedDescribe } from './traced';
 import { gatewayCarriesMedia, gatewayVisionCall } from './gateway';
 import { gatewayEnabled } from './gateway-switch';
 import { beforeProviderCall, noteModelCall } from './spend-meter';
@@ -26,7 +27,7 @@ export interface MediaDescriptionDeps {
 /** No URLs from a customer are fetched here: read resolves a business-scoped stored object key. */
 export function createMediaDescriber(deps: MediaDescriptionDeps) {
   const env = deps.env ?? process.env;
-  return async (call: DescribeCall): Promise<DescribeResult> => {
+  const describe = async (call: DescribeCall): Promise<DescribeResult> => {
     const fail = (reason: string): DescribeResult => {
       deps.onFailure?.({ mediaId: call.mediaId, reason });
       return { ok: false, reason };
@@ -132,4 +133,6 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
       return fail('description_failed');
     }
   };
+  return (call: DescribeCall) =>
+    tracedDescribe(call, () => describe(call), gatewayEnabled(env) ? 'openrouter' : 'gemini');
 }

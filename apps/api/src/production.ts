@@ -1,4 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
+import { tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
   createResendProvider,
@@ -64,7 +65,7 @@ export function createProductionApp(
           returnUrl: config.webBaseUrl,
         })
       : null;
-  const transcriber = createDeepgramCallTranscriber({
+  const recordingTranscriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     readAudio: async ({ recordingDocumentId }) =>
@@ -86,6 +87,9 @@ export function createProductionApp(
           )
         : null,
   });
+  const transcriber: typeof recordingTranscriber = {
+    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), 'nova-2'),
+  };
   const auth = createAuthFromEnv(db, {
     NODE_ENV: 'production',
     CLERK_JWT_KEY: config.clerkJwtKey,
