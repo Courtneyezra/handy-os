@@ -190,12 +190,18 @@ export class FakeModelClient implements ModelClient {
     effort: Effort;
     system: string;
     user: string;
+    tools?: StructuredCall<unknown>['tools'];
   }> = [];
   constructor(
     private readonly handlers: Partial<
       Record<
         ModelCallRecord['role'],
-        (call: { user: string; system: string; n: number }) => unknown | { refused: true } | { error: string }
+        (call: {
+          user: string;
+          system: string;
+          tools?: StructuredCall<unknown>['tools'];
+          n: number;
+        }) => unknown | { refused: true } | { error: string }
       >
     >,
   ) {
@@ -208,6 +214,7 @@ export class FakeModelClient implements ModelClient {
       effort: call.effort,
       system: call.system,
       user: call.user,
+      tools: call.tools,
     });
     const n = this.calls.filter((c) => c.role === call.role).length;
     const h = this.handlers[call.role];
@@ -228,7 +235,7 @@ export class FakeModelClient implements ModelClient {
         error: `no fake handler for ${call.role}`,
         failure: 'provider',
       };
-    const out = await h({ user: call.user, system: call.system, n });
+    const out = await h({ user: call.user, system: call.system, tools: call.tools, n });
     if (out && typeof out === 'object' && 'refused' in out)
       return { output: null, record, refused: true, error: 'the model declined the request' };
     if (out && typeof out === 'object' && 'error' in out && Object.keys(out).length === 1)

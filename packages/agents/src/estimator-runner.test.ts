@@ -113,8 +113,14 @@ describe('the estimator runner', () => {
     });
     expect(tries).toBe(2);
     const [first, second] = client.calls;
-    expect(first!.system).toContain('submit_build: Submit the estimate.');
-    expect(first!.system).toContain(JSON.stringify(z.toJSONSchema(build, { io: 'input' })));
+    expect(first!.tools).toEqual([
+      {
+        name: 'submit_build',
+        description: 'Submit the estimate.',
+        strict: true,
+        input_schema: zodOutputFormat(build).schema,
+      },
+    ]);
     expect(second!.user).toContain('You called submit_build with: {"lines":[{"lineIndex":-1}]}');
     expect(second!.user).toMatch(/Tool submit_build returned: \{"refused":/);
   });

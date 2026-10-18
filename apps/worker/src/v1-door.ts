@@ -242,7 +242,7 @@ export function createV1Door(
           evidence: { name: 'I am Alex.', postcode: 'The postcode is NG9 2AB.', job: 'leaking kitchen tap' },
           fitEvidence: 'Yes, we can take that tap job in NG9 2AB.',
         };
-      if (call.system.includes('submit_build:'))
+      if (call.tools?.some((tool) => tool.name === 'submit_build'))
         return {
           tool: 'submit_build',
           input: {
