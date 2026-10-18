@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
@@ -236,16 +236,14 @@ describe('erasing a customer', () => {
         });
         if (link === 'other_job' || link === 'owned_shared_job') {
           const jobId = randomUUID();
-          await scope.tx
-            .insert(schema.jobs)
-            .values({
-              id: jobId,
-              businessId: scope.businessId,
-              objectiveId: job.objectiveId,
-              propertyId,
-              customerPartyId: seeded.first.parties.customer,
-              stage: 'done',
-            });
+          await scope.tx.insert(schema.jobs).values({
+            id: jobId,
+            businessId: scope.businessId,
+            objectiveId: job.objectiveId,
+            propertyId,
+            customerPartyId: seeded.first.parties.customer,
+            stage: 'done',
+          });
           await appendEvent(scope, {
             type: 'job.created',
             actor: ben(),
@@ -286,6 +284,116 @@ describe('erasing a customer', () => {
           redacted_at: null,
         });
       }
+    },
+  );
+
+  it.each(['scheduled', 'staff', 'contractor_profile'] as const)(
+    'refuses erasure if eligibility changes to %s after opening the request',
+    async (change) => {
+      const index = ['scheduled', 'staff', 'contractor_profile'].indexOf(change) + 40;
+      const customer = await seedCustomerHistory(t.db, seeded.first.businessId, {
+        ...person(index),
+        jobStage: 'quoted',
+        files,
+      });
+      const beforeFiles = new Map(files.kept);
+      const beforeTurns = await t.admin(
+        'select body, redacted_at from turns where conversation_id = $1 order by id',
+        [customer.conversationId],
+      );
+      const deleted = vi.spyOn(files, 'delete');
+      let transactions = 0;
+      const db = new Proxy(t.db, {
+        get(target, property, receiver) {
+          if (property !== 'transaction') return Reflect.get(target, property, receiver);
+          return async (...args: Parameters<typeof target.transaction>) => {
+            const result = await target.transaction(...args);
+            transactions += 1;
+            if (transactions === 1) {
+              expect(
+                await t.admin(
+                  'select id from erasure_requests where party_id = $1 and completed_at is null',
+                  [customer.partyId],
+                ),
+              ).toHaveLength(1);
+              await withBusiness(t.db, seeded.first, async (scope) => {
+                if (change === 'scheduled') {
+                  await scope.tx
+                    .update(schema.jobs)
+                    .set({ stage: 'scheduled' })
+                    .where(eq(schema.jobs.id, customer.jobId));
+                  await appendEvent(scope, {
+                    type: 'job.stage_changed',
+                    actor: ben(),
+                    subjectId: customer.jobId,
+                    payload: { from: 'quoted', to: 'scheduled' },
+                    idempotencyKey: `scheduled:${customer.jobId}`,
+                  });
+                } else if (change === 'staff') {
+                  const [role] = await scope.tx
+                    .insert(schema.roleAssignments)
+                    .values({
+                      businessId: scope.businessId,
+                      partyId: customer.partyId,
+                      role: 'operator',
+                      grantedBy: ben(),
+                    })
+                    .returning({ id: schema.roleAssignments.id });
+                  await appendEvent(scope, {
+                    type: 'role.assigned',
+                    actor: ben(),
+                    subjectId: role!.id,
+                    payload: { partyId: customer.partyId, role: 'operator' },
+                    idempotencyKey: `staff:${customer.partyId}`,
+                  });
+                } else {
+                  const [profile] = await scope.tx
+                    .insert(schema.contractorProfiles)
+                    .values({
+                      businessId: scope.businessId,
+                      partyId: customer.partyId,
+                      radiusMiles: 20,
+                      updatedBy: ben(),
+                    })
+                    .returning({ id: schema.contractorProfiles.id });
+                  await appendEvent(scope, {
+                    type: 'contractor.profile_set',
+                    actor: ben(),
+                    subjectId: profile!.id,
+                    payload: { partyId: customer.partyId },
+                    idempotencyKey: `profile:${customer.partyId}`,
+                  });
+                }
+              });
+            }
+            return result;
+          };
+        },
+      });
+      const outcome = await eraseParty(
+        db,
+        seeded.first,
+        { partyId: customer.partyId, verifiedBy: 'written', by: ben(), now },
+        { files },
+      );
+      expect(outcome).toEqual({
+        outcome: 'refused',
+        reason: change === 'scheduled' ? 'work_in_hand' : 'not_a_customer',
+      });
+      expect(deleted).not.toHaveBeenCalled();
+      deleted.mockRestore();
+      expect(files.kept).toEqual(beforeFiles);
+      expect(
+        await t.admin('select body, redacted_at from turns where conversation_id = $1 order by id', [
+          customer.conversationId,
+        ]),
+      ).toEqual(beforeTurns);
+      expect(await t.admin('select erased_at from parties where id = $1', [customer.partyId])).toEqual([
+        { erased_at: null },
+      ]);
+      expect(
+        await t.admin('select redacted_at from properties where id = $1', [customer.propertyId]),
+      ).toEqual([{ redacted_at: null }]);
     },
   );
 

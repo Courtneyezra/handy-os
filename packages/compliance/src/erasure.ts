@@ -109,12 +109,8 @@ export async function eraseParty(
   if ('outcome' in opened) return opened;
 
   return withBusiness(db, context, async (scope) => {
-    await scope.tx
-      .select({ id: parties.id })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, opened.partyIds)))
-      .orderBy(parties.id)
-      .for('update');
+    const refusal = await eligibility(scope, opened.partyIds);
+    if (refusal) return refusal;
     const subject = { ...opened, files: await filesOf(scope, opened.partyIds) };
     for (const file of subject.files) {
       const [current] = await scope.tx
@@ -150,37 +146,8 @@ async function openRequest(
     .where(and(eq(parties.businessId, businessId), eq(parties.mergedIntoPartyId, ask.partyId)));
   const partyIds = [ask.partyId, ...merged.map((row) => row.id)];
 
-  const [role] = await tx
-    .select({ id: roleAssignments.id })
-    .from(roleAssignments)
-    .where(
-      and(
-        eq(roleAssignments.businessId, businessId),
-        inArray(roleAssignments.partyId, partyIds),
-        inArray(roleAssignments.role, [...NOT_A_CUSTOMER]),
-        isNull(roleAssignments.revokedAt),
-      ),
-    )
-    .limit(1);
-  const [profile] = await tx
-    .select({ id: contractorProfiles.id })
-    .from(contractorProfiles)
-    .where(and(eq(contractorProfiles.businessId, businessId), inArray(contractorProfiles.partyId, partyIds)))
-    .limit(1);
-  if (role || profile) return { outcome: 'refused', reason: 'not_a_customer' };
-
-  const [busy] = await tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.businessId, businessId),
-        inArray(jobs.customerPartyId, partyIds),
-        inArray(jobs.stage, [...WORK_IN_HAND]),
-      ),
-    )
-    .limit(1);
-  if (busy) return { outcome: 'refused', reason: 'work_in_hand' };
+  const refusal = await eligibility(scope, partyIds);
+  if (refusal) return refusal;
 
   // A request that failed part way is finished, not asked again.
   const [unfinished] = await tx
@@ -220,6 +187,46 @@ async function openRequest(
   }
 
   return { requestId, partyIds };
+}
+
+async function eligibility(
+  scope: BusinessScope,
+  partyIds: string[],
+): Promise<Extract<ErasureOutcome, { outcome: 'refused' }> | null> {
+  const { tx, businessId } = scope;
+  const work = await tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)))
+    .orderBy(jobs.id)
+    .for('update');
+  const people = await tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, businessId), inArray(parties.id, partyIds)))
+    .orderBy(parties.id)
+    .for('update');
+  if (people.length !== partyIds.length) return { outcome: 'refused', reason: 'not_found' };
+  const roles = await tx
+    .select({ role: roleAssignments.role, revokedAt: roleAssignments.revokedAt })
+    .from(roleAssignments)
+    .where(and(eq(roleAssignments.businessId, businessId), inArray(roleAssignments.partyId, partyIds)))
+    .orderBy(roleAssignments.id)
+    .for('update');
+  const profiles = await tx
+    .select({ id: contractorProfiles.id })
+    .from(contractorProfiles)
+    .where(and(eq(contractorProfiles.businessId, businessId), inArray(contractorProfiles.partyId, partyIds)))
+    .orderBy(contractorProfiles.id)
+    .for('update');
+  if (
+    roles.some((role) => role.revokedAt === null && NOT_A_CUSTOMER.some((name) => name === role.role)) ||
+    profiles.length
+  )
+    return { outcome: 'refused', reason: 'not_a_customer' };
+  if (work.some((job) => WORK_IN_HAND.some((stage) => stage === job.stage)))
+    return { outcome: 'refused', reason: 'work_in_hand' };
+  return null;
 }
 
 /** Their stored files still to delete: what they sent, and the recordings and transcripts of their calls. */
@@ -268,6 +275,8 @@ async function completeRequest(
 ): Promise<ErasureOutcome> {
   const { tx, businessId } = scope;
   const { partyIds, requestId } = subject;
+  const refusal = await eligibility(scope, partyIds);
+  if (refusal) return refusal;
   const how: Redaction = { reason: 'erasure', requestId, actor: ask.by, now: ask.now };
   const redacted: Record<string, number> = {};
   const count = async (kind: string, ids: string[], redact: (id: string) => Promise<boolean>) => {
