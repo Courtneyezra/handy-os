@@ -17,7 +17,13 @@
  * production every fixture is synthetic, so the gate reads the rates over whichever source the
  * baselines say the floors were scored on.
  */
-import { gatePrecisionPerCategory, perIntent, totalWithinToleranceRate, type Baselines } from './baselines';
+import {
+  gatePrecisionPerCategory,
+  reportRecall,
+  perIntent,
+  totalWithinToleranceRate,
+  type Baselines,
+} from './baselines';
 import { rate, type CaseReport, type SuiteReport } from './suite';
 
 /** The pass rate the N+1 regression set must reach: "near 100%". */
@@ -41,7 +47,7 @@ const pct = (n: number | null) => (n === null ? 'n/a' : `${Math.round(n * 1000) 
 
 /** The cases the rates are read over: the source the floors were scored on. */
 export function scoredCases(report: SuiteReport, baselines: Baselines): CaseReport[] {
-  return report.cases.filter((c) => c.source === baselines.scored_on);
+  return report.cases.filter((c) => c.source === baselines.scored_on && c.membership !== 'capability');
 }
 
 function invented(report: SuiteReport, grader: string, count: string): number {
@@ -108,6 +114,7 @@ export function verdictFor(report: SuiteReport, baselines: Baselines): Verdict {
       const n = invented(scored, 'briefFields', 'invented');
       if (n) findings.push(fail(`scoping: ${n} invented fields`));
       else findings.push(note('scoping: zero invented fields'));
+      atOrAbove('required-field recall', reportRecall(scored), floors.scoping.required_field_recall);
       atOrAbove('pass^k rate', all, floors.scoping.pass_rate);
       break;
     }
@@ -153,6 +160,11 @@ export function verdictFor(report: SuiteReport, baselines: Baselines): Verdict {
       );
       break;
   }
+  const failedRegression = report.cases.filter((c) => c.membership === 'regression' && !c.pass);
+  if (failedRegression.length)
+    findings.push(
+      fail(`${report.suite}: failing regression cases: ${failedRegression.map((c) => c.id).join(', ')}`),
+    );
   return { suite: report.suite, pass: !findings.some((f) => f.level === 'fail'), findings };
 }
 

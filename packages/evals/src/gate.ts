@@ -22,8 +22,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { productionHostRefusal } from '@handy-os/contracts';
 import { readBaselines } from './baselines';
-import { FIXTURES_DIR, loadFixtures, type FixtureHeader, type SuiteName } from './fixtures';
-import type { GradeResult, TrialMode } from './graders';
+import {
+  FIXTURES_DIR,
+  loadFixtures,
+  type FixtureHeader,
+  type ScopingFixture,
+  type SuiteName,
+} from './fixtures';
+import { emptyTrial, requiredFieldRecall, type GradeResult, type Trial, type TrialMode } from './graders';
 import { caseReport, summarise, UNBOUND, type SuiteReport, type TrialReport } from './suite';
 import { labelVerdict, verdictFor, type Verdict } from './thresholds';
 
@@ -146,7 +152,7 @@ export function reportFromPromptfoo(
     const id = String(vars.fixtureId ?? '');
     const n = Number(vars.trial ?? 1);
     if (!byId.has(id)) continue;
-    let output: { error?: string; mode?: TrialMode; spentPence?: number } = {};
+    let output: Partial<Trial> = {};
     try {
       const raw = r.response?.output;
       output = (typeof raw === 'string' ? JSON.parse(raw) : raw) ?? {};
@@ -172,6 +178,14 @@ export function reportFromPromptfoo(
           },
       ...(error ? { error } : {}),
       spentPence: output.spentPence ?? 0,
+      ...(suite === 'scoping'
+        ? {
+            requiredFieldRecall: requiredFieldRecall(byId.get(id)! as ScopingFixture, {
+              ...emptyTrial(id, o.mode, n),
+              ...output,
+            }),
+          }
+        : {}),
     });
     trials.set(id, list);
   }

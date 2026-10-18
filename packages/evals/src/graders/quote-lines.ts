@@ -75,7 +75,13 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
     reasons.push(`total ${got.total_pence}p is outside ${expected.total_tolerance * 100}% of ${wantTotal}p`);
 
   const allowed = new Set(expected.catalogue_items_allowed);
-  const inventedItems = got.catalogue_items.filter((item) => !allowed.has(item));
+  const allowedMaterials = new Set([...allowed, ...expected.lines.flatMap((line) => line.materials)]);
+  const inventedItems = [
+    ...new Set([
+      ...got.catalogue_items.filter((item) => !allowed.has(item)),
+      ...got.lines.flatMap((line) => line.materials).filter((item) => !allowedMaterials.has(item)),
+    ]),
+  ];
   for (const item of inventedItems) reasons.push(`catalogue item ${item} is outside the allowed set`);
 
   const counts = {

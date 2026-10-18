@@ -10,7 +10,7 @@
  * run at the first cap passed. A binding that calls a model any other way is a rule broken, and the
  * review of the binding is where it is caught.
  */
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FixtureOf, SuiteName } from './fixtures';
 import type { RecordedTools } from './recorded-tools';
 import type { SpendGuard } from './spend-guard';
@@ -26,7 +26,7 @@ export interface BindingContext {
 
 export type BindAgents = (context: BindingContext) => Promise<BoundAgents> | BoundAgents;
 
-export const DEFAULT_AGENT_MODULE = 'tools/evals/agents.ts';
+export const DEFAULT_AGENT_MODULE = fileURLToPath(new URL('../../../tools/evals/agents.ts', import.meta.url));
 
 /** Load the binding module and bind its agents. Throws when the module does not export a `BindAgents`. */
 export async function bindAgents(modulePath: string, context: BindingContext): Promise<BoundAgents> {

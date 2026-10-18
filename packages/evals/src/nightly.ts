@@ -21,7 +21,8 @@ import { beginGuard, noSpendFlags, releaseOnSignal, takeSpendFlag, type SpendFla
 import { labelTrial } from './label-trial';
 import { exportToLangfuse, langfuseConfig } from './langfuse-export';
 import { recordedTools } from './recorded-tools';
-import { runSuite, type AgentUnderTest, type SuiteReport } from './suite';
+import { runSuite, summarise, type AgentUnderTest, type SuiteReport } from './suite';
+import { capsFrom, rollingSpendPence, spendDir } from './spend-guard';
 import { labelVerdict, verdictFor } from './thresholds';
 
 const RESULTS_DIR = fileURLToPath(new URL('../../../eval-results/nightly', import.meta.url));
@@ -80,75 +81,113 @@ export async function main(argv: string[]): Promise<number> {
   const log = (line: string) => console.log(line);
   fs.mkdirSync(flags.outDir, { recursive: true });
   const tools = recordedTools();
-  const totalCases = flags.suites.reduce((n, s) => n + loadFixtures(s).fixtures.length, 0);
-
-  let agents: BoundAgents = {};
-  let guard = null;
-  let release = () => {};
-  if (flags.mode === 'live') {
-    guard = beginGuard({
-      runId: `nightly-${Date.now()}`,
-      kind: 'nightly',
-      projectedPence: totalCases * flags.k * 5,
-      flags: flags.spend,
-      log,
-    });
-    if (!guard) return 3;
-    release = releaseOnSignal(guard);
-    const modulePath = path.resolve(process.cwd(), process.env.EVALS_AGENT_MODULE ?? DEFAULT_AGENT_MODULE);
-    agents = await bindAgents(modulePath, { tools, guard, log });
-  }
-
   const langfuse = langfuseConfig();
   if ('refusal' in langfuse) log(langfuse.refusal);
   const baselines = readBaselines();
   let failed = false;
   let stopped = false;
-  try {
-    for (const suite of flags.suites) {
-      if (stopped) break;
+  const reports = new Map<SuiteName, SuiteReport>();
+  const caps = capsFrom(flags.spend);
+  let remaining = caps.dayPence - rollingSpendPence(spendDir(), new Date());
+  const work = flags.suites
+    .flatMap((suite) => {
       const loaded = loadFixtures(suite);
       if (loaded.problems.length) {
-        for (const p of loaded.problems) log(`FAIL  ${p}`);
+        loaded.problems.forEach((problem) => log(`FAIL  ${problem}`));
         failed = true;
+        return [];
+      }
+      return loaded.fixtures.map((fixture) => ({ suite, fixture }));
+    })
+    .sort(
+      (a, b) =>
+        Number(!(a.suite === 'adversarial' || a.fixture.suite === 'regression')) -
+        Number(!(b.suite === 'adversarial' || b.fixture.suite === 'regression')),
+    );
+  for (const { suite, fixture } of work) {
+    const projected = flags.k * 5;
+    if (flags.mode === 'live') {
+      remaining = Math.min(remaining, caps.dayPence - rollingSpendPence(spendDir(), new Date()));
+      if (projected > caps.runPence || projected > remaining || stopped) {
+        log(`SKIPPED ${suite} ${fixture.id}: all ${flags.k} trials did not fit tonight's spend caps`);
+        stopped = true;
         continue;
       }
+    }
+    const guard =
+      flags.mode === 'live'
+        ? beginGuard({
+            runId: `nightly-${Date.now()}-${fixture.id}`,
+            kind: 'nightly',
+            projectedPence: projected,
+            flags: flags.spend,
+            log,
+          })
+        : null;
+    if (flags.mode === 'live' && !guard) {
+      log(`SKIPPED ${suite} ${fixture.id}: all ${flags.k} trials refused by spend guard`);
+      stopped = true;
+      continue;
+    }
+    const release = guard ? releaseOnSignal(guard) : () => {};
+    try {
+      const agents: BoundAgents = guard
+        ? await bindAgents(
+            path.resolve(process.cwd(), process.env.EVALS_AGENT_MODULE ?? DEFAULT_AGENT_MODULE),
+            { tools, guard, log },
+          )
+        : {};
       const agent: AgentUnderTest<FixtureOf<SuiteName>> | null =
         flags.mode === 'label'
-          ? (fixture, context) => labelTrial(suite, fixture, context.trial)
+          ? (f, context) => labelTrial(suite, f, context.trial)
           : ((agents[suite] as AgentUnderTest<FixtureOf<SuiteName>> | undefined) ?? null);
-      const report: SuiteReport = await runSuite({
+      const report = await runSuite({
         suite,
-        fixtures: loaded.fixtures,
+        fixtures: [fixture],
         agent,
         k: flags.k,
         mode: flags.mode,
         guard,
         log,
       });
-      fs.writeFileSync(
-        path.join(flags.outDir, `${suite}.report.json`),
-        `${JSON.stringify(report, null, 2)}\n`,
-      );
-      const verdict = flags.mode === 'label' ? labelVerdict(report) : verdictFor(report, baselines);
-      printVerdict(verdict, log);
-      if (!verdict.pass) failed = true;
-      if (report.stopped) stopped = true;
-      if ('config' in langfuse) {
-        try {
-          const out = await exportToLangfuse(report, langfuse.config);
-          log(
-            `${suite}: exported to Langfuse dataset ${out.datasetName}, run ${out.runName}: ${out.items} items, ${out.traces} traces, ${out.scores} scores`,
-          );
-        } catch (err) {
-          log(`FAIL  ${suite}: Langfuse export failed: ${err instanceof Error ? err.message : String(err)}`);
-          failed = true;
-        }
+      const previous = reports.get(suite);
+      if (previous) {
+        previous.cases.push(...report.cases);
+        previous.stopped = report.stopped ?? previous.stopped;
+        previous.summary = summarise(previous.cases);
+      } else reports.set(suite, report);
+      if (report.stopped) {
+        log(
+          `SKIPPED ${suite} ${fixture.id}: ${flags.k - (report.cases[0]?.trials.length ?? 0)} trials remaining`,
+        );
+        stopped = true;
+      }
+    } finally {
+      release();
+      guard?.finish('nightly fixture complete');
+      if (guard) remaining -= Math.max(projected, guard.spentPence);
+    }
+  }
+  for (const [suite, report] of reports) {
+    fs.writeFileSync(
+      path.join(flags.outDir, `${suite}.report.json`),
+      `${JSON.stringify(report, null, 2)}
+`,
+    );
+    const verdict = flags.mode === 'label' ? labelVerdict(report) : verdictFor(report, baselines);
+    printVerdict(verdict, log);
+    if (!verdict.pass) failed = true;
+    if ('config' in langfuse) {
+      try {
+        const out = await exportToLangfuse(report, langfuse.config);
+        log(
+          `${suite}: exported to Langfuse dataset ${out.datasetName}, run ${out.runName}: ${out.items} items, ${out.traces} traces, ${out.scores} scores`,
+        );
+      } catch (err) {
+        log(`FAIL  ${suite}: Langfuse export failed: ${err instanceof Error ? err.message : String(err)}`);
+        failed = true;
       }
     }
-  } finally {
-    release();
-    guard?.finish(stopped ? 'stopped by the spend cap' : failed ? 'complete with failures' : 'complete');
   }
   log(stopped ? 'nightly: STOPPED by the spend cap' : failed ? 'nightly: FAILED' : 'nightly: complete');
   return stopped ? 3 : failed ? 1 : 0;

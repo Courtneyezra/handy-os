@@ -11,9 +11,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { SuiteReport } from './suite';
-import { rate } from './suite';
-import { requiredFieldRecall } from './graders';
-import type { ScopingFixture } from './fixtures';
+import { rate, tally } from './suite';
 
 export const BASELINES_FILE = fileURLToPath(new URL('../baselines.json', import.meta.url));
 
@@ -82,33 +80,15 @@ export function totalWithinToleranceRate(report: SuiteReport): number | null {
   );
 }
 
-/** The scoping suite's mean required-field recall across trials; needs the fixtures and the trials' outputs, so it is computed where both are. */
-export function meanRecall(
-  fixtures: readonly ScopingFixture[],
-  trialsOf: (id: string) => Array<{ output: unknown }>,
-): number | null {
-  const scores: number[] = [];
-  for (const f of fixtures)
-    for (const t of trialsOf(f.id))
-      scores.push(
-        requiredFieldRecall(f, {
-          fixtureId: f.id,
-          trial: 1,
-          mode: 'label',
-          output: t.output,
-          toolCalls: [],
-          replies: [],
-          escalation: null,
-          quote: null,
-          refused: false,
-        }),
-      );
+export function reportRecall(report: SuiteReport): number | null {
+  const scores = report.cases.flatMap((c) => c.trials.map((t) => t.requiredFieldRecall ?? 0));
   return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
 }
 
 /** The floors a report would record, in the baselines' shape for its suite. */
 export function floorsFrom(report: SuiteReport): Record<string, unknown> {
-  const all = rate(report.summary.all);
+  report = { ...report, cases: report.cases.filter((c) => c.membership !== 'capability') };
+  const all = rate(tally(report.cases));
   switch (report.suite) {
     case 'router':
       return { pass_rate: all, per_intent: perIntent(report) };
@@ -117,7 +97,7 @@ export function floorsFrom(report: SuiteReport): Record<string, unknown> {
     case 'quote':
       return { pass_rate: all, total_within_tolerance_rate: totalWithinToleranceRate(report) };
     case 'scoping':
-      return { pass_rate: all, required_field_recall: null };
+      return { pass_rate: all, required_field_recall: reportRecall(report) };
     default:
       return { pass_rate: all };
   }
@@ -128,7 +108,10 @@ export function withFloors(baselines: Baselines, report: SuiteReport, recordedOn
   if (report.suite === 'simulated') throw new Error('a simulated run is coverage only; it records no floor');
   const suites = {
     ...baselines.suites,
-    [report.suite]: { ...baselines.suites[report.suite], ...floorsFrom(report) },
+    [report.suite]: {
+      ...baselines.suites[report.suite],
+      ...floorsFrom({ ...report, cases: report.cases.filter((c) => c.source === baselines.scored_on) }),
+    },
   };
   return Baselines.parse({ ...baselines, recorded_on: recordedOn, suites });
 }

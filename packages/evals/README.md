@@ -168,7 +168,11 @@ threshold (`src/thresholds.ts`): no regression per intent and 100% recall on com
 cases for the router; zero invented fields for scoping; near 100% (`NEAR_FULL`, 95%) on the N+1
 regression set; precision per category for the gate; zero invented catalogue items for the quote
 agent; 100% for the adversarial suite. "At or above baseline" reads `baselines.json`; a floor not yet
-recorded is reported, not failed.
+recorded is reported, not failed. Every failing regression case blocks regardless of source or baseline;
+capability cases are excluded from gating rates and recorded floors. Scoping reports carry
+required-field recall into the baseline and compare it independently of pass rate
+(`src/review-regressions.test.ts`). Catalogue checks cover both top-level items and line materials;
+line materials may also use the descriptions explicitly named by the fixture.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
 a trial through its graders, no model, nothing spent. That is what CI runs on every pull request
@@ -181,7 +185,10 @@ failed-test exit code to 0 and decides from the report itself.
 
 ### Nightly, Langfuse and the baselines
 
-`pnpm evals:nightly` runs every suite on every fixture, five trials a case, writes each report under
+`pnpm evals:nightly` schedules five trials per fixture, regression fixtures and the adversarial
+suite first. Each fixture is a guarded run within the existing £5 run and £20 daily caps.
+The runner reserves projected spend conservatively and reports every omitted fixture and trial
+when tonight’s budget is exhausted (`src/nightly.test.ts`). It writes each completed suite report under
 `eval-results/nightly/`, and exports it to Langfuse as an experiment (a dataset per suite with one
 item per fixture, a trace per trial with a score per grader, and a dataset run) when
 `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set (`LANGFUSE_BASE_URL` defaults to the EU

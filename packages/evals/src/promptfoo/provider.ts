@@ -48,10 +48,7 @@ async function startLive(): Promise<Live> {
     log: (line) => console.error(line),
   });
   if (!guard) throw new Error('the spend guard refused the run');
-  const modulePath = path.resolve(
-    process.cwd(),
-    process.env.EVALS_AGENT_MODULE ?? path.join('..', '..', DEFAULT_AGENT_MODULE),
-  );
+  const modulePath = path.resolve(process.cwd(), process.env.EVALS_AGENT_MODULE ?? DEFAULT_AGENT_MODULE);
   const agents = await bindAgents(modulePath, {
     tools: recordedTools(),
     guard,

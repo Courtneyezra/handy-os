@@ -14,7 +14,7 @@
  */
 import type { EvalSuite, FixtureSource } from '@handy-os/contracts';
 import type { FixtureHeader, FixtureOf, SuiteName } from './fixtures';
-import { gradeTrial, type GradeResult, type Trial, type TrialMode } from './graders';
+import { requiredFieldRecall, gradeTrial, type GradeResult, type Trial, type TrialMode } from './graders';
 import type { SpendGuard } from './spend-guard';
 
 export interface RunContext {
@@ -44,6 +44,7 @@ export interface TrialReport {
   graders: Record<string, GradeResult>;
   error?: string;
   spentPence: number;
+  requiredFieldRecall?: number;
 }
 
 export interface CaseReport {
@@ -165,6 +166,9 @@ export function gradedTrial<S extends SuiteName>(suite: S, fixture: FixtureOf<S>
     mode: trial.mode,
     pass: graded.pass,
     graders: graded.graders,
+    ...(suite === 'scoping'
+      ? { requiredFieldRecall: requiredFieldRecall(fixture as FixtureOf<'scoping'>, trial) }
+      : {}),
     ...(trial.error ? { error: trial.error } : {}),
     spentPence: trial.spentPence ?? 0,
   };
