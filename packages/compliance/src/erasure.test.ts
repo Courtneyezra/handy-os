@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
 import {
@@ -189,6 +192,102 @@ describe('erasing a customer', () => {
     });
     expect(await rowsMentioning(seeded.first.businessId, second.words)).toEqual([]);
   });
+
+  it.each(['exclusive', 'other_job', 'other_owner', 'other_manager', 'owned_shared_job'] as const)(
+    'handles a service property with %s links without erasing another party’s address',
+    async (link) => {
+      const index =
+        ['exclusive', 'other_job', 'other_owner', 'other_manager', 'owned_shared_job'].indexOf(link) + 10;
+      const customer = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(index), files });
+      const propertyId = randomUUID();
+      const address = { line1: `${index} Imaginary Lane` };
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [job] = await scope.tx
+          .select({ objectiveId: schema.jobs.objectiveId })
+          .from(schema.jobs)
+          .where(eq(schema.jobs.id, customer.jobId));
+        if (!job) throw new Error('missing job');
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          address,
+          postcode: 'DE72 3ZZ',
+          dedupeKey: `service:${propertyId}`,
+          latitude: 52,
+          longitude: -1,
+          ...(link === 'other_owner' ? { ownerPartyId: seeded.first.parties.customer } : {}),
+          ...(link === 'owned_shared_job' ? { ownerPartyId: customer.partyId } : {}),
+          ...(link === 'other_manager' ? { managingPartyId: seeded.first.parties.customer } : {}),
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: ben(),
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `property:${propertyId}`,
+        });
+        await scope.tx.update(schema.jobs).set({ propertyId }).where(eq(schema.jobs.id, customer.jobId));
+        await appendEvent(scope, {
+          type: 'job.created',
+          actor: ben(),
+          subjectId: customer.jobId,
+          payload: { objectiveId: job.objectiveId, stage: 'done' },
+          idempotencyKey: `service:${customer.jobId}`,
+        });
+        if (link === 'other_job' || link === 'owned_shared_job') {
+          const jobId = randomUUID();
+          await scope.tx
+            .insert(schema.jobs)
+            .values({
+              id: jobId,
+              businessId: scope.businessId,
+              objectiveId: job.objectiveId,
+              propertyId,
+              customerPartyId: seeded.first.parties.customer,
+              stage: 'done',
+            });
+          await appendEvent(scope, {
+            type: 'job.created',
+            actor: ben(),
+            subjectId: jobId,
+            payload: { objectiveId: job.objectiveId, stage: 'done' },
+            idempotencyKey: `shared:${jobId}`,
+          });
+        }
+      });
+      const outcome = await eraseParty(
+        t.db,
+        seeded.first,
+        { partyId: customer.partyId, verifiedBy: 'written', by: ben(), now },
+        { files },
+      );
+      expect(outcome).toMatchObject({
+        outcome: 'erased',
+        kept: { properties: link === 'exclusive' ? 0 : 1 },
+      });
+      const [property] = await t.admin<{
+        address: unknown;
+        postcode: string | null;
+        latitude: number | null;
+        longitude: number | null;
+        redacted_at: unknown;
+      }>('select address, postcode, latitude, longitude, redacted_at from properties where id = $1', [
+        propertyId,
+      ]);
+      if (link === 'exclusive') {
+        expect(property).toMatchObject({ address: {}, postcode: null, latitude: null, longitude: null });
+        expect(property?.redacted_at).not.toBeNull();
+      } else {
+        expect(property).toEqual({
+          address,
+          postcode: 'DE72 3ZZ',
+          latitude: 52,
+          longitude: -1,
+          redacted_at: null,
+        });
+      }
+    },
+  );
 
   it('refuses a handyman, a member of staff, a customer with work in hand, and someone unknown', async () => {
     const ask = (partyId: string) => ({ partyId, verifiedBy: 'written' as const, by: ben(), now });

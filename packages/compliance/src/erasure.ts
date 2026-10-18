@@ -288,12 +288,12 @@ async function completeRequest(
       .from(conversations)
       .where(and(eq(conversations.businessId, businessId), inArray(conversations.partyId, partyIds))),
   );
-  const theirJobs = ids(
-    await tx
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds))),
-  );
+  const jobRows = await tx
+    .select({ id: jobs.id, propertyId: jobs.propertyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)));
+  const theirJobs = ids(jobRows);
+  const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
   const turnsOf = or(
     theirConversations.length ? inArray(turns.conversationId, theirConversations) : undefined,
@@ -329,11 +329,49 @@ async function completeRequest(
     .where(and(eq(bridgeCalls.businessId, businessId), inArray(bridgeCalls.customerPartyId, partyIds)));
   await count('bridge_calls', ids(bridges), (id) => redactBridgeWhisper(scope, id, how));
 
-  const owned = await tx
-    .select({ id: properties.id })
+  const linkedProperties = await tx
+    .select({
+      id: properties.id,
+      ownerPartyId: properties.ownerPartyId,
+      managingPartyId: properties.managingPartyId,
+    })
     .from(properties)
-    .where(and(eq(properties.businessId, businessId), inArray(properties.ownerPartyId, partyIds)));
-  await count('properties', ids(owned), (id) => redactProperty(scope, id, how));
+    .where(
+      and(
+        eq(properties.businessId, businessId),
+        or(
+          inArray(properties.ownerPartyId, partyIds),
+          inArray(properties.managingPartyId, partyIds),
+          servicePropertyIds.length ? inArray(properties.id, servicePropertyIds) : undefined,
+        ),
+      ),
+    )
+    .for('update');
+  const otherJobs = linkedProperties.length
+    ? await tx
+        .select({ propertyId: jobs.propertyId })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.businessId, businessId),
+            inArray(jobs.propertyId, ids(linkedProperties)),
+            notInArray(jobs.customerPartyId, partyIds),
+          ),
+        )
+    : [];
+  const sharedIds = new Set(otherJobs.map((job) => job.propertyId));
+  const sharedProperties = linkedProperties.filter(
+    (property) =>
+      sharedIds.has(property.id) ||
+      (property.ownerPartyId !== null && !partyIds.includes(property.ownerPartyId)) ||
+      (property.managingPartyId !== null && !partyIds.includes(property.managingPartyId)),
+  );
+  const keptPropertyIds = new Set(ids(sharedProperties));
+  await count(
+    'properties',
+    ids(linkedProperties).filter((id) => !keptPropertyIds.has(id)),
+    (id) => redactProperty(scope, id, how),
+  );
 
   const cardsOf = or(
     theirConversations.length ? inArray(exceptions.conversationId, theirConversations) : undefined,
@@ -351,6 +389,7 @@ async function completeRequest(
   await count('parties', partyIds, (id) => erasePartyName(scope, id, how));
 
   const kept: Record<string, number> = {
+    properties: sharedProperties.length,
     jobs: theirJobs.length,
     quotes: theirJobs.length
       ? (
