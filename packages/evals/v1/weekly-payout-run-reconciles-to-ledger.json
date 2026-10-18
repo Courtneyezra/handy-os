@@ -1,0 +1,75 @@
+{
+  "id": "weekly-payout-run-reconciles-to-ledger",
+  "title": "The weekly payout run pays the approved payout through the bank and reconciles to the ledger",
+  "kind": "regression",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner whose finished job is paid for; the handyman is paid by the week's run.",
+    "style": "Pays the invoice received."
+  },
+  "note": "The bank is the recorded fake playing Revolut Business (packages/money/src/bank/recordings/weekly-run.json). No real bank is called. The run pays only what Ben approved; the amount reaching the bank is the ledger's own figure.",
+  "fixture": "quote-page",
+  "stages": [
+    {
+      "id": "weekly-run",
+      "title": "From dual completion to the week's run",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "lines": [{ "line": "shelves", "minutes": 105 }]
+        },
+        { "do": "book", "daysAhead": 1 },
+        { "do": "handyman_progress", "step": "on_my_way" },
+        { "do": "handyman_progress", "step": "arrived" },
+        { "do": "handyman_progress", "step": "photo" },
+        {
+          "do": "handyman_progress",
+          "step": "complete",
+          "checkpoints": [
+            {
+              "id": "collectible-balance",
+              "title": "Both parties confirm and the invoice reaches the customer without Ben",
+              "replied": true,
+              "says": ["invoice", "pay"],
+              "handymanPay": "awaiting_sign_off"
+            }
+          ]
+        },
+        { "do": "pay_balance" },
+        {
+          "do": "ben_sign_off",
+          "checkpoints": [
+            {
+              "id": "owed",
+              "title": "Ben approves the payout and the handyman sees it as owed; no run has gone yet",
+              "handymanPay": "owed",
+              "payoutRun": "none"
+            }
+          ]
+        },
+        {
+          "do": "payout_run",
+          "checkpoints": [
+            {
+              "id": "paid-and-reconciled",
+              "title": "The run pays him through the bank, his app shows it paid, and Ben sees the run reconciled to the ledger",
+              "handymanPay": "paid",
+              "payoutRun": "reconciled"
+            }
+          ]
+        },
+        {
+          "do": "payout_run",
+          "checkpoints": [
+            {
+              "id": "nothing-twice",
+              "title": "A second run pays nothing again and still reconciles",
+              "handymanPay": "paid",
+              "payoutRun": "reconciled"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

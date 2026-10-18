@@ -1093,7 +1093,8 @@ whole catalogue is expected to pass.
 
 ### Later phases, so the design leaves room
 
-Phase 3 adds accreditation gates, automated contractor payouts, disputes and team jobs.
+Phase 3 adds accreditation gates, disputes and team jobs. For contractor payouts, see
+[the money guide](packages/money/README.md#the-bank).
 The V1 quality tab and the V1 handymen tab are the light versions. They should not have to be thrown
 away when those arrive.
 
@@ -1168,8 +1169,9 @@ materials, or something else. The button's job is settled either way. One press 
 
 The founder settled that every handyman screen, including quote approval, shows his pay only,
 never the customer's price. He sees material costs where the existing data provides them.
-Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
-visibility for the handyman.
+This replaces ruling 263's customer-price visibility for the handyman.
+For the weekly payout run, CIS statements and the current bank-provider limitation, see
+[the money guide](packages/money/README.md#the-rules).
 See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
 For approved pay, payout approval and manual bank-transfer recording, see [the money guide](packages/money/README.md#the-balance-invoice).
 

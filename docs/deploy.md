@@ -208,6 +208,27 @@ workers lose the fencing guarantee, so do not run them alongside patched workers
 
 Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, inbound customer photos and videos, invoice documents and call recordings. See [object-storage.md](object-storage.md) for inbound media import and review behavior. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 
+## Weekly handyman payouts
+
+Handymen are paid once a week out of the business's own bank account, through a bank API behind the money package's one `sendPayout` seam (PRD requirement 25, technical decision 17). Which bank is an open question (Revolut Business, Wise or Modulr), so it is configuration:
+
+| Variable               | What it is                                                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `BANK_PAYOUT_PROVIDER` | `revolut`, `wise` or `modulr`. Unset, no run pays anything: the worker still runs the clock and Ben records bank transfers by hand. |
+| `BANK_PAYOUT_API_KEY`  | The bank's API key. Required when a provider is named; never in a file committed to this repository.                                |
+
+For the current bank-client limitation and the recorded test provider, see
+[the money guide](../packages/money/README.md#the-bank).
+
+The worker enqueues `payout.weekly_run` at startup and each run schedules the next. The fixed
+schedule, startup cutoff, settlement and retry rules, reconciliation, and statement issuance are
+owned by [the money guide](../packages/money/README.md#the-rules). The current queue schedule and
+its planned move to WP0's durable workflow engine are described under
+[Not built](../packages/money/README.md#not-built).
+The monthly return export is at `/v1/desk/cis/returns/:date`.
+
+A handyman is paid only with a verification record (HMRC's answer, recorded at `/v1/desk/handymen/:partyId/cis-verification`) and a counterparty reference with the configured bank (`/v1/desk/handymen/:partyId/payout-recipient`). The reference is the bank's own id for him; no sort code or account number is held here.
+
 ## Stripe card payments
 
 Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in the deployment environment, never in a file committed to this repository. The production API and worker use the same merchant account and the zod-validated configuration. Handy Services is the seller; Stripe collects the invoice's existing gross GBP amount. The Handy invoice already includes VAT on every line, so Stripe automatic tax is not enabled.
@@ -230,7 +251,7 @@ Balances use card-only Payment Links, limited to one completed payment. The link
 
 Approve refunds through Ben's exceptions queue, which retains the existing per-job founder limit. The adapter uses only payments recorded for that business and job, including unallocated receipts. Stripe's charge limits also refuse more than the job paid. A refund can span deposit and balance charges; successful portions survive an interrupted retry, and a pending or partially failed aggregate is not posted until the whole approved amount succeeds. Refund confirmation webhooks reuse the original approval and ledger key. Refunds created manually in the Stripe Dashboard do not carry that approval metadata and are ignored; they require separate reconciliation.
 
-Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe.
+Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe. For handyman payouts, see [Weekly handyman payouts](#weekly-handyman-payouts).
 
 Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above.
 

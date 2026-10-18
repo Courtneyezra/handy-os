@@ -8,7 +8,13 @@ import {
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
-import { PAYMENT_OPTIONS } from './money';
+import {
+  BANK_PAYOUT_PROVIDERS,
+  CIS_STATUSES,
+  CIS_VERIFICATION_SOURCES,
+  PAYMENT_OPTIONS,
+  PAYOUT_RUN_STATUSES,
+} from './money';
 import {
   BRIDGE_STATUSES,
   CHANNELS,
@@ -136,7 +142,7 @@ export const JobPayView = z.object({
   materialsPence: z.number().int().nonnegative(),
   owedPence: z.number().int().nonnegative(),
   paidPence: z.number().int().nonnegative(),
-  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'paid']),
+  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid']),
   paidOn: z.iso.date().nullable(),
   taxDeductionPence: z.number().int().nonnegative().optional(),
   vatPence: z.number().int().nonnegative().optional(),
@@ -158,6 +164,136 @@ export const DeskPayoutsView = z.object({
   ),
 });
 export type DeskPayoutsView = z.infer<typeof DeskPayoutsView>;
+
+/** His payment and deduction statement for one tax month, as it was issued: the figures and the words. */
+export const CisStatementCard = z.object({
+  statementId: id,
+  version: z.number().int().positive(),
+  current: z.boolean(),
+  taxMonthStartsOn: z.iso.date(),
+  taxMonthEndsOn: z.iso.date(),
+  /** The 19th: fourteen days after the tax month ends. */
+  dueOn: z.iso.date(),
+  issuedAt: at,
+  grossPence: z.number().int().nonnegative(),
+  materialsPence: z.number().int().nonnegative(),
+  deductedPence: z.number().int().nonnegative(),
+  payablePence: z.number().int().nonnegative(),
+  payments: z.number().int().nonnegative(),
+  text: z.string(),
+});
+export type CisStatementCard = z.infer<typeof CisStatementCard>;
+
+/** The statement for one job's payout: his labour, materials, what was withheld and what he is paid. */
+export const JobStatementCard = z.object({
+  payoutId: id,
+  jobId: id,
+  statementNumber: z.number().int().min(1),
+  document: z.enum(['job_statement', 'self_billed_invoice']),
+  signedOffOn: z.iso.date(),
+  paidOn: z.iso.date().nullable(),
+  status: z.enum(['due', 'sending', 'paid', 'failed']),
+  labourPence: z.number().int().nonnegative(),
+  materialsPence: z.number().int().nonnegative(),
+  cisDeductionPence: z.number().int().nonnegative(),
+  vatPence: z.number().int().nonnegative(),
+  netPence: z.number().int().nonnegative(),
+  text: z.string(),
+});
+export type JobStatementCard = z.infer<typeof JobStatementCard>;
+
+/** The handyman's statements: the monthly deduction statements issued to him, and one per job. */
+export const HandymanStatementsView = z.object({
+  monthly: z.array(CisStatementCard),
+  jobs: z.array(JobStatementCard),
+});
+export type HandymanStatementsView = z.infer<typeof HandymanStatementsView>;
+
+export const PayoutRunCard = z.object({
+  runId: id,
+  provider: z.enum(BANK_PAYOUT_PROVIDERS),
+  weekEndingOn: z.iso.date(),
+  startedAt: at,
+  finishedAt: at.nullable(),
+  status: z.enum(PAYOUT_RUN_STATUSES),
+  payoutsSent: z.number().int().nonnegative(),
+  payoutsFailed: z.number().int().nonnegative(),
+  sentPence: z.number().int().nonnegative(),
+  postedPence: z.number().int().nonnegative(),
+});
+export type PayoutRunCard = z.infer<typeof PayoutRunCard>;
+
+/** The weekly payout runs, newest first, and when the next one goes. */
+export const DeskPayoutRunsView = z.object({
+  runs: z.array(PayoutRunCard),
+  nextRunOn: z.iso.date(),
+  /** Payouts approved and waiting for the next run. */
+  waiting: z.number().int().nonnegative(),
+});
+export type DeskPayoutRunsView = z.infer<typeof DeskPayoutRunsView>;
+
+/** One subcontractor's line on the monthly return (CIS300) for a tax month. */
+export const CisReturnRow = z.object({
+  partyId: id,
+  legalName: z.string(),
+  utr: z.string().nullable(),
+  verificationReference: z.string().nullable(),
+  grossPence: z.number().int().nonnegative(),
+  materialsPence: z.number().int().nonnegative(),
+  deductedPence: z.number().int().nonnegative(),
+});
+export type CisReturnRow = z.infer<typeof CisReturnRow>;
+
+/** The figures the monthly return asks for, as an export. Nothing here is filed with HMRC. */
+export const CisReturnView = z.object({
+  taxMonthStartsOn: z.iso.date(),
+  taxMonthEndsOn: z.iso.date(),
+  /** Due to HMRC by the 19th. */
+  dueOn: z.iso.date(),
+  employerReference: z.string().nullable(),
+  rows: z.array(CisReturnRow),
+  totals: z.object({
+    grossPence: z.number().int().nonnegative(),
+    materialsPence: z.number().int().nonnegative(),
+    deductedPence: z.number().int().nonnegative(),
+  }),
+  /** The same rows as comma-separated text, one line per subcontractor, with a header. */
+  csv: z.string(),
+});
+export type CisReturnView = z.infer<typeof CisReturnView>;
+
+/** HMRC's answer to verifying a handyman, as Ben records it. */
+export const CisVerificationRequest = z.object({
+  utr: z.string().regex(/^\d{10}$/),
+  cisStatus: z.enum(CIS_STATUSES),
+  verificationReference: z.string().trim().min(1).max(40),
+  verifiedOn: z.iso.date(),
+  source: z.enum(CIS_VERIFICATION_SOURCES),
+});
+export type CisVerificationRequest = z.infer<typeof CisVerificationRequest>;
+
+export const CisVerificationView = z.object({
+  verificationId: id,
+  partyId: id,
+  cisStatus: z.enum(CIS_STATUSES),
+  rateBps: z.number().int().min(0).max(10_000),
+  verifiedOn: z.iso.date(),
+});
+export type CisVerificationView = z.infer<typeof CisVerificationView>;
+
+/** The handyman as the bank knows him: the provider's counterparty reference, never his account number. */
+export const PayoutRecipientRequest = z.object({
+  provider: z.enum(BANK_PAYOUT_PROVIDERS),
+  recipientReference: z.string().trim().min(1).max(200),
+});
+export type PayoutRecipientRequest = z.infer<typeof PayoutRecipientRequest>;
+
+export const PayoutRecipientView = z.object({
+  recipientId: id,
+  partyId: id,
+  provider: z.enum(BANK_PAYOUT_PROVIDERS),
+});
+export type PayoutRecipientView = z.infer<typeof PayoutRecipientView>;
 
 export const ManualPayoutRequest = z.object({
   reference: z.string().trim().min(1).max(200),
@@ -418,6 +554,21 @@ export const BelowPaidException = z.object({
 });
 export type BelowPaidException = z.infer<typeof BelowPaidException>;
 
+/** The weekly run could not finish a handyman's payout: the bank refused it, or sent an amount the ledger does not hold. */
+export const PayoutFailedException = z.object({
+  ...exception,
+  kind: z.literal('payout_failed'),
+  payoutId: id,
+  handymanName: z.string(),
+  /** The bank's word for the refusal, or `unreconciled`. */
+  failure: reasonWord,
+  attempts: z.number().int().min(1),
+  owedPence: z.number().int().nonnegative(),
+  sentPence: z.number().int().nonnegative().optional(),
+  postedPence: z.number().int().nonnegative().optional(),
+});
+export type PayoutFailedException = z.infer<typeof PayoutFailedException>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
@@ -461,6 +612,7 @@ export const ExceptionItem = z.discriminatedUnion('kind', [
   MessageUnsentException,
   CallToReconcileException,
   BelowPaidException,
+  PayoutFailedException,
   HeldException,
 ]);
 export type ExceptionItem = z.infer<typeof ExceptionItem>;
@@ -1804,6 +1956,35 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: ManualPayoutRequest,
     response: DeskJobMoneyView,
+  },
+  /** His own statements: the monthly deduction statements issued to him, and one per job. */
+  handymanStatements: {
+    path: '/v1/handyman/statements',
+    anyOf: ['jobs.view_assigned'],
+    response: HandymanStatementsView,
+  },
+  deskPayoutRuns: { path: '/v1/desk/payout-runs', anyOf: ['desk.view_all'], response: DeskPayoutRunsView },
+  /** The monthly return's figures for the tax month a date falls in. `:date` is any day in it. */
+  deskCisReturn: {
+    path: '/v1/desk/cis/returns/:date',
+    anyOf: ['desk.view_all'],
+    response: CisReturnView,
+  },
+  /** Ben records HMRC's answer to verifying a handyman. Nothing is paid without one. */
+  deskCisVerification: {
+    path: '/v1/desk/handymen/:partyId/cis-verification',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: CisVerificationRequest,
+    response: CisVerificationView,
+  },
+  /** Ben records the handyman as the bank knows him, so the weekly run can pay him. */
+  deskPayoutRecipient: {
+    path: '/v1/desk/handymen/:partyId/payout-recipient',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: PayoutRecipientRequest,
+    response: PayoutRecipientView,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

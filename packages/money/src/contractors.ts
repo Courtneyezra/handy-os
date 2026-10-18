@@ -11,6 +11,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { agreementVersion, CURRENT_AGREEMENT_VERSION } from './agreement';
+import { insertVerification, latestCisVerification } from './cis-verification-store';
 import { addMonths, isoDate, ukDate } from './dates';
 import { MoneyRuleError, NotFoundError, TaxProfileRequiredError } from './errors';
 
@@ -34,6 +35,12 @@ export interface TaxProfile {
   cisVerifiedAt?: Date | null;
   vatNumber?: string | null;
   by: Actor;
+  /**
+   * Set by `recordCisVerification`, which has written the verification record itself. Otherwise a
+   * profile set with a verification number on it is a verification being recorded, and the record
+   * is written here: a verification is never on the profile without being in the record.
+   */
+  verificationRecorded?: boolean;
 }
 
 export type ContractorTaxProfile = typeof contractorTaxProfiles.$inferSelect;
@@ -65,13 +72,42 @@ export async function setContractorTaxProfile(
   if (!party) throw new NotFoundError('party', profile.partyId);
 
   const vatNumber = profile.vatNumber?.trim() || null;
+  const verificationReference = profile.cisVerificationReference?.trim() || null;
+  const utr = profile.utr?.trim() || null;
+  if (verificationReference && !profile.verificationRecorded) {
+    // A verification number on his profile is HMRC's answer: it is kept as a verification record,
+    // which needs his UTR (nothing is verified without one) and the date HMRC answered.
+    if (!utr || !/^[0-9]{10}$/.test(utr))
+      throw new InvalidTaxProfileError(
+        'a verification on record needs his ten-digit Unique Taxpayer Reference',
+      );
+    const verifiedOn = ukDate(profile.cisVerifiedAt ?? new Date());
+    const latest = await latestCisVerification(scope, profile.partyId);
+    if (
+      !latest ||
+      latest.verificationReference !== verificationReference ||
+      latest.cisStatus !== profile.cisStatus ||
+      latest.utr !== utr ||
+      latest.verifiedOn !== verifiedOn
+    )
+      await insertVerification(scope, {
+        partyId: profile.partyId,
+        utr,
+        cisStatus: profile.cisStatus,
+        verificationReference,
+        verifiedOn,
+        source: 'recorded',
+        by: profile.by,
+      });
+  }
+  const standing = await latestCisVerification(scope, profile.partyId);
   const values = {
     legalName: profile.legalName.trim(),
     address: address.data,
-    utr: profile.utr?.trim() || null,
-    cisStatus: profile.cisStatus,
-    cisVerificationReference: profile.cisVerificationReference?.trim() || null,
-    cisVerifiedAt: profile.cisVerifiedAt ?? null,
+    utr: standing?.utr ?? utr,
+    cisStatus: standing?.cisStatus ?? profile.cisStatus,
+    cisVerificationReference: standing?.verificationReference ?? verificationReference,
+    cisVerifiedAt: standing ? new Date(`${standing.verifiedOn}T12:00:00Z`) : (profile.cisVerifiedAt ?? null),
     vatRegistered: vatNumber !== null,
     vatNumber,
     updatedBy: profile.by,

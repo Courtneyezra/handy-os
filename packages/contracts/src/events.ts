@@ -38,12 +38,15 @@ import {
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
+  BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
+  CIS_VERIFICATION_SOURCES,
   IsoDate,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
   PAYMENT_KINDS,
   PAYMENT_OPTIONS,
+  PAYOUT_RUN_STATUSES,
   Pence,
   POSTING_DIRECTIONS,
 } from './money';
@@ -99,6 +102,10 @@ export const DOMAIN_TABLES = [
   'invoices',
   'payments',
   'payouts',
+  'payout_runs',
+  'payout_recipients',
+  'cis_verifications',
+  'cis_statements',
   'contractor_tax_profiles',
   'self_billing_agreements',
   'contractor_agreements',
@@ -596,6 +603,75 @@ export const EVENT_REGISTRY = {
     }),
   },
   'payout.paid': { subject: 'payouts', version: 1, payload: z.strictObject({ paidOn: IsoDate }) },
+  /** A weekly run asked the bank to transfer it. `attempt` counts the runs that have tried. */
+  'payout.sending': {
+    subject: 'payouts',
+    version: 1,
+    payload: z.strictObject({ runId: id, attempt: z.number().int().min(1) }),
+  },
+  /** The bank refused it. `failure` is the bank's word, never its message. */
+  'payout.failed': {
+    subject: 'payouts',
+    version: 1,
+    payload: z.strictObject({
+      runId: id,
+      attempt: z.number().int().min(1),
+      failure: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    }),
+  },
+  'payout.run_started': {
+    subject: 'payout_runs',
+    version: 1,
+    payload: z.strictObject({
+      provider: z.enum(BANK_PAYOUT_PROVIDERS),
+      weekEndingOn: IsoDate,
+      payouts: z.number().int().min(0),
+    }),
+  },
+  /** The run finished and was reconciled against the ledger: what the bank sent against what was posted. */
+  'payout.run_completed': {
+    subject: 'payout_runs',
+    version: 1,
+    payload: z.strictObject({
+      status: z.enum(PAYOUT_RUN_STATUSES),
+      payoutsSent: z.number().int().min(0),
+      payoutsFailed: z.number().int().min(0),
+      sentPence: Pence,
+      postedPence: Pence,
+    }),
+  },
+  /** The handyman as the bank knows him was recorded. The counterparty reference stays on the row. */
+  'contractor.payout_recipient_set': {
+    subject: 'payout_recipients',
+    version: 1,
+    payload: z.strictObject({ partyId: id, provider: z.enum(BANK_PAYOUT_PROVIDERS) }),
+  },
+  /** HMRC's answer to a verification. The UTR and verification number stay on the row. */
+  'contractor.cis_verified': {
+    subject: 'cis_verifications',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      cisStatus: z.enum(CIS_STATUSES),
+      rateBps: z.number().int().min(0).max(10_000),
+      verifiedOn: IsoDate,
+      source: z.enum(CIS_VERIFICATION_SOURCES),
+    }),
+  },
+  /** His payment and deduction statement for a tax month was issued, due by the 19th. */
+  'cis.statement_issued': {
+    subject: 'cis_statements',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      version: z.number().int().positive().default(1),
+      taxMonthStartsOn: IsoDate,
+      dueOn: IsoDate,
+      grossPence: Pence,
+      deductedPence: Pence,
+      payments: z.number().int().min(0),
+    }),
+  },
   'contractor.tax_profile_set': {
     subject: 'contractor_tax_profiles',
     version: 1,

@@ -1,4 +1,4 @@
-/** Ben's unfinished payments remain here until a verified bank transfer is recorded. */
+/** Ben's unfinished payments remain here until the weekly run pays them or a verified bank transfer is recorded. */
 import { formatPence } from '@handy-os/domain';
 import { Chip } from '@handy-os/ui';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
@@ -8,6 +8,49 @@ import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { BLOCKER_WORDS } from './JobMoney';
 
+const RUN_WORDS: Record<string, string> = {
+  running: 'Running',
+  reconciled: 'Reconciled to the ledger',
+  unreconciled: 'Not reconciled: see Needs you',
+};
+
+/** The weekly runs: when the next goes, what waits for it, and whether each past run reconciled. */
+export function PayoutRuns() {
+  const runs = useRoute('deskPayoutRuns', {}, { refetchInterval: LIVE_REFRESH_MS });
+  if (runs.isPending) return <Loading label="Loading weekly runs" />;
+  if (runs.isError) return <Failed what="weekly runs" onRetry={() => void runs.refetch()} />;
+  const view = runs.data;
+  return (
+    <section className="hs-stack" aria-label="Weekly runs">
+      <h2 className="hs-big">Weekly runs</h2>
+      <p>
+        Next run {view.nextRunOn} · {view.waiting} {view.waiting === 1 ? 'payout' : 'payouts'} approved and
+        waiting
+      </p>
+      {view.runs.length ? (
+        <ul className="hs-stack">
+          {view.runs.map((run) => (
+            <li key={run.runId} className="hs-stack">
+              <p>
+                Run of {run.weekEndingOn} through {run.provider}:{' '}
+                <Chip tone={run.status === 'reconciled' ? undefined : 'a'}>
+                  {RUN_WORDS[run.status] ?? run.status}
+                </Chip>
+              </p>
+              <Muted>
+                {run.payoutsSent} sent for {formatPence(run.sentPence)}, ledger {formatPence(run.postedPence)}
+                {run.payoutsFailed ? `, ${run.payoutsFailed} refused` : ''}
+              </Muted>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Muted>No run has gone yet.</Muted>
+      )}
+    </section>
+  );
+}
+
 export function DeskPayouts() {
   const list = useRoute('deskPayouts', {}, { refetchInterval: LIVE_REFRESH_MS });
   if (list.isPending) return <Loading label="Loading owed money" />;
@@ -16,8 +59,15 @@ export function DeskPayouts() {
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle title="Owed money" about="Finished work awaiting a manual bank transfer, oldest first." />
-      <Muted>Open a job to approve its payout or record the exact transfer. Recording sends no money.</Muted>
+      <PageTitle
+        title="Owed money"
+        about="Finished work waiting for the weekly run or a manual bank transfer, oldest first."
+      />
+      <Muted>
+        Open a job to approve its payout. Approved payouts go with the weekly run; recording a transfer by
+        hand sends no money.
+      </Muted>
+      <PayoutRuns />
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map(({ jobId, title, handymanName, money }) => (
@@ -29,7 +79,7 @@ export function DeskPayouts() {
                   {money.blockers.length
                     ? 'Waiting'
                     : money.payoutId
-                      ? 'Ready to record transfer'
+                      ? 'Approved: goes with the weekly run'
                       : 'Ready for payout approval'}
                 </Chip>
                 <p>

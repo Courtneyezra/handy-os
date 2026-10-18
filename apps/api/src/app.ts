@@ -33,6 +33,8 @@ import {
   HandymanMessageRequest,
   JobReceiptRequest,
   ManualPayoutRequest,
+  CisVerificationRequest,
+  PayoutRecipientRequest,
   OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
@@ -108,7 +110,18 @@ import {
   type CommandDeps,
 } from './commands';
 import { manualQuoteStart } from './views/manual-quote';
-import { deskJobMoney, deskPayouts, jobPay, recordManualFromDesk, signOffFromDesk } from './job-money';
+import {
+  deskCisReturn,
+  deskJobMoney,
+  deskPayoutRuns,
+  deskPayouts,
+  handymanStatements,
+  jobPay,
+  recordManualFromDesk,
+  recordVerificationFromDesk,
+  setRecipientFromDesk,
+  signOffFromDesk,
+} from './job-money';
 import { deskBrief } from './views/brief';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
@@ -334,6 +347,38 @@ export function createApp({
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
   );
   serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
+  serve('deskPayoutRuns', ({ scope, now }) => deskPayoutRuns(scope, now));
+  serve('handymanStatements', ({ scope, principal }) => handymanStatements(scope, principal.partyId));
+  serve('deskCisReturn', ({ scope, params }) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? '')
+      ? deskCisReturn(scope, params.date!)
+      : Promise.resolve(null),
+  );
+  for (const key of ['deskCisVerification', 'deskPayoutRecipient'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const partyId = c.req.param('partyId');
+      if (!partyId || !isUuid(partyId)) return refuse(404, 'not_found');
+      const raw = await c.req.json().catch(() => null);
+      const parsed = route.body.safeParse(raw);
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const result = await withBusiness(auth.db, principal, (scope): Promise<unknown> =>
+          key === 'deskCisVerification'
+            ? recordVerificationFromDesk(scope, principal, partyId, CisVerificationRequest.parse(parsed.data))
+            : setRecipientFromDesk(scope, principal, partyId, PayoutRecipientRequest.parse(parsed.data)),
+        );
+        return c.json(route.response.parse(result));
+      } catch (error) {
+        if (error instanceof MoneyNotFoundError) return refuse(404, 'not_found');
+        if (error instanceof MoneyRuleError) return refuse(422, 'money_not_ready');
+        if (error instanceof PermissionDeniedError) return refuse(403, 'forbidden');
+        throw error;
+      }
+    });
+  }
   serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {

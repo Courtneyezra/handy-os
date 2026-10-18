@@ -21,6 +21,7 @@ export function PayAmounts({ pay }: { pay: JobPayView }) {
       {pay.status === 'awaiting_sign_off' && <Muted>Awaiting payout approval; tax is worked out then.</Muted>}
       {!!pay.taxDeductionPence && <Muted>Tax withheld {formatPence(pay.taxDeductionPence)}</Muted>}
       {!!pay.vatPence && <Muted>VAT added {formatPence(pay.vatPence)}</Muted>}
+      {pay.status === 'sending' && <Muted>Bank payment awaiting confirmation.</Muted>}
       {pay.paidOn && <Muted>Paid on {pay.paidOn}</Muted>}
     </div>
   );
@@ -44,6 +45,7 @@ export const BLOCKER_WORDS: Record<string, string> = {
   lead_missing: 'No lead handyman',
   tax_profile_missing: 'Tax paperwork missing',
   agreement_missing: 'Agreement missing',
+  cis_verification_missing: 'Not yet verified with HMRC',
   receipt_not_checked: 'Receipt waiting for Ben to check',
 };
 
@@ -98,7 +100,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               Approve handyman payout
             </Button>
           )}
-          {money.payoutId && money.status !== 'paid' && canDecide && (
+          {money.payoutId && money.status === 'owed' && canDecide && (
             <form
               className="hs-stack"
               onSubmit={(event) => {

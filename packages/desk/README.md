@@ -70,3 +70,6 @@ ruling N of `docs/rulings.md`). The four this package was built to honour:
 
 `pnpm test`. Test people are invented, phone numbers are in Ofcom's drama ranges and email addresses
 are under `.invalid` (`src/testing.ts` has the drama customer).
+
+For payout exception behavior and its regression evidence, see
+[the money guide](../money/README.md#the-rules).

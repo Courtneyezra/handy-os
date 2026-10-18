@@ -39,7 +39,8 @@ import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, conversations, documents, jobs, parties, roleAssignments, jobCompletions } = schema;
+const { assignments, conversations, documents, jobs, parties, payouts, roleAssignments, jobCompletions } =
+  schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -140,8 +141,20 @@ export const storedExceptions: ExceptionSource = async (scope) => {
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
   );
+  const failedPayoutIds = open.flatMap((row) => (row.kind === 'payout_failed' ? [row.context.payoutId] : []));
+  const failedPayouts = failedPayoutIds.length
+    ? await scope.tx
+        .select({ id: payouts.id, netPence: payouts.netPence, partyId: payouts.contractorPartyId })
+        .from(payouts)
+        .where(and(eq(payouts.businessId, scope.businessId), inArray(payouts.id, failedPayoutIds)))
+    : [];
+  const payoutById = new Map(failedPayouts.map((row) => [row.id, row]));
   const handymanIds = open.flatMap((row) =>
-    row.kind === 'outside_guardrails' ? [row.context.handymanPartyId] : [],
+    row.kind === 'outside_guardrails'
+      ? [row.context.handymanPartyId]
+      : row.kind === 'payout_failed'
+        ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
+        : [],
   );
   const handymen = open.some(
     (row) => row.kind === 'unassigned' || (row.kind === 'held' && row.reason === 'accepted_offer_review'),
@@ -163,7 +176,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
         const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
         return customerName === undefined
           ? []
-          : [toItem(row, null, customerName, [], names, handymen, refunded)];
+          : [toItem(row, null, customerName, [], names, handymen, refunded, payoutById)];
       }
       const record = records.get(row.jobId);
       return record
@@ -176,6 +189,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
               names,
               handymen,
               refunded,
+              payoutById,
               completion,
             ),
           ]
@@ -194,6 +208,7 @@ function toItem(
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
   refunded: ReadonlyMap<string, number>,
+  payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
   const shared = {
@@ -258,6 +273,20 @@ function toItem(
         proposedTotalPence: row.context.proposedTotalPence,
         paidPence: row.context.paidPence,
       };
+    case 'payout_failed': {
+      const payout = payoutById.get(row.context.payoutId);
+      return {
+        ...shared,
+        kind: 'payout_failed',
+        payoutId: row.context.payoutId,
+        handymanName: (payout && names.get(payout.partyId)) ?? 'the handyman',
+        failure: row.context.failure,
+        attempts: row.context.attempts,
+        owedPence: payout?.netPence ?? 0,
+        ...(row.context.sentPence !== undefined ? { sentPence: row.context.sentPence } : {}),
+        ...(row.context.postedPence !== undefined ? { postedPence: row.context.postedPence } : {}),
+      };
+    }
     case 'held':
       return {
         ...shared,

@@ -44,7 +44,9 @@ import {
   CALL_STATUSES,
   CHANNELS,
   CHECKOUT_STATUSES,
+  BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
+  CIS_VERIFICATION_SOURCES,
   CONSENT_KINDS,
   CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
@@ -78,6 +80,7 @@ import {
   PARTY_SOURCES,
   PAYMENT_KINDS,
   PAYMENT_OPTIONS,
+  PAYOUT_RUN_STATUSES,
   PAYOUT_STATUSES,
   POSTING_DIRECTIONS,
   PRICE_BASES,
@@ -100,6 +103,7 @@ import {
   VAT_SCHEMES,
   type DocumentIssuer,
   type DocumentSubcontractor,
+  type MonthlyCisStatementDocument,
   type PostalAddress,
   type PricedLine,
   type SendLine,
@@ -2157,6 +2161,41 @@ export const contractorAgreements = pgTable(
  * statement (or self-billed invoice), the monthly scheme statement, the year summary and the
  * threshold watch. The tax facts are a snapshot of the day it was approved.
  */
+/**
+ * One weekly payout run (PRD requirement 25): every approved payout goes to the bank through the
+ * one `sendPayout` seam, and what the bank confirmed is reconciled against what the ledger posted.
+ * One run per week; a run interrupted mid-way is resumed, not repeated.
+ */
+export const payoutRuns = pgTable(
+  'payout_runs',
+  {
+    id: id(),
+    businessId: businessId(),
+    provider: text('provider', { enum: BANK_PAYOUT_PROVIDERS }).notNull(),
+    /** The UK date the week ends on: the run's own name. */
+    weekEndingOn: date('week_ending_on').notNull(),
+    startedAt: at('started_at').notNull(),
+    finishedAt: at('finished_at'),
+    status: text('status', { enum: PAYOUT_RUN_STATUSES }).notNull().default('running'),
+    payoutsSent: integer('payouts_sent').notNull().default(0),
+    payoutsFailed: integer('payouts_failed').notNull().default(0),
+    /** What the bank confirmed it sent, and what the ledger posted for the same payouts. Equal on a reconciled run. */
+    sentPence: integer('sent_pence').notNull().default(0),
+    postedPence: integer('posted_pence').notNull().default(0),
+    startedBy: text('started_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('payout_runs_week_key').on(t.businessId, t.weekEndingOn),
+    oneOf('payout_runs_provider_check', t.provider, BANK_PAYOUT_PROVIDERS),
+    oneOf('payout_runs_status_check', t.status, PAYOUT_RUN_STATUSES),
+    isActor('payout_runs_started_by_check', t.startedBy),
+    notNegative('payout_runs_counts_check', t.payoutsSent, t.payoutsFailed, t.sentPence, t.postedPence),
+    check('payout_runs_finished_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
 export const payouts = pgTable(
   'payouts',
   {
@@ -2195,11 +2234,18 @@ export const payouts = pgTable(
     paidEntryId: uuid('paid_entry_id'),
     provider: text('provider'),
     providerReference: text('provider_reference'),
+    /** The weekly run that last tried to send it. Null until a run picks it up, and on a manual transfer. */
+    runId: uuid('run_id'),
+    /** How many runs have asked the bank for it. Each asks with its own idempotency key. */
+    sendAttempts: integer('send_attempts').notNull().default(0),
+    /** The bank's word for its last refusal. Null unless the last attempt failed. */
+    lastFailure: text('last_failure'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('payouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('payouts_run_fk', [t.businessId, t.runId], [payoutRuns.businessId, payoutRuns.id]),
     within(
       'payouts_contractor_party_fk',
       [t.businessId, t.contractorPartyId],
@@ -2250,6 +2296,124 @@ export const payouts = pgTable(
       sql`(${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.paidOn} is null) and (${t.paidAt} is null) = (${t.paidEntryId} is null)`,
     ),
     check('payouts_statement_number_check', sql`${t.statementNumber} >= 1`),
+    // A payout the bank has been asked for, or refused, names the run that asked.
+    check(
+      'payouts_run_check',
+      sql`(${t.status} not in ('sending', 'failed') or ${t.runId} is not null) and ${t.sendAttempts} >= 0 and (${t.status} = 'failed') = (${t.lastFailure} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * The handyman as the bank knows him: the provider's own reference for him as a counterparty, so a
+ * payout can be sent to him without this system holding his account number. One open row per
+ * provider; ending one and recording another is how a changed account is handled.
+ */
+export const payoutRecipients = pgTable(
+  'payout_recipients',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    provider: text('provider', { enum: BANK_PAYOUT_PROVIDERS }).notNull(),
+    recipientReference: text('recipient_reference').notNull(),
+    setBy: text('set_by').notNull(),
+    createdAt: createdAt(),
+    endedAt: at('ended_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('payout_recipients_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    uniqueIndex('payout_recipients_live_key')
+      .on(t.businessId, t.partyId, t.provider)
+      .where(sql`${t.endedAt} is null`),
+    oneOf('payout_recipients_provider_check', t.provider, BANK_PAYOUT_PROVIDERS),
+    isActor('payout_recipients_set_by_check', t.setBy),
+    check('payout_recipients_reference_check', sql`length(${t.recipientReference}) > 0`),
+  ],
+);
+
+/**
+ * The verification record (PRD requirement 24): HMRC's answer each time a handyman was verified
+ * under the Construction Industry Scheme. Append-only history; the tax profile holds his current
+ * standing. No payout is approved for a handyman without one.
+ */
+export const cisVerifications = pgTable(
+  'cis_verifications',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    utr: text('utr').notNull(),
+    cisStatus: text('cis_status', { enum: CIS_STATUSES }).notNull(),
+    /** The deduction rate HMRC's answer sets: 3000, 2000 or 0. */
+    rateBps: integer('rate_bps').notNull(),
+    /** HMRC's verification number; one ending in letters marks a handyman it could not match. */
+    verificationReference: text('verification_reference').notNull(),
+    verifiedOn: date('verified_on').notNull(),
+    source: text('source', { enum: CIS_VERIFICATION_SOURCES }).notNull(),
+    recordedBy: text('recorded_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('cis_verifications_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('cis_verifications_party_idx').on(t.businessId, t.partyId, t.verifiedOn),
+    oneOf('cis_verifications_status_check', t.cisStatus, CIS_STATUSES),
+    oneOf('cis_verifications_source_check', t.source, CIS_VERIFICATION_SOURCES),
+    isActor('cis_verifications_recorded_by_check', t.recordedBy),
+    check('cis_verifications_utr_check', sql`${t.utr} ~ '^[0-9]{10}$'`),
+    check('cis_verifications_reference_check', sql`length(${t.verificationReference}) > 0`),
+    // The rate is HMRC's answer, never a choice: it follows the status.
+    check(
+      'cis_verifications_rate_check',
+      sql`(${t.cisStatus} = 'unverified' and ${t.rateBps} = 3000) or (${t.cisStatus} = 'registered_net' and ${t.rateBps} = 2000) or (${t.cisStatus} = 'registered_gross' and ${t.rateBps} = 0)`,
+    ),
+  ],
+);
+
+/**
+ * A payment and deduction statement issued to a handyman for a tax month (the 6th to the 5th),
+ * due by the 19th: fourteen days after the month ends (CIS 340 para 3.15). The document is kept
+ * as it was issued, so it says the same thing when read again.
+ */
+export const cisStatements = pgTable(
+  'cis_statements',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    version: integer('version').notNull().default(1),
+    taxMonthStartsOn: date('tax_month_starts_on').notNull(),
+    taxMonthEndsOn: date('tax_month_ends_on').notNull(),
+    dueOn: date('due_on').notNull(),
+    issuedAt: at('issued_at').notNull(),
+    grossPence: pence('gross_pence'),
+    materialsPence: pence('materials_pence'),
+    deductedPence: pence('deducted_pence'),
+    payablePence: pence('payable_pence'),
+    payments: integer('payments').notNull(),
+    document: jsonb('document').$type<MonthlyCisStatementDocument>().notNull(),
+    /** The statement as the words he reads. */
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('cis_statements_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('cis_statements_month_key').on(t.businessId, t.partyId, t.taxMonthStartsOn, t.version),
+    notNegative(
+      'cis_statements_amounts_check',
+      t.grossPence,
+      t.materialsPence,
+      t.deductedPence,
+      t.payablePence,
+      t.payments,
+    ),
+    check('cis_statements_version_check', sql`${t.version} > 0`),
+    check('cis_statements_payable_check', sql`${t.payablePence} = ${t.grossPence} - ${t.deductedPence}`),
+    check('cis_statements_due_check', sql`${t.dueOn} = ${t.taxMonthEndsOn} + 14`),
+    check('cis_statements_issued_check', sql`${t.issuedAt} is not null`),
   ],
 );
 

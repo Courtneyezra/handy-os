@@ -2,27 +2,49 @@
 import {
   EXCEPTION_CONTEXT,
   partyActor,
+  type CisReturnView,
+  type CisVerificationRequest,
+  type CisVerificationView,
   type DeskJobMoneyView,
+  type DeskPayoutRunsView,
   type DeskPayoutsView,
+  type HandymanStatementsView,
   type JobPayView,
   type ManualPayoutRequest,
+  type PayoutRecipientRequest,
+  type PayoutRecipientView,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
+  cisReturnFor,
+  cisStatementsFor,
   getContractorTaxProfile,
+  jobStatement,
   latestAcceptedAgreement,
+  latestCisVerification,
+  listPayoutRuns,
   invoiceBalance,
   markPayoutPaid,
   MoneyRuleError,
+  nextRunOn,
   NotFoundError,
+  payoutRecords,
+  payoutLines,
+  pricedLinesOfQuote,
+  payoutRecipientFor,
   previewPayout,
+  recordCisVerification,
+  renderDocument,
+  setPayoutRecipient,
   signOffJob,
   PayoutNotDueError,
   requireDocumentFacts,
   ukDate,
+  waitingPayouts,
 } from '@handy-os/money';
-import { loadCurrentQuoteVersions, loadQuoteForJob, payOf, type QuoteVersionView } from '@handy-os/quoting';
+import { loadCurrentQuoteVersions, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 
@@ -34,8 +56,21 @@ function payAmounts(
 ) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
-  const approvedPay =
-    version?.status === 'approved' && typeof share === 'number' ? payOf(version, share) : null;
+  const split = version
+    ? payoutLines(pricedLinesOfQuote(version.lines.map((line) => ({ ...line, adjustmentPence: 0 }))))
+    : null;
+  const approvedLabour =
+    version?.status === 'approved' && typeof share === 'number' && split
+      ? handymanPayPence({
+          labourPence: split.labourPence,
+          vatPence: version.lines.reduce(
+            (sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps),
+            0,
+          ),
+          sharePercent: share,
+          receiptCostPence: 0,
+        })
+      : null;
   const receiptCosts = new Map<string, number>();
   for (const line of version?.lines ?? [])
     for (const material of line.materials) {
@@ -70,9 +105,9 @@ function payAmounts(
   const receiptPence = [...receiptCosts.values()].reduce((sum, cost) => sum + cost, 0);
   return {
     blockers,
-    labourPence: approvedPay === null ? null : approvedPay - receiptPence,
+    labourPence: approvedLabour,
     materialsPence: receiptPence + dayMaterials,
-    approvedPayPence: approvedPay === null ? null : approvedPay + dayMaterials,
+    approvedPayPence: approvedLabour === null ? null : approvedLabour + receiptPence + dayMaterials,
   };
 }
 
@@ -154,6 +189,8 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
     if (!(await latestAcceptedAgreement(scope, lead.partyId))?.clauses.includes('statements'))
       blockers.push('agreement_missing');
   }
+  const payee = payout?.contractorPartyId ?? lead?.partyId;
+  if (payee && !(await latestCisVerification(scope, payee))) blockers.push('cis_verification_missing');
   // The preview runs the money package's own tax, agreement and document rules. Approval fixes
   // those facts on the payout; later recording uses that snapshot, not today's tax profile.
   if (payout) {
@@ -204,7 +241,9 @@ function payView(f: {
     status: paid
       ? 'paid'
       : f.payout
-        ? 'owed'
+        ? f.payout.status === 'sending'
+          ? 'sending'
+          : 'owed'
         : f.approvedPayPence === null
           ? 'not_approved'
           : 'awaiting_sign_off',
@@ -403,4 +442,137 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
     });
   }
   return { jobs: rows };
+}
+
+// ---------------------------------------------------------------- WP8: statements, runs, verification
+
+/** His statements: the monthly deduction statements issued to him, newest first, and one per payout. */
+export async function handymanStatements(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<HandymanStatementsView> {
+  const monthly = await cisStatementsFor(scope, partyId);
+  const records = await payoutRecords(scope, partyId);
+  const statuses = new Map(
+    (
+      await scope.tx
+        .select({ id: payouts.id, status: payouts.status })
+        .from(payouts)
+        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.contractorPartyId, partyId)))
+    ).map((row) => [row.id, row.status]),
+  );
+  return {
+    monthly: monthly.map((row) => ({
+      statementId: row.id,
+      version: row.version,
+      current: row.current,
+      taxMonthStartsOn: row.taxMonthStartsOn,
+      taxMonthEndsOn: row.taxMonthEndsOn,
+      dueOn: row.dueOn,
+      issuedAt: row.issuedAt.toISOString(),
+      grossPence: row.grossPence,
+      materialsPence: row.materialsPence,
+      deductedPence: row.deductedPence,
+      payablePence: row.payablePence,
+      payments: row.payments,
+      text: row.text,
+    })),
+    jobs: records
+      .slice()
+      .reverse()
+      .map((record) => {
+        const statement = jobStatement(record);
+        return {
+          payoutId: record.payoutId,
+          jobId: record.jobId,
+          statementNumber: record.statementNumber,
+          document: statement.document,
+          signedOffOn: record.signedOffOn,
+          paidOn: record.paidOn,
+          status: statuses.get(record.payoutId) ?? 'due',
+          labourPence: record.labourPence,
+          materialsPence: record.materialsPence,
+          cisDeductionPence: record.cisDeductionPence,
+          vatPence: record.vatPence,
+          netPence: record.netPence,
+          text: renderDocument(statement),
+        };
+      }),
+  };
+}
+
+/** The weekly runs, newest first, with when the next goes and how many payouts wait for it. */
+export async function deskPayoutRuns(scope: BusinessScope, now: Date): Promise<DeskPayoutRunsView> {
+  const runs = await listPayoutRuns(scope);
+  return {
+    runs: runs.map((run) => ({
+      runId: run.id,
+      provider: run.provider,
+      weekEndingOn: run.weekEndingOn,
+      startedAt: run.startedAt.toISOString(),
+      finishedAt: run.finishedAt?.toISOString() ?? null,
+      status: run.status,
+      payoutsSent: run.payoutsSent,
+      payoutsFailed: run.payoutsFailed,
+      sentPence: run.sentPence,
+      postedPence: run.postedPence,
+    })),
+    nextRunOn: nextRunOn(now),
+    waiting: await waitingPayouts(scope),
+  };
+}
+
+/** The monthly return's figures for the tax month a date falls in. */
+export async function deskCisReturn(scope: BusinessScope, dateInMonth: string): Promise<CisReturnView> {
+  const built = await cisReturnFor(scope, dateInMonth);
+  return {
+    taxMonthStartsOn: built.taxMonth.startsOn,
+    taxMonthEndsOn: built.taxMonth.endsOn,
+    dueOn: built.dueOn,
+    employerReference: built.issuer.cisEmployerReference,
+    rows: built.rows,
+    totals: built.totals,
+    csv: built.csv,
+  };
+}
+
+/** Ben records HMRC's answer to verifying a handyman. */
+export async function recordVerificationFromDesk(
+  scope: BusinessScope,
+  principal: Principal,
+  partyId: string,
+  input: CisVerificationRequest,
+): Promise<CisVerificationView> {
+  if (!can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
+  const { verificationId, rateBps } = await recordCisVerification(scope, {
+    partyId,
+    utr: input.utr,
+    cisStatus: input.cisStatus,
+    verificationReference: input.verificationReference,
+    verifiedOn: input.verifiedOn,
+    source: input.source,
+    by: partyActor(principal.partyId),
+  });
+  return { verificationId, partyId, cisStatus: input.cisStatus, rateBps, verifiedOn: input.verifiedOn };
+}
+
+/** Ben records the handyman as the bank knows him. */
+export async function setRecipientFromDesk(
+  scope: BusinessScope,
+  principal: Principal,
+  partyId: string,
+  input: PayoutRecipientRequest,
+): Promise<PayoutRecipientView> {
+  if (!can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
+  await setPayoutRecipient(scope, {
+    partyId,
+    provider: input.provider,
+    recipientReference: input.recipientReference,
+    by: partyActor(principal.partyId),
+  });
+  const held = await payoutRecipientFor(scope, partyId, input.provider);
+  if (!held) throw new NotFoundError('payout recipient', partyId);
+  return { recipientId: held.id, partyId, provider: input.provider };
 }

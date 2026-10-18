@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { isUuid, type Actor } from '@handy-os/contracts';
+import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { openException, resolveException } from '@handy-os/desk';
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { latestCisVerification } from './cis-verification-store';
 import { getContractorTaxProfile, latestAcceptedAgreement, selfBillingInForce } from './contractors';
 import { ukDate } from './dates';
 import { requireDocumentFacts } from './documents';
 import {
   AgreementRequiredError,
+  CisVerificationRequiredError,
   MoneyRuleError,
   NotAssignedError,
   NotFoundError,
@@ -246,6 +249,10 @@ async function preparePayout(
     issuer,
     subcontractor,
   });
+  // PRD requirement 24: every handyman is verified with HMRC before his first payment, whatever
+  // the job. The rate his payout is worked at is the one HMRC's answer set on his profile.
+  if (!(await latestCisVerification(scope, contractorPartyId)))
+    throw new CisVerificationRequiredError(contractorPartyId);
 
   return { amounts, issuer, subcontractor, cisInScope: invoice.cisInScope, accounting, profile };
 }
@@ -256,8 +263,22 @@ export interface PayoutPaid {
   /** The payment provider that sent it, and its own reference for the transfer. */
   provider: string;
   providerReference: string;
+  /**
+   * Which asset the money left: the business's bank account, for a bank transfer by hand or
+   * through a bank API, or the card provider's clearing balance. Absent, a manual bank transfer is
+   * from the bank and anything else from clearing, as before.
+   */
+  settledFrom?: 'bank' | 'provider_clearing';
   by: Actor;
 }
+
+/** The providers that pay out of the business's own bank account: Ben's transfer, and the bank APIs. */
+export const BANK_SETTLED_PROVIDERS: readonly string[] = [
+  'manual_bank_transfer',
+  'revolut',
+  'wise',
+  'modulr',
+];
 
 /**
  * Record that a payout was sent. The UK date it was paid decides which tax month's statement and
@@ -286,15 +307,22 @@ export async function markPayoutPaid(
         payout.paidOn !== paidOn)
     )
       throw new MoneyRuleError('this payout already has a different payment record');
+    await clearSettledPayoutException(scope, input);
     return { paid: false, paidOn: payout.paidOn };
   }
+  if (!(await latestCisVerification(scope, payout.contractorPartyId)))
+    throw new CisVerificationRequiredError(payout.contractorPartyId);
+  if (payout.status === 'sending' && input.provider === 'manual_bank_transfer')
+    throw new MoneyRuleError('the bank payment is still in flight');
+  const settledFrom =
+    input.settledFrom ?? (BANK_SETTLED_PROVIDERS.includes(input.provider) ? 'bank' : 'provider_clearing');
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_paid',
     jobId: payout.jobId,
     occurredAt: input.paidAt,
     postings: [
       debit('contractor_payable', payout.netPence, payout.contractorPartyId),
-      credit(input.provider === 'manual_bank_transfer' ? 'bank' : 'provider_clearing', payout.netPence),
+      credit(settledFrom, payout.netPence),
     ],
     by: input.by,
     idempotencyKey: `contractor_payout_paid:${payout.id}`,
@@ -308,6 +336,7 @@ export async function markPayoutPaid(
       paidEntryId: entryId,
       provider: input.provider,
       providerReference: input.providerReference,
+      lastFailure: null,
     })
     .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, payout.id)));
   await appendEvent(scope, {
@@ -320,5 +349,109 @@ export async function markPayoutPaid(
     jobId: payout.jobId,
     partyId: payout.contractorPartyId,
   });
+  await clearSettledPayoutException(scope, input);
   return { paid: true, paidOn };
+}
+
+async function clearSettledPayoutException(
+  scope: BusinessScope,
+  input: Pick<PayoutPaid, 'payoutId' | 'by'>,
+): Promise<void> {
+  const key = exceptionKey.payoutFailed(input.payoutId);
+  const exception = await openException(scope, key);
+  if (exception && exception.reason !== 'unreconciled')
+    await resolveException(scope, { key, resolution: 'cleared', by: input.by });
+}
+
+/**
+ * A weekly run has asked the bank for this payout. The attempt number is the idempotency key the
+ * bank is asked under, so a run resumed after a crash asks again with the same key and the bank
+ * answers with the same transfer. Asking again inside the same run changes nothing.
+ */
+export async function markPayoutSending(
+  scope: BusinessScope,
+  input: { payoutId: string; runId: string; at: Date; by: Actor },
+): Promise<{ attempt: number; alreadySending: boolean }> {
+  const [payout] = isUuid(input.payoutId)
+    ? await scope.tx
+        .select()
+        .from(payouts)
+        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
+        .for('update')
+    : [];
+  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
+  if (payout.status === 'sending') {
+    // In flight already: asked for under its current attempt, by this run or one that never finished.
+    // This run adopts it and asks the bank again under the same key, so the bank answers the same.
+    if (payout.runId !== input.runId) {
+      await scope.tx
+        .update(payouts)
+        .set({ runId: input.runId })
+        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, payout.id)));
+      await appendEvent(scope, {
+        type: 'payout.sending',
+        actor: input.by,
+        subjectId: payout.id,
+        payload: { runId: input.runId, attempt: payout.sendAttempts },
+        idempotencyKey: `payout.sending:${payout.id}:${payout.sendAttempts}:${input.runId}`,
+        occurredAt: input.at,
+        jobId: payout.jobId,
+        partyId: payout.contractorPartyId,
+      });
+    }
+    return { attempt: payout.sendAttempts, alreadySending: true };
+  }
+  const attempt = payout.sendAttempts + 1;
+  await scope.tx
+    .update(payouts)
+    .set({ status: 'sending', runId: input.runId, sendAttempts: attempt, lastFailure: null })
+    .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, payout.id)));
+  await appendEvent(scope, {
+    type: 'payout.sending',
+    actor: input.by,
+    subjectId: payout.id,
+    payload: { runId: input.runId, attempt },
+    idempotencyKey: `payout.sending:${payout.id}:${attempt}`,
+    occurredAt: input.at,
+    jobId: payout.jobId,
+    partyId: payout.contractorPartyId,
+  });
+  return { attempt, alreadySending: false };
+}
+
+/**
+ * The bank refused the transfer. The payout is owed still: it stays on Ben's list, and the next
+ * run asks again under a new attempt. Nothing is posted: no money moved.
+ */
+export async function markPayoutFailed(
+  scope: BusinessScope,
+  input: { payoutId: string; runId: string; failure: string; at: Date; by: Actor },
+): Promise<{ attempt: number }> {
+  const [payout] = isUuid(input.payoutId)
+    ? await scope.tx
+        .select()
+        .from(payouts)
+        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
+        .for('update')
+    : [];
+  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
+  const failure = /^[a-z][a-z0-9_]*$/.test(input.failure) ? input.failure : 'refused';
+  if (payout.status === 'failed' && payout.runId === input.runId) return { attempt: payout.sendAttempts };
+  await scope.tx
+    .update(payouts)
+    .set({ status: 'failed', runId: input.runId, lastFailure: failure })
+    .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, payout.id)));
+  await appendEvent(scope, {
+    type: 'payout.failed',
+    actor: input.by,
+    subjectId: payout.id,
+    payload: { runId: input.runId, attempt: payout.sendAttempts, failure },
+    idempotencyKey: `payout.failed:${payout.id}:${payout.sendAttempts}`,
+    occurredAt: input.at,
+    jobId: payout.jobId,
+    partyId: payout.contractorPartyId,
+  });
+  return { attempt: payout.sendAttempts };
 }

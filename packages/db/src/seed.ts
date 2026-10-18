@@ -934,6 +934,140 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, partyId: parties.contractor },
     );
 
+    // HMRC's answers when each handyman was verified: the record no payout is approved without.
+    // Invented numbers again; a verification number ending in letters is one HMRC could not match.
+    const verification = async (
+      partyId: string,
+      utr: string,
+      cisStatus: 'unverified' | 'registered_net' | 'registered_gross',
+      verificationReference: string,
+    ) => {
+      const id = randomUUID();
+      const rateBps = cisStatus === 'unverified' ? 3000 : cisStatus === 'registered_net' ? 2000 : 0;
+      await tx.insert(s.cisVerifications).values({
+        id,
+        businessId,
+        partyId,
+        utr,
+        cisStatus,
+        rateBps,
+        verificationReference,
+        verifiedOn: '2026-10-01',
+        source: 'hmrc_online',
+        recordedBy: SEED,
+      });
+      await record(
+        'contractor.cis_verified',
+        id,
+        { partyId, cisStatus, rateBps, verifiedOn: '2026-10-01', source: 'hmrc_online' },
+        { partyId },
+      );
+    };
+    await verification(parties.contractor, '0000000000', 'registered_net', 'V0000000000');
+    await verification(parties.vatContractor, '0000000001', 'registered_gross', 'V0000000001');
+
+    // The handyman as the bank knows him: a counterparty reference, never an account number.
+    const recipientId = randomUUID();
+    await tx.insert(s.payoutRecipients).values({
+      id: recipientId,
+      businessId,
+      partyId: parties.contractor,
+      provider: 'revolut',
+      recipientReference: `cp_${spec.slug}_handyman`,
+      setBy: SEED,
+    });
+    await record(
+      'contractor.payout_recipient_set',
+      recipientId,
+      { partyId: parties.contractor, provider: 'revolut' },
+      { partyId: parties.contractor },
+    );
+
+    // Last week's run: nothing was due, so nothing was sent, and the ledger agreed.
+    const payoutRunId = randomUUID();
+    await tx.insert(s.payoutRuns).values({
+      id: payoutRunId,
+      businessId,
+      provider: 'revolut',
+      weekEndingOn: '2026-10-04',
+      startedAt: new Date('2026-10-02T06:00:00Z'),
+      finishedAt: new Date('2026-10-02T06:00:01Z'),
+      status: 'reconciled',
+      startedBy: SEED,
+    });
+    await record('payout.run_started', payoutRunId, {
+      provider: 'revolut',
+      weekEndingOn: '2026-10-04',
+      payouts: 0,
+    });
+    await record('payout.run_completed', payoutRunId, {
+      status: 'reconciled',
+      payoutsSent: 0,
+      payoutsFailed: 0,
+      sentPence: 0,
+      postedPence: 0,
+    });
+
+    // The statement for the tax month that ended on 5 October, issued with nothing on it.
+    const cisStatementId = randomUUID();
+    const issuer = {
+      tradingName: spec.tradingName,
+      legalEntity: null,
+      vatNumber: spec.vatNumber,
+      cisEmployerReference: '000/XX00000',
+    };
+    await tx.insert(s.cisStatements).values({
+      id: cisStatementId,
+      version: 1,
+      businessId,
+      partyId: parties.contractor,
+      taxMonthStartsOn: '2026-09-06',
+      taxMonthEndsOn: '2026-10-05',
+      dueOn: '2026-10-19',
+      issuedAt: new Date('2026-10-09T06:00:00Z'),
+      grossPence: 0,
+      materialsPence: 0,
+      deductedPence: 0,
+      payablePence: 0,
+      payments: 0,
+      document: {
+        document: 'cis_payment_deduction_statement',
+        issuer,
+        subcontractor: {
+          partyId: parties.contractor,
+          legalName: 'Test Handyman',
+          address: { line1: '2 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+          utr: '0000000000',
+          vatNumber: null,
+          cisVerificationReference: 'V0000000000',
+        },
+        taxMonth: { startsOn: '2026-09-06', endsOn: '2026-10-05' },
+        grossPence: 0,
+        materialsPence: 0,
+        liableToDeductionPence: 0,
+        deductedPence: 0,
+        payablePence: 0,
+        deductionRatesBps: [],
+        verificationReference: null,
+        payments: [],
+      },
+      text: 'Payment and deduction statement: no payments under the scheme this month.',
+    });
+    await record(
+      'cis.statement_issued',
+      cisStatementId,
+      {
+        partyId: parties.contractor,
+        version: 1,
+        taxMonthStartsOn: '2026-09-06',
+        dueOn: '2026-10-19',
+        grossPence: 0,
+        deductedPence: 0,
+        payments: 0,
+      },
+      { partyId: parties.contractor },
+    );
+
     const skuIds: Record<string, string> = {};
     for (const sku of FIXTURE_SKUS) {
       const id = randomUUID();

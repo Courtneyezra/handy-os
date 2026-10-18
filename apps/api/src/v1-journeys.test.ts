@@ -8,8 +8,10 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   HandymanWorkView,
+  HandymanStatementsView,
   JobPayView,
   DeskJobMoneyView,
+  DeskPayoutRunsView,
   DeskPayoutsView,
   partyActor,
   systemActor,
@@ -37,11 +39,15 @@ import {
   completeJob as presentBalance,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  createRecordedBankProvider,
   jobsRecordedOnProperty,
+  readBankRecording,
   runInvoiceReminder,
+  runWeeklyPayouts,
   type BalanceNotice,
   setContractorTaxProfile,
   setMoneySetting,
+  setPayoutRecipient,
 } from '@handy-os/money';
 import {
   confirmJobFile,
@@ -91,17 +97,24 @@ const OBSERVED = new Set<string>([
   'quote',
   'booked',
   'handymanPay',
+  'payoutRun',
+  'deductionStatement',
 ]);
 
 const IDS = [
   'balance-invoice-close-recorded-on-property',
   'booking-from-handyman-diary',
   'completion-to-manual-bank-transfer',
+  'deduction-statement-issued',
   'invoice-under-stop',
   'progress-tracked-to-completion-with-photos',
   'quote-to-booking',
   'scope-change-mid-job-requote-reapprove',
+  'weekly-payout-run-reconciles-to-ledger',
 ];
+const DAY = 86_400_000;
+/** The journeys the week's run pays: the bank is the recorded fake, and the handyman is known to it. */
+const PAYOUT_RUN_IDS = new Set(['deduction-statement-issued', 'weekly-payout-run-reconciles-to-ledger']);
 
 it('plays the V1 payment, diary, visit, extra-work and close journeys through the quote door', async () => {
   const loaded = loadV1Journeys();
@@ -109,9 +122,14 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
   const journeys = loaded.journeys.filter((journey) => journey.fixture === 'quote-page');
   expect(journeys.map((journey) => journey.id).sort()).toEqual(IDS);
   const providers = createFakeProviders();
-  const payments = createFakePaymentProvider({ now: () => NOW });
+  /** The door's clock. Fixed at NOW until a journey's `clock` beat moves it; the payout run moves it to a fresh run day. */
+  let clock = NOW;
+  const payments = createFakePaymentProvider({ now: () => clock });
   const documents = createFakeDocumentStore();
   for (const journey of journeys) {
+    clock = NOW;
+    const bank = createRecordedBankProvider(readBankRecording('weekly-run'), { now: () => clock });
+    let runsAtStart = 0;
     const store = memoryObjectStore();
     const notices = { providers, now: () => NOW };
     let app: ReturnType<typeof createApp>;
@@ -163,6 +181,16 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
       const response = await ask('deskPayouts', 'operator', undefined, inBusiness);
       expect(response.status).toBe(200);
       return DeskPayoutsView.parse(await response.json()).jobs;
+    };
+    const readRuns = async () => {
+      const response = await ask('deskPayoutRuns', 'operator');
+      expect(response.status).toBe(200);
+      return DeskPayoutRunsView.parse(await response.json());
+    };
+    const readStatements = async () => {
+      const response = await ask('handymanStatements');
+      expect(response.status).toBe(200);
+      return HandymanStatementsView.parse(await response.json());
     };
     const photoIds: string[] = [];
     let linkSeen = false;
@@ -273,21 +301,21 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               handyman: {
                 provider: 'clerk',
                 subject: handyman,
-                expiresAt: new Date(NOW.getTime() + 3_600_000),
+                expiresAt: new Date(NOW.getTime() + 400 * DAY),
               },
               other: {
                 provider: 'clerk',
                 subject: 'other_handyman',
-                expiresAt: new Date(NOW.getTime() + 3_600_000),
+                expiresAt: new Date(NOW.getTime() + 400 * DAY),
               },
               operator: {
                 provider: 'clerk',
                 subject: 'user_seedoperator',
-                expiresAt: new Date(NOW.getTime() + 3_600_000),
+                expiresAt: new Date(NOW.getTime() + 400 * DAY),
               },
             }),
             clerkWebhookSigningSecret: null,
-            now: () => NOW,
+            now: () => clock,
           },
           photos: store,
           notices,
@@ -319,7 +347,23 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             });
           }
           await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY);
+          if (PAYOUT_RUN_IDS.has(journey.id)) {
+            await setPayoutRecipient(scope, {
+              partyId: handyman,
+              provider: bank.name,
+              recipientReference: 'cp_sam_sample_0001',
+              by: BY,
+            });
+            // The seeded handyman's own due payout goes with the first run too; the bank knows him.
+            await setPayoutRecipient(scope, {
+              partyId: business.parties.contractor,
+              provider: bank.name,
+              recipientReference: 'cp_test_handyman_0003',
+              by: BY,
+            });
+          }
         });
+        runsAtStart = (await readRuns()).runs.length;
       },
       play: async (beat) => {
         const smsAt = providers.messaging.sent.length;
@@ -719,6 +763,52 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             await share(50);
             break;
           }
+          case 'clock': {
+            const ms = (beat.days ?? 0) * DAY + (beat.hours ?? 0) * 3_600_000 + (beat.minutes ?? 0) * 60_000;
+            clock = new Date(clock.getTime() + ms);
+            break;
+          }
+          case 'payout_run': {
+            // A run is a day's run. The business has had earlier journeys' runs; this one goes on
+            // the next free day, as next week's would.
+            const finished = new Set(
+              (await readRuns()).runs
+                .filter((run) => run.status !== 'running')
+                .map((run) => run.weekEndingOn),
+            );
+            while (finished.has(ukDay(clock))) clock = new Date(clock.getTime() + DAY);
+            const before = await readPay();
+            const report = await runWeeklyPayouts(
+              t.db,
+              business,
+              { weekEndingOn: ukDay(clock), now: clock },
+              { provider: bank },
+            );
+            expect(report.status, journey.id).toBe('reconciled');
+            // Other journeys' handymen may be owed and unknown to the bank; this one's is never left out.
+            expect(
+              report.skipped.filter((skipped) => skipped.partyId === handyman),
+              journey.id,
+            ).toEqual([]);
+            expect(report.failed, journey.id).toEqual([]);
+            expect(report.unknown, journey.id).toEqual([]);
+            if (before.status === 'owed') {
+              const sent = report.sent.find((paid) => paid.partyId === handyman);
+              expect(sent, journey.id).toMatchObject({ netPence: before.owedPence, jobId: fixture.jobId });
+              expect(bank.requests.find((request) => request.payoutId === sent!.payoutId)).toMatchObject({
+                amountPence: before.owedPence,
+                recipient: 'cp_sam_sample_0001',
+                currency: 'GBP',
+              });
+              const posted = await t.admin<{ amount_pence: number; account: string }>(
+                `select p.amount_pence, p.account from ledger_postings p join ledger_entries e on e.business_id = p.business_id and e.id = p.entry_id
+                 where e.business_id = $1 and e.job_id = $2 and e.kind = 'contractor_payout_paid' and p.direction = 'credit'`,
+                [business.businessId, fixture.jobId],
+              );
+              expect(posted).toEqual([{ amount_pence: before.owedPence, account: 'bank' }]);
+            }
+            break;
+          }
           default:
             throw new Error(`the quote door does not play ${beat.do}`);
         }
@@ -737,12 +827,17 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         ];
         const hasQuoteLink = received.some((body) => /\/q\//.test(body));
         linkSeen ||= hasQuoteLink;
+        const runs = PAYOUT_RUN_IDS.has(journey.id) ? (await readRuns()).runs : [];
+        const latestRun = runs.length > runsAtStart ? runs[0] : undefined;
+        const statements = PAYOUT_RUN_IDS.has(journey.id) ? (await readStatements()).monthly : [];
         return {
           received,
           handymanPay:
             (await readPay()).status === 'not_approved'
               ? undefined
               : ((await readPay()).status as 'awaiting_sign_off' | 'owed' | 'paid'),
+          payoutRun: latestRun ? (latestRun.status === 'running' ? 'none' : latestRun.status) : 'none',
+          deductionStatement: statements.length ? 'issued' : 'none',
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,

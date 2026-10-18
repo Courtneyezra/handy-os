@@ -23,6 +23,7 @@ import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanMessages } from './screens/HandymanMessages';
+import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
 import { QuoteApproval } from './screens/QuoteApproval';
@@ -130,6 +131,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/day">
         <Gate me={me} route="handymanDay">
           <SuggestedDay />
+        </Gate>
+      </Route>
+      <Route path="/statements">
+        <Gate me={me} route="handymanStatements">
+          <HandymanStatements />
         </Gate>
       </Route>
       <Route path="/jobs/:jobId/quote">

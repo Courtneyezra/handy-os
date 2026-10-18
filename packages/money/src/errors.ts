@@ -83,6 +83,18 @@ export class TaxProfileRequiredError extends MoneyRuleError {
   }
 }
 
+/**
+ * No verification record: HMRC has not been asked about him, or its answer was never recorded.
+ * Nothing is paid to a handyman without one (PRD requirement 24).
+ */
+export class CisVerificationRequiredError extends MoneyRuleError {
+  constructor(partyId: string) {
+    super(
+      `party ${partyId} has no verification record: verify him with HMRC and record the answer before paying him`,
+    );
+  }
+}
+
 /** The handyman has not accepted an agreement that lets the business produce his paperwork. */
 export class AgreementRequiredError extends MoneyRuleError {
   constructor(partyId: string, clause: string) {

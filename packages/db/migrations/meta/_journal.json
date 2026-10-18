@@ -330,6 +330,34 @@
       "when": 1792331724755,
       "tag": "0046_guard_erasure_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1792332305927,
+      "tag": "0047_wp8_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1792332325133,
+      "tag": "0048_guard_wp8_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1792338462268,
+      "tag": "0049_motionless_lyja",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1792338477909,
+      "tag": "0050_guard_cis_statement_versions",
+      "breakpoints": true
     }
   ]
 }

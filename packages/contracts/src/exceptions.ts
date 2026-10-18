@@ -23,6 +23,7 @@ import { z } from 'zod';
  *   message_unsent       a message to the customer could not be delivered
  *   call_to_reconcile    a call is waiting to be reconciled
  *   below_paid           accepted extra work would bring the job below what the customer paid
+ *   payout_failed        the bank refused a handyman's payout, or what it sent is not what the ledger holds
  *   held                 something else the desk held for a person
  */
 export const EXCEPTION_KINDS = [
@@ -36,6 +37,7 @@ export const EXCEPTION_KINDS = [
   'message_unsent',
   'call_to_reconcile',
   'below_paid',
+  'payout_failed',
   'held',
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -54,6 +56,7 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   unallocated_payment: 70,
   paid_without_date: 70,
   below_paid: 70,
+  payout_failed: 70,
   unassigned: 60,
   outside_guardrails: 50,
   message_unsent: 40,
@@ -160,6 +163,19 @@ export const EXCEPTION_CONTEXT = {
   call_to_reconcile: z.strictObject({ callId: id }),
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
+  /**
+   * A payout the weekly run could not finish: `failure` is the bank's word for a refusal
+   * (`insufficient_funds`), or `unreconciled` when the bank sent `sentPence` and the ledger posted
+   * `postedPence`. `attempts` is how many runs have tried it.
+   */
+  payout_failed: z.strictObject({
+    payoutId: id,
+    runId: id,
+    attempts: z.number().int().min(1),
+    failure: reasonWord,
+    sentPence: pence.optional(),
+    postedPence: pence.optional(),
+  }),
   held: z.strictObject({
     recovery: CommunicationRecovery.optional(),
     reviewDueAt: z.iso.datetime().optional(),
@@ -198,4 +214,5 @@ export const exceptionKey = {
   messageUnsent: (key: string) => `message_unsent:${key}`,
   callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
   belowPaid: (versionId: string) => `below_paid:${versionId}`,
+  payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
 } as const;
