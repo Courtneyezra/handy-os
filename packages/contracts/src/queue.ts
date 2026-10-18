@@ -79,6 +79,12 @@ export const QUEUE_REGISTRY = {
   /** Completion commits this work before any provider or notice is attempted. */
   'invoice.present': { payload: z.strictObject({ jobId: id }) },
   'invoice.remind': { payload: z.strictObject({ invoiceId: id, step: reminderStep }) },
+  /**
+   * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
+   * the monthly deduction statements that fell due are issued. The handler enqueues the next
+   * week's run. This is the seam a durable scheduled workflow replaces.
+   */
+  'payout.weekly_run': { payload: z.strictObject({ weekEndingOn: z.iso.date() }) },
 } as const satisfies Record<string, QueueJobDefinition>;
 
 export type QueueJobType = keyof typeof QUEUE_REGISTRY;

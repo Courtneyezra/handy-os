@@ -330,6 +330,20 @@
       "when": 1792331724755,
       "tag": "0046_guard_erasure_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1792332305927,
+      "tag": "0047_wp8_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1792332325133,
+      "tag": "0048_guard_wp8_money",
+      "breakpoints": true
     }
   ]
 }

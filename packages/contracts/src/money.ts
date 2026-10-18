@@ -102,6 +102,21 @@ export type RegisteredVatScheme = (typeof REGISTERED_VAT_SCHEMES)[number];
 export const CIS_STATUSES = ['unverified', 'registered_net', 'registered_gross'] as const;
 export type CisStatus = (typeof CIS_STATUSES)[number];
 
+/** What is withheld from labour for each standing, in basis points: 30% unverified, 20% registered, nothing with gross payment status. */
+export const CIS_DEDUCTION_BPS = {
+  unverified: 3000,
+  registered_net: 2000,
+  registered_gross: 0,
+} as const satisfies Record<CisStatus, number>;
+
+/**
+ * How a verification with HMRC was made and its answer recorded. `hmrc_online` and `hmrc_phone` are
+ * the two ways a contractor verifies a subcontractor; `recorded` is a verification made before this
+ * system, copied in at onboarding. Every one carries HMRC's verification number.
+ */
+export const CIS_VERIFICATION_SOURCES = ['hmrc_online', 'hmrc_phone', 'recorded'] as const;
+export type CisVerificationSource = (typeof CIS_VERIFICATION_SOURCES)[number];
+
 // ---------------------------------------------------------------- the ledger
 
 /** The five kinds of account. An asset or an expense grows on the debit side; the others on the credit side. */
@@ -165,9 +180,25 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 export const PAYMENT_KINDS = ['deposit', 'balance', 'full'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 
-/** `due`: signed off and owed to the handyman. `paid`: sent. */
-export const PAYOUT_STATUSES = ['due', 'paid'] as const;
+/**
+ * `due`: approved and owed to the handyman. `sending`: a weekly run has asked the bank to transfer
+ * it. `paid`: the bank confirmed it and the ledger records it. `failed`: the bank refused it; it is
+ * owed still, and on Ben's queue.
+ */
+export const PAYOUT_STATUSES = ['due', 'sending', 'paid', 'failed'] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
+
+/**
+ * The bank providers a weekly payout run can be configured with (PRD open question: Revolut
+ * Business, Wise or Modulr). The adapter for each sits behind the one `sendPayout` seam; the
+ * recorded fake plays any of them in a test.
+ */
+export const BANK_PAYOUT_PROVIDERS = ['revolut', 'wise', 'modulr'] as const;
+export type BankPayoutProvider = (typeof BANK_PAYOUT_PROVIDERS)[number];
+
+/** `running`: transfers in flight. `reconciled`: every transfer the bank confirmed is in the ledger for the same pence. `unreconciled`: one is not, and Ben has it. */
+export const PAYOUT_RUN_STATUSES = ['running', 'reconciled', 'unreconciled'] as const;
+export type PayoutRunStatus = (typeof PAYOUT_RUN_STATUSES)[number];
 
 // ---------------------------------------------------------------- the contractor agreement
 
@@ -205,6 +236,37 @@ export interface DocumentSubcontractor {
   cisVerificationReference: string | null;
 }
 
+/** One payment on a monthly statement: a payout paid in the tax month for a job within the scheme. */
+export interface CisStatementPaymentRecord {
+  payoutId: string;
+  jobId: string;
+  statementNumber: number;
+  paidOn: string;
+  grossPence: number;
+  materialsPence: number;
+  deductedPence: number;
+}
+
+/**
+ * The payment and deduction statement for one tax month, as issued and kept (CIS 340 para 3.15):
+ * both sides as they stood, the month, the gross, the materials, the deduction, and the
+ * verification number where the higher rate was taken. `packages/money` builds it; the row keeps it.
+ */
+export interface MonthlyCisStatementDocument {
+  document: 'cis_payment_deduction_statement';
+  issuer: DocumentIssuer & { cisEmployerReference: string };
+  subcontractor: DocumentSubcontractor;
+  taxMonth: { startsOn: string; endsOn: string };
+  grossPence: number;
+  materialsPence: number;
+  liableToDeductionPence: number;
+  deductedPence: number;
+  payablePence: number;
+  deductionRatesBps: number[];
+  verificationReference: string | null;
+  payments: CisStatementPaymentRecord[];
+}
+
 /** What a balance notice can fill a WhatsApp template's variables with. */
 export const INVOICE_TEMPLATE_FIELDS = ['number', 'balance', 'due_on', 'pay_url'] as const;
 export type InvoiceTemplateField = (typeof INVOICE_TEMPLATE_FIELDS)[number];
@@ -230,6 +292,8 @@ export const MONEY_SETTINGS = {
   'vat.flat_rate_bps': BasisPoints,
   /** The business's employer reference with HMRC as a scheme contractor; printed on every monthly statement. */
   'cis.employer_reference': z.string().min(1),
+  /** The day of the week the payout run goes, 0 Sunday to 6 Saturday. Unset means Friday. */
+  'payout.run_weekday': z.number().int().min(0).max(6),
   /**
    * The approved WhatsApp template for the balance invoice, with its variables. Unset until the
    * captain submits that template. Outside the 24-hour window the invoice goes as this template.
