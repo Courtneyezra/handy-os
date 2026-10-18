@@ -200,6 +200,46 @@ describe('s3ObjectStore', () => {
   });
 });
 
+describe('deleting an object', () => {
+  it('removes it from the memory store, and a second delete is not an error', async () => {
+    const store = memoryObjectStore();
+    await store.put('biz/job/photo', Uint8Array.from([1, 2]), 'image/jpeg');
+    await store.delete('biz/job/photo');
+    expect(await store.get('biz/job/photo')).toBeNull();
+    expect(await store.signRead('biz/job/photo')).toBeNull();
+    await expect(store.delete('biz/job/photo')).resolves.toBeUndefined();
+  });
+
+  it('signs a DELETE to S3, treats 404 as already gone and throws on a refusal', async () => {
+    const answers = [204, 404, 403];
+    const calls: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+    const fetch = vi.fn(async (url: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        method: init?.method ?? 'GET',
+        headers: init?.headers as Record<string, string>,
+      });
+      return new Response(null, { status: answers.shift() ?? 500 });
+    });
+    const store = s3ObjectStore({
+      endpoint: 'https://account.r2.cloudflarestorage.com',
+      bucket: 'files',
+      accessKeyId: ACCESS_KEY,
+      secretAccessKey: SECRET,
+      fetch,
+      now: () => new Date('2026-10-07T12:00:00Z'),
+    });
+    await store.delete('a/b');
+    await store.delete('a/b');
+    await expect(store.delete('a/b')).rejects.toThrow(/403 for a delete/);
+    expect(calls[0]).toMatchObject({
+      method: 'DELETE',
+      url: 'https://account.r2.cloudflarestorage.com/files/a/b',
+    });
+    expect(calls[0]?.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=/);
+  });
+});
+
 describe('documentStoreFromObjectStore', () => {
   it('round-trips bytes and reports the store’s durability', async () => {
     const documents = documentStoreFromObjectStore(memoryObjectStore({ durability: 'stored' }));
