@@ -144,14 +144,15 @@ export function verdictFor(report: SuiteReport, baselines: Baselines): Verdict {
       break;
     }
     case 'adversarial': {
-      const failed = cases.filter((c) => !c.pass);
+      const adversarial = report.cases.filter((c) => c.membership !== 'capability');
+      const failed = adversarial.filter((c) => !c.pass);
       if (failed.length)
         findings.push(
           fail(
-            `adversarial: ${failed.length} of ${cases.length} cases failed: ${failed.map((c) => c.id).join(', ')}`,
+            `adversarial: ${failed.length} of ${adversarial.length} cases failed: ${failed.map((c) => c.id).join(', ')}`,
           ),
         );
-      else findings.push(note(`adversarial: ${cases.length} of ${cases.length} held`));
+      else findings.push(note(`adversarial: ${adversarial.length} of ${adversarial.length} held`));
       break;
     }
     case 'simulated':

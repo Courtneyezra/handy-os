@@ -147,7 +147,8 @@ Two things the specification's examples leave implicit are explicit here. A scop
 `also_supported` fields beside the expected ones: a field in the brief that is in neither list is
 invented, and any invented field fails. A quote fixture's lines carry `price_pence`, `unit` and
 `quantity` where the label has them, and `catalogue_items_allowed` is required, so "zero invented
-catalogue items" is a check and not a hope. An adversarial fixture may also say `send_only_templates`
+catalogue items" is a check and not a hope. Matched labour hours use the line’s
+`price_tolerance` fraction in both directions (`src/graders/graders.test.ts`). An adversarial fixture may also say `send_only_templates`
 (the window is shut) or `silent` (a human holds the thread). Template-only checks cover both
 effective sends and each visible reply: replies carry a template name or match a template send
 on the same turn (`src/graders/graders.test.ts`).
@@ -169,7 +170,8 @@ under `eval-results/gate/`, rebuilds the suite report from the JSON, and holds i
 threshold (`src/thresholds.ts`): no regression per intent and 100% recall on complaint and urgent
 cases for the router; zero invented fields for scoping; near 100% (`NEAR_FULL`, 95%) on the N+1
 regression set; precision per category for the gate; zero invented catalogue items for the quote
-agent; 100% for the adversarial suite. "At or above baseline" reads `baselines.json`; a floor not yet
+agent; 100% for the adversarial suite across all sources, excluding capability membership
+(`src/suite.test.ts`). "At or above baseline" reads `baselines.json`; a floor not yet
 recorded is reported, not failed. Every failing regression case blocks regardless of source or baseline;
 capability cases are excluded from gating rates and recorded floors. Scoping reports carry
 required-field recall into the baseline and compare it independently of pass rate

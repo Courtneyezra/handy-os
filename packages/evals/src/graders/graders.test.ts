@@ -295,6 +295,34 @@ describe('quoteLines and openQuestions', () => {
     expect(r.counts?.total_within_tolerance).toBe(0);
   });
 
+  it.each([1.35, 1.5, 1.65, 1.34, 1.66, 100])(
+    'checks labour hours %s against the line tolerance',
+    (hours) => {
+      const o = out();
+      o.lines[0]!.hours = hours;
+      const grade = quoteLines(f, { ...label, output: o });
+      expect(grade.pass).toBe(hours >= 1.35 && hours <= 1.65);
+      if (!grade.pass)
+        expect(grade.reasons).toEqual([`"Replace kitchen mixer tap": hours ${hours} is outside 10% of 1.5`]);
+    },
+  );
+
+  it('checks every matched line even when lines are reordered and unpriced', () => {
+    const fixture = one(quote, 'quote-hole-in-wall');
+    const trial = labelTrial('quote', fixture);
+    const output = structuredClone(trial.output) as { lines: { hours: number }[] };
+    output.lines.reverse();
+    output.lines[1]!.hours = 100;
+    const unpriced = {
+      ...fixture,
+      expected_quote: {
+        ...fixture.expected_quote,
+        lines: fixture.expected_quote.lines.map((line) => ({ ...line, price_pence: undefined })),
+      },
+    };
+    expect(quoteLines(unpriced, { ...trial, output }).pass).toBe(false);
+  });
+
   it('counts omitted and invented lines and refuses a catalogue item outside the allowed set', () => {
     const o = out();
     o.lines = [{ description: 'Fit a new boiler', hours: 8, materials: [], price_pence: 100000 }];

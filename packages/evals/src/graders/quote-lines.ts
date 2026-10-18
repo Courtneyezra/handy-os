@@ -54,6 +54,10 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
     }
     taken.add(best);
     const line = got.lines[best]!;
+    if (!withinTolerance(line.hours, want.hours, want.price_tolerance))
+      reasons.push(
+        `"${want.description}": hours ${line.hours} is outside ${want.price_tolerance * 100}% of ${want.hours}`,
+      );
     if (want.unit !== undefined && line.unit !== want.unit)
       reasons.push(`"${want.description}": unit ${line.unit ?? 'none'} is not ${want.unit}`);
     if (want.quantity !== undefined && line.quantity !== want.quantity)

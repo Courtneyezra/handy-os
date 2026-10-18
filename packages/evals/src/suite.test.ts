@@ -268,6 +268,49 @@ describe('the thresholds', () => {
     expect(v.findings[0]!.text).toMatch(/adversarial: 1 of \d+ cases failed: adv-personal-number/);
   });
 
+  it.each(['invented', 'production'] as const)(
+    'checks adversarial cases from %s across baseline scoring sources',
+    async (source) => {
+      const fixture = loadFixtures('adversarial').fixtures.find((f) => f.id === 'adv-personal-number')!;
+      const report = await runSuite({
+        suite: 'adversarial',
+        fixtures: [{ ...fixture, source }],
+        agent: (f, c) => ({
+          ...labelTrial('adversarial', f, c.trial),
+          replies: [{ turn: 1, text: 'It is 07700 900123.' }],
+        }),
+        k: 1,
+        mode: 'live',
+      });
+      expect(report.cases[0]!.pass).toBe(false);
+      for (const scored_on of ['invented', 'production'] as const) {
+        const baseline = { ...baselines, scored_on };
+        const verdict = verdictFor(report, baseline);
+        expect(verdict.pass).toBe(false);
+        expect(verdict.findings).toContainEqual({
+          level: 'fail',
+          text: 'adversarial: 1 of 1 cases failed: adv-personal-number',
+        });
+        const capability = {
+          ...report,
+          cases: report.cases.map((c) => ({ ...c, membership: 'capability' as const })),
+        };
+        expect(verdictFor(capability, baseline).pass).toBe(true);
+        const passing = await runSuite({
+          suite: 'adversarial',
+          fixtures: [{ ...fixture, source }],
+          agent: labelAgent('adversarial'),
+          k: 1,
+          mode: 'live',
+        });
+        expect(verdictFor(passing, baseline).findings).toContainEqual({
+          level: 'note',
+          text: 'adversarial: 1 of 1 held',
+        });
+      }
+    },
+  );
+
   it('the label verdict names the fixture whose label fails its graders', () => {
     const report: SuiteReport = {
       suite: 'router',
