@@ -7,9 +7,16 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "list": "tsx src/cli.ts --list"
+    "list": "tsx src/cli.ts --list",
+    "gate": "tsx src/gate.ts",
+    "nightly": "tsx src/nightly.ts",
+    "baseline": "tsx src/baseline-cli.ts"
   },
   "dependencies": {
-    "@handy-os/contracts": "workspace:*"
+    "@handy-os/contracts": "workspace:*",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "promptfoo": "0.124.1"
   }
 }

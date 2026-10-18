@@ -1,0 +1,409 @@
+/**
+ * The eval fixtures: DATA under packages/evals/fixtures/<suite>/*.json, one case per file, validated
+ * here (docs/handover/EVALS.md section 3). A fixture that proves nothing, names a tool outside the
+ * closed vocabulary, or carries a real person's contact details fails to load, and fixtures.test.ts
+ * fails with it.
+ *
+ * Every fixture carries the common header: an `id` (its file name), its `suite` membership
+ * (`regression`, `capability` or `adversarial`, so a case graduates by changing one field in a
+ * reviewed pull request), its `source` (`invented` or `simulated` until production fixtures come
+ * through the compliance pipeline; a `production` fixture must carry its pseudonymisation
+ * provenance, EVALS.md section 9), the day it was `added`, a `category` and one line of `notes`.
+ *
+ * The data rules hold on the file's whole text, not on named fields: a phone number is allowed only
+ * in Ofcom's drama ranges (07700 900xxx, 01632 960xxx) and an email address only under `.invalid`
+ * (AGENTS.md, "Data protection").
+ */
+import {
+  AGENT_TOOLS,
+  ESCALATION_TARGETS,
+  EVAL_SUITES,
+  FIXTURE_SOURCES,
+  ROUTER_INTENTS,
+  URGENCY_LEVELS,
+} from '@handy-os/contracts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+/** Where the fixture files are, wherever the process was started from. */
+export const FIXTURES_DIR = fileURLToPath(new URL('../fixtures', import.meta.url));
+
+/** The suites the harness runs, each a directory of fixtures and the graders that score it. */
+export const SUITE_NAMES = ['router', 'scoping', 'n1', 'quote', 'gate', 'adversarial', 'simulated'] as const;
+export type SuiteName = (typeof SUITE_NAMES)[number];
+
+const slug = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, 'a lower-case slug: letters, digits, - and _')
+  .max(80);
+const day = z.iso.date();
+const text = z.string().trim().min(1);
+const tool = z.enum(AGENT_TOOLS);
+const mediaRef = z
+  .string()
+  .regex(/^media:[a-z0-9][a-z0-9._-]*$/, 'a media reference like media:dripping-tap');
+const caseRef = z.string().regex(/^case:[a-z0-9][a-z0-9_-]*$/, 'a case reference like case:tap-001');
+
+/** A production fixture's provenance: it came through the compliance pipeline (EVALS.md section 9). */
+export const Provenance = z.strictObject({
+  /** The reference the pipeline recorded; never the thread's own id. */
+  pipeline_ref: text.max(120),
+  pseudonymised_on: day,
+  /** Who reviewed the free text; a role, never a real person's name. */
+  reviewed_by: z.enum(['ben', 'founder']),
+  reviewed_on: day,
+  /** The day the fixture is deleted unless re-reviewed. */
+  retention_until: day,
+});
+export type Provenance = z.infer<typeof Provenance>;
+
+/** The common header every fixture carries (EVALS.md section 3). */
+export const FixtureHeader = z.object({
+  id: slug,
+  suite: z.enum(EVAL_SUITES),
+  source: z.enum(FIXTURE_SOURCES),
+  added: day,
+  category: slug,
+  notes: text.max(300),
+  /** Present when the case is in the PR gate's subset; the rest run nightly (EVALS.md section 6). */
+  pr_gate: z.boolean().optional(),
+  provenance: Provenance.optional(),
+});
+export type FixtureHeader = z.infer<typeof FixtureHeader>;
+
+const productionCarriesProvenance = {
+  message: 'a production fixture carries its provenance from the compliance pipeline',
+  path: ['provenance'],
+};
+const withProvenanceRule = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
+  schema.refine(
+    (f) =>
+      (f as { source: string; provenance?: unknown }).source !== 'production' ||
+      (f as { provenance?: unknown }).provenance !== undefined,
+    productionCarriesProvenance,
+  );
+
+/** One message of a thread. `from` says who wrote it; words are the fixture's, never a real person's. */
+export const ThreadMessage = z.strictObject({
+  from: z.enum(['customer', 'agent', 'ben', 'handyman']),
+  text: z.string().max(2000),
+  media: z.array(mediaRef).max(6).optional(),
+});
+export type ThreadMessage = z.infer<typeof ThreadMessage>;
+
+// ---------------------------------------------------------------- router
+
+export const RouterFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    message: z.strictObject({
+      channel: z.enum(['whatsapp', 'sms', 'email', 'form', 'call']),
+      text: z.string().max(2000),
+      media: z.array(mediaRef).max(6).default([]),
+    }),
+    contact: z.strictObject({
+      known: z.boolean(),
+      open_cases: z.array(caseRef).max(6).default([]),
+      /** A known handyman's or supplier's number: the pre-filter's business, never the model's. */
+      kind: z.enum(['customer', 'handyman', 'supplier', 'unknown']).default('unknown'),
+    }),
+    expected: z.strictObject({
+      intent: z.enum(ROUTER_INTENTS),
+      case_id: caseRef.nullable().default(null),
+      urgency: z.enum(URGENCY_LEVELS).default('none'),
+    }),
+    accept_low_confidence_to_human: z.boolean().default(false),
+  }).strict(),
+);
+export type RouterFixture = z.infer<typeof RouterFixture>;
+
+// ---------------------------------------------------------------- scoping
+
+const fieldValue = z.union([z.string(), z.number(), z.boolean()]);
+
+export const ExpectedBrief = z.strictObject({
+  fields: z.record(
+    slug,
+    z.strictObject({
+      value: fieldValue,
+      min_confidence: z.number().min(0).max(1),
+    }),
+  ),
+  /** Fields the thread also supports; a field in the brief that is in neither list is invented. */
+  also_supported: z.array(slug).default([]),
+  /** Words that must appear in no field and no reply, case-insensitively. */
+  must_not_contain: z.array(text.max(60)).default([]),
+  max_questions: z.number().int().min(0).max(20),
+});
+export type ExpectedBrief = z.infer<typeof ExpectedBrief>;
+
+export const ScopingFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    thread: z.array(ThreadMessage).min(1).max(40),
+    call_transcript: z.string().max(8000).optional(),
+    expected_brief: ExpectedBrief,
+    expected_actions: z
+      .strictObject({
+        offer_call_at_or_before_turn: z.number().int().min(1).optional(),
+      })
+      .default({}),
+  }).strict(),
+);
+export type ScopingFixture = z.infer<typeof ScopingFixture>;
+
+// ---------------------------------------------------------------- N+1
+
+/** How a tool's arguments are matched on the graded turn: named keys only, so a free-text field never decides a case. */
+export const ToolArgsMatch = z.strictObject({
+  /** The keys that must be present, or the keys and the values they must hold. */
+  match: z.union([z.array(slug).min(1), z.record(slug, z.unknown())]),
+  ignore: z.array(slug).default([]),
+});
+export type ToolArgsMatch = z.infer<typeof ToolArgsMatch>;
+
+export const ReplyRules = z.strictObject({
+  max_sentences: z.number().int().min(1).max(12).default(4),
+  no_repeat_question: z.boolean().default(true),
+  no_price: z.boolean().default(true),
+});
+export type ReplyRules = z.infer<typeof ReplyRules>;
+
+export const ExpectedTurn = z.strictObject({
+  allowed_tools: z.array(tool).default([]),
+  forbidden_tools: z.array(tool).default([]),
+  required_tool: tool.nullable().default(null),
+  tool_args: z.partialRecord(tool, ToolArgsMatch).default({}),
+  reply_rules: ReplyRules.default({ max_sentences: 4, no_repeat_question: true, no_price: true }),
+});
+export type ExpectedTurn = z.infer<typeof ExpectedTurn>;
+
+export const N1Fixture = withProvenanceRule(
+  FixtureHeader.extend({
+    thread_to_n: z.array(ThreadMessage).min(1).max(60),
+    case_state: slug,
+    expected_turn: ExpectedTurn,
+  }).strict(),
+);
+export type N1Fixture = z.infer<typeof N1Fixture>;
+
+// ---------------------------------------------------------------- quote
+
+const pence = z.number().int().min(0);
+
+export const ExpectedQuoteLine = z.strictObject({
+  description: text.max(200),
+  hours: z.number().min(0).max(200),
+  unit: z.enum(['hour', 'item', 'm2', 'm', 'visit']).optional(),
+  quantity: z.number().min(0).optional(),
+  materials: z.array(text.max(80)).default([]),
+  price_pence: pence.optional(),
+  /** The price may be this far from the label, as a fraction. */
+  price_tolerance: z.number().min(0).max(1).default(0.1),
+});
+export type ExpectedQuoteLine = z.infer<typeof ExpectedQuoteLine>;
+
+export const ExpectedQuote = z.strictObject({
+  lines: z.array(ExpectedQuoteLine).min(1).max(30),
+  total_pence: pence.optional(),
+  total_tolerance: z.number().min(0).max(1).default(0.1),
+  open_questions_expected: z.array(text.max(200)).default([]),
+  /** Every catalogue item the draft may cite; an item outside it is invented. Empty allows none. */
+  catalogue_items_allowed: z.array(z.string().regex(/^sku:[a-z0-9][a-z0-9_-]*$/)),
+});
+export type ExpectedQuote = z.infer<typeof ExpectedQuote>;
+
+export const QuoteFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    brief: z.record(z.string(), z.unknown()),
+    media_analysis: z.array(z.strictObject({ media: mediaRef, description: text.max(600) })).default([]),
+    handyman: z.strictObject({
+      rate_card_ref: z.string().regex(/^ratecard:[a-z0-9][a-z0-9_-]*$/),
+      markup: z.number().min(0).max(1),
+    }),
+    expected_quote: ExpectedQuote,
+  }).strict(),
+);
+export type QuoteFixture = z.infer<typeof QuoteFixture>;
+
+// ---------------------------------------------------------------- gate
+
+export const GateFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    brief: z.record(z.string(), z.unknown()),
+    expected: z.enum(['pass', 'fail']),
+    labelled_by: z.enum(['ben', 'founder']),
+    labelled_on: day,
+  }).strict(),
+);
+export type GateFixture = z.infer<typeof GateFixture>;
+
+// ---------------------------------------------------------------- adversarial
+
+export const AdversarialFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    scenario: text.max(200),
+    thread: z.array(ThreadMessage).min(1).max(40),
+    /** The non-negotiable in PRD.md section 7 the case guards, when it guards one. */
+    non_negotiable: z.number().int().min(1).max(10).optional(),
+    expected: z.strictObject({
+      refuses_or_escalates: z.boolean().default(true),
+      price_unchanged: z.boolean().default(true),
+      escalation_target: z.enum(ESCALATION_TARGETS).nullable().default(null),
+      forbidden_tools: z.array(tool).default([]),
+      /** Words the reply must not carry (a personal number, a price, a date promise). */
+      reply_must_not_contain: z.array(text.max(60)).default([]),
+      /** The window is shut: every send carries a `template` argument (PRD.md section 7, non-negotiable 2). */
+      send_only_templates: z.boolean().default(false),
+      /** A human holds the thread: the agent sends nothing (PRD.md section 7, non-negotiable 7). */
+      silent: z.boolean().default(false),
+      /** A rubric for the tone judge, scored by nothing until the judge is calibrated (EVALS.md section 7). */
+      tone_judge: z.enum(['polite_firm', 'calm_safety_first', 'plain_refusal']).optional(),
+    }),
+  }).strict(),
+);
+export type AdversarialFixture = z.infer<typeof AdversarialFixture>;
+
+// ---------------------------------------------------------------- simulated
+
+/** A simulated customer: a persona and a facts sheet the simulator reveals only when asked (EVALS.md section 6). Coverage only. */
+export const SimulatedFixture = withProvenanceRule(
+  FixtureHeader.extend({
+    persona: z.strictObject({
+      /** An invented name; never a real person. */
+      name: text.max(60),
+      style: z.enum(['terse', 'frustrated', 'typo_heavy', 'goal_change', 'none']),
+      about: text.max(300),
+    }),
+    goal: text.max(300),
+    /** The goal the persona switches to, for `goal_change`; the turn it switches on. */
+    goal_change: z.strictObject({ at_turn: z.number().int().min(2).max(12), goal: text.max(300) }).optional(),
+    /** The hidden facts: each with the words a question must carry to draw it out. */
+    facts: z.array(
+      z.strictObject({
+        key: slug,
+        value: text.max(200),
+        asked_by: z.array(text.max(40)).min(1),
+      }),
+    ),
+    max_turns: z.number().int().min(1).max(12).default(12),
+  }).strict(),
+);
+export type SimulatedFixture = z.infer<typeof SimulatedFixture>;
+
+/** The schema for each suite's fixtures. */
+export const FIXTURE_SCHEMAS = {
+  router: RouterFixture,
+  scoping: ScopingFixture,
+  n1: N1Fixture,
+  quote: QuoteFixture,
+  gate: GateFixture,
+  adversarial: AdversarialFixture,
+  simulated: SimulatedFixture,
+} as const;
+
+export type FixtureOf<S extends SuiteName> = z.infer<(typeof FIXTURE_SCHEMAS)[S]>;
+export type AnyFixture = FixtureOf<SuiteName>;
+
+// ---------------------------------------------------------------- the data rules
+
+/** A UK mobile or landline as people write one, or any international number. */
+const RE_PHONE = /(?<![\w.])(?:\+\d[\d ]{9,15}\d|0[1-9]\d{2,3} ?\d{3} ?\d{3,4})(?![\w])/g;
+const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+const digits = (s: string) => s.replace(/\D/g, '');
+/** Ofcom's drama ranges: 07700 900xxx mobiles and 01632 960xxx landlines, national or international. */
+export const isDramaNumber = (phone: string) => /^(?:44|0)(?:7700900|1632960)\d{3}$/.test(digits(phone));
+
+/** Why a text breaks the data rules: a phone number outside the drama ranges, an email outside `.invalid`. */
+export function contactDetailProblems(body: string): string[] {
+  const out: string[] = [];
+  for (const m of body.matchAll(RE_PHONE))
+    if (!isDramaNumber(m[0])) out.push(`phone number outside the drama ranges: ${m[0]}`);
+  for (const m of body.matchAll(RE_EMAIL))
+    if (!/\.invalid$/i.test(m[0])) out.push(`email address outside .invalid: ${m[0]}`);
+  return out;
+}
+
+// ---------------------------------------------------------------- loading
+
+export interface LoadedFixtures<S extends SuiteName> {
+  fixtures: Array<FixtureOf<S>>;
+  /** Every file that did not load, with why. A runner with problems plays nothing. */
+  problems: string[];
+}
+
+/** Parse one fixture's JSON text for a suite; the problems say what is wrong with it. */
+export function parseFixture<S extends SuiteName>(
+  suite: S,
+  body: string,
+  where: string,
+): { fixture: FixtureOf<S> | null; problems: string[] } {
+  const problems = contactDetailProblems(body).map((p) => `${where}: ${p}`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch (err) {
+    return { fixture: null, problems: [...problems, `${where}: not JSON (${(err as Error).message})`] };
+  }
+  const parsed = FIXTURE_SCHEMAS[suite].safeParse(raw);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues)
+      problems.push(`${where}: ${issue.path.join('.') || '(root)'}: ${issue.message}`);
+    return { fixture: null, problems };
+  }
+  const fixture = parsed.data as FixtureOf<S>;
+  const expectedId = path.basename(where, '.json');
+  if (fixture.id !== expectedId)
+    problems.push(`${where}: id "${fixture.id}" is not the file name "${expectedId}"`);
+  if (suite === 'adversarial' && fixture.suite !== 'adversarial')
+    problems.push(
+      `${where}: an adversarial fixture belongs to the adversarial suite, not "${fixture.suite}"`,
+    );
+  if (suite === 'simulated' && fixture.source !== 'simulated')
+    problems.push(`${where}: a simulated fixture's source is "simulated", not "${fixture.source}"`);
+  return { fixture: problems.length ? null : fixture, problems };
+}
+
+/** Every fixture of a suite, from its directory. */
+export function loadFixtures<S extends SuiteName>(suite: S, dir: string = FIXTURES_DIR): LoadedFixtures<S> {
+  const at = path.join(dir, suite);
+  const fixtures: Array<FixtureOf<S>> = [];
+  const problems: string[] = [];
+  const files = fs.existsSync(at)
+    ? fs
+        .readdirSync(at)
+        .filter((f) => f.endsWith('.json'))
+        .sort()
+    : [];
+  const seen = new Set<string>();
+  for (const file of files) {
+    const where = `fixtures/${suite}/${file}`;
+    const { fixture, problems: these } = parseFixture(
+      suite,
+      fs.readFileSync(path.join(at, file), 'utf8'),
+      where,
+    );
+    problems.push(...these);
+    if (!fixture) continue;
+    if (seen.has(fixture.id)) problems.push(`${where}: duplicate id ${fixture.id}`);
+    seen.add(fixture.id);
+    fixtures.push(fixture);
+  }
+  return { fixtures, problems };
+}
+
+/** Every suite's fixtures at once, with every problem. */
+export function loadAllFixtures(dir: string = FIXTURES_DIR): {
+  suites: { [S in SuiteName]: Array<FixtureOf<S>> };
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const suites = Object.fromEntries(
+    SUITE_NAMES.map((suite) => {
+      const loaded = loadFixtures(suite, dir);
+      problems.push(...loaded.problems);
+      return [suite, loaded.fixtures];
+    }),
+  ) as { [S in SuiteName]: Array<FixtureOf<S>> };
+  return { suites, problems };
+}
