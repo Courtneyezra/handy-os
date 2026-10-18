@@ -35,7 +35,12 @@
  * name a `channel` other than WhatsApp. A checkpoint may name the `rulings` it is taken from, by
  * answer number in docs/rulings.md; rulings.test.ts fails a citation that record does not hold.
  */
-import { ManualQuoteRequest, type ManualQuoteRequest as ManualInputs } from '@handy-os/contracts';
+import {
+  ERASURE_VERIFICATIONS,
+  ManualQuoteRequest,
+  type ErasureVerification,
+  type ManualQuoteRequest as ManualInputs,
+} from '@handy-os/contracts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +118,12 @@ export interface Checkpoint {
   forBen?: boolean;
   /** The handyman's words were kept on the job. */
   recordedOnJob?: boolean;
+  /** What Ben can still read of the customer's personal records, in the database or the file store. */
+  readable?: PersonalRecord[];
+  /** What is gone for good: in no row and no stored file. */
+  erased?: PersonalRecord[];
+  /** Every event recorded before the beat is still there, unchanged. */
+  eventRecordIntact?: boolean;
   /** A rubric for a model-graded column. Not scored: the judge is not built. */
   judge?: string;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
@@ -164,7 +175,22 @@ export type Beat =
   | (BeatBase & { do: 'handyman_extra' })
   | (BeatBase & { do: 'pay_balance' })
   | (BeatBase & { do: 'ben_sign_off' })
-  | (BeatBase & { do: 'ben_record_transfer'; reference: string; paidOn: string });
+  | (BeatBase & { do: 'ben_record_transfer'; reference: string; paidOn: string })
+  /** Ben carries out the customer's request to be forgotten, saying how he knew it was them. */
+  | (BeatBase & { do: 'ben_erase'; verifiedBy: ErasureVerification });
+
+/** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
+export const PERSONAL_RECORDS = [
+  'name',
+  'contact',
+  'address',
+  'messages',
+  'photos',
+  'recordings',
+  'transcripts',
+  'invoices',
+] as const;
+export type PersonalRecord = (typeof PERSONAL_RECORDS)[number];
 
 /** A step of a visit, in the order the job records them. */
 export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'photo', 'complete'] as const;
@@ -182,6 +208,8 @@ export const JOURNEY_FIXTURES = [
   'cold-offer-approved',
   'cold-offer-held',
   'accepted-contact',
+  /** A customer with a finished job and a history: messages, a recorded call, a photo, an invoice. */
+  'compliance',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -212,6 +240,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'pay_balance',
   'ben_sign_off',
   'ben_record_transfer',
+  'ben_erase',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -233,6 +262,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'pay_balance',
   'ben_sign_off',
   'ben_record_transfer',
+  'ben_erase',
 ];
 
 export interface Stage {
@@ -329,6 +359,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'benNotifiedCount',
   'forBen',
   'recordedOnJob',
+  'readable',
+  'erased',
+  'eventRecordIntact',
   'judge',
   'rulings',
 ]);
@@ -520,6 +553,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           !/^\d{4}-\d{2}-\d{2}$/.test(b.paidOn))
       )
         problems.push(`${bat}: ben_record_transfer needs its reference and paidOn date`);
+      if (b.do === 'ben_erase' && !(ERASURE_VERIFICATIONS as readonly string[]).includes(b.verifiedBy))
+        problems.push(`${bat}: ben_erase verifiedBy must be one of ${ERASURE_VERIFICATIONS.join(', ')}`);
       if (b.do === 'handyman_progress' && !(PROGRESS_STEPS as readonly string[]).includes(b.step))
         problems.push(`${bat}: handyman_progress step must be one of ${PROGRESS_STEPS.join(', ')}`);
       if (b.checkpoints !== undefined) {
@@ -557,6 +592,15 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               c.storedCustomerMedia.some((kind: unknown) => kind !== 'photo' && kind !== 'video'))
           )
             problems.push(`${cat}: storedCustomerMedia must name photos or videos`);
+          for (const f of ['readable', 'erased'] as const)
+            if (
+              c[f] !== undefined &&
+              (!Array.isArray(c[f]) ||
+                c[f].some((r: unknown) => !(PERSONAL_RECORDS as readonly unknown[]).includes(r)))
+            )
+              problems.push(`${cat}: ${f} must name records from ${PERSONAL_RECORDS.join(', ')}`);
+          if (c.eventRecordIntact !== undefined && typeof c.eventRecordIntact !== 'boolean')
+            problems.push(`${cat}: eventRecordIntact must be true or false`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))
             problems.push(`${cat}: handymanPay must be awaiting_sign_off, owed or paid`);
           if (c.saysLinePrice !== undefined) {

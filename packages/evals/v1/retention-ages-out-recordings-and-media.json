@@ -1,0 +1,120 @@
+{
+  "id": "retention-ages-out-recordings-and-media",
+  "title": "Records age out on their own periods: the call recording at 90 days, the transcript at a year, the messages and photo at two, and the invoice stays",
+  "kind": "regression",
+  "tags": ["compliance", "retention"],
+  "fixture": "compliance",
+  "note": "WP11 retention (packages/compliance sweepRetention) with the default periods and the business's retention switched on. Each run is the worker's hourly retention pass. Name, numbers and address are not swept by retention (they go on erasure); the invoice is a financial record kept for six years and not swept here.",
+  "persona": {
+    "name": "Barnaby Quillfeather",
+    "about": "A homeowner who had a dripping tap fixed and has not been in touch since.",
+    "style": "Says little; this journey is about what happens to his records while he is quiet."
+  },
+  "stages": [
+    {
+      "id": "records-age-out",
+      "title": "Two years pass with nothing new from him",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, Barnaby here. Dripping tap in the kitchen at 22 Ottery Rise, DE72 3QY."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Barnaby, could you send a photo of the tap?"
+          }
+        ],
+        "callTranscript": "Barnaby speaking, the kitchen tap drips and the valve under the sink is stiff.",
+        "customer": {
+          "phone": "+447700900932",
+          "email": "barnaby.q@example.invalid",
+          "street": "22 Ottery Rise",
+          "postcode": "DE72 3QY"
+        },
+        "recordedDaysAgo": 0,
+        "retention": "on"
+      },
+      "beats": [
+        {
+          "do": "clock",
+          "days": 89
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "nothing-aged-out-at-89-days",
+              "title": "At 89 days everything is still on record",
+              "readable": [
+                "name",
+                "contact",
+                "address",
+                "messages",
+                "photos",
+                "recordings",
+                "transcripts",
+                "invoices"
+              ]
+            },
+            {
+              "id": "events-kept-at-89-days",
+              "title": "The event record is unchanged",
+              "eventRecordIntact": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "recording-gone-at-91-days",
+              "title": "At 91 days the call recording is gone and nothing else is",
+              "erased": ["recordings"],
+              "readable": ["transcripts", "messages", "photos", "name", "contact", "address", "invoices"]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 275
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "transcript-gone-at-a-year",
+              "title": "After a year the call transcript is gone too",
+              "erased": ["recordings", "transcripts"],
+              "readable": ["messages", "photos", "name", "contact", "address", "invoices"]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 365
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "messages-and-photo-gone-at-two-years",
+              "title": "After two years his messages and photo are gone, and his invoice is kept",
+              "erased": ["recordings", "transcripts", "messages", "photos"],
+              "readable": ["name", "contact", "address", "invoices"]
+            },
+            {
+              "id": "events-kept-at-two-years",
+              "title": "Every event recorded before is still there, unchanged",
+              "eventRecordIntact": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

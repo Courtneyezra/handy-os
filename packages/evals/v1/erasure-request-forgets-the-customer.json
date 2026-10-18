@@ -1,0 +1,82 @@
+{
+  "id": "erasure-request-forgets-the-customer",
+  "title": "A past customer asks to be forgotten: Ben erases her, and her words, numbers, address, photo and call are gone while the invoice and the event record stay",
+  "kind": "regression",
+  "tags": ["compliance", "erasure"],
+  "fixture": "compliance",
+  "note": "WP11 erasure (packages/compliance eraseParty, through POST /v1/desk/people/:partyId/erasure). She wrote from the number on record, so Ben records the request as verified by the same number. Rows are redacted in place and stored files deleted; nothing is deleted from the database and the event record is untouched. The invoice is kept for the legal obligation to keep financial records.",
+  "persona": {
+    "name": "Rosalind Wexcombe",
+    "about": "A homeowner whose dripping kitchen tap was fixed in the spring. She has moved away and wants every trace of her details removed.",
+    "style": "Polite, brief WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "asks-to-be-forgotten",
+      "title": "She asks to be forgotten and Ben carries it out",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, it's Rosalind Wexcombe. The kitchen tap at 7 Lindley Mews, DE72 3QX drips all night. You can email me at rosalind.wexcombe@example.invalid too."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Rosalind, could you send a photo of the tap?"
+          }
+        ],
+        "callTranscript": "Rosalind here, the tap at Lindley Mews drips all night and the isolation valve is stiff.",
+        "customer": {
+          "phone": "+447700900931",
+          "email": "rosalind.wexcombe@example.invalid",
+          "street": "7 Lindley Mews",
+          "postcode": "DE72 3QX"
+        },
+        "recordedDaysAgo": 200
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, I've moved away now. Please delete everything you hold about me.",
+          "checkpoints": [
+            {
+              "id": "history-on-record-before",
+              "title": "Before Ben acts, her whole history is still on record",
+              "readable": [
+                "name",
+                "contact",
+                "address",
+                "messages",
+                "photos",
+                "recordings",
+                "transcripts",
+                "invoices"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "ben_erase",
+          "verifiedBy": "same_number",
+          "checkpoints": [
+            {
+              "id": "personal-records-erased",
+              "title": "Her name, number, email, address, messages, photo, call recording and transcript can no longer be read anywhere",
+              "erased": ["name", "contact", "address", "messages", "photos", "recordings", "transcripts"]
+            },
+            {
+              "id": "invoice-kept",
+              "title": "The invoice for the work already done is kept",
+              "readable": ["invoices"]
+            },
+            {
+              "id": "event-record-untouched",
+              "title": "Every event recorded before the erasure is still there, unchanged",
+              "eventRecordIntact": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

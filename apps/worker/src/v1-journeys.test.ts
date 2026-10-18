@@ -56,7 +56,8 @@ describe('the V1 journeys on the stub door', () => {
         !journey.pending &&
         journey.fixture !== 'quote-page' &&
         journey.fixture !== 'rebooking' &&
-        journey.fixture !== 'manual-quote',
+        journey.fixture !== 'manual-quote' &&
+        journey.fixture !== 'compliance',
     );
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
 
