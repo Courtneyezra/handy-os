@@ -94,7 +94,7 @@ export function callFirst(
         read(async (scope) => {
           const stored = await loadCaseFile(scope, file.id);
           if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
-          return bookCallback(scope, stored.conversationId, slot, now());
+          return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId);
         }),
     },
   };
@@ -239,7 +239,7 @@ export async function ringCallback(
     const rung = await placeBenCall(
       db,
       context,
-      { conversationId: due.conversationId, runId: `callback:${exceptionId}` },
+      { conversationId: due.conversationId, jobId: due.jobId, runId: `callback:${exceptionId}` },
       { ...bridge, now },
     );
     if (rung.ok) return;

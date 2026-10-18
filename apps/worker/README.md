@@ -93,3 +93,7 @@ work opens a case, and several cases require content or a clarification
 (`src/v1-case-routing.test.ts`). Ambiguous-hold retries replay their recorded question or
 acknowledgement with one send key for the whole burst, including retries after a send completed
 (`src/case-routing.test.ts`).
+
+Scheduled outbound callbacks retain the job of the case that booked them, including their reminder
+and confirmed call facts, even if another enquiry changes the conversation’s current job. Proved by
+`src/call-first.test.ts` (tap callback followed by a separate fence enquiry).

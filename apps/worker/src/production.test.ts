@@ -323,7 +323,9 @@ describe('the production worker composition', () => {
     );
     if (lead.outcome !== 'recorded') throw new Error(lead.outcome);
     const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, at));
-    await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, lead.conversationId, slot!, at));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      bookCallback(scope, lead.conversationId, slot!, at, null),
+    );
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
     )!;

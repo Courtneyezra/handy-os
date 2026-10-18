@@ -10,6 +10,9 @@ import {
 } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  confirmedBenFacts,
+  confirmBenCallFacts,
+  linkConversationJob,
   onAssigneeAnswered,
   onAssigneeStatus,
   onCustomerAnswered,
@@ -26,7 +29,15 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf, resolveException } from '@handy-os/desk';
+import {
+  createCaseFile,
+  loadCaseFile,
+  listOpenExceptions,
+  openCaseFileOf,
+  openEnquiryJob,
+  resolveException,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { benMissed, callFirst, ringCallback } from './call-first';
 import { workDeskQueue } from './desk-worker';
@@ -373,13 +384,19 @@ describe('production call-first', () => {
     }
     const slot = slots[0]!;
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, a.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, a.conversationId, slot, now(), null),
+      ),
     ).toEqual({ ok: true });
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, a.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, a.conversationId, slot, now(), null),
+      ),
     ).toEqual({ ok: true });
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, b.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, b.conversationId, slot, now(), null),
+      ),
     ).toMatchObject({ ok: false, reason: 'taken' });
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === a.conversationId,
@@ -480,7 +497,7 @@ describe('production call-first', () => {
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
     const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
     await withBusiness(t.db, seeded.second, (scope) =>
-      bookCallback(scope, lead.conversationId, slot!, now()),
+      bookCallback(scope, lead.conversationId, slot!, now(), null),
     );
     const booked = (await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
@@ -521,5 +538,70 @@ describe('production call-first', () => {
     const stored = await withBusiness(t.db, seeded.second, (scope) => openCaseFileOf(scope, arrived.partyId));
     expect(stored?.file.callOffer ?? null).toBeNull();
     expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(true);
+  });
+  it('keeps a scheduled callback and its facts on tap after a separate fence enquiry opens', async () => {
+    at = new Date('2026-10-14T10:00:00Z');
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'My tap is leaking.');
+    const openCase = (type: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const { jobId } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: actor });
+        const { file } = openConversation(
+          { personId: arrived.partyId, address: phone, text: type, at: now().toISOString() },
+          { now, newId: () => randomUUID() },
+        );
+        file.job.type = type;
+        const stored = await createCaseFile(scope, {
+          file,
+          conversationId: arrived.conversationId,
+          partyId: arrived.partyId,
+          jobId,
+          by: actor,
+        });
+        await linkConversationJob(scope, { conversationId: arrived.conversationId, jobId, by: actor });
+        return stored;
+      });
+    const tap = await openCase('tap repair');
+    const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
+    if (!slot) throw new Error('No callback slot');
+    const deps = callFirst(t.db, seeded.first, bridge, now);
+    expect(await deps.acts!.bookSlot(tap.file, slot)).toEqual({ ok: true });
+    const booked = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
+      (row) => row.reason === 'callback_booked' && row.conversationId === arrived.conversationId,
+    )!;
+    expect(booked.jobId).toBe(tap.jobId);
+    const fence = await openCase('fence repair');
+    const [conversation] = await t.admin<{ job_id: string }>(
+      'select job_id from conversations where business_id = $1 and id = $2',
+      [seeded.first.businessId, arrived.conversationId],
+    );
+    expect(conversation!.job_id).toBe(fence.jobId);
+    const due = () => new Date(slot.startsAt);
+    await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+    const [call] = await t.admin<{ id: string; job_id: string }>(
+      'select id, job_id from bridge_calls where business_id = $1 and run_id = $2',
+      [seeded.first.businessId, `ben:callback:${booked.id}`],
+    );
+    expect(call!.job_id).toBe(tap.jobId);
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call!.id,
+      { answeredBy: 'human', callSid: null },
+      { ...bridge, now: due },
+    );
+    const facts = { name: 'Riley Example', postcode: 'NG9 2AB', job: 'tap repair', fit: 'clear' as const };
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await confirmBenCallFacts(scope, call!.id, facts, actor, due())).toEqual({ saved: true });
+      const tapCase = await loadCaseFile(scope, tap.file.id);
+      const fenceCase = await loadCaseFile(scope, fence.file.id);
+      expect(confirmedBenFacts(tapCase!, call!.id)).toEqual(facts);
+      expect(confirmedBenFacts(fenceCase!, call!.id)).toBeNull();
+    });
+    await ringCallback(t.db, seeded.first, booked.id, undefined, due);
+    const reminder = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
+      (row) => row.key === `call.remind:${booked.id}`,
+    );
+    expect(reminder!.jobId).toBe(tap.jobId);
   });
 });

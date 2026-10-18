@@ -73,6 +73,7 @@ export async function bookCallback(
   conversationId: string,
   slot: CallbackSlot,
   at: Date,
+  jobId: string | null,
 ) {
   await scope.tx
     .select({ id: businesses.id })
@@ -93,7 +94,7 @@ export async function bookCallback(
     reason: 'callback_booked',
     key,
     conversationId,
-    jobId: null,
+    jobId,
     context: { callback: { startsAt: slot.startsAt, endsAt: slot.endsAt } },
     by: CALLBACK,
     at,
