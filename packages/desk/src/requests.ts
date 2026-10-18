@@ -72,7 +72,7 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
 
 /** Explicit amendment language is held even when model extraction misses the changed task. */
 export function changesQuotedScope(text: string): boolean {
-  return /\b(?:remove|withdraw|cancel|drop|replace|change|update|revise)\b[^.?!\n]{0,100}\b(?:quote|work|job|fitting|repair|blinds?|tap|scope)\b|\b(?:actually|instead|correction)\b[^.?!\n]{0,80}\b(?:one|two|three|four|\d+|blinds?|tiles?|brick|plaster|wood|tap)\b|\b(?:into|through)\s+(?:tiles?|brick|concrete)\b/i.test(
+  return /(?:^|[.!;\n])\s*(?:please\s+)?(?:remove|withdraw|cancel|drop|replace|change|update|revise)\b[^.?!\n]{0,100}\b(?:quote|work|job|fitting|repair|blinds?|tap|scope)\b/i.test(
     text,
   );
 }

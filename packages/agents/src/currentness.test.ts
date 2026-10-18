@@ -160,7 +160,9 @@ it.each([
   const desk = new Desk({
     gate,
     now: () => at,
-    client: new FakeModelClient({ router: () => routerReading({ continuity: 'further_job' }) }),
+    client: new FakeModelClient({
+      router: () => routerReading({ continuity: 'further_job', scopeAmendment: { words: text } }),
+    }),
     reviewScopeChange: async (_file, source) => {
       reviewed = source.id;
     },
@@ -234,30 +236,150 @@ it('keeps the actual preference source when separate asks form one burst', async
   ).toBe(true);
 });
 
-it.each(['Does the quote include materials?', 'Is Friday available?', 'What surface did you allow for?'])(
-  'an informational after-quote question leaves scope current: %s',
-  async (text) => {
-    const file = quoted('Please quote for one blind.');
-    const turn = inbound(file, text);
-    let reviews = 0;
-    await new Desk({
-      gate: new RecordingGate(),
-      now: () => at,
-      client: new FakeModelClient({
-        router: () =>
-          routerReading({
-            intent: 'after_quote',
-            proposedStage: 'quoted',
-            scopeAmendment: null,
-            asks: [{ intent: 'after_quote', words: text }],
-          }),
-      }),
-      reviewScopeChange: async () => {
-        reviews++;
+it.each([
+  'Does the quote include materials?',
+  'Is Friday available?',
+  'What surface did you allow for?',
+  'Does the quote include fitting into tiles?',
+  'Does fitting through brick change the quote?',
+])('an informational after-quote question leaves scope current: %s', async (text) => {
+  const file = quoted('Please quote for one blind.');
+  const turn = inbound(file, text);
+  let reviews = 0;
+  await new Desk({
+    gate: new RecordingGate(),
+    now: () => at,
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'after_quote',
+          proposedStage: 'quoted',
+          scopeAmendment: null,
+          asks: [{ intent: 'after_quote', words: text }],
+        }),
+    }),
+    reviewScopeChange: async () => {
+      reviews++;
+    },
+  }).handleTurn(file, turn);
+  expect(reviews).toBe(0);
+  expect(file.scopeReviewTurnId).toBeUndefined();
+  expect(file.job.quoteRef).toBe('quote-history');
+});
+
+it.each([
+  ['Stop messaging me. Please withdraw all the work.', true],
+  ['Stop messaging me. There are two blinds, not one.', true],
+  ['Stop messaging me. The wall is tiled, not plaster.', true],
+  ['Stop messaging me. I may have described the work incorrectly.', true],
+  ['Stop messaging me', false],
+  ['Please stop messaging me. Thanks.', false],
+  ['Stop messaging me. Does the quote include fitting into tiles?', false],
+])('keyword stop preserves silence and reviews mixed statements: %s', async (text, review) => {
+  const file = quoted('Please quote for one blind.');
+  const turn = inbound(file, text);
+  const gate = new RecordingGate();
+  let models = 0;
+  let reviews = 0;
+  await new Desk({
+    client: new FakeModelClient({
+      router: () => {
+        models++;
+        throw Error('prohibited');
       },
-    }).handleTurn(file, turn);
-    expect(reviews).toBe(0);
-    expect(file.scopeReviewTurnId).toBeUndefined();
-    expect(file.job.quoteRef).toBe('quote-history');
-  },
-);
+    }),
+    gate,
+    now: () => at,
+    detectOptOut: () => ({ keyword: 'stop messaging' }),
+    reviewScopeChange: async () => {
+      reviews++;
+    },
+  }).handleTurn(file, turn);
+  expect(models).toBe(0);
+  expect(reviews).toBe(review ? 1 : 0);
+  expect(gate.asked).toHaveLength(0);
+  expect(file.held.some((h) => h.reason.includes('customer may have asked to stop'))).toBe(true);
+  expect(file.scopeReviewTurnId).toBe(review ? turn.id : undefined);
+});
+
+it.each([
+  { suffix: 'Are you a real person?', picker: false, emergency: false },
+  { suffix: 'Can we move the booking?', picker: true, emergency: false },
+  { suffix: 'Water is leaking through my ceiling and I cannot stop it', picker: false, emergency: true },
+])('reviews before the mixed-message early exit: $suffix', async ({ suffix, picker, emergency }) => {
+  const file = quoted('Please quote for one blind.');
+  const turn = inbound(file, `There are two blinds, not one. ${suffix}`);
+  const gate = new RecordingGate();
+  let reviewed = '';
+  let rings = 0;
+  const result = await new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'after_quote',
+          proposedStage: 'quoted',
+          scopeAmendment: { words: 'There are two blinds, not one' },
+          asks: [{ intent: 'after_quote', words: turn.body }],
+        }),
+    }),
+    gate,
+    now: () => at,
+    reviewScopeChange: async (_file, source) => {
+      reviewed = source.id;
+    },
+    ...(emergency
+      ? {
+          callOffer: {
+            enabled: async () => null,
+            times: {
+              nowCanRing: async () => false,
+              nextSlots: async () => ({ ok: true as const, slots: [] }),
+            },
+            acts: {
+              bookSlot: async () => ({ ok: true as const }),
+              ringNow: async () => {
+                expect(reviewed).toBe(turn.id);
+                rings++;
+                return { ok: false as const, detail: 'blocked transport' };
+              },
+            },
+          },
+        }
+      : {}),
+  }).handleTurn(file, turn, { pickerOnly: picker });
+  expect(reviewed).toBe(turn.id);
+  expect(file.scopeReviewTurnId).toBe(turn.id);
+  expect(file.job.quoteRef).toBe('quote-history');
+  expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(true);
+  expect(rings).toBe(emergency ? 1 : 0);
+  if (!emergency) expect(gate.sent).toHaveLength(0);
+  else expect(result.note).toBe('emergency held for Ben');
+});
+
+it('keeps explicit withdrawal with the human owner without automated scope writes or models', async () => {
+  const file = quoted('Please quote for one blind.');
+  const control = { approver: 'Ben', since: at.toISOString(), reason: 'manual review' };
+  file.parties[0]!.control = control;
+  const turn = inbound(file, 'Please withdraw all the work.');
+  const gate = new RecordingGate();
+  let models = 0;
+  let writes = 0;
+  await new Desk({
+    client: new FakeModelClient({
+      router: () => {
+        models++;
+        throw Error('no model under human control');
+      },
+    }),
+    gate,
+    now: () => at,
+    reviewScopeChange: async () => {
+      writes++;
+    },
+  }).handleTurn(file, turn);
+  expect(file.parties[0]!.control).toEqual(control);
+  expect(file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+  expect(models).toBe(0);
+  expect(writes).toBe(0);
+  expect(gate.asked).toHaveLength(0);
+});

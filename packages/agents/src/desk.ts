@@ -962,9 +962,39 @@ export class Desk implements DeskLike {
     if (turn.direction !== 'inbound')
       return this.nothing(file, party.personId, runId, calls, 'not a customer turn');
     applyCommunicationPreference(file, turn);
+    const reviewAmendment = async () => {
+      if (!file.job.quoteRef || file.scopeReviewTurnId === turn.id) return null;
+      const item = this.holdFor(
+        file,
+        'no_source',
+        'scope_changed: the existing quote needs review against the changed or withdrawn work',
+        {
+          turn,
+          asked: turn.body,
+          ownCard: 'scope_changed:',
+          detail: 'the current scope and quote version',
+        },
+      );
+      if (!controlOn(file)) await this.deps.reviewScopeChange?.(file, turn);
+      file.scopeReviewTurnId = turn.id;
+      supersedePricedScopeRequests(file, turn);
+      return item;
+    };
     // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
     if (optOut) {
+      const remainder = turn.body.toLowerCase().replace(optOut.keyword.toLowerCase(), '').trim();
+      if (
+        changesQuotedScope(turn.body) ||
+        remainder
+          .split(/[.!;\n]/)
+          .some(
+            (part) =>
+              part.replace(/\b(?:please|pls|thanks|thank you|hi|hello|me)\b/gi, '').trim().length > 0 &&
+              !part.includes('?'),
+          )
+      )
+        await reviewAmendment();
       const asked = `the customer asked us to stop ("${optOut.keyword}")`;
       const where = optOutPlace(turn.channel);
       this.holdFor(
@@ -988,6 +1018,7 @@ export class Desk implements DeskLike {
     // a person moves it back.
     const controlled = controlOn(file);
     if (controlled) {
+      if (changesQuotedScope(turn.body)) await reviewAmendment();
       if (turn.media.length)
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
@@ -999,6 +1030,7 @@ export class Desk implements DeskLike {
     // customer asked us to stop is silent, exactly as on the turn they asked.
     const optedOut = optOutItem(file);
     if (optedOut) {
+      if (changesQuotedScope(turn.body)) await reviewAmendment();
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
@@ -1072,10 +1104,7 @@ export class Desk implements DeskLike {
       return { ...result, decision: result.delivered ? 'send' : result.decision };
     }
 
-    // A question about whether we are a real person is held for Ben, never denied, and offered a
-    // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
-    // customer who has rung, or where an offer has already been made.
-    if (asksIfRealPerson(turn.body)) {
+    const answerIdentity = async (): Promise<DeskResult> => {
       const offerDeps = (await this.callOfferSwitch()).deps;
       const t =
         offerDeps && callOfferableParty(file, party, turn) ? await offerTimes(this.now(), offerDeps) : null;
@@ -1113,7 +1142,8 @@ export class Desk implements DeskLike {
           slots: offering.slots,
         });
       return result;
-    }
+    };
+    if (!file.job.quoteRef && asksIfRealPerson(turn.body)) return answerIdentity();
 
     // 1. Route. No quote is live until the Quoting lane exists, so no figure may be read from one.
     const liveQuoteRefs: ReadonlySet<string> = new Set<string>();
@@ -1134,6 +1164,15 @@ export class Desk implements DeskLike {
     keepRoute(file, turn, route, this.fileDeps());
     if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
       party.companyName = route.companyName.trim();
+    const amendmentItem = file.job.quoteRef && route.scopeAmendment ? await reviewAmendment() : null;
+    if (file.scopeReviewTurnId === turn.id) {
+      for (const request of requests) {
+        if (request.outcome === 'unresolved') {
+          request.outcome = 'human';
+          request.evidenceId = amendmentItem?.id ?? null;
+        }
+      }
+    }
     // "Stop messaging me" the keyword detector is too conservative to take, read by the router
     // instead. Tier one either way (rulings 131 to 133, 179): no lane, nothing composed, nothing
     // more, and the flag on a person's desk.
@@ -1159,6 +1198,8 @@ export class Desk implements DeskLike {
         'hold',
       );
     }
+    if (asksIfRealPerson(turn.body)) return answerIdentity();
+
     // Not a customer: nothing sent, no specialist, no composer (rulings 147, 149).
     if (route.sendNothing) {
       if (route.intent === 'sales' && onlySalesMessages(file)) {
@@ -1503,25 +1544,7 @@ export class Desk implements DeskLike {
       heldThisTurn = true;
       return this.holdFor(file, kind, reason, { turn, ...opts });
     };
-    if (file.job.quoteRef && (route.scopeAmendment || changesQuotedScope(turn.body))) {
-      const item = holdFor(
-        'no_source',
-        'scope_changed: the existing quote needs review against the changed or withdrawn work',
-        {
-          asked: turn.body,
-          ownCard: 'scope_changed:',
-          detail: 'the current scope and quote version',
-        },
-      );
-      await this.deps.reviewScopeChange?.(file, turn);
-      file.scopeReviewTurnId = turn.id;
-      supersedePricedScopeRequests(file, turn);
-      for (const request of requests) {
-        if (request.outcome === 'unresolved') {
-          request.outcome = 'human';
-          request.evidenceId = item?.id ?? null;
-        }
-      }
+    if (file.scopeReviewTurnId === turn.id)
       return this.nothing(
         file,
         party.personId,
@@ -1530,7 +1553,6 @@ export class Desk implements DeskLike {
         'changed or withdrawn scope awaits review; the previous quote remains on record',
         'hold',
       );
-    }
     // A subject no lane answers this turn is its own held item: a third subject, one the registry
     // has no lane for, or a supplier's, a wrong number's or a sales pitch's part beside a customer subject.
     const holdRouted = (h: (typeof route.held)[number]) => {

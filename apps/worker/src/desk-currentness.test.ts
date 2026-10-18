@@ -154,6 +154,10 @@ it.each([
   'I may have given the wrong number of blinds.',
   'There are two blinds.\nNot one.',
   'Not plaster.\nThe wall is tiled.',
+  'There are two blinds, not one. Are you a real person?',
+  'Stop messaging me. Please withdraw all the work.',
+  'Stop messaging me. There are two blinds, not one.',
+  'Stop messaging me. The wall is tiled, not plaster.',
 ])('M4 reviews sourced amendments with authoritative records: %s', async (text) => {
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
@@ -172,7 +176,14 @@ it.each([
   let correction = await writes(text.split('\n')[0]!);
   for (const part of text.split('\n').slice(1)) correction = await writes(part);
   if (text.includes('\n')) amendment = text.split('\n').at(-1)!;
-  await workDeskQueue(t.db, seeded.first, deps);
+  const processed = await workDeskQueue(t.db, seeded.first, deps);
+  if (processed.turns.some((entry) => entry.outcome.outcome === 'waiting')) {
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!)))?.current,
+    ).toBeNull();
+    expect(providers.messaging.sent.map((send) => send.body)).toEqual(wordsBefore);
+    await workDeskQueue(t.db, seeded.first, deps);
+  }
   const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   expect(after!.file.job.quoteRef).toBe(first!.quoteId);
   expect(after!.file.scopeReviewTurnId).toBe(correction.turnId);
@@ -181,7 +192,10 @@ it.each([
       (item) => item.reason.startsWith('scope_changed:') && item.asked.includes(text.split('\n')[0]!),
     ),
   ).toBe(true);
-  expect(providers.messaging.sent.map((send) => send.body)).toEqual(wordsBefore);
+  const wordsAfter = providers.messaging.sent.map((send) => send.body);
+  if (text.includes('real person')) {
+    expect(wordsAfter.slice(wordsBefore.length).join(' ')).not.toMatch(/one blind/i);
+  } else expect(wordsAfter).toEqual(wordsBefore);
   expect(
     await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first!.current!.id)),
   ).toEqual(first!.current);
@@ -329,3 +343,51 @@ it('returns the actual earlier send receipt after newer input, while refusing a 
   ).rejects.toMatchObject({ code: 'stale_desk_input' });
   expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
 });
+
+it.each(['Does the quote include fitting into tiles?', 'Does fitting through brick change the quote?'])(
+  'unchanged inclusion question preserves authoritative quote and approvals: %s',
+  async (text) => {
+    const { providers, writes } = fixture();
+    const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    await workDeskQueue(t.db, seeded.first, deps);
+    const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+    const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
+    const checkouts = await t.admin('select * from checkouts where business_id=$1', [
+      seeded.first.businessId,
+    ]);
+    const owners = await t.admin('select control from conversations where business_id=$1 and id=$2', [
+      seeded.first.businessId,
+      lead.conversationId,
+    ]);
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'after_quote',
+          proposedStage: 'quoted',
+          scopeAmendment: null,
+          asks: [{ intent: 'after_quote', words: text }],
+        }),
+    });
+    await writes(text);
+    await workDeskQueue(t.db, seeded.first, { ...deps, desk: { client } });
+    expect(await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!))).toEqual(
+      quote,
+    );
+    expect(await t.admin('select * from checkouts where business_id=$1', [seeded.first.businessId])).toEqual(
+      checkouts,
+    );
+    expect(
+      await t.admin('select control from conversations where business_id=$1 and id=$2', [
+        seeded.first.businessId,
+        lead.conversationId,
+      ]),
+    ).toEqual(owners);
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: quote!.current!.id,
+        byPartyId: seeded.first.parties.operator,
+      }),
+    ).resolves.toBeDefined();
+  },
+);
