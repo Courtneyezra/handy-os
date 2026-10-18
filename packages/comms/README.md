@@ -39,3 +39,9 @@ reply cannot pass this gate; the desk's free text never goes by SMS.
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
 replies reach Ben as `inbound_holding_failed` (`src/sms-policy.test.ts`).
+
+System-SMS filtering requires recognizable automated notice wording: a verification code includes
+4 to 8 digits, carrier notices use carrier-specific wording, voicemail notices identify new voicemail,
+and delivery notices describe the recipient’s parcel or order status. Questions, requests and
+first-person messages always pass this filter. Proved by `src/prefilter.test.ts` and the router
+fixtures `spam-verification-code` and `spam-parcel` (`tools/evals/agents.test.ts`).

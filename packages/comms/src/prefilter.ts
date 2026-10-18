@@ -64,24 +64,22 @@ export function knownSupplierAddresses(value: unknown): Set<string> {
 const SYSTEM_SMS: ReadonlyArray<readonly [string, RegExp]> = [
   [
     'verification_code',
-    /\b(?:verification|security|confirmation|login|sign[- ]in|one[- ]time|access|authori[sz]ation)\s+(?:code|pin|passcode)\b|\bis your (?:\w+\s){0,3}(?:code|pin|passcode)\b|\b(?:OTP|passcode)\b|\bnever share (?:this|the|your) code\b|\bdo not share (?:this|the|your) code\b/i,
+    /\b(?:(?:verification|security|confirmation|login|sign[- ]in|one[- ]time|access|authori[sz]ation)\s+(?:code|pin|passcode)|OTP|passcode)\s*(?:is\s*)?[:=-]?\s*["'“‘]?\d{4,8}\b|\b\d{4,8}\b\s+is your (?:\w+\s+){0,3}(?:code|pin|passcode)\b/i,
   ],
   [
     'carrier_notice',
-    /\byou(?:'ve| have) used \d{1,3}% of\b|\b(?:data|minutes|texts) allowance\b|\byour (?:monthly )?bill (?:is|for)\b|\bwelcome to (?:EE|O2|Vodafone|Three|giffgaff|Tesco Mobile|Sky Mobile|Lebara|Lycamobile|Virgin Media)\b|\broaming charges?\b/i,
+    /\byou(?:'ve| have) used \d{1,3}% of your (?:data|minutes|texts) allowance\b|\bwelcome to (?:EE|O2|Vodafone|Three|giffgaff|Tesco Mobile|Sky Mobile|Lebara|Lycamobile|Virgin Media)\b|\broaming charges? (?:apply|are|will|of)\b/i,
   ],
-  [
-    'voicemail_notice',
-    /\byou have \d+ new (?:voice ?mail|messages?)\b|\b(?:call|dial) (?:121|123|1571|443)\b/i,
-  ],
+  ['voicemail_notice', /\byou have \d+ new voice ?mail(?: messages?)?\b/i],
   [
     'delivery_notice',
-    /\byour (?:parcel|package|order|delivery) (?:could not|couldn't|has been|is|was|will)\b|\bout for delivery\b|\b(?:re)?schedule (?:your )?delivery\b|\btrack (?:your|it) (?:parcel|order|package|at)\b/i,
+    /\byour (?:parcel|package|order|delivery) (?:could not be delivered|couldn't be delivered|has been (?:delivered|dispatched|delayed)|is (?:out for delivery|on its way)|was delivered|will be delivered)\b/i,
   ],
 ];
 
 /** What a system SMS is, or null when the words could be a person's. */
 export function systemSmsReason(text: string): string | null {
+  if (/\?|\b(?:can you|could you|please|my|I|we)\b/i.test(text)) return null;
   for (const [label, re] of SYSTEM_SMS) if (re.test(text)) return label;
   return null;
 }

@@ -31,6 +31,17 @@ const email = (over: Partial<ReceivedEmail> = {}): ReceivedEmail => ({
 
 /** Things customers write that must reach the model, whatever the channel. */
 const CUSTOMER_WORDS = [
+  'Can you replace the access code keypad on my front door?',
+  'Your bill for the repair is wrong',
+  'The tiles are out for delivery; can you fit them?',
+  'The access code keypad needs replacing',
+  'Your verification code is 123',
+  'Your verification code is 123456789',
+  'The data allowance covers the alarm',
+  'Call 121 about the repair',
+  'You have 2 new messages about the fence',
+  'Your order is wrong',
+
   'Hi, my kitchen tap has started dripping constantly, can you quote to fix or replace it? NG9 2AB',
   'Can you send me the code for the key safe? Or shall I leave the door open',
   'The parcel of tiles I ordered arrived, can you fit them next week?',
@@ -74,6 +85,9 @@ describe('system SMS', () => {
     ['Your verification code is 482913. Do not share it with anyone.', 'verification_code'],
     ['482913 is your Example login code', 'verification_code'],
     ['Use OTP 1234 to confirm', 'verification_code'],
+    ['Your security code is 12345678', 'verification_code'],
+    ['Your verification code is "482913"', 'verification_code'],
+    ['Roaming charges apply outside the UK', 'carrier_notice'],
     ["You've used 80% of your data allowance this month", 'carrier_notice'],
     ['Welcome to Vodafone! Your SIM is now active', 'carrier_notice'],
     ['You have 2 new voicemail messages. Call 1571 to listen', 'voicemail_notice'],
@@ -81,6 +95,27 @@ describe('system SMS', () => {
     ['Your order is out for delivery today between 10 and 12', 'delivery_notice'],
   ])('%s is a %s', (text, label) => {
     expect(systemSmsReason(text)).toBe(label);
+  });
+
+  it.each([
+    'Your verification code is 482913',
+    "You've used 80% of your data allowance this month",
+    'You have 2 new voicemail messages. Call 1571 to listen',
+    'Your order is out for delivery',
+  ])('customer language overrides every notice family: %s', (notice) => {
+    for (const customer of [
+      '?',
+      'can you help',
+      'could you help',
+      'please help',
+      'my tap is leaking',
+      'I need a repair',
+      'we need a repair',
+    ]) {
+      const text = `${notice}. ${customer}`;
+      expect(systemSmsReason(text)).toBeNull();
+      expect(prefilter({ channel: 'sms', text, contactKind: 'unknown' })).toBeNull();
+    }
   });
 
   it.each(CUSTOMER_WORDS)('a customer writing "%s" is not a system message', (text) => {
