@@ -56,6 +56,47 @@ async function customer(channel: 'whatsapp' | 'sms' = 'whatsapp') {
     );
   return { phone, send, partyId: arrived.partyId, conversationId: arrived.conversationId };
 }
+async function receiveSms(phone: string) {
+  return receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'sms',
+      from: phone,
+      to: business.businessPhone,
+      body: 'Hello by SMS',
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+}
+
+it.each(['immediate', 'callback'] as const)(
+  'an unproven SMS number reaches Ben after %s WhatsApp rejection',
+  async (path) => {
+    const c = await customer();
+    await customer('sms');
+    if (path === 'immediate') providers.messaging.failNext('whatsapp', c.phone, 63003);
+    const sent = await c.send(inboundHoldingBody(business.businessPhone));
+    if (path === 'callback') {
+      if (sent.outcome !== 'sent') throw new Error(sent.outcome);
+      expect(
+        await deliveryReported(
+          t.db,
+          business,
+          { deliveryId: sent.deliveryId!, status: 'failed', code: 63003 },
+          { providers, now },
+        ),
+      ).toMatchObject({ outcome: 'failed' });
+    } else expect(sent.outcome).toBe('failed');
+    expect(providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms')).toEqual([]);
+    const open = await withBusiness(t.db, business, listOpenExceptions);
+    expect(open.some((e) => e.conversationId === c.conversationId && e.reason === 'message_unsent')).toBe(
+      true,
+    );
+  },
+);
+
 it('refuses free text and approved SMS when WhatsApp availability is present or unknown', async () => {
   const c = await customer();
   expect(await c.send('arbitrary free text', 'sms')).toMatchObject({
@@ -82,6 +123,7 @@ it('permits only approved copy after a synchronous recipient rejection', async (
     outcome: 'sent',
     channel: 'sms',
   });
+  await receiveSms(c.phone);
   expect(await c.send(inboundHoldingBody(business.businessPhone))).toMatchObject({
     outcome: 'sent',
     channel: 'sms',
@@ -91,6 +133,7 @@ it('permits only approved copy after a synchronous recipient rejection', async (
 it('applies approved copy to delivery-callback fallback too', async () => {
   for (const approved of [false, true]) {
     const c = await customer();
+    await receiveSms(c.phone);
     const sent = await c.send(approved ? inboundHoldingBody(business.businessPhone) : 'free text');
     if (sent.outcome !== 'sent') throw new Error(sent.outcome);
     const report = await deliveryReported(

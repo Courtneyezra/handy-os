@@ -222,6 +222,22 @@ export interface GateDeps {
   now?: () => Date;
 }
 
+async function hasInboundSms(scope: BusinessScope, identifierId: string): Promise<boolean> {
+  const [inbound] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.partyIdentifierId, identifierId),
+        eq(turns.direction, 'inbound'),
+        eq(turns.channel, 'sms'),
+      ),
+    )
+    .limit(1);
+  return !!inbound;
+}
+
 /** Everything the wire needs, decided and recorded. */
 interface Plan {
   businessId: string;
@@ -234,7 +250,7 @@ interface Plan {
   subject: string | null;
   template: TemplateRef | null;
   postCallFollowup: boolean;
-  smsApproved: boolean;
+  smsFallbackAllowed: boolean;
   /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
   entry: SenderEntry;
   /** The sender key, so a notice to a handyman is not raised as a customer message that failed. */
@@ -606,7 +622,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       subject,
       template,
       postCallFollowup,
-      smsApproved,
+      smsFallbackAllowed: smsApproved && (await hasInboundSms(scope, target.identifierId)),
       entry,
       sender: message.sender,
       from,
@@ -909,7 +925,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
     plan.postCallFollowup ||
     !fallsBackToSms(whatsappFailure) ||
     !plan.from.sms ||
-    !plan.smsApproved
+    !plan.smsFallbackAllowed
   )
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
@@ -1454,6 +1470,7 @@ async function fallbackPlan(
     !to ||
     !sms ||
     !(await approvedSms(scope, turn.body)) ||
+    !(await hasInboundSms(scope, turn.partyIdentifierId)) ||
     !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id))
   )
     return null;
@@ -1471,7 +1488,7 @@ async function fallbackPlan(
     subject: null,
     template: null,
     postCallFollowup: false,
-    smsApproved: true,
+    smsFallbackAllowed: true,
     entry,
     sender: sender ?? '',
     from: { sms: sms.address },

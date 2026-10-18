@@ -30,7 +30,9 @@ Outbound SMS uses the approved-copy registry in `src/sms-policy.ts`; its first e
 reply. The approved holding reply answers an inbound SMS once on SMS with no WhatsApp-availability
 precondition. Other direct SMS requires a recorded WhatsApp recipient rejection with no later
 WhatsApp inbound or delivery. Unknown availability refuses other SMS. Synchronous and delivery-callback fallback require
-both approved copy and a recipient rejection; other provider failures never permit SMS.
+approved copy, a recipient rejection and a prior inbound SMS from the exact recipient number in the
+same business. Without that inbound evidence, the undelivered message reaches Ben’s queue; other
+provider failures never permit SMS. Inbound-SMS holding replies remain allowed.
 Proved by `src/sms-policy.test.ts`. A form lead without a proven WhatsApp address is held when its
 reply cannot pass this gate; the desk's free text never goes by SMS.
 

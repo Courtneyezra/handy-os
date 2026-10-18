@@ -83,6 +83,21 @@ async function whatsappCustomer(business: SeededBusiness = seeded.first, at: Dat
   return { phone, partyId: arrived.partyId, identifierId: await identifierOf(phone, business) };
 }
 
+async function receiveSms(phone: string) {
+  return receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'sms',
+      from: phone,
+      to: seeded.first.businessPhone,
+      body: 'Hello by SMS',
+      providerMessageId: randomUUID(),
+    },
+    { now: () => NOW },
+  );
+}
+
 async function identifierOf(value: string, business: SeededBusiness = seeded.first) {
   const [row] = await t.admin<{ id: string }>(
     `select id from party_identifiers where business_id = $1 and value = $2`,
@@ -866,9 +881,10 @@ describe('which channel a message leaves by', () => {
     expect(wires(phone)).toEqual([]);
   });
 
-  it('a recipient who is not on WhatsApp gets the same words by SMS', async () => {
+  it('a recipient with prior inbound SMS who is not on WhatsApp gets the same words by SMS', async () => {
     for (const code of [63003, 63005, 63013, 63024]) {
       const customer = await whatsappCustomer();
+      await receiveSms(customer.phone);
       providers.messaging.failNext('whatsapp', customer.phone, code);
       const result = await send(
         reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
@@ -941,6 +957,7 @@ describe('which channel a message leaves by', () => {
   it('when neither channel carries it the turn is failed, with both attempts on the record', async () => {
     const customer = await whatsappCustomer();
     providers.messaging.failNext('whatsapp', customer.phone, 63003);
+    await receiveSms(customer.phone);
     providers.messaging.failNext('sms', customer.phone, 30006);
     const result = await send(
       reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
@@ -1000,8 +1017,9 @@ describe('which channel a message leaves by', () => {
 describe('what the provider reports afterwards', () => {
   const report = (deliveryId: string, status: 'delivered' | 'failed', code?: number) =>
     deliveryReported(t.db, seeded.first, { deliveryId, status, code }, { providers, now: () => NOW });
-  const sentTo = async () => {
+  const sentTo = async (smsProven = false) => {
     const customer = await whatsappCustomer();
+    if (smsProven) await receiveSms(customer.phone);
     const result = await send(
       reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
@@ -1021,7 +1039,7 @@ describe('what the provider reports afterwards', () => {
   });
 
   it('a WhatsApp that fails after it was accepted, because they are not on WhatsApp, goes again as SMS: once', async () => {
-    const sent = await sentTo();
+    const sent = await sentTo(true);
     const outcome = await report(sent.deliveryId, 'failed', 63024);
     expect(outcome).toMatchObject({
       outcome: 'fell_back',
@@ -1064,7 +1082,7 @@ describe('what the provider reports afterwards', () => {
   });
 
   it('an opt-out recorded since the send bars the SMS that would have replaced it', async () => {
-    const sent = await sentTo();
+    const sent = await sentTo(true);
     await withBusiness(t.db, seeded.first, (s) =>
       recordOptOut(s, {
         partyId: sent.partyId,
@@ -1134,6 +1152,7 @@ describe('what the provider reports afterwards', () => {
     expect(await cardFor(notice.turnId)).toEqual([{ refusal: 'handyman_notice_sender_misconfigured' }]);
 
     const next = await whatsappCustomer();
+    await receiveSms(next.phone);
     const sent = await send(
       reply(next.partyId, { jobId, body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
