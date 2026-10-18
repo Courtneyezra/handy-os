@@ -2,12 +2,12 @@
  * Where the spend meter and the trace meet the model calls: the gateway is metered at its one POST,
  * the lane a call is filed under comes from the trace, and a model span carries what the call cost.
  *
- * Lifted from handyservices-app `server/comms-v2/models/spend-hooks.test.ts`. The case that metered
- * the direct Gemini description went with that route, which is now handed to the layer.
+ * The case that metered the direct Gemini description went with that route, which is now handed to
+ * the layer.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { note, span, TraceCollector, traceLabel, withTrace, type TraceSpan } from '@handy-os/desk';
+import { note, span, TraceCollector, traceLabel, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import { gatewayCallShape, GatewayModelClient, gatewayVisionCall } from './gateway';
 import { AnthropicModelClient } from './layer';
 import { enableSpendMeter, noteModelCall, resetSpendMeterForTests, spendSince } from './spend-meter';
@@ -15,7 +15,7 @@ import { tracedAgentClient, tracedDescribe } from './traced';
 
 /** What a model span says the call cost. */
 const costOf = (s: TraceSpan | undefined): unknown =>
-  (s?.metadata as { costPence?: unknown } | null | undefined)?.costPence;
+  (s?.metadata as { 'handy.cost_pence'?: unknown } | null | undefined)?.['handy.cost_pence'];
 
 afterEach(() => resetSpendMeterForTests());
 
@@ -237,7 +237,7 @@ describe('a model span carries what the call cost', () => {
     expect(web).toMatchObject({
       kind: 'model',
       name: 'web search claude-sonnet-5',
-      metadata: { inputTokens: 60_000, webSearchRequests: 3 },
+      metadata: { 'gen_ai.usage.input_tokens': 60_000, 'handy.web_search_requests': 3 },
     });
     expect(costOf(web)).toBeCloseTo(12.87, 6);
   });

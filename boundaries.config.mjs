@@ -13,13 +13,14 @@
  *   the service packages (identity, quoting, scheduling, money, comms, desk, compliance) import
  *               domain, db, contracts, and each other through the package root only
  *   agents      imports the service packages' services, never db (never their tables)
+ *   telemetry   imports no workspace package; the services, agents, orchestration and the apps may import it
  *   apps        import packages, never each other
  * Every cross-package import goes through the target's declared exports, never a deep path.
  */
 export const SCOPE = '@handy-os';
 
 const SERVICES = ['identity', 'quoting', 'scheduling', 'money', 'comms', 'desk', 'compliance'];
-const service = (name) => ['domain', 'db', 'contracts', ...SERVICES.filter((s) => s !== name)];
+const service = (name) => ['domain', 'db', 'contracts', 'telemetry', ...SERVICES.filter((s) => s !== name)];
 
 /** @type {Record<string, { dir: string, about: string, mayImport: string[], noNodeBuiltins?: boolean }>} */
 export const PACKAGES = {
@@ -31,12 +32,12 @@ export const PACKAGES = {
   api: {
     dir: 'apps/api',
     about: 'Typed routes, the auth middleware, webhooks mounted apart with raw bodies and signatures.',
-    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals'],
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals', 'telemetry'],
   },
   worker: {
     dir: 'apps/worker',
     about: 'The only process that consumes the queue and runs clocks, chases and agents.',
-    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals'],
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals', 'telemetry'],
   },
   domain: {
     dir: 'packages/domain',
@@ -96,18 +97,24 @@ export const PACKAGES = {
     dir: 'packages/agents',
     about:
       'Model layer, router, specialists, tool servers, the turn loop. Uses services, never tables. Phase 1.',
-    mayImport: ['contracts', 'domain', ...SERVICES],
+    mayImport: ['contracts', 'domain', 'telemetry', ...SERVICES],
   },
   orchestration: {
     dir: 'packages/orchestration',
     about: 'Matching and the offer chain; objective to task graph, verification, re-planning in phase 4.',
-    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents'],
+    mayImport: ['contracts', 'domain', 'db', 'telemetry', ...SERVICES, 'agents'],
   },
   evals: {
     dir: 'packages/evals',
     about:
       'The journey catalogue and its schema, the V1 player, the spend guard and run lock, the eval fixtures, graders, suites and the PR gate.',
     mayImport: ['contracts', 'domain'],
+  },
+  telemetry: {
+    dir: 'packages/telemetry',
+    about:
+      'OpenTelemetry for both processes: the span API the desk and the agents call, the gen_ai attributes of a model call, the collector the eval runners read, and the Node SDK the processes start.',
+    mayImport: [],
   },
   ui: {
     dir: 'packages/ui',

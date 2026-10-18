@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseInboundRecovery } from '@handy-os/desk';
+import { withTraceAttributes } from '@handy-os/telemetry';
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 import {
@@ -70,7 +71,12 @@ export async function runDeskQueue(
   const claimed = await withBusiness(db, context, async (scope) => {
     const at = now();
     const due = await scope.tx
-      .select({ id: eventOutbox.id, turnId: events.subjectId, attempts: eventOutbox.attempts })
+      .select({
+        id: eventOutbox.id,
+        eventId: eventOutbox.eventId,
+        turnId: events.subjectId,
+        attempts: eventOutbox.attempts,
+      })
       .from(eventOutbox)
       .innerJoin(
         events,
@@ -139,10 +145,11 @@ export async function runDeskQueue(
     const claim = guardFor(row);
     try {
       await withBusiness(db, context, (scope) => claim.assertCurrent(scope));
-      const outcome = await handleInboundTurn(db, context, row.turnId, {
-        ...deps,
-        claim,
-      });
+      // Every span of the turn carries the business and the inbound event it answers.
+      const outcome = await withTraceAttributes(
+        { businessId: context.businessId, eventId: row.eventId },
+        () => handleInboundTurn(db, context, row.turnId, { ...deps, claim }),
+      );
       await withBusiness(db, context, async (scope) => {
         await claim.assertCurrent(scope);
         await (outcome.outcome === 'waiting'

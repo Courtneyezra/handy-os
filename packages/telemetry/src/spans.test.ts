@@ -1,14 +1,23 @@
 /**
- * The desk's trace: spans are kept only while a collector is installed, nest under the span that
- * was open when they began, and never change what the traced step returns or throws.
- *
- * Lifted from handyservices-app `server/comms-v2/trace.test.ts`.
+ * The span API over the collector: spans are kept only under a collector, nest under the span that
+ * was open when they began, never change what the traced step returns or throws, and keep their
+ * words only where a collector asked for them.
  */
 import { describe, expect, it } from 'vitest';
-import { note, span, SPAN_TEXT_MAX, TRACE_SPANS_MAX, TraceCollector, tracing, withTrace } from './trace';
+import { TRACE_SPANS_MAX, TraceCollector, withTrace } from './collector';
+import {
+  note,
+  span,
+  SPAN_TEXT_MAX,
+  traceAttributes,
+  traceLabel,
+  tracing,
+  withTraceAttributes,
+  wordsAllowed,
+} from './spans';
 
-describe('the desk trace', () => {
-  it('with no collector installed a span is its function and nothing is kept', async () => {
+describe('the span API', () => {
+  it('with no provider installed a span is its function and nothing is kept', async () => {
     expect(tracing()).toBe(false);
     let handleUsed = false;
     const out = await span('router', 'router', (s) => {
@@ -30,11 +39,15 @@ describe('the desk trace', () => {
         'turn',
         async (turn) => {
           expect(tracing()).toBe(true);
+          expect(wordsAllowed()).toBe(true);
           await span('router', 'router', async (s) => {
+            expect(traceLabel()).toBe('router');
             s.set({ output: { intent: 'quote_request' } });
           });
           await span('specialist', 'scoping', async () => {
+            expect(traceLabel()).toBe('scoping');
             await span('tool', 'describe_media', async (s) => {
+              expect(traceLabel()).toBe('scoping');
               s.set({ error: 'refused: no photo' });
             });
             note('hold', 'held: no_source', { flag: 'no_source: a question nothing answers' });
@@ -42,7 +55,7 @@ describe('the desk trace', () => {
           turn.set({ output: { decision: 'none' }, flag: 'nothing was sent' });
           return 'done';
         },
-        { input: { body: 'hello' }, metadata: { caseId: 'case_1' } },
+        { input: { body: 'hello' }, metadata: { caseId: 'case_1', 'gen_ai.usage.input_tokens': 12 } },
       ),
     );
     expect(out).toBe('done');
@@ -66,7 +79,7 @@ describe('the desk trace', () => {
       output: { decision: 'none' },
       flag: 'nothing was sent',
       error: null,
-      metadata: { caseId: 'case_1' },
+      metadata: { caseId: 'case_1', 'gen_ai.usage.input_tokens': 12 },
     });
     expect(tool.error).toBe('refused: no photo');
     expect(hold.flag).toMatch(/^no_source/);
@@ -91,7 +104,7 @@ describe('the desk trace', () => {
     expect(trace.since()[0]!.error).toBe('threw: the provider refused');
   });
 
-  it('a collector already installed is joined, never replaced, and an absent one installs nothing', async () => {
+  it('a collector already in context is joined, never replaced, and a span outside any collector is filed nowhere', async () => {
     const outer = new TraceCollector();
     const inner = new TraceCollector();
     await withTrace(outer, () =>
@@ -99,7 +112,20 @@ describe('the desk trace', () => {
     );
     expect(outer.since().map((s) => s.kind)).toEqual(['door', 'turn']);
     expect(inner.since()).toEqual([]);
-    expect(withTrace(undefined, () => tracing())).toBe(false);
+    await withTrace(undefined, () => span('clock', 'clock pass', () => undefined));
+    expect(outer.since()).toHaveLength(2);
+    expect(inner.since()).toEqual([]);
+  });
+
+  it('the turn attributes reach every span inside, and are read back as the business and the event', async () => {
+    const trace = new TraceCollector();
+    await withTrace(trace, () =>
+      withTraceAttributes({ businessId: 'b-1', eventId: 'e-1' }, async () => {
+        expect(traceAttributes()).toEqual({ businessId: 'b-1', eventId: 'e-1' });
+        await span('turn', 'turn', () => span('model', 'chat', () => undefined));
+      }),
+    );
+    expect(trace.since().map((s) => s.name)).toEqual(['turn', 'chat']);
   });
 
   it('long strings are cut and a value that cannot be copied is named, never thrown', async () => {

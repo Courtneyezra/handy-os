@@ -42,6 +42,7 @@
     "@handy-os/orchestration": "workspace:*",
     "@handy-os/quoting": "workspace:*",
     "@handy-os/scheduling": "workspace:*",
+    "@handy-os/telemetry": "workspace:*",
     "@handy-os/worker": "workspace:*",
     "@hono/node-server": "^2.1.3",
     "@playwright/test": "^1.63.0",

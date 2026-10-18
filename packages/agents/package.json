@@ -8,10 +8,11 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.81.0",
+    "@anthropic-ai/sdk": "^0.135.0",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/desk": "workspace:*",
     "@handy-os/quoting": "workspace:*",
+    "@handy-os/telemetry": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "zod": "^4.6.5"
   }
