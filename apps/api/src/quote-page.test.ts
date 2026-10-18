@@ -784,8 +784,10 @@ describe('the payment provider’s webhook', () => {
         linkConversationJob(scope, { conversationId: seeded.first.conversationId, jobId, by: TEST }),
       );
       // Attribute Ben's pending withdrawal explicitly despite other live fixture jobs.
-      const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
-        (await conversationOf(scope, seeded.first.parties.customer))!.control,
+      const previousControl = await withBusiness(
+        t.db,
+        seeded.first,
+        async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
       );
       await withBusiness(t.db, seeded.first, (scope) =>
         setConversationControl(scope, {

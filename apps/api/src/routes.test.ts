@@ -1912,8 +1912,10 @@ describe('the handyman’s quote', () => {
       }),
     );
     // Ben holds this job's correction; unrelated seeded live jobs must not claim it.
-    const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
-      (await conversationOf(scope, seeded.first.parties.customer))!.control,
+    const previousControl = await withBusiness(
+      t.db,
+      seeded.first,
+      async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
     );
     await withBusiness(t.db, seeded.first, (scope) =>
       setConversationControl(scope, {
@@ -2714,8 +2716,10 @@ describe('POST /v1/offers/:offerId/respond', () => {
           seeded.first.businessId,
           offered.jobId,
         ]);
-        const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
-          (await conversationOf(scope, seeded.first.parties.customer))!.control,
+        const previousControl = await withBusiness(
+          t.db,
+          seeded.first,
+          async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
         );
         await withBusiness(t.db, seeded.first, (scope) =>
           setConversationControl(scope, {

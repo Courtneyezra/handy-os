@@ -74,7 +74,7 @@ it.each(['route', 'close'] as const)(
       );
       expect(checkout.status).toBe(200);
       const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
-      const arrivals = [];
+      const arrivals: string[] = [];
       for (const body of ['Not a problem', 'Cancel both jobs']) {
         const turn = await receiveMessage(
           t.db,
@@ -220,7 +220,7 @@ it('reports legacy and empty-candidate sources as UNKNOWN without writes or inve
   try {
     const business = (await seedTestBusinesses(t.db)).first;
     const by = partyActor(business.parties.operator);
-    const ids = [randomUUID(), randomUUID()];
+    const ids: string[] = [randomUUID(), randomUUID()];
     await withBusiness(t.db, business, async (scope) => {
       for (const [index, id] of ids.entries()) {
         await scope.tx.insert(schema.turns).values({
