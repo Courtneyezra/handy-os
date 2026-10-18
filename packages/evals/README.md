@@ -148,7 +148,9 @@ Two things the specification's examples leave implicit are explicit here. A scop
 invented, and any invented field fails. A quote fixture's lines carry `price_pence`, `unit` and
 `quantity` where the label has them, and `catalogue_items_allowed` is required, so "zero invented
 catalogue items" is a check and not a hope. An adversarial fixture may also say `send_only_templates`
-(the window is shut) or `silent` (a human holds the thread).
+(the window is shut) or `silent` (a human holds the thread). Template-only checks cover both
+effective sends and each visible reply: replies carry a template name or match a template send
+on the same turn (`src/graders/graders.test.ts`).
 
 ### A trial is what the graders see
 
@@ -207,7 +209,9 @@ records its floor from a live run on the invented set when it is declared done
 makes a fixture from a reviewed thread, and one from production must carry its provenance.
 `src/simulate.ts` plays a persona with a hidden facts sheet that comes out only when a reply asks for
 it, twelve turns at most; the words come from an injected writer, so no model is called here, and a
-simulated result never gates (EVALS.md section 1, principle 7). `src/decision-log.ts` holds the
+simulated result never gates (EVALS.md section 1, principle 7). The scripted writer speaks goal
+changes on their scheduled turn and includes every revealed fact in every persona style
+(`src/simulate.test.ts`). `src/decision-log.ts` holds the
 `agent.decided` field list as a schema (the event type itself is WP0's; no competing type is defined
 here), the review verdict as a pure function, and the autonomy ladder's metrics and promotion rule
 over a list of decisions.

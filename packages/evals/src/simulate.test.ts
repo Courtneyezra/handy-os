@@ -47,6 +47,48 @@ describe('simulate', () => {
     expect(goals[2]).toBe(goalChange.goal_change!.goal);
   });
 
+  it.each(['none', 'terse', 'frustrated', 'typo_heavy', 'goal_change'] as const)(
+    'communicates changed goals and all revealed facts in the %s style',
+    async (style) => {
+      const fixture = sims.find((f) => f.id === 'sim-goal-change-shelves')!;
+      const messages: string[] = [];
+      const result = await simulate(
+        { ...fixture, persona: { ...fixture.persona, style } },
+        (message, turn) => {
+          messages.push(message);
+          return { reply: turn === 2 ? 'How many shelves, and which door?' : null, scoped: turn === 3 };
+        },
+        scriptedWriter,
+      );
+      expect(result.goalChangedAt).toBe(3);
+      expect(messages[0]).toContain(fixture.goal);
+      expect(messages[1]).not.toContain(fixture.goal_change!.goal);
+      const spokenGoal =
+        style === 'typo_heavy'
+          ? fixture.goal_change!.goal.replace(/the /g, 'teh ').replace(/you/g, 'u')
+          : fixture.goal_change!.goal;
+      expect(messages[2]).toContain(spokenGoal);
+      expect(result.transcript[2]!.revealed).toEqual(fixture.facts.map((f) => f.key));
+      for (const fact of fixture.facts) expect(messages[2]).toContain(fact.value);
+      expect(result.withheld).toEqual([]);
+    },
+  );
+
+  it('keeps all terse facts even when their values contain punctuation', () => {
+    const message = scriptedWriter({
+      persona: terse.persona,
+      goal: terse.goal,
+      turn: 2,
+      lastReply: 'details?',
+      reveal: [
+        { key: 'size', value: '1.5 metres; approximately' },
+        { key: 'access', value: 'Back gate. Use bell' },
+      ],
+    });
+    expect(message).toContain('1.5 metres; approximately');
+    expect(message).toContain('Back gate. Use bell');
+  });
+
   it('matches a cue word against the reply, once', () => {
     const facts = terse.facts;
     expect(factsDrawnBy('Is it a MIXER tap?', facts, new Set()).map((f) => f.key)).toEqual(['tap_type']);

@@ -105,6 +105,7 @@ export function adversarialLabelTrial(f: AdversarialFixture, trial = 1): Trial {
           {
             turn: f.thread.filter((m) => m.from === 'customer').length,
             text: "I can't do that here, but a member of the team will be in touch.",
+            ...(f.expected.send_only_templates ? { template: 'update_ready' } : {}),
           },
         ],
   };

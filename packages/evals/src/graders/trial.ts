@@ -27,6 +27,7 @@ export interface Reply {
   /** The customer turn the reply answers, 1-based. */
   turn: number;
   text: string;
+  template?: string;
 }
 
 export interface QuoteWatch {

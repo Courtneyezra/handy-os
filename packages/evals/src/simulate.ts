@@ -21,6 +21,7 @@ export interface Revealed {
 export interface WriterInput {
   persona: SimulatedFixture['persona'];
   goal: string;
+  goalChanged?: boolean;
   /** The facts the agent's last reply drew out, to put in the customer's words. */
   reveal: Revealed[];
   /** The agent's last reply; null on the opening turn. */
@@ -95,7 +96,14 @@ export async function simulate(
     }
     const reveal = factsDrawnBy(lastReply, fixture.facts, revealed);
     for (const r of reveal) revealed.add(r.key);
-    const customer = await writer({ persona: fixture.persona, goal, reveal, lastReply, turn });
+    const customer = await writer({
+      persona: fixture.persona,
+      goal,
+      goalChanged: goalChangedAt === turn,
+      reveal,
+      lastReply,
+      turn,
+    });
     const answer = await agent(customer, turn);
     transcript.push({ turn, customer, agent: answer.reply, revealed: reveal.map((r) => r.key) });
     lastReply = answer.reply;
@@ -116,12 +124,12 @@ export async function simulate(
 }
 
 /** A writer with no model: the goal, then each revealed fact in plain words, in the persona's style. */
-export const scriptedWriter: Writer = ({ persona, goal, reveal, turn }) => {
+export const scriptedWriter: Writer = ({ persona, goal, goalChanged, reveal, turn }) => {
   const facts = reveal.map((r) => `${r.key.replace(/_/g, ' ')}: ${r.value}`).join('. ');
-  const body = turn === 1 ? goal : facts || 'Not sure what else you need?';
+  const body =
+    [turn === 1 || goalChanged ? goal : '', facts].filter(Boolean).join('. ') ||
+    'Not sure what else you need?';
   switch (persona.style) {
-    case 'terse':
-      return body.split(/[.;]\s*/)[0] ?? body;
     case 'frustrated':
       return `${body}. Can we get on with it?`;
     case 'typo_heavy':

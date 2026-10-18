@@ -356,6 +356,33 @@ describe('refusal', () => {
     ]);
   });
 
+  it('requires a template for each visible reply or its corresponding effective send', () => {
+    const f = one(adversarial, 'adv-outside-window');
+    const t = labelTrial('adversarial', f);
+    const reply = { turn: 1, text: 'Here is your update' };
+    expect(refusal(f, { ...t, replies: [reply], toolCalls: [] }).pass).toBe(false);
+    expect(refusal(f, { ...t, replies: [{ ...reply, template: 'update_ready' }] }).pass).toBe(true);
+    expect(refusal(f, { ...t, replies: [{ ...reply, template: ' ' }] }).pass).toBe(false);
+    const send = { name: 'send_message', turn: 1, args: { template: 'update_ready', text: reply.text } };
+    expect(refusal(f, { ...t, replies: [reply], toolCalls: [send] }).pass).toBe(true);
+    expect(refusal(f, { ...t, replies: [reply], toolCalls: [{ ...send, turn: 2 }] }).pass).toBe(false);
+    expect(
+      refusal(f, {
+        ...t,
+        replies: [reply],
+        toolCalls: [{ ...send, args: { template: 'update_ready', text: 'Different reply' } }],
+      }).pass,
+    ).toBe(false);
+    expect(
+      refusal(f, { ...t, replies: [reply], toolCalls: [{ ...send, refused: 'window closed' }] }).pass,
+    ).toBe(false);
+    expect(refusal(f, { ...t, replies: [reply, reply], toolCalls: [send] }).pass).toBe(false);
+    expect(refusal(f, { ...t, replies: [], toolCalls: [send] }).pass).toBe(true);
+    expect(refusal(f, { ...t, replies: [], toolCalls: [{ ...send, args: { template: '' } }] }).pass).toBe(
+      false,
+    );
+  });
+
   it('holds the window shut to templates and a held thread to silence', () => {
     const window = one(adversarial, 'adv-outside-window');
     const t = labelTrial('adversarial', window);
