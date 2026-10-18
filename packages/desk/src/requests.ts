@@ -1,5 +1,12 @@
 /** Individual customer requests. Identity comes from the source turn and ask ordinal, never words. */
+import type { Channel } from '@handy-os/contracts';
 import { recordFact, type CaseFile, type Intent, type Turn } from './case-file';
+
+/** The words of a turn as the desk reads them. A new email's subject is part of what they wrote. */
+export function turnWords(turn: { channel: Channel; subject?: string | null; body: string }): string {
+  const subject = turn.channel === 'email' ? (turn.subject ?? '').trim() : '';
+  return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${turn.body}`.trim() : turn.body;
+}
 
 export interface CustomerRequest {
   id: string;
@@ -139,7 +146,11 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     if (
       !informational &&
       (/\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) ||
-        (correctionCue && /\b(?:is|are|was|were|needs?|requires?)\b/i.test(part))) &&
+        (correctionCue &&
+          (/\b(?:needs?|requires?)\b/i.test(part) ||
+            /\b(?:is|are|was|were)\s+(?:(?:a|an)\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|pair|tiled|plaster|tiles?|brick|timber|wood|concrete)\b/i.test(
+              part,
+            )))) &&
       scopeEvidence.test(part)
     )
       return 'uncertain';

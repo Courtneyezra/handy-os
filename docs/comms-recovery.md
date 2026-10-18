@@ -380,3 +380,37 @@ configuration changed. Rollback must preserve clause-local negation and material
 evidence checks alongside prior review/payment fences. Recognition remains finite
 in vocabulary and clause forms; full/static gates and distinct combined journey
 evidence remain outer-pipeline responsibilities.
+
+Arrival attribution and staged legacy readiness
+---------------------------------------------
+
+Inbound `turn.recorded` events now retain the IDs of the authorized live candidates
+already computed by intake. An explicit turn attribution supersedes that snapshot.
+An open which-job hold applies to its listed candidates; closing that hold removes
+only its own routing obligation. A material burst routed to one job remains on the
+existing communication recovery queue until its current human owner records an
+actual disposition with a note. The note stays in the erasable exception row.
+Routing, disposition and payment retry receipts do not send, refund, change prices
+or rewrite approved quote history. Independent case-file scope reviews still block.
+Historical attributed material holds remain readable and can be closed with a
+note through the existing held-message endpoint; no new case file is created.
+
+`unresolvedAttributionPreflight(scope)` is a read-only, business-scoped report of
+unbound, unprocessed inbound sources without explicit attribution, nonempty
+recorded candidates or hold provenance. Each entry reports `UNKNOWN`, source and
+conversation IDs, and the evidence needed: actual explicit attribution or recorded
+candidate provenance, or an existing hold followed by its authorized owner's
+recorded disposition. An empty candidate set does not manufacture attribution.
+The report neither reconciles data nor certifies freshness. Exercise it on synthetic
+fixtures; production reconciliation and deployment are outside this source stage.
+
+Legacy sources without that evidence remain an unresolved acceptance and deployment
+prerequisite. The existing conversation fallback is retained for compatibility; it
+cannot prove that another job is unaffected by an unbound historical input. No
+customer-wide block, guessed candidate backfill or new runtime grant of freshness
+is introduced. Final readiness and merge acceptance remain conditional on an
+explicit legacy decision and the subsequent combined acceptance checks. Recognition
+of material language remains bounded to the retained correction, withdrawal,
+quantity and substrate vocabulary; indirect or unlisted wording is not universally
+interpreted. Historical erased words without a material recovery record do not
+establish a material classification and require separate legacy evidence.

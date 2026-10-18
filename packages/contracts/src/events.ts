@@ -446,6 +446,7 @@ export const EVENT_REGISTRY = {
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
+      candidateJobIds: z.array(id).optional(),
     }),
     // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
     outbox: [DESK_INBOUND_TOPIC],
@@ -562,7 +563,11 @@ export const EVENT_REGISTRY = {
   'turn.held_for_job': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobIds: z.array(id).min(1), turnIds: z.array(id).min(1) }),
+    payload: z.strictObject({
+      jobIds: z.array(id).min(1),
+      turnIds: z.array(id).min(1),
+      materialReviewRequired: z.boolean().optional(),
+    }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

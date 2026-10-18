@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { holdItem, optOutItem, releaseItem } from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
 import {
@@ -12,6 +12,7 @@ import {
   type OpenException,
 } from './exceptions';
 import { BEN } from './guards';
+import { turnWords } from './requests';
 
 function recoveryDiagnostic(value: string | undefined, originalMessage: string): string | null {
   if (!value?.trim()) return null;
@@ -222,6 +223,28 @@ export async function readCommunicationRecovery(
             )
             .orderBy(desc(schema.events.seq))
             .limit(1);
+  const [hold] =
+    recovery.turnId && recovery.sourceId === `which-job:${recovery.turnId}`
+      ? await scope.tx
+          .select({ payload: schema.events.payload })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.subjectId, recovery.turnId),
+              eq(schema.events.type, 'turn.held_for_job'),
+            ),
+          )
+          .limit(1)
+      : [];
+  const heldIds = hold ? (hold.payload as { turnIds: string[] }).turnIds : [];
+  const heldMessages = heldIds.length
+    ? await scope.tx
+        .select({ body: schema.turns.body, subject: schema.turns.subject, channel: schema.turns.channel })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.id, heldIds)))
+        .orderBy(asc(schema.turns.occurredAt), asc(schema.turns.id))
+    : [];
   const failures =
     file?.file.runs
       ?.filter((run) => run.turnId === recovery.turnId)
@@ -232,7 +255,11 @@ export async function readCommunicationRecovery(
     ...recovery,
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,
-    request: item?.asked ?? released?.asked ?? incoming?.body ?? '',
+    request:
+      item?.asked ??
+      released?.asked ??
+      (heldMessages.length ? heldMessages.map(turnWords).join('\n') : incoming?.body) ??
+      '',
     originalMessage: incoming?.body ?? null,
     outgoingMessage: source?.direction === 'outbound' ? source.body : null,
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
@@ -264,6 +291,61 @@ export async function resolveCommunicationRecovery(
     throw new TypeError('communication recovery needs a human disposition');
   const recovery = input.row.context.recovery;
   if (!recovery) throw new TypeError('not a communication recovery');
+  const attributedHold = recovery.turnId && recovery.sourceId === `which-job:${recovery.turnId}`;
+  if (attributedHold) {
+    const [job] = await scope.tx
+      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
+      .for('no key update');
+    if (!job) throw new TypeError('the attributed job is missing');
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
+      .for('update');
+    const [source] = await scope.tx
+      .select({ jobId: schema.turns.jobId })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, recovery.turnId!)));
+    if (source?.jobId !== input.row.jobId) throw new TypeError('the hold attribution changed');
+    const [attribution] = await scope.tx
+      .select({ actor: schema.events.actor })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, recovery.turnId!),
+          eq(schema.events.type, 'turn.job_attributed'),
+        ),
+      )
+      .orderBy(desc(schema.events.seq))
+      .limit(1);
+    const [conversation] = await scope.tx
+      .select({ control: schema.conversations.control })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, input.row.conversationId!),
+        ),
+      )
+      .for('update');
+    const [control] = await scope.tx
+      .select({ actor: schema.events.actor })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, input.row.conversationId!),
+          eq(schema.events.type, 'conversation.control_changed'),
+        ),
+      )
+      .orderBy(desc(schema.events.seq))
+      .limit(1);
+    const owner = conversation?.control === 'human' ? control?.actor : attribution?.actor;
+    if (owner !== input.by) throw new TypeError('the hold still needs its current owner');
+  }
   const closed = await resolveException(scope, {
     key: input.row.key,
     resolution: 'cleared',
@@ -272,6 +354,16 @@ export async function resolveCommunicationRecovery(
     note: input.note.trim(),
   });
   if (!closed) return false;
+  if (attributedHold)
+    await appendEvent(scope, {
+      type: 'turn.hold_done',
+      actor: input.by,
+      subjectId: recovery.turnId!,
+      payload: {},
+      idempotencyKey: `turn.hold_done:${recovery.turnId}`,
+      occurredAt: input.at,
+    });
+
   if (recovery.caseFileId && recovery.itemId) {
     const stored = await loadCaseFile(scope, recovery.caseFileId);
     const item = stored?.file.held.find((held) => held.id === recovery.itemId);

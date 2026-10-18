@@ -1,0 +1,294 @@
+import { randomUUID } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
+import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import { workDeskQueue } from '@handy-os/worker';
+import { FakeModelClient } from '@handy-os/agents/testing';
+import {
+  receiveMessage,
+  setConversationControl,
+  linkConversationJob,
+  routeHeldTurn,
+  closeHeldTurn,
+  whichJobHolds,
+  readHeldTurn,
+  holdForWhichJob,
+  attributeTurnToJob,
+} from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
+import { partyActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import {
+  hasPendingQuoteInput,
+  unresolvedAttributionPreflight,
+  listOpenExceptions,
+  resolveCommunicationRecovery,
+  readCommunicationRecovery,
+} from '@handy-os/desk';
+
+it.each(['route', 'close'] as const)(
+  'bounds arrival and burst holds, then applies explicit %s disposition',
+  async (action) => {
+    const t = await createTestDatabase();
+    try {
+      const business = (await seedTestBusinesses(t.db)).first;
+      const NOW = new Date('2026-10-06T10:00:00Z');
+      const now = () => NOW;
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const A = await seedQuoteFixture(t.db, business, { handyman });
+      const B = await seedQuoteFixture(t.db, business, { handyman });
+      const C = await seedQuoteFixture(t.db, business, { handyman });
+      const history = await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]);
+      const outboundBefore = await t.admin('select id from turns where direction=$1', ['outbound']);
+      const by = partyActor(business.parties.operator);
+      await withBusiness(t.db, business, async (scope) => {
+        for (const job of [A, B])
+          await setConversationControl(scope, {
+            conversationId: business.conversationId,
+            control: 'handyman',
+            jobId: job.jobId,
+            by,
+            at: new Date(),
+          });
+        await linkConversationJob(scope, { conversationId: business.conversationId, jobId: A.jobId, by });
+      });
+      const payments = createFakePaymentProvider({ now });
+      const refunds = vi.spyOn(payments, 'refundPayment');
+      const routes = createQuotePageRoutes({
+        db: t.db,
+        payments,
+        documents: createFakeDocumentStore(),
+        paymentWebhookSecretFor: () => 'synthetic-secret',
+        publicBaseUrl: 'https://api.example.invalid',
+        webBaseUrl: 'https://web.example.invalid',
+        now,
+      });
+      const checkout = await routes(
+        new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', B.token)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+        }),
+      );
+      expect(checkout.status).toBe(200);
+      const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+      const arrivals = [];
+      for (const body of ['Not a problem', 'Cancel both jobs']) {
+        const turn = await receiveMessage(
+          t.db,
+          business,
+          {
+            channel: 'whatsapp',
+            from: business.customerPhone,
+            to: business.businessPhone,
+            body,
+            providerMessageId: randomUUID(),
+          },
+          { now },
+        );
+        if (turn.outcome !== 'recorded') throw Error(turn.outcome);
+        arrivals.push(turn.turnId);
+      }
+      const pending = () =>
+        withBusiness(t.db, business, async (scope) => ({
+          A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
+          B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
+          C: await hasPendingQuoteInput(scope, C.jobId, C.versionId),
+        }));
+      expect(await pending()).toEqual({ A: true, B: true, C: false });
+      const recorded = await t.admin<{ payload: { candidateJobIds: string[] } }>(
+        'select payload from events where subject_id=$1 and type=$2',
+        [arrivals[0], 'turn.recorded'],
+      );
+      expect(new Set(recorded[0]!.payload.candidateJobIds)).toEqual(new Set([A.jobId, B.jobId]));
+      const client = new FakeModelClient({
+        router: () => {
+          throw Error('no restricted model');
+        },
+      });
+      await workDeskQueue(t.db, business, {
+        providers: createFakeProviders(),
+        now,
+        quietMs: 0,
+        desk: { client },
+      });
+      const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+      const first = holds.find((h) => arrivals.includes(h.turnId))!.turnId;
+      expect(new Set(holds.filter((h) => h.turnId === first).map((h) => h.jobId))).toEqual(
+        new Set([A.jobId, B.jobId]),
+      );
+      expect(
+        (await withBusiness(t.db, business, (scope) => readHeldTurn(scope, first)))!.messages
+          .map((m) => m.id)
+          .sort(),
+      ).toEqual([...arrivals].sort());
+      expect(await pending()).toEqual({ A: true, B: true, C: false });
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeHeldTurn(scope, { turnId: first, jobId: C.jobId, by }),
+        ),
+      ).toBe('not_listed');
+      if (action === 'close') {
+        expect(
+          await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: first, by })),
+        ).toBe('done');
+        expect(
+          await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: first, by })),
+        ).toBe('absent');
+        expect(await pending()).toEqual({ A: false, B: false, C: false });
+      } else {
+        payments.settlePayment(reference, NOW);
+        const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
+        const pay = () =>
+          routes(
+            new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
+              method: 'POST',
+              body: signed.rawBody,
+              headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
+            }),
+          );
+        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'unallocated' });
+        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
+        expect(
+          await withBusiness(t.db, business, (scope) =>
+            routeHeldTurn(scope, { turnId: first, jobId: B.jobId, by }),
+          ),
+        ).toBe('routed');
+        expect(await pending()).toEqual({ A: false, B: true, C: false });
+        expect(
+          await withBusiness(t.db, business, (scope) =>
+            routeHeldTurn(scope, { turnId: first, jobId: B.jobId, by }),
+          ),
+        ).toBe('absent');
+        expect(
+          await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: first, by })),
+        ).toBe('absent');
+        const rows = await t.admin<{ job_id: string }>('select job_id from turns where id=any($1)', [
+          arrivals,
+        ]);
+        expect(rows.map((r) => r.job_id)).toEqual([B.jobId, B.jobId]);
+        const recovery = await withBusiness(t.db, business, async (scope) =>
+          (await listOpenExceptions(scope)).find(
+            (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${first}`,
+          ),
+        );
+        if (!recovery || recovery.kind !== 'held') throw Error('missing selected B disposition card');
+        expect(recovery.jobId).toBe(B.jobId);
+        expect(recovery.context.recovery?.caseFileId).toBeUndefined();
+        const view = await withBusiness(t.db, business, (scope) =>
+          readCommunicationRecovery(scope, recovery),
+        );
+        expect(view?.request).toContain('Cancel both jobs');
+        expect(view?.request).toContain('Not a problem');
+        const resolve = (actor: Actor, note = 'Reviewed unchanged work with customer.') =>
+          withBusiness(t.db, business, (scope) =>
+            resolveCommunicationRecovery(scope, { row: recovery, by: actor, note, at: NOW }),
+          );
+        await expect(resolve(by, '')).rejects.toThrow(/disposition/);
+        const other = partyActor(business.parties.owner);
+        await expect(resolve(other)).rejects.toThrow(/current owner/);
+        await withBusiness(t.db, business, (scope) =>
+          setConversationControl(scope, {
+            conversationId: business.conversationId,
+            control: 'human',
+            by: other,
+            at: new Date(),
+          }),
+        );
+        await expect(resolve(by)).rejects.toThrow(/current owner/);
+        expect(await resolve(other)).toBe(true);
+        expect(await resolve(other)).toBe(false);
+        expect(await pending()).toEqual({ A: false, B: false, C: false });
+        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
+        expect(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId])).toEqual(history);
+      }
+      expect(refunds).not.toHaveBeenCalled();
+      expect(await t.admin('select id from turns where direction=$1', ['outbound'])).toEqual(outboundBefore);
+      console.log(JSON.stringify({ action, arrivals, final: await pending() }));
+    } finally {
+      vi.restoreAllMocks();
+      await t.close();
+    }
+  },
+  30000,
+);
+
+it('reports legacy and empty-candidate sources as UNKNOWN without writes or invented attribution', async () => {
+  const t = await createTestDatabase();
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const by = partyActor(business.parties.operator);
+    const ids = [randomUUID(), randomUUID()];
+    await withBusiness(t.db, business, async (scope) => {
+      for (const [index, id] of ids.entries()) {
+        await scope.tx.insert(schema.turns).values({
+          id,
+          businessId: scope.businessId,
+          conversationId: business.conversationId,
+          direction: 'inbound',
+          channel: index ? 'sms' : 'email',
+          subject: index ? null : 'Cancel both jobs',
+          status: 'received',
+          body: 'Not a problem',
+          retentionClass: 'conversation',
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: by,
+          subjectId: id,
+          payload: {
+            conversationId: business.conversationId,
+            direction: 'inbound',
+            channel: index ? 'sms' : 'email',
+            ...(index ? { candidateJobIds: [] } : {}),
+          },
+          idempotencyKey: `synthetic-legacy:${id}`,
+        });
+      }
+    });
+    const before = await t.admin('select count(*) from events');
+    const report = await withBusiness(t.db, business, (scope) => unresolvedAttributionPreflight(scope));
+    expect(report.filter((row) => ids.includes(row.turnId)).map((row) => row.status)).toEqual([
+      'UNKNOWN',
+      'UNKNOWN',
+    ]);
+    expect(await t.admin('select count(*) from events')).toEqual(before);
+    await withBusiness(t.db, business, (scope) =>
+      holdForWhichJob(scope, { turnIds: ids, jobIds: [business.jobId], by }),
+    );
+    expect(
+      (await withBusiness(t.db, business, (scope) => unresolvedAttributionPreflight(scope))).filter((row) =>
+        ids.includes(row.turnId),
+      ),
+    ).toEqual([]);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const turnId of ids) await attributeTurnToJob(scope, { turnId, jobId: business.jobId, by });
+    });
+    expect(
+      (await withBusiness(t.db, business, (scope) => whichJobHolds(scope)))
+        .filter((row) => ids.includes(row.turnId))
+        .map((row) => row.jobId),
+    ).toEqual([business.jobId]);
+    expect(
+      (await withBusiness(t.db, business, (scope) => readHeldTurn(scope, ids[0]!)))?.attributedJobId,
+    ).toBe(business.jobId);
+    expect(await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: ids[0]!, by }))).toBe(
+      'absent',
+    );
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        closeHeldTurn(scope, { turnId: ids[0]!, by, note: 'Reviewed historical work with customer.' }),
+      ),
+    ).toBe('done');
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        closeHeldTurn(scope, { turnId: ids[0]!, by, note: 'Retry.' }),
+      ),
+    ).toBe('absent');
+    console.log(JSON.stringify({ legacyPreflight: report }));
+  } finally {
+    await t.close();
+  }
+}, 30000);

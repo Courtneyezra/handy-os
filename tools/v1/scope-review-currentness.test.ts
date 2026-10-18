@@ -210,9 +210,22 @@ const retainedCorrections = [
   },
 ];
 const cases = [
+  {
+    mode: 'blocked',
+    words: 'Actually, the wall is tiled.',
+    evidence: 'A correction cue introduces a concrete scoped substrate assertion.',
+  },
+  {
+    mode: 'blocked',
+    words: 'Actually, there are two blinds.',
+    evidence: 'A correction cue introduces a concrete scoped quantity assertion.',
+  },
+
   ...retainedCorrections.map((entry) => ({ ...entry, mode: 'blocked' })),
   ...retainedCorrections.slice(0, 2).map((entry) => ({ ...entry, mode: 'released' })),
   ...[
+    'Actually, the measurements are correct.',
+    'Actually, the quote is fine.',
     'Actually, thanks for your help.',
     'Actually the quote.',
     'Actually, does the quote include materials?',

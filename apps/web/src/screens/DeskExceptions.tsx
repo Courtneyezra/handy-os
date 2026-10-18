@@ -428,6 +428,7 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
   const held = useRoute('deskHeldTurn', { turnId });
   const route = usePost('deskRouteHeldTurn', { turnId }, ['deskExceptions']);
   const done = usePost('deskCloseHeldTurn', { turnId }, ['deskExceptions']);
+  const [note, setNote] = useState('');
   const busy = route.isPending || done.isPending;
   if (held.isPending) return <Loading label="Loading her message" />;
   if (held.isError) return <Failed what="her message" onRetry={() => void held.refetch()} />;
@@ -458,13 +459,26 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
                 Put it on this job
               </Button>
             ) : (
-              <span className="hs-tiny hs-mut">No longer live</span>
+              <span className="hs-tiny hs-mut">
+                {held.data.attributedJobId === job.jobId
+                  ? 'Assigned; disposition required'
+                  : 'No longer live'}
+              </span>
             )}
           </li>
         ))}
       </ul>
       <div>
-        <Button variant="ghost" block={false} disabled={busy} onClick={() => done.mutate({})}>
+        <label>
+          How you settled it
+          <textarea value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <Button
+          variant="ghost"
+          block={false}
+          disabled={busy || !note.trim()}
+          onClick={() => done.mutate({ note: note.trim() })}
+        >
           Done, I have answered her
         </Button>
       </div>
