@@ -1,0 +1,14 @@
+{
+  "stage": "preproduction",
+  "recorded_on": "2026-10-18",
+  "scored_on": "invented",
+  "note": "No floor is recorded yet. Each package records its suite's floor from a live run on the invented fixtures when it is declared done (WP1 router, WP3 scoping and n1, WP4 gate, WP5 quote), with pnpm evals:baseline. In week two of production the first 100 real cases replace these (stage: production).",
+  "suites": {
+    "router": { "pass_rate": null, "per_intent": {} },
+    "scoping": { "pass_rate": null, "required_field_recall": null },
+    "n1": { "pass_rate": null },
+    "gate": { "precision_per_category": {} },
+    "quote": { "pass_rate": null, "total_within_tolerance_rate": null },
+    "adversarial": { "pass_rate": null }
+  }
+}

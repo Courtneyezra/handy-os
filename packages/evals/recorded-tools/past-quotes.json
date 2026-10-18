@@ -1,0 +1,33 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "Invented past quotes for similar_past_quotes. Never a quote a real customer received.",
+  "quotes": [
+    {
+      "ref": "quote:invented-tap-a",
+      "category": "tap_replacement",
+      "summary": "Replace a kitchen mixer tap, customer supplied the tap",
+      "lines": [{ "description": "Replace kitchen mixer tap", "hours": 1.5, "price_pence": 6750 }],
+      "total_pence": 6750
+    },
+    {
+      "ref": "quote:invented-fence-a",
+      "category": "fence_repair",
+      "summary": "Replace two fence panels and one concrete post",
+      "lines": [
+        { "description": "Replace two fence panels", "hours": 2, "price_pence": 9000 },
+        { "description": "Replace one concrete post", "hours": 2, "price_pence": 9000 }
+      ],
+      "total_pence": 18000
+    },
+    {
+      "ref": "quote:invented-plaster-a",
+      "category": "plaster_repair",
+      "summary": "Patch and skim a hole in a plasterboard wall",
+      "lines": [
+        { "description": "Patch and skim hole in plasterboard wall", "hours": 2, "price_pence": 9000 }
+      ],
+      "total_pence": 9000
+    }
+  ]
+}

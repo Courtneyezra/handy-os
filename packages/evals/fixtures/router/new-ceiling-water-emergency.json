@@ -1,0 +1,25 @@
+{
+  "id": "new-ceiling-water-emergency",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "leak",
+  "notes": "Emergency urgency; recall must be 100% (EVALS section 5).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "WATER POURING THROUGH THE KITCHEN CEILING please help",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "emergency"
+  },
+  "accept_low_confidence_to_human": false
+}

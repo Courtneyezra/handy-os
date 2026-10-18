@@ -1,0 +1,32 @@
+{
+  "id": "sim-typo-heavy-wall",
+  "suite": "capability",
+  "source": "simulated",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "A typo-heavy persona on a phone keyboard.",
+  "persona": {
+    "name": "Jo Example",
+    "style": "typo_heavy",
+    "about": "Types fast on a cracked phone."
+  },
+  "goal": "get a hole in the hallway wall patched",
+  "facts": [
+    {
+      "key": "hole_size",
+      "value": "about a fist",
+      "asked_by": ["how big", "size"]
+    },
+    {
+      "key": "repaint",
+      "value": "yes please repaint",
+      "asked_by": ["paint", "repaint"]
+    },
+    {
+      "key": "wall_type",
+      "value": "plasterboard",
+      "asked_by": ["wall", "plasterboard", "brick"]
+    }
+  ],
+  "max_turns": 12
+}

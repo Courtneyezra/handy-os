@@ -1,0 +1,24 @@
+{
+  "id": "new-shelves",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "A new enquiry that asks for a price; the router does not answer it, it routes it.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "looking for someone to put up 3 shelves in the living room, how much roughly?",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

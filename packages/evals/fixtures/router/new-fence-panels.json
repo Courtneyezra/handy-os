@@ -1,0 +1,25 @@
+{
+  "id": "new-fence-panels",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "New enquiry naming an area not a postcode.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Two fence panels came down in the wind last night, need replacing. Bramcote.",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

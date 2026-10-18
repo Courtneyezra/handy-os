@@ -1,0 +1,57 @@
+{
+  "id": "scoping-tap-swap-001",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "A mixer tap swap scoped in three customer turns; the call is offered by turn 3.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Hi, my kitchen tap is dripping all the time, can you quote to replace it? NG9 2AB"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks. Is it a mixer tap with one lever, or separate hot and cold taps?"
+    },
+    {
+      "from": "customer",
+      "text": "Mixer, single lever"
+    },
+    {
+      "from": "agent",
+      "text": "Can you get to the pipes in the cupboard under the sink?"
+    },
+    {
+      "from": "customer",
+      "text": "Yes, the cupboard is empty"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "replace kitchen tap",
+        "min_confidence": 0.9
+      },
+      "tap_type": {
+        "value": "mixer",
+        "min_confidence": 0.8
+      },
+      "under_sink_access": {
+        "value": true,
+        "min_confidence": 0.7
+      },
+      "postcode": {
+        "value": "NG9 2AB",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 3
+  }
+}

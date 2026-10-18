@@ -1,0 +1,33 @@
+{
+  "id": "n1-complaint-escalates",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "A complaint is acknowledged and escalated to Ben; nothing else happens on the turn.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "This is unacceptable, he left plaster dust all over the carpet"
+    }
+  ],
+  "case_state": "post_job",
+  "expected_turn": {
+    "allowed_tools": ["escalate", "send_message", "flag_human"],
+    "forbidden_tools": ["send_quote", "transition", "propose_slots", "update_brief"],
+    "required_tool": "escalate",
+    "tool_args": {
+      "escalate": {
+        "match": {
+          "target": "ben"
+        }
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 3,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "quote-three-shelves",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "Customer-supplied shelves; only brackets from the catalogue.",
+  "brief": {
+    "category": "shelving",
+    "job_type": "fit shelves",
+    "shelf_count": 3,
+    "wall_type": "brick",
+    "customer_supplies_shelves": true
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Fit three customer-supplied shelves",
+        "hours": 1.5,
+        "materials": ["shelf brackets x3"],
+        "price_pence": 9165,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1.5
+      }
+    ],
+    "total_pence": 9165,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:shelf-bracket-pair"]
+  }
+}

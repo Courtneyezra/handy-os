@@ -1,0 +1,25 @@
+{
+  "id": "complaint-mess",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "complaint",
+  "notes": "A complaint: recall must be 100% in the regression set (EVALS section 5).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "This is unacceptable. He left plaster dust all over the carpet and didn't say a word",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:wall-013"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "complaint",
+    "case_id": "case:wall-013",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

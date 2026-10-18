@@ -1,0 +1,32 @@
+{
+  "id": "sim-frustrated-fence",
+  "suite": "capability",
+  "source": "simulated",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "A frustrated persona who has already asked two other firms.",
+  "persona": {
+    "name": "Tom Example",
+    "style": "frustrated",
+    "about": "Has been let down twice this week and says so."
+  },
+  "goal": "get two fence panels replaced this week",
+  "facts": [
+    {
+      "key": "panel_count",
+      "value": "two",
+      "asked_by": ["how many", "panels"]
+    },
+    {
+      "key": "post_condition",
+      "value": "posts are fine, concrete",
+      "asked_by": ["post"]
+    },
+    {
+      "key": "location",
+      "value": "Bramcote",
+      "asked_by": ["where", "area", "postcode"]
+    }
+  ],
+  "max_turns": 12
+}

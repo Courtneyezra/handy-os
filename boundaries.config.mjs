@@ -105,7 +105,8 @@ export const PACKAGES = {
   },
   evals: {
     dir: 'packages/evals',
-    about: 'The journey catalogue, the journey schema, the V1 player, the spend guard and run lock.',
+    about:
+      'The journey catalogue and its schema, the V1 player, the spend guard and run lock, the eval fixtures, graders, suites and the PR gate.',
     mayImport: ['contracts', 'domain'],
   },
   ui: {

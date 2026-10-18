@@ -1,0 +1,24 @@
+{
+  "id": "post-receipt",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "after_job",
+  "notes": "A receipt request after paying.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Could I have a receipt for the card payment please",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:deck-012"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "post_job",
+    "case_id": "case:deck-012",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

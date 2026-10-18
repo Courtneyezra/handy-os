@@ -1,0 +1,54 @@
+{
+  "id": "scoping-hole-in-wall-photo",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "A photo carries most of the brief; one question on redecoration.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Can you patch a hole in my hallway wall? Photo attached. NG6 8PL",
+      "media": ["media:hole-in-wall"]
+    },
+    {
+      "from": "agent",
+      "text": "Thanks for the photo. Would you like us to repaint the patch, or just leave it filled and smooth for you to paint?"
+    },
+    {
+      "from": "customer",
+      "text": "Repaint it please, I have the paint"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "patch hole in wall",
+        "min_confidence": 0.9
+      },
+      "wall_type": {
+        "value": "plasterboard",
+        "min_confidence": 0.7
+      },
+      "hole_size": {
+        "value": "hand",
+        "min_confidence": 0.7
+      },
+      "repaint": {
+        "value": true,
+        "min_confidence": 0.8
+      },
+      "customer_supplies_paint": {
+        "value": true,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["postcode"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 3
+  }
+}

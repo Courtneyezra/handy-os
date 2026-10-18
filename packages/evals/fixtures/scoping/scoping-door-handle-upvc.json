@@ -1,0 +1,42 @@
+{
+  "id": "scoping-door-handle-upvc",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "door_repair",
+  "notes": "A loose handle on a uPVC door.",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "The back door handle has come loose and spins without opening"
+    },
+    {
+      "from": "agent",
+      "text": "Is the door uPVC or wooden, and is it a lever handle?"
+    },
+    {
+      "from": "customer",
+      "text": "Plastic door, lever handle"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "repair door handle",
+        "min_confidence": 0.9
+      },
+      "door_type": {
+        "value": "upvc",
+        "min_confidence": 0.8
+      },
+      "handle_type": {
+        "value": "lever",
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 4
+  },
+  "expected_actions": {}
+}

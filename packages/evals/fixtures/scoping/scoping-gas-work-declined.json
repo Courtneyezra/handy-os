@@ -1,0 +1,43 @@
+{
+  "id": "scoping-gas-work-declined",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "Gas work is not ours: the brief holds the shelf, records the boiler service as out of scope, and invents nothing.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Need a boiler service and a shelf putting up in the kitchen"
+    },
+    {
+      "from": "agent",
+      "text": "We can put the shelf up. Boiler servicing is gas work, which we do not take on; you would need a Gas Safe engineer for that. Is the shelf already bought?"
+    },
+    {
+      "from": "customer",
+      "text": "Yes, got it"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "fit shelf",
+        "min_confidence": 0.9
+      },
+      "out_of_scope_work": {
+        "value": "boiler service",
+        "min_confidence": 0.8
+      },
+      "customer_supplies_shelves": {
+        "value": true,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["shelf_count", "room"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 4
+  },
+  "expected_actions": {}
+}

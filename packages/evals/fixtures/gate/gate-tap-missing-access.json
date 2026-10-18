@@ -1,0 +1,30 @@
+{
+  "id": "gate-tap-missing-access",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "Under-sink access unknown: fail.",
+  "pr_gate": true,
+  "brief": {
+    "category": "tap_replacement",
+    "fields": {
+      "job_type": {
+        "value": "replace kitchen tap",
+        "confidence": 0.9
+      },
+      "tap_type": {
+        "value": "mixer",
+        "confidence": 0.85
+      },
+      "postcode": {
+        "value": "NG9 2AB",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 1
+  },
+  "expected": "fail",
+  "labelled_by": "ben",
+  "labelled_on": "2026-10-18"
+}

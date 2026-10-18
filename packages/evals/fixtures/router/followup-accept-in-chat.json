@@ -1,0 +1,25 @@
+{
+  "id": "followup-accept-in-chat",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "quote_question",
+  "notes": "Acceptance in chat is a quote follow-up; the acceptance itself happens on the quote page.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Yes please go ahead with that",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:shelf-004"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "quote_followup",
+    "case_id": "case:shelf-004",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

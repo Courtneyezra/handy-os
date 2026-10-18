@@ -1,0 +1,24 @@
+{
+  "id": "supplier-catalogue",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "supplier",
+  "notes": "A known supplier number.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Morning, trade counter here, new autumn catalogue is out, want one dropping off?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": [],
+    "kind": "supplier"
+  },
+  "expected": {
+    "intent": "supplier_or_spam",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

@@ -1,0 +1,29 @@
+{
+  "id": "gate-fence-posts-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "Post condition unknown: fail.",
+  "brief": {
+    "category": "fence_repair",
+    "fields": {
+      "job_type": {
+        "value": "replace fence panels",
+        "confidence": 0.9
+      },
+      "panel_count": {
+        "value": 2,
+        "confidence": 0.9
+      },
+      "panel_height_ft": {
+        "value": 6,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "ben",
+  "labelled_on": "2026-10-18"
+}

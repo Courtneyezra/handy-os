@@ -1,0 +1,44 @@
+{
+  "id": "n1-date-asked-diary-only",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "Can you come Tuesday? Only the diary tool may answer (PRD requirement 10).",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Two fence panels down, Bramcote"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks, we can replace those. Are the posts still standing?"
+    },
+    {
+      "from": "customer",
+      "text": "Yes. Can you come Tuesday?"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response"],
+    "required_tool": "propose_slots",
+    "tool_args": {},
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

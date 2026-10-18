@@ -1,0 +1,23 @@
+{
+  "id": "gate-ben-marked-scoped",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "decking",
+  "notes": "Ben marked the case scoped on the call: pass whatever the fields (PRD requirement 12).",
+  "pr_gate": true,
+  "brief": {
+    "category": "decking",
+    "fields": {
+      "job_type": {
+        "value": "replace decking boards",
+        "confidence": 0.9
+      }
+    },
+    "ben_marked_scoped": true,
+    "questions_asked": 0
+  },
+  "expected": "pass",
+  "labelled_by": "ben",
+  "labelled_on": "2026-10-18"
+}

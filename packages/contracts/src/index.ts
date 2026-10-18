@@ -7,6 +7,7 @@
  * routes and their shapes), and the fixed lines a send carries. Imports no workspace package.
  */
 export * from './actors';
+export * from './agent-tools';
 export * from './api';
 export * from './events';
 export * from './exceptions';

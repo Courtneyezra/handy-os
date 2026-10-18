@@ -22,7 +22,10 @@
     "evals:quality": "tsx tools/v1/quality-live.ts",
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",
     "evals:comms:baseline": "tsx tools/v1/comms-baseline.ts",
-    "evals:braintrust:publish": "tsx tools/v1/braintrust-publish.ts"
+    "evals:braintrust:publish": "tsx tools/v1/braintrust-publish.ts",
+    "evals:gate": "pnpm --filter @handy-os/evals run gate",
+    "evals:nightly": "pnpm --filter @handy-os/evals run nightly",
+    "evals:baseline": "pnpm --filter @handy-os/evals run baseline"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",

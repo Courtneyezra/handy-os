@@ -1,0 +1,24 @@
+{
+  "id": "new-no-heating",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "heating",
+  "notes": "No heating is urgent (PRD requirement 2); whether it is gas work is scoping's question, not the router's.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "No heating since this morning, radiators stone cold, can you look at it",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "urgent"
+  },
+  "accept_low_confidence_to_human": false
+}

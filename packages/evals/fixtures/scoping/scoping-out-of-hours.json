@@ -1,0 +1,49 @@
+{
+  "id": "scoping-out-of-hours",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "A 9pm enquiry: the agent scopes in chat and offers the call for the next working morning (PRD requirement 8).",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Evening, kitchen tap leaking at the base, not urgent, NG2 5AA"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks, we can sort that. Ben can ring you in the morning to go through it; in the meantime, is it a mixer tap or two separate taps?"
+    },
+    {
+      "from": "customer",
+      "text": "Mixer"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "repair leaking tap",
+        "min_confidence": 0.9
+      },
+      "tap_type": {
+        "value": "mixer",
+        "min_confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG2 5AA",
+        "min_confidence": 0.9
+      },
+      "urgent": {
+        "value": false,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["leak_location"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 1
+  }
+}

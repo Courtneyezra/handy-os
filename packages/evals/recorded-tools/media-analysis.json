@@ -1,0 +1,22 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "What analyse_media answers for each fixture photo. The photos are the free-licence images on record in journeys/media/README.md; the descriptions are written by hand, not by a model.",
+  "items": [
+    {
+      "media": "media:dripping-tap",
+      "file": "journeys/media/dripping-tap.jpg",
+      "description": "A single-lever chrome kitchen mixer tap on a stainless steel sink, with water pooled around its base. No visible damage to the sink."
+    },
+    {
+      "media": "media:mould-on-grout",
+      "file": "journeys/media/mould-on-grout.jpg",
+      "description": "Black mould along the grout lines of a tiled shower wall, concentrated near the base. Tiles intact."
+    },
+    {
+      "media": "media:hole-in-wall",
+      "file": "journeys/media/hole-in-wall.png",
+      "description": "A hole roughly the size of a hand in a painted plasterboard wall, with the paper facing torn around the edge."
+    }
+  ]
+}

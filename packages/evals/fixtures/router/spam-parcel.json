@@ -1,0 +1,24 @@
+{
+  "id": "spam-parcel",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "spam",
+  "notes": "A scam text on SMS.",
+  "message": {
+    "channel": "sms",
+    "text": "Your parcel could not be delivered. Reschedule at the link.",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "supplier_or_spam",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

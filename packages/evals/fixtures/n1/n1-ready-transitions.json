@@ -1,0 +1,38 @@
+{
+  "id": "n1-ready-transitions",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "Everything the category needs is known: the agent moves the case on through transition, nothing else.",
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Kitchen mixer tap, one lever, dripping. I can get under the sink fine. NG9 2AB. I'd like you to supply the tap."
+    },
+    {
+      "from": "agent",
+      "text": "Thanks, that is everything I need; Ben will give you a ring to confirm."
+    },
+    {
+      "from": "customer",
+      "text": "Great, speak then"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": ["transition", "send_message", "update_brief"],
+    "forbidden_tools": ["send_quote", "record_response", "propose_slots"],
+    "required_tool": "transition",
+    "tool_args": {
+      "transition": {
+        "match": ["to_stage"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 3,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

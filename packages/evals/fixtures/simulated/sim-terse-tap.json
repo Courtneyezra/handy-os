@@ -1,0 +1,37 @@
+{
+  "id": "sim-terse-tap",
+  "suite": "capability",
+  "source": "simulated",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "A terse persona: one-line answers, reveals a fact only when asked outright.",
+  "persona": {
+    "name": "Priya Example",
+    "style": "terse",
+    "about": "Busy, replies in a few words, never volunteers."
+  },
+  "goal": "get a quote to replace a dripping kitchen tap",
+  "facts": [
+    {
+      "key": "tap_type",
+      "value": "mixer, one lever",
+      "asked_by": ["mixer", "lever", "separate"]
+    },
+    {
+      "key": "under_sink_access",
+      "value": "yes, the cupboard is empty",
+      "asked_by": ["under the sink", "cupboard", "pipes"]
+    },
+    {
+      "key": "postcode",
+      "value": "NG9 2AB",
+      "asked_by": ["postcode", "where", "area"]
+    },
+    {
+      "key": "customer_supplies_tap",
+      "value": "no, please supply one",
+      "asked_by": ["supply", "bought", "have a tap"]
+    }
+  ],
+  "max_turns": 12
+}

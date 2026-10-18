@@ -1,0 +1,24 @@
+{
+  "id": "recruit-hiring",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "recruitment",
+  "notes": "Recruitment is routed away from the lead agent.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Hi, are you taking on any handymen at the moment? 10 years experience, own van",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "recruitment",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

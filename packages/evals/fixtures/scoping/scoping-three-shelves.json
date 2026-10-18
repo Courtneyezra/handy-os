@@ -1,0 +1,46 @@
+{
+  "id": "scoping-three-shelves",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "Shelves on a brick wall, customer supplied.",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "looking for someone to put up 3 shelves in the living room"
+    },
+    {
+      "from": "agent",
+      "text": "Happy to help. Are the shelves and brackets already bought, and what is the wall made of, if you know?"
+    },
+    {
+      "from": "customer",
+      "text": "Got them from the shop already, it's the outside wall so brick I think"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "fit shelves",
+        "min_confidence": 0.9
+      },
+      "shelf_count": {
+        "value": 3,
+        "min_confidence": 0.9
+      },
+      "wall_type": {
+        "value": "brick",
+        "min_confidence": 0.6
+      },
+      "customer_supplies_shelves": {
+        "value": true,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["room"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {}
+}

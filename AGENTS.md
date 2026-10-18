@@ -142,8 +142,9 @@ pnpm evals:list     # check every journey and the rulings record, and list them
 
 That plays nothing and spends nothing. The on-demand `pnpm evals:quality` runner calls models under
 the existing spend guard; checks remain scripted. The model layer is built
-(`packages/agents`), the production worker process hosts the queue and starts it, and no check
-calls a model. Live runners start
+(`packages/agents`), the production worker process hosts the queue and starts it, and `pnpm check`
+calls no model. The separate CI eval gate’s modes are documented in `packages/evals/README.md`.
+Live runners start
 through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
 a time. See `packages/evals/README.md`.
 

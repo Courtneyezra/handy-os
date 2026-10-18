@@ -1,0 +1,33 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "An invented facts sheet for business_facts. The approved answers are an open question (PRD.md section 11); nothing here is an approved answer.",
+  "facts": [
+    {
+      "key": "insurance",
+      "question": "Are you insured?",
+      "answer": "Yes, every handyman carries public liability insurance."
+    },
+    {
+      "key": "coverage",
+      "question": "Which areas do you cover?",
+      "answer": "Nottingham and the surrounding towns."
+    },
+    {
+      "key": "guarantee",
+      "question": "Is the work guaranteed?",
+      "answer": "Workmanship is guaranteed for twelve months."
+    },
+    { "key": "hours", "question": "What are your hours?", "answer": "Monday to Friday, eight until five." },
+    {
+      "key": "payment",
+      "question": "How do I pay?",
+      "answer": "A deposit by card when you accept the quote, and the balance by card when the job is done."
+    },
+    {
+      "key": "deposit_refund",
+      "question": "Is the deposit refundable?",
+      "answer": "A member of the team will confirm the terms with you; the desk does not decide refunds."
+    }
+  ]
+}

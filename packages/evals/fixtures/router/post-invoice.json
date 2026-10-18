@@ -1,0 +1,25 @@
+{
+  "id": "post-invoice",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "after_job",
+  "notes": "After completion: a request for the invoice.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "All done, thanks, Dan was great. Can you send the invoice?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-010"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "post_job",
+    "case_id": "case:tap-010",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

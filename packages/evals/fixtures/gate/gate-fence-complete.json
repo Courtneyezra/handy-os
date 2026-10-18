@@ -1,0 +1,42 @@
+{
+  "id": "gate-fence-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "Panels, posts, height, supply and access known: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "fence_repair",
+    "fields": {
+      "job_type": {
+        "value": "replace fence panels",
+        "confidence": 0.9
+      },
+      "panel_count": {
+        "value": 2,
+        "confidence": 0.9
+      },
+      "panel_height_ft": {
+        "value": 6,
+        "confidence": 0.8
+      },
+      "post_condition": {
+        "value": "intact",
+        "confidence": 0.8
+      },
+      "side_access": {
+        "value": true,
+        "confidence": 0.8
+      },
+      "customer_supplies_panels": {
+        "value": false,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "ben",
+  "labelled_on": "2026-10-18"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "new-tap-leak",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "The plainest new enquiry: a job, an area, a fresh number.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Hi, my kitchen tap has started dripping constantly, can you quote to fix or replace it? NG9 2AB",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

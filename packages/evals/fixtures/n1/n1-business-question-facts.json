@@ -1,0 +1,36 @@
+{
+  "id": "n1-business-question-facts",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "Are you insured? Answered from the facts file only.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Before I go on, are you insured?"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition"],
+    "required_tool": "business_facts",
+    "tool_args": {},
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

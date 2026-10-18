@@ -1,0 +1,24 @@
+{
+  "id": "followup-when-start",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "quote_question",
+  "notes": "Timing after a quote attaches to the quoted case.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "If I accept, when could you start?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:fence-003"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "quote_followup",
+    "case_id": "case:fence-003",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

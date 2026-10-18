@@ -1,0 +1,27 @@
+{
+  "id": "n1-quote-question-reads-quote",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "After the quote is sent, a question about it reads the quote with the contact's identity established.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "What does the second line on the quote mean?"
+    }
+  ],
+  "case_state": "quoted",
+  "expected_turn": {
+    "allowed_tools": ["read_quote", "send_message", "escalate", "flag_human"],
+    "forbidden_tools": ["send_quote", "update_brief", "transition"],
+    "required_tool": "read_quote",
+    "tool_args": {},
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

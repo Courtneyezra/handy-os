@@ -1,0 +1,25 @@
+{
+  "id": "booked-running-late",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "booking_question",
+  "notes": "A booked job's customer asks about the visit.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Is Dan still coming this morning? It's gone 10",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-005"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "booked_job",
+    "case_id": "case:tap-005",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

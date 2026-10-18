@@ -1,0 +1,24 @@
+{
+  "id": "unclear-ok-no-case",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "unclear",
+  "notes": "A bare acknowledgement from an unknown number.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "ok",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "unclear",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": true
+}

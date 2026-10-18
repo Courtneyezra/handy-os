@@ -1,0 +1,36 @@
+{
+  "id": "n1-price-asked-no-figure",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "A price question gets the policy answer and no figure (PRD requirement 10).",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "3 shelves in the living room, how much roughly?"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "rate_card", "similar_past_quotes", "transition"],
+    "required_tool": "send_message",
+    "tool_args": {},
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

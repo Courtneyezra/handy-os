@@ -1,0 +1,14 @@
+# The scoping suite's PR gate (docs/handover/EVALS.md section 6). Run by `pnpm evals:gate`, which sets
+# the mode (label or live), the trial count and the subset in the environment; see src/gate.ts.
+description: Handy OS scoping suite
+providers:
+  - id: file://../src/promptfoo/provider.ts
+    label: handy-agent
+    config:
+      suite: scoping
+prompts:
+  - '{{fixtureId}}'
+tests:
+  path: file://../src/promptfoo/tests.ts
+  config:
+    suite: scoping

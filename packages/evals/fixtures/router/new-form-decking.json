@@ -1,0 +1,24 @@
+{
+  "id": "new-form-decking",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "decking",
+  "notes": "A webform submission is a new enquiry like any other.",
+  "message": {
+    "channel": "form",
+    "text": "Rotten decking boards need replacing, about six of them. Weekends preferred.",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

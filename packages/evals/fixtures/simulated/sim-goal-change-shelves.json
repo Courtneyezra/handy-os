@@ -1,0 +1,31 @@
+{
+  "id": "sim-goal-change-shelves",
+  "suite": "capability",
+  "source": "simulated",
+  "added": "2026-10-18",
+  "category": "shelving",
+  "notes": "A persona who changes the goal mid-thread from shelves to a door handle.",
+  "persona": {
+    "name": "Sam Example",
+    "style": "goal_change",
+    "about": "Starts on shelves, then remembers the door handle matters more."
+  },
+  "goal": "get three shelves put up",
+  "goal_change": {
+    "at_turn": 3,
+    "goal": "get the loose back door handle fixed instead"
+  },
+  "facts": [
+    {
+      "key": "shelf_count",
+      "value": "three",
+      "asked_by": ["how many", "shelves"]
+    },
+    {
+      "key": "door_type",
+      "value": "uPVC back door",
+      "asked_by": ["door", "upvc", "wooden"]
+    }
+  ],
+  "max_turns": 12
+}

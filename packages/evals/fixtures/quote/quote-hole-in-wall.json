@@ -1,0 +1,53 @@
+{
+  "id": "quote-hole-in-wall",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "Patch, skim and repaint; the paint match is the open question.",
+  "pr_gate": true,
+  "brief": {
+    "category": "plaster_repair",
+    "job_type": "patch hole in wall",
+    "wall_type": "plasterboard",
+    "hole_size": "hand",
+    "repaint": true,
+    "customer_supplies_paint": false
+  },
+  "media_analysis": [
+    {
+      "media": "media:hole-in-wall",
+      "description": "A hole roughly the size of a hand in a painted plasterboard wall."
+    }
+  ],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Patch and skim hole in plasterboard wall",
+        "hours": 2,
+        "materials": ["filler"],
+        "price_pence": 9690,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2
+      },
+      {
+        "description": "Repaint patched area to match",
+        "hours": 1,
+        "materials": ["matt emulsion"],
+        "price_pence": 7720,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1
+      }
+    ],
+    "total_pence": 17410,
+    "total_tolerance": 0.1,
+    "open_questions_expected": ["Which colour and finish is the existing paint?"],
+    "catalogue_items_allowed": ["sku:plasterboard-12mm", "sku:filler-ready-mixed-1kg", "sku:emulsion-matt-5l"]
+  }
+}

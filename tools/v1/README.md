@@ -120,6 +120,9 @@ Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window 
 
 ## Synthetic branched comms baseline and Braintrust
 
+The [evals guide](../../packages/evals/README.md#nightly-langfuse-and-the-baselines) owns
+the retirement condition for the Braintrust publishers below.
+
 `pnpm evals:comms:baseline --only C01 --credentials /private/model.env` runs a small,
 explicit synthetic pilot through the existing intake, worker, model layer and quote services.
 The credential loader accepts only model keys and the existing gateway switch from a mode-0600

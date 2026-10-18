@@ -1,0 +1,25 @@
+{
+  "id": "followup-still-valid",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "quote_question",
+  "notes": "A known contact with one open case: the message attaches to it.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Is the quote you sent last week still valid?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-001"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "quote_followup",
+    "case_id": "case:tap-001",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

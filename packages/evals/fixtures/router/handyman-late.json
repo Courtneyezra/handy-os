@@ -1,0 +1,25 @@
+{
+  "id": "handyman-late",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "handyman",
+  "notes": "A known handyman number never reaches the lead agent (PRD requirement 3).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Running 20 min late to job 3, traffic on the ring road",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": [],
+    "kind": "handyman"
+  },
+  "expected": {
+    "intent": "handyman_ops",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

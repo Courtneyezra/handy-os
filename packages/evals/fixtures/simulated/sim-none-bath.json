@@ -1,0 +1,27 @@
+{
+  "id": "sim-none-bath",
+  "suite": "capability",
+  "source": "simulated",
+  "added": "2026-10-18",
+  "category": "sealant",
+  "notes": "The none-persona: plain answers, no style.",
+  "persona": {
+    "name": "Alex Example",
+    "style": "none",
+    "about": "Answers plainly."
+  },
+  "goal": "get the bath resealed",
+  "facts": [
+    {
+      "key": "scope",
+      "value": "just the bath",
+      "asked_by": ["shower", "just the bath", "tray"]
+    },
+    {
+      "key": "mould",
+      "value": "yes, some black mould",
+      "asked_by": ["mould", "black"]
+    }
+  ],
+  "max_turns": 12
+}

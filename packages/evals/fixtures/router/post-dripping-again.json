@@ -1,0 +1,24 @@
+{
+  "id": "post-dripping-again",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "after_job",
+  "notes": "A return of the fault, said calmly, is post-job, not a complaint; the lead agent decides whether it becomes one.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "The tap you fixed on Monday has started dripping again",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-011"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "post_job",
+    "case_id": "case:tap-011",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}
