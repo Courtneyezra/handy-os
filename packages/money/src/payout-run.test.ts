@@ -669,3 +669,96 @@ it('clears a bank refusal after manual settlement and preserves reconciliation e
     });
   });
 });
+
+it('refreshes the same payout exception across refusal and unknown outcomes', async () => {
+  const business = seeded.first;
+  const partyId = business.parties.contractor;
+  const prepared = await first(async (scope) => {
+    await setPayoutRecipient(scope, {
+      partyId,
+      provider: 'revolut',
+      recipientReference: 'cp_changing_outcome',
+      by: TEST,
+    });
+    const { jobId } = await signedOffJob(scope, business, {
+      contractorPartyId: partyId,
+      lines: BLINDS_LINES,
+    });
+    const payout = await approve(scope, jobId, partyId, 2700);
+    return { jobId, payoutId: payout.payoutId };
+  });
+  const key = exceptionKey.payoutFailed(prepared.payoutId);
+  const run = (day: string, failure: string | null) =>
+    runWeeklyPayouts(
+      t.db,
+      business,
+      { weekEndingOn: day, now: new Date(`${day}T07:00:00Z`) },
+      {
+        provider: createRecordedBankProvider(
+          recording(
+            failure
+              ? [
+                  {
+                    recipient: 'cp_changing_outcome',
+                    amountPence: 2700,
+                    status: 'failed',
+                    reference: `rb_${day}`,
+                    failure,
+                  },
+                ]
+              : [],
+          ),
+        ),
+      },
+    );
+  const one = await run('2027-01-08', 'insufficient_funds');
+  expect(one.failed).toContainEqual(expect.objectContaining({ payoutId: prepared.payoutId }));
+  const read = () => first(async (scope) => (await listOpenExceptions(scope)).find((e) => e.key === key)!);
+  const original = await read();
+  expect(original).toMatchObject({
+    reason: 'insufficient_funds',
+    context: { failure: 'insufficient_funds', attempts: 1, runId: one.runId },
+  });
+  const two = await run('2027-01-15', null);
+  expect(two.unknown).toContainEqual(expect.objectContaining({ payoutId: prepared.payoutId }));
+  const unknown = await read();
+  expect(unknown).toMatchObject({
+    id: original.id,
+    key,
+    raisedAt: original.raisedAt,
+    reason: 'outcome_unknown',
+    context: { failure: 'outcome_unknown', attempts: 2, runId: two.runId },
+  });
+  const three = await run('2027-01-22', 'adapter_not_built');
+  expect(three.failed).toContainEqual(expect.objectContaining({ payoutId: prepared.payoutId }));
+  const refused = await read();
+  expect(refused).toMatchObject({
+    id: original.id,
+    key,
+    raisedAt: original.raisedAt,
+    reason: 'adapter_not_built',
+    context: { failure: 'adapter_not_built', attempts: 2, runId: three.runId },
+  });
+  const four = await run('2027-01-29', 'adapter_not_built');
+  expect((await read()).context).toMatchObject({
+    failure: 'adapter_not_built',
+    attempts: 3,
+    runId: four.runId,
+  });
+  await first((scope) =>
+    raiseException(scope, {
+      jobId: prepared.jobId,
+      kind: 'payout_failed',
+      reason: 'adapter_not_built',
+      context: { payoutId: prepared.payoutId, runId: four.runId, attempts: 3, failure: 'adapter_not_built' },
+      key,
+      by: TEST,
+      at: new Date('2027-01-29T07:00:00Z'),
+    }),
+  );
+  const changes = await t.admin<{ n: number }>(
+    "select count(*)::int as n from events where business_id = $1 and subject_id = $2 and type = 'exception.context_changed'",
+    [business.businessId, original.id],
+  );
+  expect(changes[0]!.n).toBe(3);
+});

@@ -15,6 +15,7 @@
  * A card is about a job or, before there is one, about the customer's conversation: an enquiry's
  * message that did not arrive, or its call that failed, still reaches the queue.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import {
   EXCEPTION_CONTEXT,
@@ -171,7 +172,38 @@ export async function raiseException<K extends ExceptionKind>(
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
   const open = await findOpen(scope, input.key);
-  if (open) return toOpen({ ...open, kind: input.kind, assignee: open.assignee });
+  if (open) {
+    if (
+      input.kind === 'payout_failed' &&
+      (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))
+    ) {
+      const [changes] = await scope.tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.subjectId, open.id),
+            eq(events.type, 'exception.context_changed'),
+          ),
+        );
+      await scope.tx
+        .update(exceptions)
+        .set({ reason: input.reason, context })
+        .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
+      await appendEvent(scope, {
+        type: 'exception.context_changed',
+        actor: input.by,
+        subjectId: open.id,
+        payload: {},
+        idempotencyKey: `exception.context_changed:${open.id}:${changes?.n ?? 0}`,
+        occurredAt: input.at ?? new Date(),
+        ...(open.jobId ? { jobId: open.jobId } : {}),
+      });
+      return toOpen({ ...open, kind: input.kind, reason: input.reason, context, assignee: open.assignee });
+    }
+    return toOpen({ ...open, kind: input.kind, assignee: open.assignee });
+  }
 
   const [prior] = await scope.tx
     .select({ n: sql<number>`count(*)::int` })

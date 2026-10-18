@@ -70,3 +70,9 @@ ruling N of `docs/rulings.md`). The four this package was built to honour:
 
 `pnpm test`. Test people are invented, phone numbers are in Ofcom's drama ranges and email addresses
 are under `.invalid` (`src/testing.ts` has the drama customer).
+
+An open `payout_failed` exception refreshes its reason and full context when the bank outcome
+changes, preserving the row, raised time and assignment. Each refresh records
+`exception.context_changed` in the same transaction. Proved by
+`packages/money/src/payout-run.test.ts` ("refreshes the same payout exception across refusal and
+unknown outcomes").
