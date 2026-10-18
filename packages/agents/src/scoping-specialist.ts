@@ -154,6 +154,8 @@ const SYSTEM = [
   'Do not list hypothetical checks an expert might do if reasonable explicit assumptions support a bounded estimate. A vague job gets the single most useful clarification, rather than a checklist. assessment lines must cover ALL work the customer requested; visible damage alone does not authorise additional work.',
   'Reply with the JSON object only.',
 ].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
+export const SCOPING_SYSTEM = SYSTEM;
 
 /** Which candidate row answers the question, by id; null when none plainly does. */
 export const kbPickSchema = z.object({ id: z.string().max(80).nullable() });
@@ -163,6 +165,8 @@ const KB_PICK_SYSTEM = [
   'id: the id of the one candidate row that plainly answers that question (the row must answer that question, not merely mention the topic or share a word with it); null when no candidate does. A row that is our own answer on exactly what they asked about answers their particular form of it: the row saying which areas we cover answers "do you cover NG5?", and the customer reads their own case from its words. Never answer from your own knowledge of the business.',
   'Reply with the JSON object only.',
 ].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
+export const SCOPING_KB_PICK_SYSTEM = KB_PICK_SYSTEM;
 
 function threadFor(file: CaseFile, turn: Turn): string {
   return turnsAsRead(file)

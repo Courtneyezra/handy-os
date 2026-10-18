@@ -79,10 +79,12 @@ describe('the gateway is metered at its one POST', () => {
     Object.assign(client, {
       client: {
         messages: {
-          create: async () => ({
+          // The SDK's `parse`: the text block parsed with the request's own format, which misfits here.
+          parse: async (request: { output_config: { format: { parse: (text: string) => unknown } } }) => ({
             content: [{ type: 'text', text: '{"b":1}' }],
             stop_reason: 'end_turn',
             usage: { input_tokens: 1000, output_tokens: 20 },
+            parsed_output: request.output_config.format.parse('{"b":1}'),
           }),
         },
       },

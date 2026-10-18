@@ -95,6 +95,9 @@ const PUBLISHED_USD_PER_MTOK: ReadonlyArray<
   readonly [string, { input: number; output: number; family: string }]
 > = [
   // The spine and the agents (server/llm.ts FAST_MODEL / SCOPER_MODEL / VERIFIER_MODEL).
+  ['claude-haiku-5-5', { input: 0.1, output: 0.5, family: 'haiku-5-5' }],
+  ['claude-sonnet-5-5', { input: 2, output: 10, family: 'sonnet-5-5' }],
+  ['claude-opus-5-5', { input: 4, output: 20, family: 'opus-5-5' }],
   ['claude-haiku-4-5', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['claude-haiku-4-5-20251001', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['claude-sonnet-5', { input: 2, output: 10, family: 'sonnet-5' }],

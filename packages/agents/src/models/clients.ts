@@ -1,19 +1,19 @@
 /**
- * The desk's three text models, and how a call site reaches any model at all.
+ * The desk's text models, and how a call site reaches any model at all.
  *
- * "Sonnet 5 specialists, Haiku 4.5 router" (behaviour.md answer 30), and Sonnet 5 composes too:
- * "Move to Sonnet 5 now" (answer 189, 22 Sep 2026, superseding answer 30's "Fable 5.1 composer";
- * the privacy notice and the record of processing name it in the same change).
+ * The lineup is TECHNICAL-DECISIONS.md decision 6: the router on Haiku 5.5, the lead agent's
+ * specialists and the composer on Sonnet 5.5, and the quote agent on Sonnet 5.5 until the quote-edit
+ * eval justifies Opus 5.5 (a one-line change here). The earlier rulings on models (answers 30 and 189)
+ * named the previous generation; the decision supersedes them, and `./cost.ts` prices every id here.
  *
  * How a model is reached is not decided here. Every model call in the product is made in one
- * internal shape (`../models/shape.ts`) and one small layer translates that shape to whatever
- * provider serves it (`../models/layer.ts`, answer 194): a call site asks for `modelLayer()` and
- * never names a provider. This module names the models, which answer 193 does not change, and
- * carries the doubles the door and the tests stand in for the layer.
+ * internal shape (`./shape.ts`) and one small layer translates that shape to whatever provider serves
+ * it (`./layer.ts`, answer 194): a call site asks for `modelLayer()` and never names a provider. This
+ * module names the models, which answer 193 does not change, and carries the doubles the door and the
+ * tests stand in for the layer.
  *
- * Effort: Sonnet 5 takes an effort control; thinking is adaptive by default and is left unset.
- * Haiku 4.5 has none: "low" is recorded as the intent, and the call is the cheapest one the model
- * allows.
+ * Effort: every model here takes an effort control; thinking is adaptive by default and is left
+ * unset. The router asks for "low", the cheapest reading the model allows.
  *
  * The client is a dependency so every module above this line is testable with a scripted fake.
  */
@@ -44,9 +44,11 @@ export type {
 } from './shape';
 export { AnthropicModelClient, failureKindOf, modelLayer } from './layer';
 
-export const ROUTER_MODEL = 'claude-haiku-4-5';
-export const SPECIALIST_MODEL = 'claude-sonnet-5';
-export const COMPOSER_MODEL = 'claude-sonnet-5';
+export const ROUTER_MODEL = 'claude-haiku-5-5';
+export const SPECIALIST_MODEL = 'claude-sonnet-5-5';
+export const COMPOSER_MODEL = 'claude-sonnet-5-5';
+/** The quote agent (WP5). Opus 5.5 when the quote-edit eval justifies it (decision 6). */
+export const QUOTE_MODEL = 'claude-sonnet-5-5';
 
 /**
  * The sandbox door's fault switch (answer 170's drive, desk/sandbox-door.ts `POST /fault`): `router`

@@ -197,7 +197,8 @@ export interface ModelLayer extends ModelClient {
 
 /** Haiku 4.5 rejects `effort`; the current-generation models take it. */
 export function supportsEffort(model: string): boolean {
-  return !/haiku/i.test(model);
+  // Haiku 4.5 is the one model of the lineup with no effort control; Haiku 5.5 takes one.
+  return !/haiku-4/i.test(model);
 }
 
 export function emptyRecord(

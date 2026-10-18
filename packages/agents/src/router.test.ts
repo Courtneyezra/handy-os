@@ -82,7 +82,7 @@ describe('route', () => {
       fallback: false,
       party: 'customer',
     });
-    expect(r.call.model).toBe('claude-haiku-4-5');
+    expect(r.call.model).toBe('claude-haiku-5-5');
     expect(r.call.effort).toBe('low');
     expect(r.error).toBeNull();
     // Step 1: the model is told what the conversation is about now.

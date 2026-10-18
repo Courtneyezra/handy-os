@@ -442,6 +442,8 @@ const SYSTEM = [
   'turnKind: enquiry (a new job), answer (details in reply to a question), question (asks us something), short_pause ("one sec", "let me check", "hang on"), promise_of_more ("I\'ll send photos tomorrow", "I\'ll get back to you with the measurements"), acknowledgement ("ok thanks", "makes sense"), decline (declines a photo, a call or a suggestion), not_ready ("I\'ll get back to you next month"), other.',
   'Reply with the JSON object only.',
 ].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
+export const ROUTER_SYSTEM = SYSTEM;
 
 function threadFor(file: CaseFile, turn: Turn): string {
   const lines = turnsAsRead(file)

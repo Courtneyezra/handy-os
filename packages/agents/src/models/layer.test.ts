@@ -12,8 +12,8 @@
  * Nothing here reaches a provider: the one test that calls the direct client does so with no key
  * and with `fetch` replaced by one that throws.
  *
- * Lifted from handyservices-app `server/comms-v2/models/model-layer.test.ts`. The cases that drove
- * the Gemini and Deepgram routes went with those routes, which are now handed to the layer.
+ * The cases that drove the Gemini and Deepgram routes went with those routes, which are now handed
+ * to the layer.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -284,7 +284,8 @@ describe('the shape counts tokens in our own names', () => {
   });
 
   it('knows which models take an effort control, and how an audio type is named', () => {
-    expect(supportsEffort('claude-sonnet-5')).toBe(true);
+    expect(supportsEffort('claude-sonnet-5-5')).toBe(true);
+    expect(supportsEffort('claude-haiku-5-5')).toBe(true);
     expect(supportsEffort('claude-haiku-4-5')).toBe(false);
     expect(audioExtFor('audio/ogg; codecs=opus')).toBe('.ogg');
     expect(audioExtFor('audio/mpeg')).toBe('.mp3');
