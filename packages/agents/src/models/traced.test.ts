@@ -153,6 +153,6 @@ it('keeps transcription attributes on failed results and thrown recording errors
     });
   }
   for (const span of trace.since().slice(1)) {
-    expect(span.metadata['gen_ai.request.model']).toBe('nova-2');
+    expect(span.metadata).toMatchObject({ 'gen_ai.request.model': 'nova-2' });
   }
 });

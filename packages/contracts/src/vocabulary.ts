@@ -391,45 +391,6 @@ export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 export const CHECKOUT_STATUSES = ['open', 'paid', 'abandoned', 'failed', 'expired', 'superseded'] as const;
 export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];
 
-/**
- * The closed tool vocabulary of the agents (EVALS.md section 2): the lead agent's tools, the quote
- * agent's, and the diary call under each agent's own name (`propose_slots` for the lead agent,
- * `suggest_slots` for the quote agent; both resolve to the one scheduling service). A fixture or a
- * decision naming a tool outside it fails validation. There is no price tool.
- */
-export const AGENT_TOOLS = [
-  'update_brief',
-  'analyse_media',
-  'offer_call',
-  'business_facts',
-  'send_message',
-  'transition',
-  'read_quote',
-  'read_case_notes',
-  'record_response',
-  'propose_slots',
-  'flag_human',
-  'escalate',
-  'rate_card',
-  'materials_catalogue',
-  'similar_past_quotes',
-  'prior_attempt',
-  'send_quote',
-  'suggest_slots',
-] as const;
-export type AgentTool = (typeof AGENT_TOOLS)[number];
-
 /** The agents that decide (PRD.md section 6): the router, the lead agent and the quote agent. */
 export const AGENT_NAMES = ['router', 'lead', 'quote'] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
-
-/**
- * The autonomy ladder's levels (PRD.md section 8): `auto` acts, `approve` acts once a person has
- * approved, `never` is never agentic. The level a decision was made at is recorded on it.
- */
-export const AUTONOMY_LEVELS = ['never', 'approve', 'auto'] as const;
-export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
-
-/** The human verdict on an agent's decision, given after the fact (EVALS.md section 8). */
-export const DECISION_VERDICTS = ['approved', 'edited', 'rejected', 'unreviewed'] as const;
-export type DecisionVerdict = (typeof DECISION_VERDICTS)[number];
