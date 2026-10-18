@@ -14,7 +14,7 @@ import {
   withFloors,
   type Baselines,
 } from './baselines';
-import { loadFixtures } from './fixtures';
+import { loadFixtures, type FixtureOf, type SuiteName } from './fixtures';
 import { emptyTrial, type Trial } from './graders';
 import { labelTrial } from './label-trial';
 import { SpendGuard } from './spend-guard';
@@ -24,9 +24,7 @@ import { labelVerdict, NEAR_FULL, verdictFor } from './thresholds';
 const router = loadFixtures('router').fixtures;
 const baselines = readBaselines();
 const labelAgent =
-  <S extends 'router' | 'gate' | 'adversarial' | 'n1' | 'quote' | 'scoping'>(
-    suite: S,
-  ): AgentUnderTest<never> =>
+  <S extends SuiteName>(suite: S): AgentUnderTest<FixtureOf<S>> =>
   (fixture, context) =>
     labelTrial(suite, fixture, context.trial);
 
