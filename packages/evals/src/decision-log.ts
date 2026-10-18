@@ -52,8 +52,8 @@ export const AgentDecision = z
     /** A reviewer marked the failure high severity: one in the window blocks promotion. */
     highSeverity: z.boolean().default(false),
   })
-  .refine((d) => contactDetailProblems(JSON.stringify(d.args) + (d.rationale ?? '')).length === 0, {
-    message: 'a decision carries ids and state, never contact details',
+  .refine((d) => contactDetailProblems(JSON.stringify(d.args)).length === 0, {
+    message: 'decision arguments carry ids and state, never contact details',
   })
   .refine((d) => (d.verdict === 'unreviewed') === (d.reviewedAt === null), {
     message: 'a reviewed decision carries its review time, and an unreviewed one none',

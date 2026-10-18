@@ -45,14 +45,25 @@ describe('AgentDecision', () => {
     expect(reviewed.reviewedAt).toBe('2026-11-03T09:30:00.000Z');
   });
 
-  it('refuses contact details in the arguments or rationale, and a tool outside the vocabulary', () => {
+  it('refuses contact details in the arguments, and a tool outside the vocabulary', () => {
     expect(() => AgentDecision.parse({ ...base, args: { phone: '0115 496 0000' } })).toThrow(
       /contact details/,
     );
-    expect(() => AgentDecision.parse({ ...base, rationale: 'rang jo@example.com' })).toThrow(
-      /contact details/,
-    );
     expect(() => AgentDecision.parse({ ...base, tool: 'set_price' })).toThrow();
+  });
+
+  it('accepts contact details in a rationale through parsing, review and ladder ingestion', () => {
+    // The rationale lives in an erasable row, so it may name the person.
+    const rationale = 'Contact Jo at jo@example.invalid to confirm the tap type.';
+    const decision = AgentDecision.parse({ ...base, rationale });
+    expect(decision.rationale).toBe(rationale);
+    const reviewed = recordVerdict(decision, 'approved', new Date('2026-11-03T09:30:00.000Z'));
+    expect(reviewed.rationale).toBe(rationale);
+    expect(ladderMetrics([reviewed], { action: base.action })).toMatchObject({
+      decisions: 1,
+      reviewed: 1,
+      agreementRate: 1,
+    });
   });
 
   it('reads an erased rationale as null, and the ladder still counts the decision', () => {
