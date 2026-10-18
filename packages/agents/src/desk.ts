@@ -1151,7 +1151,14 @@ export class Desk implements DeskLike {
     keepRoute(file, turn, route, this.fileDeps());
     if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
       party.companyName = route.companyName.trim();
-    const amendmentItem = file.job.quoteRef && route.scopeAmendment ? await reviewAmendment() : null;
+    const amendmentItem =
+      file.job.quoteRef && route.scopeAmendment
+        ? await reviewAmendment(
+            /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(
+              route.scopeAmendment.words,
+            ),
+          )
+        : null;
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of requests) {
         if (request.outcome === 'unresolved') {

@@ -6,7 +6,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { workDeskQueue } from '@handy-os/worker';
-import { FakeModelClient } from '@handy-os/agents/testing';
+import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl, linkConversationJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
@@ -239,6 +239,20 @@ const polarityCases = [
   ),
 ];
 const cases = [
+  {
+    mode: 'released',
+    words: 'I may have given the wrong measurements.',
+    variant: 'routed mixed',
+    automated: true,
+    mixed: true,
+  },
+  {
+    mode: 'released',
+    words: 'I might have given the wrong measurements.',
+    variant: 'human mixed',
+    mixed: true,
+  },
+
   ...polarityCases,
   {
     mode: 'blocked',
@@ -355,8 +369,10 @@ const explainedCases = cases.map((entry) => ({
           ? 'Material uncertainty requires owner review, followed by an explicit unchanged-work resolution.'
           : 'A work correction, withdrawal or ambiguous job reference requires review before existing work can proceed.',
 }));
-it.each(explainedCases)('restricted processed scope review: $mode $words', async (entry) => {
+it.each(explainedCases)('restricted processed scope review: $mode $words $variant', async (entry) => {
   const { mode, words, followupWords } = entry;
+  const automated = 'automated' in entry && entry.automated;
+  const mixed = 'mixed' in entry && entry.mixed;
   const business = seeded.first;
   const now = () => NOW;
   const providers = createFakeProviders();
@@ -407,13 +423,29 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
       partyId: business.parties.customer,
       by: partyActor(business.parties.operator),
     });
-    await setConversationControl(scope, {
-      conversationId: business.conversationId,
-      control: 'human',
-      by: partyActor(business.parties.operator),
-    });
+    if (!automated)
+      await setConversationControl(scope, {
+        conversationId: business.conversationId,
+        control: 'human',
+        by: partyActor(business.parties.operator),
+      });
   });
   const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
+  const beforeScope = await t.admin('select scope_version from jobs where business_id=$1 and id=$2', [
+    business.businessId,
+    quoted.jobId,
+  ]);
+  let sibling: Awaited<ReturnType<typeof loadQuoteVersion>> | null = null;
+  if (mixed) {
+    const held = await approveOrEditQuote(t.db, business, {
+      versionId: quoted.versionId,
+      byPartyId: handyman,
+      edit: { lines: [{ lineKey: history!.lines[0]!.lineKey, minutes: history!.lines[0]!.minutes + 120 }] },
+    });
+    expect(held.status).toBe('held');
+    sibling = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, held.versionId));
+    expect(sibling!.scopeVersion).toBe(history!.scopeVersion);
+  }
   const correction = await receiveMessage(
     t.db,
     business,
@@ -428,6 +460,8 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
   );
   if (correction.outcome !== 'recorded') throw new Error(correction.outcome);
   const models = vi.fn(() => {
+    if (automated)
+      return routerReading({ intent: 'after_quote', proposedStage: 'quoted', scopeAmendment: { words } });
     throw new Error('human control must not call models');
   });
   await workDeskQueue(t.db, business, {
@@ -441,8 +475,16 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
   ))!;
   expect(stored.file.turns.find((turn) => turn.id === correction.turnId)?.handledBy).toBeTruthy();
   expect(stored.file.turns.find((turn) => turn.id === correction.turnId)?.body).toBe(words.trim());
-  expect(models).not.toHaveBeenCalled();
+  if (automated) expect(models).toHaveBeenCalledTimes(1);
+  else expect(models).not.toHaveBeenCalled();
   expect(providers.messaging.sent).toHaveLength(0);
+  if (mixed)
+    expect(
+      await t.admin('select scope_version from jobs where business_id=$1 and id=$2', [
+        business.businessId,
+        quoted.jobId,
+      ]),
+    ).toEqual(beforeScope);
   const item = stored.file.held.find((item) => item.reason.startsWith('scope_changed:'));
   if (followupWords) {
     const followup = await receiveMessage(
@@ -471,12 +513,15 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
     expect(providers.messaging.sent).toHaveLength(0);
   }
   if (mode !== 'question') {
-    expect(item?.approver).toEqual({ kind: 'human', id: partyActor(business.parties.operator) });
+    expect(item?.approver).toEqual({
+      kind: 'human',
+      id: automated ? 'ben' : partyActor(business.parties.operator),
+    });
     if (/both|other/.test(words)) expect(item?.reason).toContain('clarify which job');
     expect(item?.scopeReview).toEqual({
       jobId: quoted.jobId,
       sourceTurnId: correction.turnId,
-      versionIds: [quoted.versionId],
+      versionIds: sibling ? [quoted.versionId, sibling.id] : [quoted.versionId],
     });
     expect(
       (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, quoted.jobId)))!.current,
@@ -558,6 +603,10 @@ it.each(explainedCases)('restricted processed scope review: $mode $words', async
   expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId))).toEqual(
     history,
   );
+  if (sibling)
+    expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, sibling!.id))).toEqual(
+      sibling,
+    );
   if (mode !== 'blocked')
     expect(
       (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, quoted.jobId)))!.current,

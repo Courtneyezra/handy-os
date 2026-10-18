@@ -152,24 +152,29 @@ it.each([
   'Actually, two blinds. One is into tiles. Please update the quote.',
   'Please remove the blind fitting from the quote and replace it with tap repair.',
   'Please withdraw all the work from the quote.',
+  'I may have given the wrong measurements.',
+  'I might have given the wrong measurements.',
 ])('M4 holds amendments with history intact: %s', async (text) => {
   const file = quoted('Please quote for one blind.');
   const turn = inbound(file, text);
   const gate = new RecordingGate();
   let reviewed = '';
+  let pending: boolean | undefined;
   const desk = new Desk({
     gate,
     now: () => at,
     client: new FakeModelClient({
       router: () => routerReading({ continuity: 'further_job', scopeAmendment: { words: text } }),
     }),
-    reviewScopeChange: async (_file, source) => {
+    reviewScopeChange: async (_file, source, review) => {
       reviewed = source.id;
+      pending = review?.pendingOnly;
     },
   });
   const result = await desk.handleTurn(file, turn);
   expect(result.decision).toBe('hold');
   expect(reviewed).toBe(turn.id);
+  expect(pending).toBe(/\b(?:may|might)\b/.test(text));
   expect(file.job.quoteRef).toBe('quote-history');
   expect(file.scopeReviewTurnId).toBe(turn.id);
   expect(file.held[0]!.asked).toBe(text);
@@ -356,14 +361,14 @@ it.each([
   else expect(result.note).toBe('emergency held for Ben');
 });
 
-it('keeps explicit withdrawal with the human owner without automated scope writes or models', async () => {
+it('records sourced withdrawal review with the human owner without models or sends', async () => {
   const file = quoted('Please quote for one blind.');
   const control = { approver: 'Ben', since: at.toISOString(), reason: 'manual review' };
   file.parties[0]!.control = control;
   const turn = inbound(file, 'Please withdraw all the work.');
   const gate = new RecordingGate();
   let models = 0;
-  let writes = 0;
+  const reviews: unknown[] = [];
   await new Desk({
     client: new FakeModelClient({
       router: () => {
@@ -373,13 +378,23 @@ it('keeps explicit withdrawal with the human owner without automated scope write
     }),
     gate,
     now: () => at,
-    reviewScopeChange: async () => {
-      writes++;
+    reviewScopeChange: async (reviewFile, source, review) => {
+      reviews.push({ file: reviewFile.id, source: source.id, review });
     },
   }).handleTurn(file, turn);
   expect(file.parties[0]!.control).toEqual(control);
   expect(file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
   expect(models).toBe(0);
-  expect(writes).toBe(0);
+  expect(reviews).toEqual([
+    {
+      file: file.id,
+      source: turn.id,
+      review: { pendingOnly: false, item: file.held.find((item) => item.turnId === turn.id) },
+    },
+  ]);
+  expect(file.held.find((item) => item.turnId === turn.id)).toMatchObject({
+    asked: turn.body,
+    approver: { kind: 'human', id: control.approver },
+  });
   expect(gate.asked).toHaveLength(0);
 });

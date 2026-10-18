@@ -2980,10 +2980,11 @@ export async function reviewQuoteScope(
   if (!['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return versions;
   if (
     input.pendingOnly &&
-    !versions.some(
-      (version) =>
-        version.scopeVersion === job.scopeVersion && ['draft', 'offered', 'held'].includes(version.status),
-    )
+    (versions.some((version) => version.scopeVersion === job.scopeVersion && version.status === 'approved') ||
+      !versions.some(
+        (version) =>
+          version.scopeVersion === job.scopeVersion && ['draft', 'offered', 'held'].includes(version.status),
+      ))
   )
     return versions;
   const previous = job.scope as Record<string, unknown>;

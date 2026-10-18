@@ -303,7 +303,35 @@ it('W3 human takeover during composition still blocks actual transport and prese
     conversationControl(scope, f.lead.conversationId),
   );
   expect(owner).toMatchObject({ control: 'human' });
-  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', claim_token: null });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({
+    status: 'pending',
+    claim_token: null,
+    attempts: 0,
+  });
+  const deferred = await stored(f.lead.partyId);
+  expect(deferred!.file.turns.find((turn) => turn.id === f.lead.turnId)?.handledBy).toBeUndefined();
+  const silentModels = client(() => {
+    throw new Error('human-owned retry must not compose');
+  });
+  await workDeskQueue(t.db, business, {
+    providers: f.providers,
+    now: f.now,
+    quietMs: 0,
+    desk: { client: silentModels },
+  });
+  expect(f.providers.messaging.sent).toEqual([]);
+  expect(
+    await withBusiness(t.db, business, (scope) => conversationControl(scope, f.lead.conversationId)),
+  ).toEqual(owner);
+  const handled = await stored(f.lead.partyId);
+  expect(handled!.file.turns.find((turn) => turn.id === f.lead.turnId)).toMatchObject({
+    body: deferred!.file.turns.find((turn) => turn.id === f.lead.turnId)!.body,
+    handledBy: expect.any(String),
+  });
+  expect(handled!.file.parties.find((party) => party.personId === f.lead.partyId)?.control).toMatchObject({
+    approver: human,
+  });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', claim_token: null, attempts: 0 });
 });
 
 it('an old waiting result cannot replace a successor retry time or reclaim its released row', async () => {
