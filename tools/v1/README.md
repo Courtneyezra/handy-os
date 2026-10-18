@@ -120,9 +120,8 @@ Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window 
 
 ## Synthetic branched comms baseline and Braintrust
 
-The Braintrust publishers below are retained until the Langfuse nightly export
-(`pnpm evals:nightly`, [the evals guide](../../packages/evals/README.md#nightly-langfuse-and-the-baselines))
-has run live against a Langfuse project; TECHNICAL-DECISIONS.md decision 21 retires them then.
+The [evals guide](../../packages/evals/README.md#nightly-langfuse-and-the-baselines) owns
+the retirement condition for the Braintrust publishers below.
 
 `pnpm evals:comms:baseline --only C01 --credentials /private/model.env` runs a small,
 explicit synthetic pilot through the existing intake, worker, model layer and quote services.

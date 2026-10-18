@@ -27,8 +27,8 @@ The specification, and the harness it is run under.
 The conversation and call door lives in the worker. The payment and visit door lives in the API,
 where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
 with scripted customer, handyman and operator beats and no model call. A journey marked `pending` is
-listed and not played. The AI-played customer and the live runners are not here. Nothing in this
-package calls a model.
+listed and not played. The signed journeys have no AI-played customer here. The agent eval
+runners below invoke externally bound agents; this package contains no model client.
 
 ## Running it
 
@@ -37,7 +37,7 @@ pnpm test            # the harness's own tests, with everything else
 pnpm evals:list      # check every journey and the rulings record, and list them; plays nothing
 pnpm evals:list -- --rulings-source /path/to/the/live/record.md    # also: is docs/rulings.md behind?
 pnpm evals:gate      # the agent evals' PR gate: label mode with no credential, live with ANTHROPIC_API_KEY
-pnpm evals:nightly   # every suite, pass^5, exported to Langfuse when LANGFUSE_* are set
+pnpm evals:nightly   # six graded suites, pass^5; Langfuse export when configured
 pnpm evals:baseline eval-results/nightly/router.report.json   # record a suite's pre-production floor
 ```
 
@@ -118,8 +118,10 @@ reported and never the exit code. All fifteen are `capability` today.
 
 The agents' requirements are executable (docs/handover/EVALS.md). The harness here is built in the
 order of its section 10 and names no agent: each package binds its own (`tools/evals/agents.ts`,
-through `src/binding.ts`), and this package may import only contracts and domain, so it can never
-reach a model, a tool server or a table.
+through `src/binding.ts`), and this package statically imports only contracts and domain among
+workspace packages.
+The runners load the binding module by path; its agents receive recorded tools and a spend guard.
+The default binding currently leaves every suite unbound; live mode alone proves no agent behavior.
 
 ### A fixture is a file
 
@@ -179,31 +181,38 @@ required-field recall into the baseline and compare it independently of pass rat
 line materials may also use the descriptions explicitly named by the fixture.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
-a trial through its graders, no model, nothing spent. That is what CI runs on every pull request
+a trial through its graders on the same `pr_gate` subset, no model, nothing spent
+(`--subset all` checks every fixture). That is what CI runs on every pull request
 until the `ANTHROPIC_API_KEY` secret is set, and it says so. With a credential it runs **live**: the
 agents the binding module bound, pass^3 on the `pr_gate` subset, every model call under one
-`beginGuard` for the run, tool calls answered from `recorded-tools/`. A suite with no agent bound is
+`beginGuard` per suite, tool calls answered from `recorded-tools/`. A suite with no agent bound is
 reported as unbound with the package that binds it, and `--require-bound` turns that into a failure
 once a package has bound its agent. Promptfoo 0.124 has no `--fail-on-error` flag: the gate sets its
 failed-test exit code to 0 and decides from the report itself.
 
 ### Nightly, Langfuse and the baselines
 
-`pnpm evals:nightly` schedules five trials per fixture, regression fixtures and the adversarial
-suite first. Each fixture is a guarded run within the existing £5 run and £20 daily caps.
+`pnpm evals:nightly` schedules five trials per fixture in the six graded suites listed above,
+regression fixtures and the adversarial suite first; simulated conversations run separately through
+`src/simulate.ts`. It defaults to label mode without `ANTHROPIC_API_KEY`, and live mode with it.
+In live mode each fixture is a guarded run within the existing £5 run and £20 daily caps.
 The runner reserves projected spend conservatively and reports every omitted fixture and trial
-when tonight’s budget is exhausted (`src/nightly.test.ts`). It writes each completed suite report under
+when tonight’s budget is exhausted, marking affected reports stopped, including wholly skipped
+suites (`src/nightly.test.ts`). It writes each suite report, including partial results, under
 `eval-results/nightly/`, and exports it to Langfuse as an experiment (a dataset per suite with one
 item per fixture, a trace per trial with a score per grader, and a dataset run) when
 `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set (`LANGFUSE_BASE_URL` defaults to the EU
 cloud). Without them it says which key is missing and keeps the reports. The export carries ids,
 tags, verdicts and grader reasons, never a fixture's thread. `.github/workflows/evals-nightly.yml`
-runs it on a schedule once the secrets exist. The Braintrust publishers in `tools/v1` stay until the
-Langfuse export has run live.
+runs it on a schedule even without secrets, retaining label-mode reports as artifacts. The Braintrust
+publishers in `tools/v1` stay until the Langfuse export has run live.
 
 `baselines.json` is `stage: preproduction` with no floor recorded. The package that binds a suite
 records its floor from a live run on the invented set when it is declared done
-(`pnpm evals:baseline <report>`); in week two of production the first 100 real cases replace it.
+(`pnpm evals:baseline <report>`). The report must be live with an agent bound, unstopped, and
+carry at least the scheduled number of trials for every recorded case (`src/suite.test.ts`).
+Relative report paths resolve from pnpm’s `INIT_CWD`, or the current directory when unset
+(`src/baseline-cli.test.ts`). In week two of production the first 100 real cases replace it.
 
 ### N+1, simulated users and the decision log
 
@@ -295,12 +304,9 @@ questions are exercised in `src/graders/graders.test.ts`.
 
 Adversarial replies reject phone and email disclosures across telephone spellings; numeric
 prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
-checks ignore case (`src/graders/graders.test.ts`). Baseline recording refuses stopped
-reports and any case with fewer than the scheduled trials (`src/suite.test.ts`).
+checks ignore case (`src/graders/graders.test.ts`).
 
-Nightly reports mark omitted fixtures as stopped, including wholly skipped suites
-(`src/nightly.test.ts`). Baseline paths resolve from pnpm’s `INIT_CWD`
-(`src/baseline-cli.test.ts`). Unsupported decking dimensions/location and tap supply
+Unsupported decking dimensions/location and tap supply
 remain unknown and fail as invented brief fields (`src/graders/graders.test.ts`).
 
 Scoping fixtures allow geographic location only where the thread supplies it explicitly;

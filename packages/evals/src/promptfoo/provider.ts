@@ -7,7 +7,7 @@
  * Two modes, chosen by the gate (gate.ts) through `EVALS_GATE_MODE`:
  *   label   the fixture's own expectation played as a trial: the self-check that every fixture's
  *           label passes its graders. No model, no spend. What CI runs with no credential.
- *   live    the bound agent, under one spend guard for the whole run, against the recorded tools.
+ *   live    the bound agent, under one spend guard per suite, against the recorded tools.
  *           A suite with no agent bound answers every trial with `unbound`.
  */
 import path from 'node:path';
