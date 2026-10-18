@@ -7,13 +7,14 @@
  * no key is read and nothing is spent. Everyone here is invented, on Ofcom's drama numbers and
  * `.invalid` addresses.
  */
+import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
-import { KNOWN_SUPPLIERS_SETTING, receiveEmail, receiveMessage } from '@handy-os/comms';
+import { KNOWN_SUPPLIERS_SETTING, receiveEmail, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor } from '@handy-os/contracts';
+import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -21,7 +22,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf, openCaseFilesOf } from '@handy-os/desk';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -149,6 +150,21 @@ describe('SMS and email are not conversational', () => {
     const phone = mobile();
     const client = models();
     const first = await writesIn(phone, 'Hi, can you fix a cupboard hinge?', 'sms');
+    providers.messaging.failNext('whatsapp', phone, 63003);
+    await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(business.parties.operator),
+        toPartyId: first.partyId,
+        channel: 'whatsapp',
+        body: 'ignored',
+        template: { id: '1_contact_generic' },
+        idempotencyKey: randomUUID(),
+      },
+      { providers, now },
+    );
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns).toEqual([
       { turnId: first.turnId, outcome: { outcome: 'skipped', reason: 'not_conversational' } },
@@ -161,14 +177,20 @@ describe('SMS and email are not conversational', () => {
       `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; a member of the team will be in touch`,
     );
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    const card = open.find((item) => item.conversationId === first.conversationId);
+    const card = open.find(
+      (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
+    );
     expect(card).toMatchObject({ kind: 'held', reason: 'inbound_sms_email' });
 
     await writesIn(phone, 'Are you there?', 'sms');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)).toHaveLength(1);
     const still = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    expect(still.filter((item) => item.conversationId === first.conversationId)).toHaveLength(1);
+    expect(
+      still.filter(
+        (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
+      ),
+    ).toHaveLength(1);
   });
 
   it('an email gets the holding reply on its thread and lands on Ben’s queue', async () => {
@@ -220,7 +242,7 @@ describe('routing a message to a case', () => {
         escalated: false,
       },
     });
-    expect(decision!.payload.rationale).not.toMatch(/hinge|cupboard/);
+    expect(JSON.stringify(decision!.payload)).not.toMatch(/hinge|cupboard/);
     // The case router read first, the lane router after it.
     expect(
       client.calls.filter((c) => c.role === 'router').map((c) => c.system === CASE_ROUTER_SYSTEM),
@@ -271,4 +293,136 @@ describe('routing a message to a case', () => {
       "Thanks, I've got your message and I'm looking at it now.",
     ]);
   });
+});
+
+describe('case attachment controls intake', () => {
+  it('opens a fence enquiry beside a tap enquiry without landing the fence on the tap', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my leaking tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    const before = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+    const fence = await writesIn(phone, 'I also need a separate new fence job');
+    await workDeskQueue(t.db, business, worker(models()));
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, tap.partyId));
+    expect(files).toHaveLength(2);
+    expect(
+      files.find((f) => f.file.id === before.file.id)!.file.turns.some((t) => t.id === fence.turnId),
+    ).toBe(false);
+    const selected = files.find((f) => f.file.turns.some((t) => t.id === fence.turnId))!;
+    expect(selected.jobId).not.toBe(before.jobId);
+    const [turn] = await t.admin<{ job_id: string }>('select job_id from turns where id = $1', [
+      fence.turnId,
+    ]);
+    expect(turn!.job_id).toBe(selected.jobId);
+  });
+
+  it('asks which job for an ambiguous message and lands it on neither case', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    const question = await writesIn(phone, 'Can you update me please?');
+    const client = models(() => reading({ intent: 'unclear' }));
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toBe('Which job is this about?');
+    expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId));
+    expect(files).toHaveLength(2);
+    expect(files.some((f) => f.file.turns.some((t) => t.id === question.turnId))).toBe(false);
+  });
+
+  it('acknowledges a complaint beside new work without scoping or composing', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ intent: 'complaint' }));
+    await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      "Thanks, I've got your message and I'm looking at it now.",
+    ]);
+    expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+  });
+});
+
+async function scheduledCustomer(phone: string) {
+  const first = await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  const held = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, first.partyId)))!;
+  await withBusiness(t.db, business, async (scope) => {
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, held.jobId!)));
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'scheduled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, held.jobId!)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      subjectId: held.jobId!,
+      actor: systemActor('test'),
+      payload: { from: job!.stage, to: 'scheduled' },
+      idempotencyKey: randomUUID(),
+    });
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId: held.jobId!,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      subjectId: id,
+      actor: systemActor('test'),
+      payload: { jobId: held.jobId!, contractorPartyId: business.parties.contractor, role: 'lead' },
+      idempotencyKey: randomUUID(),
+    });
+  });
+  return held;
+}
+
+it.each([
+  'I want to complain about the visit. This is urgent.',
+  'Can we change the date of my booking? I want to complain and this is urgent.',
+])('escalates before live-job or picker routing: %s', async (body) => {
+  const phone = mobile();
+  const held = await scheduledCustomer(phone);
+  const count = sentTo(phone).length;
+  const client = models(() => reading({ intent: 'booked_job', case_id: `case:${held.jobId}` }));
+  const arrived = await writesIn(phone, body);
+  const pass = await workDeskQueue(t.db, business, worker(client));
+  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome.outcome).toBe('handled');
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual(["Thanks, I've got your message and I'm looking at it now."]);
+  expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+  expect(
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
+      (e) => e.kind === 'held' && e.reason === 'communication_unresolved_hold' && e.jobId === held.jobId,
+    ),
+  ).toBe(true);
+});
+
+it('holds SMS on a live job before routing to its handyman', async () => {
+  const phone = mobile();
+  const held = await scheduledCustomer(phone);
+  const count = sentTo(phone).length;
+  const client = models();
+  const arrived = await writesIn(phone, 'Please tell the handyman I am at home', 'sms');
+  const pass = await workDeskQueue(t.db, business, worker(client));
+  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome).toEqual({
+    outcome: 'skipped',
+    reason: 'not_conversational',
+  });
+  expect(client.calls).toEqual([]);
+  expect(sentTo(phone)).toHaveLength(count);
+  expect(
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
+      (e) => e.reason === 'inbound_sms_email' && e.conversationId === held.conversationId,
+    ),
+  ).toBe(true);
 });

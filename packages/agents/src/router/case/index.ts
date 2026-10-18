@@ -143,8 +143,12 @@ async function readRoute(
   const { reading, call, error } = await readCase(input, client);
   const belts = caseBelts(input.text);
   const read: RouterIntent = reading?.intent ?? 'unclear';
-  const raisedToComplaint = !!belts.complaint && CUSTOMER_INTENTS.has(read);
-  const intent: RouterIntent = raisedToComplaint ? 'complaint' : read;
+  const raisedToComplaint = !!belts.complaint;
+  const intent: RouterIntent = raisedToComplaint
+    ? 'complaint'
+    : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
+      ? 'unclear'
+      : read;
   const customer = CUSTOMER_INTENTS.has(intent);
   const urgency = customer
     ? higherUrgency(reading?.urgency ?? 'none', belts.urgency?.level ?? 'none')
@@ -154,7 +158,7 @@ async function readRoute(
   const beltDecided = customer && (raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal);
   const toHuman = confidence < (options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE) && !beltDecided;
   const attached = attachCase({
-    intent,
+    intent: toHuman ? 'unclear' : intent,
     readCaseId: reading?.case_id ?? null,
     text: input.text,
     openCases: input.openCases,

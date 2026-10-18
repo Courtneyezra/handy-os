@@ -66,8 +66,10 @@ import {
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
+  raiseException,
   open,
-  openCaseFileOf,
+  openCaseFilesOf,
+  loadCaseFile,
   openEnquiryJob,
   partyOf,
   saveCaseFile,
@@ -83,7 +85,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import { routeCase, type OpenCase } from '@handy-os/agents';
+import { routeCase, type CaseRoute, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -168,6 +170,7 @@ export interface IntakeDeps {
    * holding reply. Unset, the desk answers them.
    */
   holdingReply?: (reply: HoldingReply) => Promise<void>;
+  askWhichJob?: (partyId: string, turnId: string) => Promise<void>;
 }
 
 type TurnRow = typeof turns.$inferSelect;
@@ -181,16 +184,14 @@ const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => (
 type HandymanRoute = { to: string; pickerFirst: boolean };
 
 type Prepared =
-  | { go: false; outcome: IntakeOutcome }
+  | { go: false; outcome: IntakeOutcome; questionPartyId?: string }
   | {
       go: true;
       held: StoredCaseFile;
       turnIds: string[];
       holder: string;
       route: HandymanRoute | null;
-      /** Who wrote, and the cases they had open before this burst: what the case router reads. */
-      role: Role;
-      openCases: OpenCase[];
+      classification?: CaseRoute;
     };
 
 /** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
@@ -256,11 +257,6 @@ export async function handleInboundTurn(
     });
     for (const id of turnIds) await storeCustomerTurnMedia(db, context, id, deps.media);
   }
-  const routed = await withBusiness(db, context, async (scope) => {
-    await deps.claim?.assertCurrent(scope);
-    return routeOrHold(scope, turnId, now(), quietMs);
-  });
-  if (routed) return routed;
   if (deps.holdingReply) {
     // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
     const holding = await withBusiness(db, context, async (scope) => {
@@ -272,11 +268,22 @@ export async function handleInboundTurn(
       return { outcome: 'skipped', reason: 'not_conversational' };
     }
   }
+  if (!deps.caseRouter) {
+    const routed = await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
+      return routeOrHold(scope, turnId, now(), quietMs);
+    });
+    if (routed) return routed;
+  }
   const prepared = await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
-    return prepare(scope, turnId, now(), quietMs, deps.media);
+    return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter);
   });
-  if (!prepared.go) return prepared.outcome;
+  if (!prepared.go) {
+    if ('questionPartyId' in prepared && deps.askWhichJob)
+      await deps.askWhichJob(prepared.questionPartyId!, turnId);
+    return prepared.outcome;
+  }
 
   const { held, turnIds, holder, route } = prepared;
   const { file } = held;
@@ -284,7 +291,7 @@ export async function handleInboundTurn(
   try {
     // A booked job's date change is the desk's only when it answers with the picker; anything else stays his.
     let read: DeskResult | null = null;
-    if (!route || route.pickerFirst) {
+    if (!route || route.pickerFirst || prepared.classification?.escalations.length) {
       const burst = turnIds.map((id) => {
         const turn = file.turns.find((t) => t.id === id);
         if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
@@ -296,33 +303,14 @@ export async function handleInboundTurn(
           : deps.desk;
       const customerTurn = customerTurnOf(burst);
       // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
-      let escalation: RouterEscalation[] = [];
-      if (deps.caseRouter && !route) {
-        const floor = await withBusiness(db, context, (scope) => lowConfidenceFloor(scope));
-        const routed = await routeCase(
-          caseRouterInput(customerTurn, prepared.role, prepared.openCases, now()),
-          deps.caseRouter.client,
-          { lowConfidence: floor },
-        );
-        await withBusiness(db, context, async (scope) => {
-          await deps.claim?.assertCurrent(scope);
-          await recordRouting(scope, {
-            caseFileId: file.id,
-            jobId: held.jobId,
-            turnId: turnIds[turnIds.length - 1]!,
-            route: routed,
-            at: now(),
-          });
-        });
-        escalation = routed.escalations;
-      }
+      const escalation: RouterEscalation[] = prepared.classification?.escalations ?? [];
       read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
         ...(escalation.length ? { escalation } : {}),
       });
     }
-    if (route && read?.decision !== 'send') {
+    if (route && !prepared.classification?.escalations.length && read?.decision !== 'send') {
       for (const id of turnIds) {
         const turn = file.turns.find((t) => t.id === id);
         if (turn) turn.handledBy = `routed:${route.to}`;
@@ -331,7 +319,7 @@ export async function handleInboundTurn(
       const runId = read?.runId;
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
-        await assertBurstCurrent(scope, held.partyId, holder, now());
+        await assertBurstCurrent(scope, held.file.id, holder, now());
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
       });
       if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
@@ -345,7 +333,7 @@ export async function handleInboundTurn(
     file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
-      await assertBurstCurrent(scope, held.partyId, holder, now());
+      await assertBurstCurrent(scope, held.file.id, holder, now());
       const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
       await noteScopingBegun(scope, saved, DESK_INTAKE);
     });
@@ -355,14 +343,14 @@ export async function handleInboundTurn(
     if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') {
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
-        await assertBurstCurrent(scope, held.partyId, holder, now());
-        const current = (await openCaseFileOf(scope, held.partyId))!;
+        await assertBurstCurrent(scope, held.file.id, holder, now());
+        const current = (await loadCaseFile(scope, held.file.id))!;
         current.file.waits = (current.file.waits ?? []).filter((wait) => wait.holder !== holder);
         await saveCaseFile(scope, current, { by: DESK_INTAKE, now: now() });
       });
       return { outcome: 'waiting', until: now() };
     }
-    await letGo(db, context, held.partyId, holder, now(), deps.claim).catch(() => undefined);
+    await letGo(db, context, held.file.id, holder, now(), deps.claim).catch(() => undefined);
     throw new BurstFailedError(holder, error);
   }
   // A burst taken over from a pass that died may not hold the turn that was handed over: that one is next.
@@ -372,11 +360,11 @@ export async function handleInboundTurn(
 
 async function assertBurstCurrent(
   scope: BusinessScope,
-  partyId: string,
+  caseFileId: string,
   holder: string,
   at: Date,
 ): Promise<void> {
-  const stored = await openCaseFileOf(scope, partyId);
+  const stored = await loadCaseFile(scope, caseFileId);
   const wait = stored?.file.waits?.find((w) => w.holder === holder);
   if (!wait?.handedAt || Date.parse(wait.handedAt) + DESK_PASS_LEASE_MS <= at.getTime())
     throw new LostQueueClaimError();
@@ -386,14 +374,14 @@ async function assertBurstCurrent(
 async function letGo(
   db: Database,
   context: BusinessContext,
-  partyId: string,
+  caseFileId: string,
   holder: string,
   at: Date,
   claim?: ClaimGuard,
 ): Promise<void> {
   await withBusiness(db, context, async (scope) => {
     await claim?.assertCurrent(scope);
-    const held = await openCaseFileOf(scope, partyId);
+    const held = await loadCaseFile(scope, caseFileId);
     const wait = held?.file.waits?.find((w) => w.holder === holder);
     if (!held || !wait || !wait.handedAt || Date.parse(wait.handedAt) + DESK_PASS_LEASE_MS <= at.getTime())
       return;
@@ -425,12 +413,12 @@ export async function dropBurstOf(
     )
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!from) return;
-  const held = await openCaseFileOf(scope, from.partyId);
-  const stale = (w: TurnWait) => w.partyId === from.partyId && (w.holder === holder || !w.handedAt);
-  const waits = held?.file.waits ?? [];
-  if (!held || !waits.some(stale)) return;
-  held.file.waits = waits.filter((w) => !stale(w));
-  await saveCaseFile(scope, held, { by: DESK_INTAKE });
+  for (const held of await openCaseFilesOf(scope, from.partyId, true)) {
+    const stale = (w: TurnWait) => w.partyId === from.partyId && (w.holder === holder || !w.handedAt);
+    if (!(held.file.waits ?? []).some(stale)) continue;
+    held.file.waits = (held.file.waits ?? []).filter((w) => !stale(w));
+    await saveCaseFile(scope, held, { by: DESK_INTAKE });
+  }
 }
 
 // ---------------------------------------------------------------- landing the turn
@@ -491,6 +479,7 @@ async function prepare(
   now: Date,
   quietMs: number,
   mediaDeps?: CustomerMediaDeps,
+  router?: CaseRouterDeps,
 ): Promise<Prepared> {
   const [row] = await scope.tx
     .select()
@@ -505,14 +494,34 @@ async function prepare(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
     );
   if (!from) return skipped('no_party');
+  await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, from.partyId)))
+    .for('update');
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
-  const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
+  let standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
-  const openCases = openCasesBefore(standing, live);
+  const files = router ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
+  const openCases: OpenCase[] = files.flatMap((file) => openCasesBefore(file));
+  for (const job of live) {
+    if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
+    const [record] = await scope.tx
+      .select({ scope: jobs.scope, stage: jobs.stage })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.jobId)));
+    openCases.push({
+      ref: `case:${job.jobId}`,
+      label: JSON.stringify(record?.scope ?? {}),
+      stage: record?.stage ?? 'booked',
+      lastActivityAt: null,
+    });
+  }
+  if (router) standing = files.find((f) => f.file.waits?.some((w) => w.turnIds.includes(row.id))) ?? standing;
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
   const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
@@ -539,9 +548,29 @@ async function prepare(
     await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, handed.turnIds);
-    return { go: true, held, turnIds: handed.turnIds, holder, route, role, openCases };
+    const classification = router
+      ? await routeCase(
+          caseRouterInput(
+            customerTurnOf(handed.turnIds.map((id) => standing!.file.turns.find((t) => t.id === id)!)),
+            role,
+            openCases,
+            now,
+          ),
+          router.client,
+          { lowConfidence: await lowConfidenceFloor(scope) },
+        )
+      : undefined;
+    return { go: true, held, turnIds: handed.turnIds, holder, route, classification };
   }
 
+  if (
+    router &&
+    files.some((f) => {
+      const t = f.file.turns.find((t) => t.id === row.id);
+      return t && (t.handledBy || coveredByReply(f.file, t));
+    })
+  )
+    return skipped('already_handled');
   const done = (t: Turn | undefined) => !!t && (!!t.handledBy || coveredByReply(standing!.file, t));
   if (done(standing?.file.turns.find((t) => t.id === row.id))) return skipped('already_handled');
 
@@ -549,7 +578,7 @@ async function prepare(
     ? (live.find((job) => job.jobId === row.jobId) ?? (live.length === 1 ? live[0] : undefined))
     : undefined;
   const dateJob = dateTarget && (await scheduled(scope, dateTarget.jobId)) ? dateTarget : null;
-  const dateJobId = dateJob?.jobId ?? null;
+  let dateJobId = dateJob?.jobId ?? null;
 
   // Everything the person has sent that the desk has not read goes together, once they are quiet.
   // A reply that will be routed to the handyman on her one live job is not held for that window.
@@ -557,7 +586,7 @@ async function prepare(
   // later enquiry must not take it, even when its queue row is still pending. With more than one
   // live job, her other turns that name no job are held for Ben by their own queue rows.
   const quiet =
-    (live.length !== 1 || repeatJobIdOf(row) !== null) &&
+    (!!router || live.length !== 1 || repeatJobIdOf(row) !== null) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
   const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
@@ -566,13 +595,14 @@ async function prepare(
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (
+      !router &&
       turn.jobId &&
       turn.jobId !== standing?.jobId &&
       turn.jobId !== dateJobId &&
       (await unendedJob(scope, turn.jobId))
     )
       continue;
-    if (!turn.jobId && turn.id !== row.id && live.length > 1) continue;
+    if (!router && !turn.jobId && turn.id !== row.id && live.length > 1) continue;
     if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
     if (standing && turn.id !== row.id && repeatJobIdOf(turn)) continue;
     burst.push(turn);
@@ -584,6 +614,58 @@ async function prepare(
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
   }
 
+  let classification: CaseRoute | undefined;
+  if (router) {
+    classification = await routeCase(
+      {
+        channel: row.channel as 'whatsapp' | 'sms' | 'email' | 'form',
+        text: burst.map(turnWords).join('\n'),
+        mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
+        contact: { known: role !== 'new_person', kind: 'customer' },
+        openCases,
+        at: now,
+      },
+      router.client,
+      { lowConfidence: await lowConfidenceFloor(scope) },
+    );
+    if (classification.prefiltered || classification.attachment === 'none') return skipped('prefiltered');
+    if (classification.attachment === 'ambiguous') {
+      const jobIds = openCases.map((c) => c.ref.slice(5));
+      await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
+      if (classification.escalations.length)
+        await raiseException(scope, {
+          kind: 'held',
+          key: `held:router_escalation:${row.id}`,
+          reason: 'router_escalation',
+          conversationId: row.conversationId,
+          jobId: null,
+          context: {},
+          by: DESK_INTAKE,
+          at: now,
+        });
+      return {
+        go: false,
+        outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
+        ...(classification.ask ? { questionPartyId: from.partyId } : {}),
+      };
+    }
+    standing = files.find((f) => `case:${f.jobId ?? f.file.id}` === classification!.caseId) ?? null;
+    dateJobId = classification.caseId ? classification.caseId.slice(5) : null;
+    if (standing) {
+      dateJobId = null;
+      const pending = standing.file.waits?.find(
+        (w) => w.handedAt && Date.parse(w.handedAt) + DESK_PASS_LEASE_MS > now.getTime(),
+      );
+      if (pending)
+        return {
+          go: false,
+          outcome: {
+            outcome: 'waiting',
+            until: new Date(Date.parse(pending.handedAt!) + DESK_PASS_LEASE_MS),
+          },
+        };
+    }
+  }
   const media = await mediaOf(scope, burst, mediaDeps);
   const [first, ...rest] = burst as [TurnRow, ...TurnRow[]];
   let file: CaseFile;
@@ -614,12 +696,25 @@ async function prepare(
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
     // More than one live job is not a guess, so those turns stay unnamed.
-    if (standing.jobId && live.length <= 1)
+    if (standing.jobId && (router || live.length <= 1))
       for (const turn of burst)
-        await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
+        await attributeTurnToJob(scope, {
+          turnId: turn.id,
+          jobId: standing.jobId,
+          by: DESK_INTAKE,
+          selected: !!router,
+        });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, wait.turnIds);
-    return { go: true, held, turnIds: wait.turnIds, holder, route, role, openCases };
+    if (classification)
+      await recordRouting(scope, {
+        caseFileId: file.id,
+        jobId: held.jobId,
+        turnId: wait.turnIds.at(-1)!,
+        route: classification,
+        at: now,
+      });
+    return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);
@@ -635,7 +730,7 @@ async function prepare(
   await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
   file.contactJobId = jobId;
   for (const turn of burst) {
-    await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE });
+    await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE, selected: !!router });
   }
   const held = await createCaseFile(scope, {
     file,
@@ -644,8 +739,16 @@ async function prepare(
     jobId,
     by: DESK_INTAKE,
   });
-  const route = dateJob ? { to: dateJob.contractorPartyId, pickerFirst: true } : null;
-  return { go: true, held, turnIds: wait.turnIds, holder, route, role, openCases };
+  const route = await routeOf(scope, held, live, wait.turnIds);
+  if (classification)
+    await recordRouting(scope, {
+      caseFileId: file.id,
+      jobId: held.jobId,
+      turnId: wait.turnIds.at(-1)!,
+      route: classification,
+      at: now,
+    });
+  return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
@@ -980,9 +1083,7 @@ function carries(party: Party, kind: Channel, address: string, lastInboundAt: st
  * WhatsApp is on the list only where they have written to us on it from that number, which is the
  * one proof the record holds that the number is on WhatsApp, with the window as their last message
  * left it. Where that window has shut the gate refuses free text, which never goes by SMS instead
- * (ruling 34), so the turn is held for a person. The approved template that opens WhatsApp to a
- * number that has never written is the channel layer's and is not built: until it is, such a lead
- * is answered by SMS. A WhatsApp address is never made up from a number somebody typed.
+ * (ruling 34), so the turn is held for a person. SMS must pass the approved-copy and availability policy at the gate.
  */
 async function reachOf(scope: BusinessScope, party: Party, channel: Channel, address: string): Promise<void> {
   carries(party, channel, address);

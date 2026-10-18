@@ -9,6 +9,7 @@ import {
   reconcilePendingSends,
   detectOptOut,
   sendHoldingReply,
+  sendMessage,
   type Providers,
   type BridgeDeps,
   type CustomerMediaDeps,
@@ -142,7 +143,26 @@ export async function workDeskQueue(
     media: deps.media,
     onError: deps.onError,
     draining: deps.draining,
-    ...(deps.caseRouter ? { caseRouter: { client } } : {}),
+    ...(deps.caseRouter
+      ? {
+          caseRouter: { client },
+          askWhichJob: async (partyId: string, turnId: string) => {
+            await sendMessage(
+              db,
+              context,
+              {
+                sender: 'system.case_router',
+                approver: systemActor('case_router'),
+                toPartyId: partyId,
+                channel: 'whatsapp',
+                body: 'Which job is this about?',
+                idempotencyKey: `case_question:${turnId}`,
+              },
+              { providers: deps.providers, now: deps.now },
+            );
+          },
+        }
+      : {}),
     ...(deps.holdingReply
       ? {
           holdingReply: async (reply) => {

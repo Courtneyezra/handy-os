@@ -40,11 +40,10 @@ Model calls belong inside steps (decision 4); no workflow of this package calls 
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
   skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
   numbers are the intake's `not_a_customer`, as before.
-- **SMS and email are not conversational.** A customer's SMS or email that the desk would otherwise
-  read puts a `held` card (`inbound_sms_email`) on Ben's queue. It also sends the one holding reply,
+- **SMS and email are not conversational.** Every customer's SMS or email, including messages on live jobs, puts a `held` card (`inbound_sms_email`) on Ben's queue. It also sends the one holding reply,
   "Thanks, we handle enquiries on WhatsApp at <number>; a member of the team will be in touch",
   through the one gate. That is one reply per conversation and channel (@handy-os/comms
-  `sendHoldingReply`). A message on a live job stays with that job's handyman as before.
+  `sendHoldingReply`). The holding reply is subject to the gate's SMS availability policy; Ben keeps the card when it cannot be sent.
 - **Routing.** A WhatsApp burst or a web form is read by the case router (@handy-os/agents
   `routeCase`). It reads against the cases the person had open before it arrived. The decision is
   recorded first, as `agent.decided` (agent `router`, the intent, urgency, confidence, attachment and

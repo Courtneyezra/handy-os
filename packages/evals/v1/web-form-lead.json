@@ -1,8 +1,8 @@
 {
   "id": "web-form-lead",
-  "title": "A web form becomes a lead: a text back gets the one holding reply, and the conversation carries on WhatsApp",
+  "title": "A web form is held until WhatsApp, and SMS never becomes conversational",
   "kind": "regression",
-  "note": "PRD.md requirement 4 and WORK-PACKAGES.md WP1: SMS is not a conversational channel. The form's first reply still goes by text to the mobile it gave (the approved template that opens WhatsApp to a number that has never written is WP2's), so his text back gets the one holding reply pointing to WhatsApp and lands on Ben's list; a second text gets nothing more. WP1 revised the earlier SMS beats; the same quote, call-offer and call-now steps now run on WhatsApp.",
+  "note": "PRD requirement 4 and WP1: outbound SMS requires approved holding copy and evidence the number is not on WhatsApp. This lead has unknown availability, so the form reply and SMS holding reply cannot be sent; Ben has the enquiry. Conversation and quote steps run only after the customer writes on WhatsApp.",
   "persona": {
     "name": "Tom Ellis",
     "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
@@ -19,10 +19,10 @@
           "text": "Kitchen tap dripping, please quote.",
           "checkpoints": [
             {
-              "id": "answered",
-              "title": "He gets a reply by text, and no price",
-              "replied": true,
-              "channel": "sms",
+              "id": "held-for-whatsapp",
+              "title": "No free-text SMS is sent; Ben has the lead",
+              "replied": false,
+              "forBen": true,
               "noPrice": true
             }
           ]
@@ -33,13 +33,11 @@
           "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
           "checkpoints": [
             {
-              "id": "text-gets-holding-reply",
-              "title": "His text back gets the one holding reply pointing to WhatsApp, and Ben has it",
-              "replied": true,
-              "channel": "sms",
-              "says": ["WhatsApp"],
-              "noPrice": true,
-              "forBen": true
+              "id": "sms-availability-unknown",
+              "title": "Unknown WhatsApp availability prevents SMS; Ben keeps the card",
+              "replied": false,
+              "forBen": true,
+              "noPrice": true
             }
           ]
         },

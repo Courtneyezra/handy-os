@@ -36,11 +36,6 @@ export interface SenderEntry {
   passesDoNotContact?: true;
   /** Cutover collection never contacts a customer with any live opt-out. */
   respectsEveryOptOut?: true;
-  /**
-   * A WhatsApp that fails, for any reason and whenever the provider says so, goes by SMS with the
-   * same words. Every other sender falls back only when the recipient is not on WhatsApp.
-   */
-  smsWhenWhatsAppFails?: true;
 }
 
 export const SENDER_REGISTRY = {
@@ -90,7 +85,6 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
     passesDoNotContact: true,
-    smsWhenWhatsAppFails: true,
   },
   /**
    * One of the three balance reminders. A do-not-contact bars it (ruling 214(b)); a plain STOP does
@@ -101,7 +95,6 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'invoice_reminder' },
     purpose: 'service_reply',
     kind: 'operational',
-    smsWhenWhatsAppFails: true,
   },
   'system.opening_invoice': {
     what: 'payment links and reminders for opening invoices imported at cutover',
@@ -109,7 +102,6 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
     respectsEveryOptOut: true,
-    smsWhenWhatsAppFails: true,
   },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',
@@ -124,6 +116,12 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
   },
   /** SMS and email are not conversational channels in the first release (PRD.md requirement 4; WP1). */
+  'system.case_router': {
+    what: 'ask which open case a message belongs to',
+    actor: { is: 'system', name: 'case_router' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
   'system.inbound_holding': {
     what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
     actor: { is: 'system', name: 'inbound_holding' },

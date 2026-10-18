@@ -26,8 +26,9 @@ A customer's SMS or email gets one holding reply from the fixed copy in @handy-o
 per conversation and channel. The worker's intake raises Ben's card first. Proved by
 `apps/worker/src/case-routing.test.ts` and the V1 journey `web-form-lead`.
 
-Not built here: "Outbound SMS is allowed only for approved templates when the number is not on
-WhatsApp" (WP1). Today a web-form lead with no WhatsApp history is answered by SMS free text,
-because the approved template that opens WhatsApp to a number that has never written is not built
-(`apps/worker/src/desk-intake.ts`, `reachOf`). Refusing the desk's SMS free text before that exists
-would leave such a lead with no reply. The WP1 pull request records this.
+Outbound SMS uses the approved-copy registry in `src/sms-policy.ts`; its first entry is the holding
+reply. Direct SMS requires a recorded WhatsApp recipient rejection with no later WhatsApp inbound
+or delivery. Unknown availability refuses SMS. Synchronous and delivery-callback fallback require
+both approved copy and a recipient rejection; other provider failures never permit SMS.
+Proved by `src/sms-policy.test.ts`. A form lead without a proven WhatsApp address is held when its
+reply cannot pass this gate; the desk's free text never goes by SMS.

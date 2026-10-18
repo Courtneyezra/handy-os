@@ -136,10 +136,7 @@ export async function holdNotConversational(
 }
 
 /** The cases a person had open before this message: the open conversation's job, and any other live job. */
-export function openCasesBefore(
-  standing: StoredCaseFile | null,
-  live: readonly { jobId: string }[],
-): OpenCase[] {
+export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
   const cases: OpenCase[] = [];
   if (standing) {
     const file = standing.file;
@@ -151,9 +148,6 @@ export function openCasesBefore(
       lastActivityAt: last ? new Date(last.at) : null,
     });
   }
-  for (const job of live)
-    if (job.jobId !== standing?.jobId)
-      cases.push({ ref: `case:${job.jobId}`, label: 'booked job', stage: 'booked', lastActivityAt: null });
   return cases;
 }
 

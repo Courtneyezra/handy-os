@@ -58,7 +58,6 @@ import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
-import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
@@ -193,15 +192,9 @@ interface NewInboundTurn {
 /** Write the turn on the person's conversation, with its documents and its event. */
 async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
-  // One live job: the turn and its photos are about that job. More than one: neither is guessed.
-  // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
-  const live = await liveJobsOf(scope, turn.from.partyId);
-  // A completed-job repeat button starts new work at the desk, even if another visit is live.
-  const repeatRequest = repeatJobIdOf(turn) !== null;
-  const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, unopened, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: repeatRequest || live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
+    jobId: null,
     media: turn.media ?? [],
   });
   const turnId = randomUUID();
@@ -218,7 +211,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     media: [...documentIds, ...unopened],
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
-    jobId,
+    jobId: null,
     occurredAt: turn.at,
   });
   await appendEvent(scope, {
@@ -229,14 +222,12 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
       conversationId: conversation.conversationId,
       direction: 'inbound',
       channel: turn.channel,
-      ...(jobId ? { jobId } : {}),
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
     occurredAt: turn.at,
     partyId: turn.from.partyId,
     channel: turn.channel,
-    ...(jobId ? { jobId } : {}),
   });
   return {
     turnId,

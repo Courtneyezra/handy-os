@@ -99,10 +99,7 @@ export interface TurnOptions {
   pickerOnly?: boolean;
   /**
    * Why the case router sent this message to Ben's queue before any reply beyond an acknowledgement
-   * (PRD.md requirement 2; @handy-os/agents `routeCase`). The desk's own deterministic answer to such
-   * a message stands: Ben's fixed line for a complaint, a refund, a trust doubt or regulated work, and
-   * the emergency path's safety advice and call. Anything else gets the acknowledgement alone and is
-   * held for Ben.
+   * (PRD.md requirement 2): only the acknowledgement may be sent.
    */
   escalation?: readonly RouterEscalation[];
 }
