@@ -1,0 +1,162 @@
+/**
+ * THE PROCESSOR REGISTER, as data: every service outside the business that handles personal data for
+ * it, what for, and on what terms. docs/compliance/processors.md is the readable register and
+ * processors.test.ts holds the two to the same list.
+ *
+ * DRAFT. No agreement here is recorded as signed: `agreement` says what must be in place before the
+ * live trial, and a person confirms each one (PRD section 11). Every processor that sees customer
+ * content must be bound not to train on it.
+ */
+
+export interface Processor {
+  id: string;
+  name: string;
+  /** What the business uses it for. */
+  purpose: string;
+  /** What personal data reaches it. */
+  data: string[];
+  /** Where it processes, and the transfer mechanism outside the UK. */
+  location: string;
+  /** Whether its terms must forbid training on Handy data. True for every processor that sees content. */
+  noTraining: boolean;
+  /** `in_use`: the code calls it today. `planned`: named by the handover, not yet called. `off`: built, switched off. */
+  status: 'in_use' | 'planned' | 'off';
+  /** What must be confirmed before the live trial. */
+  agreement: string;
+}
+
+export const PROCESSORS: readonly Processor[] = [
+  {
+    id: 'twilio',
+    name: 'Twilio',
+    purpose: 'WhatsApp, SMS and voice: messages in and out, the call bridge, call recordings',
+    data: ['phone numbers', 'WhatsApp profile names', 'message text and media', 'call audio'],
+    location: 'United States and global edge; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Confirm the Twilio DPA for the account. Twilio keeps its own copy of each recording until it is deleted there: not yet automated after the copy, so set the account’s recording retention before the trial',
+  },
+  {
+    id: 'deepgram',
+    name: 'Deepgram',
+    purpose: 'Speech to text for call recordings and voice notes',
+    data: ['call audio', 'transcripts'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'DPA with the model-improvement programme opted out (no training on Handy audio)',
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    purpose: 'The desk and quote agents (Messages API)',
+    data: ['message text', 'case facts', 'photo descriptions'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Commercial terms: API inputs and outputs are not used for training',
+  },
+  {
+    id: 'google',
+    name: 'Google (Gemini API)',
+    purpose: 'Describing customer photos and videos when the model gateway is off',
+    data: ['customer photos and videos'],
+    location: 'United States and EU; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Paid-tier Gemini API terms (no training on prompts or media); confirm before the trial',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    purpose: 'Model gateway for photo and video description, switched off until its cutover',
+    data: ['customer photos and videos'],
+    location: 'United States; routed to the chosen provider',
+    noTraining: true,
+    status: 'off',
+    agreement: 'Requests sent with the no-storage, no-training provider policy',
+  },
+  {
+    id: 'braintrust',
+    name: 'Braintrust',
+    purpose:
+      'Eval experiments and results (the captain’s later decision, in place of Promptfoo and Langfuse)',
+    data: ['pseudonymised fixtures only; never a live conversation'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Processor agreement forbidding training on Handy data, before any production-sourced fixture is sent',
+  },
+  {
+    id: 'langfuse',
+    name: 'Langfuse',
+    purpose: 'Named by the handover (decision 21) for datasets and online judging; superseded by Braintrust',
+    data: ['none until adopted'],
+    location: 'EU (Langfuse Cloud) if adopted',
+    noTraining: true,
+    status: 'planned',
+    agreement: 'Not engaged; a processor agreement forbidding training is needed before any use',
+  },
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    purpose: 'Card payments in: deposits, balances and refunds',
+    data: ['name', 'email address', 'card details (held by Stripe, never by Handy)', 'amounts'],
+    location: 'Ireland and United States; Stripe DPA with transfer terms',
+    noTraining: false,
+    status: 'in_use',
+    agreement: 'Stripe Services Agreement and DPA',
+  },
+  {
+    id: 'bank_provider',
+    name: 'Payout bank provider (Revolut Business, Wise or Modulr)',
+    purpose: 'Weekly handyman payouts (PRD section 11: provider not yet chosen)',
+    data: ['handyman names', 'bank details', 'payout amounts'],
+    location: 'UK or EU, depending on the provider chosen',
+    noTraining: true,
+    status: 'planned',
+    agreement: 'Choose the provider; agreement forbidding training on Handy data before the first payout',
+  },
+  {
+    id: 'railway',
+    name: 'Railway',
+    purpose: 'Hosting: the API, web, worker and Postgres',
+    data: ['everything the database holds'],
+    location: 'EU (Amsterdam) — a transfer outside the UK, under the UK adequacy regulations for the EEA',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Railway DPA (Pro plan)',
+  },
+  {
+    id: 'object_storage',
+    name: 'Object storage (Cloudflare R2 or Hetzner Object Storage)',
+    purpose: 'Photos, videos, call recordings, invoices',
+    data: ['customer photos and videos', 'call audio', 'invoice PDFs'],
+    location: 'EU bucket; confirm the region the bucket is pinned to',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Provider DPA; bucket private, no public reads',
+  },
+  {
+    id: 'resend',
+    name: 'Resend',
+    purpose: 'Email out (invoices, notices); email in is not a channel in this release',
+    data: ['email addresses', 'email text', 'invoice PDFs'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Resend DPA',
+  },
+  {
+    id: 'clerk',
+    name: 'Clerk',
+    purpose: 'Sign-in for staff and handymen',
+    data: ['names', 'email addresses', 'phone numbers of people who sign in'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement: 'Clerk DPA',
+  },
+];
