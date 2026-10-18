@@ -42,6 +42,22 @@ const taken = () => ({
 });
 
 describe('the pseudonymisation pipeline', () => {
+  it('lists every remaining string with its path for human review', () => {
+    const result = pseudonymiseFixture({
+      name: 'Alice',
+      nested: { nickname: 'Al' },
+      words: ['hello', 'two words', ''],
+    });
+    expect(result.review).toEqual([
+      { path: '$.name', text: 'Alice' },
+      { path: '$.nested.nickname', text: 'Al' },
+      { path: '$.words[0]', text: 'hello' },
+      { path: '$.words[1]', text: 'two words' },
+      { path: '$.words[2]', text: '' },
+      { path: '$.source', text: 'production' },
+    ]);
+  });
+
   it('replaces names, numbers, email addresses, street addresses and postcodes, consistently', () => {
     const { fixture, review } = pseudonymiseFixture(taken(), {
       names: ['Odalys Brankworth'],

@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { createFakeVoiceProvider } from '@handy-os/comms/testing';
 /**
  * The compliance journeys (fixture `compliance`) on their door: a customer with a finished job and a
  * history, Ben's erasure through the production route, and the worker's retention pass on the door's
@@ -9,8 +11,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { API_ROUTES, BUSINESS_HEADER, systemActor } from '@handy-os/contracts';
-import { receiveMessage } from '@handy-os/comms';
-import { RETENTION_ENABLED_SETTING, sweepRetention } from '@handy-os/compliance';
+import { noteBridgeRecording, receiveMessage } from '@handy-os/comms';
+import { eraseParty, RETENTION_ENABLED_SETTING, sweepRetention } from '@handy-os/compliance';
 import { seedCustomerHistory, type CustomerHistory } from '@handy-os/compliance/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -253,4 +255,80 @@ describe('the compliance journeys', () => {
     expect((await ask(business.parties.customer, { verifiedBy: 'by_feel' })).status).toBe(400);
     expect((await ask(randomUUID(), { verifiedBy: 'written' })).status).toBe(404);
   });
+});
+
+it('discards transcription returning after erasure without creating a transcript document', async () => {
+  const files = memoryObjectStore({ durability: 'stored' });
+  const history = await seedCustomerHistory(t.db, business.businessId, {
+    name: 'Aster Fenwick',
+    phone: '+447700900899',
+    email: 'aster@example.invalid',
+    street: '8 Invented Lane',
+    postcode: 'DE72 3ZZ',
+    at: START,
+    files,
+  });
+  const [bridge] = await t.admin<{ id: string; call_id: string; turn_id: string }>(
+    'select id, call_id, turn_id from bridge_calls where customer_party_id = $1',
+    [history.partyId],
+  );
+  if (!bridge) throw new Error('no bridge');
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.bridgeCalls)
+      .set({ recording: 'recorded', transcriptDocumentId: null })
+      .where(eq(schema.bridgeCalls.id, bridge.id));
+    await appendEvent(scope, {
+      type: 'bridge.noted',
+      actor: systemActor('test'),
+      subjectId: bridge.id,
+      payload: {},
+      idempotencyKey: `pending:${bridge.id}`,
+    });
+    await scope.tx.update(schema.turns).set({ body: '' }).where(eq(schema.turns.id, bridge.turn_id));
+    await appendEvent(scope, {
+      type: 'turn.transcript_recorded',
+      actor: systemActor('test'),
+      subjectId: bridge.turn_id,
+      payload: {},
+      idempotencyKey: `pending:${bridge.turn_id}`,
+    });
+  });
+  const [call] = await t.admin<{ provider_call_id: string }>(
+    'select provider_call_id from calls where id = $1',
+    [bridge.call_id],
+  );
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let finish!: (text: string) => void;
+  const text = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  const pending = noteBridgeRecording(t.db, business, call!.provider_call_id, {
+    voice: createFakeVoiceProvider(),
+    publicBaseUrl: ORIGIN,
+    transcriber: {
+      transcribe: async () => {
+        started();
+        return text;
+      },
+    },
+  });
+  await entered;
+  const outcome = await eraseParty(
+    t.db,
+    business,
+    { partyId: history.partyId, by: systemActor('test'), verifiedBy: 'same_number', now: START },
+    { files },
+  );
+  expect(outcome.outcome).toBe('erased');
+  const before = await t.admin('select id from documents where party_id = $1 order by id', [history.partyId]);
+  finish('Aster says the tap is leaking.');
+  await pending;
+  expect(await t.admin('select body from turns where id = $1', [bridge.turn_id])).toEqual([{ body: '' }]);
+  expect(
+    await t.admin('select id from documents where party_id = $1 order by id', [history.partyId]),
+  ).toEqual(before);
 });

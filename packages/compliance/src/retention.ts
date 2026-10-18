@@ -20,7 +20,7 @@
 import { appendEvent } from '@handy-os/db';
 import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, asc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import type { FileEraser } from './erasure';
 import { markDocumentErased, redactCaseFile, redactTurn, type Redaction } from './redact';
 import {
@@ -67,19 +67,44 @@ export async function sweepRetention(
   const limit = deps.limit ?? 500;
   const found = await withBusiness(db, context, async (scope) => {
     const policy = deps.policy ?? (await loadRetentionPolicy(scope));
-    return policy.enabled ? due(scope, policy, deps.now, limit) : null;
+    return policy.enabled
+      ? {
+          ...(await due(scope, policy, deps.now, limit)),
+          transcriptCutoff: retentionCutoff(policy, 'transcript', deps.now),
+        }
+      : null;
   });
   if (!found) return { ran: false, documents: 0, turns: 0, caseFiles: 0 };
 
-  return withBusiness(db, context, async (scope) => {
-    const how: Redaction = { reason: 'retention', actor: RETENTION_ACTOR, now: deps.now };
-    const policy = deps.policy ?? (await loadRetentionPolicy(scope));
-    const transcriptCutoff = retentionCutoff(policy, 'transcript', deps.now);
+  const transcriptCount = await withBusiness(db, context, async (scope) => {
+    const cutoff = found.transcriptCutoff.toISOString();
     const records = await scope.tx
       .select()
       .from(caseFiles)
-      .where(and(eq(caseFiles.businessId, scope.businessId), isNull(caseFiles.redactedAt)))
-      .for('update');
+      .where(
+        and(
+          eq(caseFiles.businessId, scope.businessId),
+          isNull(caseFiles.redactedAt),
+          found.caseFiles.length ? notInArray(caseFiles.id, found.caseFiles) : undefined,
+          sql`exists (
+        select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'turns', '[]'::jsonb)) as t
+        where t->>'channel' = 'call' and (t->>'at')::timestamptz < ${cutoff}::timestamptz
+        and (
+          coalesce(t->>'body', '') <> '' or coalesce(t->>'text', '') <> '' or coalesce(t->>'summary', '') <> ''
+          or exists (
+            select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'amendments', '[]'::jsonb)) as a
+            where a->>'turnId' = t->>'id' and (
+              coalesce(a->>'body', '') <> '' or coalesce(a->>'text', '') <> '' or coalesce(a->>'summary', '') <> ''
+            )
+          )
+        )
+      )`,
+        ),
+      )
+      .orderBy(asc(caseFiles.id))
+      .limit(Math.max(0, limit - found.caseFiles.length))
+      .for('update', { skipLocked: true });
+    let count = 0;
     for (const file of records) {
       const data = structuredClone(file.record);
       const expired = new Set<string>();
@@ -89,7 +114,7 @@ export async function sweepRetention(
             turn &&
             typeof turn === 'object' &&
             turn.channel === 'call' &&
-            new Date(turn.at) < transcriptCutoff
+            new Date(turn.at) < found.transcriptCutoff
           )
             expired.add(turn.id);
         }
@@ -108,6 +133,7 @@ export async function sweepRetention(
         });
       }
       if (!changed) continue;
+      count += 1;
       await scope.tx
         .update(caseFiles)
         .set({ record: data, revision: file.revision + 1 })
@@ -121,9 +147,13 @@ export async function sweepRetention(
         occurredAt: deps.now,
       });
     }
+    return count;
+  });
+  return withBusiness(db, context, async (scope) => {
+    const how: Redaction = { reason: 'retention', actor: RETENTION_ACTOR, now: deps.now };
     let documentCount = 0;
     let turnCount = 0;
-    let fileCount = 0;
+    let fileCount = transcriptCount;
     for (const file of found.documents) {
       const [current] = await scope.tx
         .select()

@@ -109,7 +109,14 @@ export async function eraseParty(
   if ('outcome' in opened) return opened;
 
   return withBusiness(db, context, async (scope) => {
-    for (const file of opened.files) {
+    await scope.tx
+      .select({ id: parties.id })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, opened.partyIds)))
+      .orderBy(parties.id)
+      .for('update');
+    const subject = { ...opened, files: await filesOf(scope, opened.partyIds) };
+    for (const file of subject.files) {
       const [current] = await scope.tx
         .select()
         .from(documents)
@@ -121,11 +128,14 @@ export async function eraseParty(
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
       }
     }
-    return completeRequest(scope, ask, opened);
+    return completeRequest(scope, ask, subject);
   });
 }
 
-async function openRequest(scope: BusinessScope, ask: ErasureAsk): Promise<Subject | ErasureOutcome> {
+async function openRequest(
+  scope: BusinessScope,
+  ask: ErasureAsk,
+): Promise<Omit<Subject, 'files'> | ErasureOutcome> {
   const { tx, businessId } = scope;
   const [party] = await tx
     .select({ id: parties.id })
@@ -209,7 +219,7 @@ async function openRequest(scope: BusinessScope, ask: ErasureAsk): Promise<Subje
     });
   }
 
-  return { requestId, partyIds, files: await filesOf(scope, partyIds) };
+  return { requestId, partyIds };
 }
 
 /** Their stored files still to delete: what they sent, and the recordings and transcripts of their calls. */

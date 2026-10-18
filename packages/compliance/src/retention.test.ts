@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -154,6 +155,67 @@ describe('a retention pass', () => {
       [seeded.first.businessId],
     );
     expect(new Set(reasons.map((r) => r.payload.reason))).toEqual(new Set(['retention']));
+  });
+
+  it('expires open-case transcripts and amendments in bounded batches without revisiting cleared files', async () => {
+    const at = new Date('2040-01-01T00:00:00Z');
+    const now = new Date(at.getTime() + 400 * DAY);
+    await sweepRetention(t.db, seeded.first, { files, now, policy: on });
+    const histories = [];
+    for (let index = 0; index < 3; index += 1) {
+      const history = await seedCustomerHistory(t.db, seeded.first.businessId, {
+        name: 'Aster Fenwick',
+        phone: `+44770090088${index}`,
+        email: `aster${index}@example.invalid`,
+        street: `${8 + index} Invented Lane`,
+        postcode: 'DE72 3ZZ',
+        at,
+        files,
+      });
+      histories.push(history);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.caseFiles)
+          .set({
+            isOpen: true,
+            revision: 2,
+            record: {
+              turns: [
+                {
+                  id: history.callTurnId,
+                  channel: 'call',
+                  at: (index === 2 ? now : at).toISOString(),
+                  body: index === 1 ? '' : 'call words',
+                },
+                { id: 'message', channel: 'sms', at: at.toISOString(), body: 'message words' },
+              ],
+              amendments: [{ turnId: history.callTurnId, kind: 'transcript', body: 'amended words' }],
+            },
+          })
+          .where(eq(schema.caseFiles.id, history.caseFileId));
+        await appendEvent(scope, {
+          type: 'casefile.recorded',
+          actor: systemActor('test'),
+          subjectId: history.caseFileId,
+          payload: { revision: 2, stage: 'booked', open: true },
+          idempotencyKey: `open:${history.caseFileId}`,
+        });
+      });
+    }
+    const sweep = () => sweepRetention(t.db, seeded.first, { files, now, policy: on, limit: 1 });
+    expect((await sweep()).caseFiles).toBe(1);
+    expect((await sweep()).caseFiles).toBe(1);
+    expect((await sweep()).caseFiles).toBe(0);
+    for (const [index, history] of histories.entries()) {
+      const [file] = await t.admin<{
+        is_open: boolean;
+        record: { turns: Array<{ body: string }>; amendments: Array<{ body: string }> };
+      }>('select is_open, record from case_files where id = $1', [history.caseFileId]);
+      expect(file?.is_open).toBe(true);
+      expect(file?.record.turns[0]?.body).toBe(index === 2 ? 'call words' : '');
+      expect(file?.record.amendments[0]?.body).toBe(index === 2 ? 'amended words' : '');
+      expect(file?.record.turns[1]?.body).toBe('message words');
+    }
   });
 
   it('reads a shorter period from the business settings when switched on', async () => {

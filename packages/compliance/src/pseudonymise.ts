@@ -45,7 +45,7 @@ export interface KnownPersonalData {
 export interface Pseudonymised {
   fixture: Record<string, unknown>;
   /** Every free-text string left, for the person who reviews it. */
-  review: string[];
+  review: Array<{ path: string; text: string }>;
 }
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -133,9 +133,7 @@ export function pseudonymiseFixture(
     replacePatterns(replaceKnown(text, known, stands), stands),
   ) as Record<string, unknown>;
   changed.source = 'production';
-  const review = Array.from(stringsOf(changed), (entry) => entry.text).filter((text) =>
-    /[A-Za-z]{2,}\s+\S/.test(text),
-  );
+  const review = Array.from(stringsOf(changed));
   return { fixture: changed, review };
 }
 
