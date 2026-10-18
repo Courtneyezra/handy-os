@@ -302,3 +302,8 @@ Nightly reports mark omitted fixtures as stopped, including wholly skipped suite
 (`src/nightly.test.ts`). Baseline paths resolve from pnpm’s `INIT_CWD`
 (`src/baseline-cli.test.ts`). Unsupported decking dimensions/location and tap supply
 remain unknown and fail as invented brief fields (`src/graders/graders.test.ts`).
+
+Scoping fixtures allow geographic location only where the thread supplies it explicitly;
+a postcode does not supply a separate locality. Invented locations fail across the
+scoping set while the explicit Bramcote location remains supported
+(`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.

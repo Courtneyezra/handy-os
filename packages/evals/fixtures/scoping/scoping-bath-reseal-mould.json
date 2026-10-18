@@ -35,7 +35,7 @@
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["mould_present", "location"],
+    "also_supported": ["mould_present"],
     "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
     "max_questions": 4
   },

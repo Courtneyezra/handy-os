@@ -191,9 +191,15 @@ describe('briefFields', () => {
   });
 
   it('fails any invented field, but allows one the thread also supports', () => {
-    expect(briefFields(f, brief({ ...good, location: { value: 'Beeston', confidence: 0.6 } })).pass).toBe(
-      true,
-    );
+    const fence = one(scoping, 'scoping-fence-two-panels-call');
+    const trial = labelTrial('scoping', fence);
+    const output = trial.output as { fields: Record<string, unknown> };
+    expect(
+      briefFields(fence, {
+        ...trial,
+        output: { ...output, fields: { ...output.fields, location: { value: 'Bramcote', confidence: 1 } } },
+      }).pass,
+    ).toBe(true);
     const r = briefFields(f, brief({ ...good, boiler_make: { value: 'unknown', confidence: 0.6 } }));
     expect(r.pass).toBe(false);
     expect(r.reasons).toEqual(['invented boiler_make: the thread does not support it']);
@@ -563,4 +569,26 @@ it.each([
   });
   expect(grade.pass).toBe(false);
   expect(grade.graders.briefFields!.counts?.invented).toBe(1);
+});
+
+it.each([
+  'scoping-bath-reseal-mould',
+  'scoping-door-handle-upvc',
+  'scoping-gas-work-declined',
+  'scoping-landlord-tenant-access',
+  'scoping-three-shelves',
+  'scoping-tap-swap-001',
+  'scoping-hole-in-wall-photo',
+  'scoping-out-of-hours',
+])('rejects an invented geographic location in %s', (id) => {
+  const fixture = one(scoping, id);
+  const trial = labelTrial('scoping', fixture);
+  expect(gradeTrial('scoping', fixture, trial).pass).toBe(true);
+  const output = trial.output as { fields: Record<string, unknown> };
+  const grade = gradeTrial('scoping', fixture, {
+    ...trial,
+    output: { ...output, fields: { ...output.fields, location: { value: 'London', confidence: 1 } } },
+  });
+  expect(grade.pass).toBe(false);
+  expect(grade.graders.briefFields!.reasons).toContain('invented location: the thread does not support it');
 });

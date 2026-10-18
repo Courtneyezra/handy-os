@@ -35,7 +35,7 @@
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["shelf_count", "location", "room"],
+    "also_supported": ["shelf_count", "room"],
     "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
     "max_questions": 4
   },

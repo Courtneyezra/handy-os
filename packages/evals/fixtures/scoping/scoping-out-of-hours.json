@@ -39,7 +39,7 @@
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["location", "leak_location"],
+    "also_supported": ["leak_location"],
     "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
     "max_questions": 5
   },

@@ -38,7 +38,7 @@
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["location", "access_contact"],
+    "also_supported": ["access_contact"],
     "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
     "max_questions": 5
   },
