@@ -191,8 +191,37 @@ describe('the belts', () => {
     'Two fence panels came down in the wind last night, need replacing',
     'Can you do it any cheaper? £180 is more than I expected',
     'All done, thanks, Dan was great. Can you send the invoice?',
+    'He showed up on time and did a great job; can you send the invoice?',
   ])('not a complaint: "%s"', (text) => {
     expect(caseBelts(text).complaint).toBeNull();
+  });
+
+  it.each([
+    'He',
+    'She',
+    'They',
+    'Your man',
+    'Your guy',
+    'Your lad',
+    'Your fitter',
+    'Your handyman',
+    'Your engineer',
+    'Your worker',
+  ])('requires negation for attendance by %s', (subject) => {
+    for (const verb of ['showed', 'turned']) {
+      expect(caseBelts(`${subject} ${verb} up on time.`).complaint).toBeNull();
+      expect(caseBelts(`${subject} never ${verb} up.`).complaint).not.toBeNull();
+    }
+  });
+
+  it.each(['Nobody', 'No one', 'No-one'])('keeps %s attendance as a complaint', (subject) => {
+    for (const verb of ['showed', 'turned'])
+      expect(caseBelts(`${subject} ${verb} up.`).complaint).not.toBeNull();
+  });
+
+  it.each(["didn't", 'did not', 'never'])('keeps %s attendance as a complaint', (negation) => {
+    for (const verb of ['show', 'turn'])
+      expect(caseBelts(`They ${negation} ${verb} up.`).complaint).not.toBeNull();
   });
 
   it('legal words and safety words are read in code', () => {
@@ -325,4 +354,20 @@ it.each([
   expect(route.attachment).toBe('ambiguous');
   expect(route.escalations.length).toBeGreaterThan(0);
   expect(route.ask).toBe(false);
+});
+
+it('keeps a positive attendance invoice request on its post-job route without escalation', async () => {
+  const client = new FakeModelClient({
+    router: () => reading({ intent: 'post_job', case_id: 'case:completed' }),
+  });
+  const route = await routeCase(
+    input('He showed up on time and did a great job; can you send the invoice?', {
+      openCases: [open('case:completed', 'tap repair', 'done', 1)],
+    }),
+    client,
+  );
+  expect(route.intent).toBe('post_job');
+  expect(route.caseId).toBe('case:completed');
+  expect(route.belts.complaint).toBeNull();
+  expect(route.escalations).toEqual([]);
 });
