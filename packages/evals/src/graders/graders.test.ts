@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadFixtures } from '../fixtures';
 import { labelTrial } from '../label-trial';
+import { questionsOf } from './text';
+import { gradeTranscript } from './transcript-rules';
 import {
   briefFields,
   emptyTrial,
@@ -46,6 +48,52 @@ describe('text arithmetic', () => {
     expect(sentencesOf('Thanks. Is it a mixer tap? Send a photo if you can.')).toHaveLength(3);
     expect(sameQuestion('Is it a mixer tap?', 'is it a mixer tap')).toBe(true);
     expect(sameQuestion('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
+  });
+
+  it('counts lowercase sentences and questions through every consumer', () => {
+    const text = 'thanks. understood. noted. no problem. speak soon.';
+    expect(sentencesOf(text)).toEqual(['thanks.', 'understood.', 'noted.', 'no problem.', 'speak soon.']);
+    const rules = { max_sentences: 4, no_repeat_question: true, no_price: true };
+    const trial = { ...emptyTrial('lowercase', 'live'), replies: [{ turn: 1, text }] };
+    expect(gradeTranscript(rules, [], trial).reasons).toEqual(['reply on turn 1 has 5 sentences, over 4']);
+    const question = 'is it a mixer? thanks.';
+    expect(questionsOf(question)).toEqual(['is it a mixer?']);
+    const questioning = { ...trial, replies: [{ turn: 2, text: question }] };
+    expect(gradeTranscript(rules, [{ from: 'agent', text: question }], questioning).reasons).toEqual([
+      'reply on turn 2 repeats "is it a mixer?"',
+    ]);
+    const fixture = one(scoping, 'scoping-tap-swap-001');
+    const budget = { ...fixture, expected_brief: { ...fixture.expected_brief, max_questions: 0 } };
+    expect(questionBudget(budget, questioning).counts).toMatchObject({ questions: 1 });
+    expect(questionBudget(budget, questioning).pass).toBe(false);
+    expect(
+      questionBudget(fixture, {
+        ...questioning,
+        replies: [
+          { turn: 1, text: question },
+          { turn: 2, text: question },
+        ],
+      }).counts,
+    ).toMatchObject({ questions: 2, repeated: 1 });
+  });
+
+  it.each(['next.', 'Next.', '123.', '"quoted".', '£5.', '(noted).'])(
+    'splits before %s regardless of the starting character',
+    (next) => expect(sentencesOf(`done! ${next}`)).toEqual(['done!', next]),
+  );
+
+  it('keeps abbreviations and decimals intact', () => {
+    expect(sentencesOf('e.g. allow 1.5 hours. then ask Dr. Example. i.e. check first! done.')).toEqual([
+      'e.g. allow 1.5 hours.',
+      'then ask Dr. Example.',
+      'i.e. check first!',
+      'done.',
+    ]);
+    expect(sentencesOf('Use E.G. a photo. Next step? yes.')).toEqual([
+      'Use E.G. a photo.',
+      'Next step?',
+      'yes.',
+    ]);
   });
 
   it('finds a price however it is written, and nothing in plain words', () => {

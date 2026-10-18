@@ -7,7 +7,7 @@
 export function sentencesOf(text: string): string[] {
   return text
     .replace(/\s+/g, ' ')
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(£])/)
+    .split(/(?<=[.!?])(?<!\b(?:[a-z]\.){2,})(?<!\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs)\.)\s+/i)
     .map((s) => s.trim())
     .filter(Boolean);
 }

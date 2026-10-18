@@ -288,3 +288,7 @@ an empty list keeps superset matching. Refused calls do not count
 (`src/graders/graders.test.ts`, `src/n1.test.ts`). The Promptfoo provider marks the
 cap-crossing trial itself as stopped, preserving its output so the gate cannot miss a
 stop on the final scheduled trial (`src/gate.test.ts`).
+
+Sentence and question counting is independent of capitalization while preserving dotted
+abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
+questions are exercised in `src/graders/graders.test.ts`.
