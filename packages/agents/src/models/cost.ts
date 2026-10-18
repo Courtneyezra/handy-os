@@ -1,8 +1,8 @@
 /**
  * Model pricing → pence. Pure (no db, no network) so the runner can import it and vitest can
  * pin the arithmetic. Prices are USD per million tokens as of Oct 2026; cache reads are billed
- * at 10% of the input rate unless the row says otherwise, cache writes at 125% (Anthropic's
- * standard prompt-caching terms). FX is a fixed 1 USD = 0.78 GBP: cost_pence is an operating
+ * at 10% of the input rate unless the row says otherwise. Cache writes cost 125% for five minutes
+ * or 200% for one hour, selected by the request TTL. FX is a fixed 1 USD = 0.78 GBP: cost_pence is an operating
  * signal for the desk and the daily caps, not an invoice.
  */
 export interface TokenUsage {

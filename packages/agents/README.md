@@ -58,13 +58,13 @@ provider is named until a call is made, so the suite runs with no credentials. T
 [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses the production
 model layer under the [shared spend guard](../evals/README.md#the-spend-cap-and-the-run-lock).
 
-The text-model boundary sends a plain object schema on both direct and gateway routes.
-`models/output-schema.ts` inlines local definitions and writes nullable values as type arrays
-(for example `type: ["string", "null"]`, supported by the
-[provider's structured-output contract](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
-It sends no `anyOf`, `oneOf`, `$defs` or references; alternative object shapes and recursive
-references fail before a provider request. The original Zod schema still parses the response,
-so existing validation and raw-output/accounting behaviour remain in place.
+The text-model boundary uses the SDK's `zodOutputFormat` on both direct and gateway routes.
+Strict tool definitions are rendered by `models/provider-tools.ts` using the SDK's supported-schema
+transformation: unsupported constraints move into descriptions, objects are closed, and optional
+properties become required nullable properties. Local Zod validation remains in place for outputs
+and tool inputs. [Structured-output regressions](src/models/structured-output.test.ts) cover the
+serialized requests on both routes, including the estimator tools; the
+[provider-tool tests](src/models/provider-tools.test.ts) cover schema normalization.
 
 The estimator step is one object with a tool name and declared argument fields. Inactive fields
 can be omitted or null; null fields are removed before the selected tool validates its own input

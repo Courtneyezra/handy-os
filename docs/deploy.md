@@ -103,11 +103,8 @@ A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost
 
 The worker hosts DBOS Transact as a library (`apps/worker/src/dbos/`): its system tables live in the
 `dbos` schema of the same database, created at the worker's first launch, outside the event rule and
-the guards like `queue.jobs`. Every workflow is recorded with the stable
-`DBOS_APPLICATION_VERSION` in `apps/worker/src/dbos/runtime.ts`, independent of the deploy SHA.
-Ordinary deploys retain that version so the replacement worker recovers pending cases.
-Compatible changes use DBOS patching; a version change requires a deliberate reviewed change.
-See [the worker guide](../apps/worker/README.md).
+the guards like `queue.jobs`. Follow [the worker guide's versioning policy](../apps/worker/README.md#durable-workflows-dbos-transact)
+when deploying workflow changes.
 
 Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload. It does
 nothing until an OTLP destination is configured: `OTEL_EXPORTER_OTLP_ENDPOINT` for every signal, or
@@ -117,8 +114,9 @@ logs and metrics to Grafana Cloud or Axiom). A span carries the business, the ev
 call's token and cache counts, never a person's words; see
 [the telemetry guide](../packages/telemetry/README.md).
 
-At start the worker warms the prompt cache once, one small call per stable system prompt, so the
-first turn after a deploy reads the hour-long cache. `HANDY_PREWARM_PROMPTS=1` enables it.
+Prompt-cache pre-warm is an explicitly authorized production deploy call outside `beginGuard`;
+for its opt-in configuration and test/CI exclusion, see
+[the worker guide](../apps/worker/README.md#the-prompt-cache).
 
 Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
@@ -277,8 +275,3 @@ Contractor payouts are not implemented by this adapter; `sendPayout` refuses rat
 Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
-
-The operator explicitly authorized prompt-cache pre-warm as a production deploy call outside
-`beginGuard`; it is not a test or CI call. `beginGuard` remains the spend guard for test and CI
-model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
-`NODE_ENV=production` to opt in; tests and CI never run it.

@@ -41,16 +41,18 @@ OTLP destination is configured; see [the telemetry guide](../../packages/telemet
 
 ## The prompt cache
 
-`startWorker` warms the stable prompts once (`@handy-os/agents` `models/prewarm.ts`, decision 8), off
-the critical path; `HANDY_PREWARM_PROMPTS=1` enables it. A test process never runs it.
+`startWorker` warms the stable prompts once (`@handy-os/agents` `models/prewarm.ts`, decision 8),
+off the critical path. Warming is best effort; cache reuse depends on a matching prefix and the
+provider's cache eligibility. [Pre-warm tests](../../packages/agents/src/models/prewarm.test.ts)
+cover the stable prompt calls and configuration gate.
+
+The operator explicitly authorized prompt-cache pre-warm as a production deploy call outside
+`beginGuard`; it is not a test or CI call. `beginGuard` remains the spend guard for test and CI
+model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
+`NODE_ENV=production` to opt in; tests and CI never run it.
 
 ## Running the checks
 
 `pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
 disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
 service, credential or network is needed.
-
-The operator explicitly authorized prompt-cache pre-warm as a production deploy call outside
-`beginGuard`; it is not a test or CI call. `beginGuard` remains the spend guard for test and CI
-model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
-`NODE_ENV=production` to opt in; tests and CI never run it.
