@@ -85,10 +85,11 @@ The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under
 
 Each routed request has a source-turn/ordinal identity and retains its words, source burst and outcome
 reference in the case record. Held coverage uses identity rather than overlapping fragments; later
-requests may share the existing lane card while retaining their own provenance. Explicit text-only
-and no-call preferences are sourced before lane selection and survive later turns on that case.
-Post-draft scope amendments become review holds backed by the authoritative scope version, with old
-quotes retained. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
+requests may share the existing lane card while retaining their own provenance. The
+[product message rules](../../README.md#notification-and-message-tone) own communication preferences.
+They are sourced before lane selection. Post-draft scope amendments become review holds; the
+[quote writer contract](../quoting/README.md#the-rules) owns version invalidation and pending-only
+review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
 use scripted readings; semantic extraction can still miss an ask or an amendment without a recognized
 cue. Service/Diary query capabilities and cross-case preference transfer are not added here.

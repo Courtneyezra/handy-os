@@ -28,10 +28,16 @@ writer.
   priced version, which supersedes the old one. Flex date refreshes update the version's date
   options through the [WP5 contract](#the-quote-agents-draft-wp5).
 
-`reviewQuoteScope` records a sourced scope amendment once, advances `jobs.scopeVersion` and closes
-open checkouts through the existing invalidation path. It preserves approved amounts and every
-historical version. Current reads, new approvals, draft handoff and link delivery require matching
-scope; an earlier successful send still returns its actual receipt. Estimation/pricing captures the
+`reviewQuoteScope` records a confirmed sourced scope amendment once, advances `jobs.scopeVersion`
+and closes open checkouts through the existing invalidation path. A `pendingOnly` review preserves
+the scope version and checkout when a current approved version exists, even alongside draft,
+offered or held versions; it also leaves the version unchanged when no current unapproved version
+needs invalidation. Otherwise it invalidates the unapproved scope through the same path.
+The unresolved material-review fence still withholds consequential actions until the named owner
+disposes of the review; confirmation of unchanged work can restore the approved quote's eligibility.
+It preserves approved amounts and every historical version. Current reads, new approvals, draft
+handoff and link delivery require matching scope; an earlier successful send still returns its
+actual receipt. Estimation/pricing captures the
 scope version before model work and rejects an obsolete result at commit. The worker composes its
 input/ownership guard with the queue lane's claim guard, keeping both independent of business keys.
 The [real writer regressions](../../apps/worker/src/quote-draft.test.ts) exercise correction,

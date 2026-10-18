@@ -944,6 +944,14 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
+- An explicit text-only or no-call preference takes effect independently of which desk lane handles
+  the message and remains effective on later turns of that case. A later explicit request for a call
+  can still use the call path.
+- Corrections, withdrawal or replacement of quoted work go to human scope review before further
+  quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
+  confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
+  scope and price review, preserving the old quote history. The
+  [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
