@@ -48,7 +48,6 @@ services:
     env_file:
       - .env
     environment:
-      HANDY_APPLICATION_VERSION: ${HANDY_IMAGE_TAG:-local}
     restart: unless-stopped
     depends_on:
       bootstrap:
@@ -69,7 +68,6 @@ services:
       - .env
     environment:
       # The deploy the durable workflow runtime records on every workflow it starts.
-      HANDY_APPLICATION_VERSION: ${HANDY_IMAGE_TAG:-local}
     command: ['node', '--import', './dist/telemetry.js', 'dist/worker.js']
     restart: unless-stopped
     stop_grace_period: 5m

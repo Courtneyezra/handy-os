@@ -135,15 +135,10 @@ export class AnthropicModelClient implements ModelClient {
         },
         providerSpendGuardActive() ? { maxRetries: 0 } : undefined,
       );
+      const usage = usageOf(res.usage);
+      const { cacheWriteTtl, ...tokens } = usage;
       const record = {
-        ...recordFromUsage(
-          call.role,
-          call.model,
-          call.effort,
-          usageOf(res.usage),
-          Date.now() - t0,
-          call.context,
-        ),
+        ...recordFromUsage(call.role, call.model, call.effort, usage, Date.now() - t0, call.context),
         route: this.route,
       };
       // The eval runners' spend meter (./spend-meter.ts): a no-op unless this process switched it on.
@@ -151,7 +146,8 @@ export class AnthropicModelClient implements ModelClient {
         provider: 'anthropic',
         model: call.model,
         shape: 'structured',
-        usage: usageOf(res.usage),
+        usage: tokens,
+        cacheWriteTtl,
         response: res,
       });
       tell(this.balance, { source: 'anthropic', dry: false, detail: 'a direct call was paid for' });
@@ -262,6 +258,7 @@ function usageOf(
     outputTokens: usage?.output_tokens,
     cacheReadTokens: usage?.cache_read_input_tokens,
     cacheWriteTokens: usage?.cache_creation_input_tokens,
+    cacheWriteTtl: '1h' as const,
   };
 }
 

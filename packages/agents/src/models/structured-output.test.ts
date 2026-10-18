@@ -30,7 +30,11 @@ function assertGaContract(value: unknown): void {
   if (Array.isArray(value)) return value.forEach(assertGaContract);
   if (value === null || typeof value !== 'object') return;
   const node = value as Record<string, unknown>;
-  if (node.type === 'object') expect(node.additionalProperties).toBe(false);
+  if (node.type === 'object' || (Array.isArray(node.type) && node.type.includes('object'))) {
+    expect(node.additionalProperties).toBe(false);
+  }
+  expect(node).not.toHaveProperty('maxItems');
+  if (node.minItems !== undefined) expect([0, 1]).toContain(node.minItems);
   for (const key of ['minLength', 'maxLength', 'pattern', 'minimum', 'maximum'])
     expect(node).not.toHaveProperty(key);
   for (const child of Object.values(node)) assertGaContract(child);
@@ -50,6 +54,7 @@ const outputs: Record<string, z.ZodType> = {
 
 type ParseRequest = {
   model: string;
+  tools?: Array<{ input_schema: unknown }>;
   system: Array<{ type: 'text'; text: string; cache_control?: { type: string; ttl?: string } }>;
   output_config: {
     format: { type: string; schema: unknown; parse: (text: string) => unknown };
@@ -155,6 +160,8 @@ describe('every model output goes to the provider as the SDK renders it', () => 
           parse: async (request: ParseRequest) => {
             const wire = JSON.parse(JSON.stringify(request.output_config.format.schema));
             assertGaContract(wire);
+            expect(request.tools).toHaveLength(belt.tools.length);
+            for (const tool of request.tools!) assertGaContract(tool.input_schema);
             const reply = replies[sent++]!;
             const text = JSON.stringify(reply);
             return {
@@ -219,4 +226,36 @@ it('serializes strict cached tool definitions on both provider routes', async ()
     ],
     tool_choice: 'none',
   });
+});
+
+it('sends every real estimator tool through both routes with supported schemas and local constraints intact', async () => {
+  const belt = buildEstimatorBelt(createFixtureSkuLookup());
+  const tools = belt.tools.map((tool) =>
+    providerToolDefinition({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: z.toJSONSchema(tool.inputSchema, { io: 'input' }) as Parameters<
+        typeof providerToolDefinition
+      >[0]['inputSchema'],
+    }),
+  );
+  const call = { ...specialist(z.object({ ok: z.boolean() })), tools };
+  const { direct, requests } = answering('{"ok":true}');
+  await direct.structured(call);
+  const wire = JSON.parse(JSON.stringify(requests[0]));
+  const gateway = JSON.parse(JSON.stringify(structuredBody(call, 'anthropic/claude-sonnet-5.5')));
+  expect(wire.tools).toHaveLength(belt.tools.length);
+  expect(gateway.tools).toHaveLength(belt.tools.length);
+  for (let i = 0; i < tools.length; i++) {
+    assertGaContract(wire.tools[i].input_schema);
+    assertGaContract(gateway.tools[i].function.parameters);
+    expect(wire.tools[i].strict).toBe(true);
+    expect(gateway.tools[i].function.strict).toBe(true);
+  }
+  expect(wire.tools.at(-1).cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+  expect(gateway.tools.at(-1).cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+  const search = belt.tools.find((tool) => tool.name === 'search_price_list')!;
+  expect(search.inputSchema.safeParse({ query: '' }).success).toBe(false);
+  const providerSearch = tools.find((tool) => tool.name === search.name)!;
+  expect(z.fromJSONSchema(providerSearch.input_schema as never).safeParse({ query: '' }).success).toBe(true);
 });

@@ -12,33 +12,23 @@ import type { Pool } from 'pg';
 
 export const DBOS_SCHEMA = 'dbos';
 export const DBOS_APPLICATION = 'handy-worker';
+export const DBOS_APPLICATION_VERSION = 'handy-worker-v1';
 
 export interface DbosOptions {
   pool: Pool;
-  /** The deploy this process is: a commit sha or an image tag. Never left to the library to guess. */
-  applicationVersion: string;
   name?: string;
   logLevel?: 'debug' | 'info' | 'warn' | 'error';
   /** Create or migrate the `dbos` schema at launch; on by default. */
   runMigrations?: boolean;
 }
 
-/**
- * The application version of this deploy: `HANDY_APPLICATION_VERSION`, else Railway's commit sha.
- * Null when neither is set, which the production boot refuses.
- */
-export function applicationVersionOf(env: NodeJS.ProcessEnv): string | null {
-  return env.HANDY_APPLICATION_VERSION?.trim() || env.RAILWAY_GIT_COMMIT_SHA?.trim() || null;
-}
-
 /** Set the configuration (decision 4). Call once per process, before `launchDbos`. */
 export function configureDbos(options: DbosOptions): DBOSConfig {
-  if (!options.applicationVersion.trim()) throw new Error('DBOS needs an explicit application version');
   const config: DBOSConfig = {
     name: options.name ?? DBOS_APPLICATION,
     systemDatabasePool: options.pool,
     systemDatabaseSchemaName: DBOS_SCHEMA,
-    applicationVersion: options.applicationVersion,
+    applicationVersion: DBOS_APPLICATION_VERSION,
     enablePatching: true,
     runMigrations: options.runMigrations ?? true,
     logLevel: options.logLevel ?? 'warn',

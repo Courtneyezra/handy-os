@@ -1,8 +1,7 @@
 /**
  * The durable workflow on a private real PostgreSQL (WP0 done-when): a worker that dies between two
  * steps is replaced by one that resumes at the second step, and the move the first worker already
- * made is not made again; a second start for the same case is refused; a signalled move is applied,
- * and a wait nobody answers ends by its timeout.
+ * made is not made again; a second start for the same case is refused.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
@@ -22,7 +21,7 @@ import {
   type CaseLifecycle,
   type CaseLifecycleDeps,
 } from './case-lifecycle';
-import { configureDbos, launchDbos, shutdownDbos } from './runtime';
+import { DBOS_APPLICATION_VERSION, configureDbos, launchDbos, shutdownDbos } from './runtime';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -33,17 +32,15 @@ let business: SeededBusiness;
 let lifecycle: CaseLifecycle;
 const deps: CaseLifecycleDeps = { db: null as never };
 const BY = systemActor('test');
-const VERSION = 'wp0-test';
 
-const configure = () =>
-  configureDbos({ pool: system, applicationVersion: VERSION, name: 'handy-worker-test', logLevel: 'error' });
+const configure = () => configureDbos({ pool: system, name: 'handy-worker-test', logLevel: 'error' });
 
 beforeAll(async () => {
   t = await realPostgres('handy_dbos');
   system = new Pool({ connectionString: t.url, max: 5 });
   business = (await seedTestBusinesses(t.db)).first;
   deps.db = t.db;
-  configure();
+  expect(configure().applicationVersion).toBe(DBOS_APPLICATION_VERSION);
   lifecycle = registerCaseLifecycle(deps);
   await launchDbos();
 }, 180_000);
@@ -74,12 +71,12 @@ const workflowStatus = async (id: string) =>
   )[0]?.status;
 
 describe('case.lifecycle', () => {
-  it('survives a worker restart mid-step: the second worker resumes at the step the first never finished', async () => {
+  it('recovers across builds with the same application version and a changed step hook', async () => {
     const { jobId } = await newJob();
     const steps: string[] = [];
     // The first worker: dies (never returns) inside the second step, before its write.
     deps.onStep = async (name) => {
-      steps.push(name);
+      steps.push(`build-a:${name}`);
       if (name === 'transition:quoted') await new Promise<never>(() => {});
     };
     await lifecycle.start({
@@ -91,22 +88,33 @@ describe('case.lifecycle', () => {
         { to: 'quoted', evidence: 'test:second-step' },
       ],
     });
-    await vi.waitFor(() => expect(steps).toEqual(['transition:scoping', 'transition:quoted']), {
-      timeout: 30_000,
-    });
+    await vi.waitFor(
+      () => expect(steps).toEqual(['build-a:transition:scoping', 'build-a:transition:quoted']),
+      {
+        timeout: 30_000,
+      },
+    );
     expect(await stageOf(jobId)).toBe('scoping');
     const id = caseWorkflowId(business.businessId, jobId);
 
     // The worker dies with the step in flight: the workflow is pending in the system database.
     await shutdownDbos();
     expect(await workflowStatus(id)).toBe('PENDING');
+    expect(
+      (
+        await t.admin<{ application_version: string }>(
+          'select application_version from dbos.workflow_status where workflow_uuid = $1',
+          [id],
+        )
+      )[0]?.application_version,
+    ).toBe(DBOS_APPLICATION_VERSION);
     expect(await stageOf(jobId)).toBe('scoping');
 
     // A new worker starts. Nothing blocks the second step now; recovery resumes the workflow.
     deps.onStep = async (name) => {
-      steps.push(name);
+      steps.push(`build-b:${name}`);
     };
-    configure();
+    expect(configure().applicationVersion).toBe(DBOS_APPLICATION_VERSION);
     await launchDbos();
     const result = await lifecycle.handle(business.businessId, jobId).getResult();
     expect(result.moved.map((m) => [m.to, m.moved])).toEqual([
@@ -114,7 +122,11 @@ describe('case.lifecycle', () => {
       ['quoted', true],
     ]);
     // The first step was checkpointed, so the replay did not run it again; the second ran once more.
-    expect(steps).toEqual(['transition:scoping', 'transition:quoted', 'transition:quoted']);
+    expect(steps).toEqual([
+      'build-a:transition:scoping',
+      'build-a:transition:quoted',
+      'build-b:transition:quoted',
+    ]);
     expect(await stageOf(jobId)).toBe('quoted');
     expect(await stageEvents(jobId)).toEqual(['scoping', 'quoted']);
     expect(await workflowStatus(id)).toBe('SUCCESS');
@@ -124,7 +136,7 @@ describe('case.lifecycle', () => {
     ]);
   });
 
-  it('refuses a second start for the same case, and applies a move signalled to a waiting case', async () => {
+  it('refuses a second start for the same case', async () => {
     deps.onStep = undefined;
     const { jobId } = await newJob();
     const input = {
@@ -132,34 +144,10 @@ describe('case.lifecycle', () => {
       jobId,
       by: BY,
       moves: [{ to: 'scoping' as const, evidence: 'test:scoped' }],
-      awaitSignalSeconds: 30,
     };
-    await lifecycle.start(input);
+    const handle = await lifecycle.start(input);
     await expect(lifecycle.start(input)).rejects.toThrow(/conflict|in use|already/i);
-    await vi.waitFor(async () => expect(await stageOf(jobId)).toBe('scoping'), { timeout: 30_000 });
-    await lifecycle.signal(
-      business.businessId,
-      jobId,
-      { to: 'quoted', evidence: 'quote.version_approved:test' },
-      'signal-1',
-    );
-    const result = await lifecycle.handle(business.businessId, jobId).getResult();
-    expect(result.signalled).toEqual({ to: 'quoted', evidence: 'quote.version_approved:test' });
-    expect(await stageEvents(jobId)).toEqual(['scoping', 'quoted']);
-  });
-
-  it('ends a wait nobody answers by its timeout, never holding the case open', async () => {
-    deps.onStep = undefined;
-    const { jobId } = await newJob();
-    const handle = await lifecycle.start({
-      businessId: business.businessId,
-      jobId,
-      by: BY,
-      moves: [{ to: 'scoping', evidence: 'test:scoped' }],
-      awaitSignalSeconds: 1,
-    });
-    const result = await handle.getResult();
-    expect(result.signalled).toBeNull();
-    expect(result.moved.map((m) => m.to)).toEqual(['scoping']);
+    expect((await handle.getResult()).moved.map((move) => move.to)).toEqual(['scoping']);
+    expect(await stageEvents(jobId)).toEqual(['scoping']);
   });
 });

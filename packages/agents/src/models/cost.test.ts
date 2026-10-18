@@ -14,6 +14,7 @@ import {
   MODEL_PRICES_USD_PER_MTOK,
   CACHE_READ_MULTIPLIER,
   CACHE_WRITE_MULTIPLIER,
+  CACHE_WRITE_HOUR_MULTIPLIER,
   type TokenUsage,
 } from './cost';
 
@@ -173,4 +174,13 @@ describe('webSearchRequestsOf', () => {
     expect(webSearchRequestsOf(null)).toBe(0);
     expect(webSearchRequestsOf({ server_tool_use: { web_search_requests: 'x' } })).toBe(0);
   });
+});
+
+it('prices one-hour cache writes at twice input and preserves five-minute pricing', () => {
+  const usage = { ...zero, cacheWriteTokens: 1000 };
+  expect(CACHE_WRITE_HOUR_MULTIPLIER).toBe(2);
+  expect(computeCostUsd(usage, 'claude-sonnet-5-5', '1h')).toBe(0.004);
+  expect(computeCostUsd(usage, 'claude-sonnet-5-5', '5m')).toBe(0.0025);
+  expect(computeCallCostPence(usage, 'claude-sonnet-5-5', 0, '1h')).toBeCloseTo(0.312);
+  expect(computeCallCostPence(usage, 'claude-sonnet-5-5')).toBeCloseTo(0.195);
 });

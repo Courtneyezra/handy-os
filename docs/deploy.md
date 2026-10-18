@@ -103,10 +103,11 @@ A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost
 
 The worker hosts DBOS Transact as a library (`apps/worker/src/dbos/`): its system tables live in the
 `dbos` schema of the same database, created at the worker's first launch, outside the event rule and
-the guards like `queue.jobs`. Every workflow is recorded with the deploy's version, so a worker that
-replaces another resumes that deploy's in-flight cases: compose passes `HANDY_IMAGE_TAG` as
-`HANDY_APPLICATION_VERSION`, Railway's `RAILWAY_GIT_COMMIT_SHA` stands in there, and the worker
-refuses to start with neither. See [the worker guide](../apps/worker/README.md).
+the guards like `queue.jobs`. Every workflow is recorded with the stable
+`DBOS_APPLICATION_VERSION` in `apps/worker/src/dbos/runtime.ts`, independent of the deploy SHA.
+Ordinary deploys retain that version so the replacement worker recovers pending cases.
+Compatible changes use DBOS patching; a version change requires a deliberate reviewed change.
+See [the worker guide](../apps/worker/README.md).
 
 Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload. It does
 nothing until an OTLP destination is configured: `OTEL_EXPORTER_OTLP_ENDPOINT` for every signal, or

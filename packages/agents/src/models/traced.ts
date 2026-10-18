@@ -17,7 +17,7 @@ import {
   tracing,
   type ModelCallAttributes,
 } from '@handy-os/telemetry';
-import { computeCallCostPence, webSearchRequestsOf } from './cost';
+import { computeCallCostPence, webSearchRequestsOf, cacheWriteTtlOf } from './cost';
 import type {
   DescribeCall,
   DescribeResult,
@@ -108,7 +108,7 @@ export function tracedDescribe(
             requestModel: res.model,
             ...usage,
             cached: res.cached ?? false,
-            costPence: res.cached ? 0 : computeCallCostPence(usage, res.model),
+            costPence: res.cached ? 0 : computeCallCostPence(usage, res.model, 0, res.usage?.cacheWriteTtl),
             route: res.route ?? null,
             durationMs: res.durationMs,
           }),
@@ -226,7 +226,7 @@ export function tracedAgentClient<C extends MessagesClient>(client: C, what = 'a
               requestModel: model,
               responseModel: typeof res?.model === 'string' ? res.model : null,
               ...usage,
-              costPence: computeCallCostPence(usage, model, webSearchRequests),
+              costPence: computeCallCostPence(usage, model, webSearchRequests, cacheWriteTtlOf(body)),
             }),
             [ATTR_HANDY_WEB_SEARCH_REQUESTS]: webSearchRequests,
             [ATTR_HANDY_STOP_REASON]: res?.stop_reason ?? null,

@@ -12,15 +12,19 @@ TECHNICAL-DECISIONS.md decisions 2, 3 and 4, in `src/dbos/`:
 | Here                | What it is                                                                                                                                                                                |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true` |
-| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer, `recv` always with a timeout                  |
+| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer                                                |
 
 Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real PostgreSQL):
 
 - A workflow survives a worker restart mid-step: the worker that replaces one that died inside a
   step resumes at that step, and the move the first worker already made is not made again (WP0
   done-when).
-- A second start for the same case is refused; a move signalled to a waiting case is applied; a wait
-  nobody answers ends by its timeout.
+- A second start for the same case is refused.
+
+The workflow version is the stable `DBOS_APPLICATION_VERSION` in `runtime.ts`, independent of the
+deploy SHA. Ordinary deploys keep that version and use `enablePatching` for compatible changes;
+changing it requires a deliberate reviewed change. The restart test changes the step hook to
+represent a replacement build while retaining the same workflow version.
 
 What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that fails its type's max
 attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,

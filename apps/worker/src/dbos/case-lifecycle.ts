@@ -6,9 +6,6 @@
  * the one stage writer, checkpointed when it commits, so a worker that dies between steps resumes
  * at the next one and the move already made is not made again.
  *
- * After its moves the workflow may wait for one more, sent by `signalCaseStage`, with a timeout
- * always (decision 4): a case nobody signals ends the workflow rather than holding a slot forever.
- * Nudges, offers with expiry and the longer waits of later work packages take this shape.
  */
 import { DBOS, type WorkflowHandle } from '@dbos-inc/dbos-sdk';
 import type { Actor, JobStage } from '@handy-os/contracts';
@@ -16,7 +13,6 @@ import { withBusiness, type Database } from '@handy-os/db';
 import { transitionJobStage, type TransitionResult } from '@handy-os/desk';
 
 export const CASE_LIFECYCLE = 'case.lifecycle';
-export const CASE_STAGE_TOPIC = 'case.stage';
 
 export interface CaseMove {
   to: JobStage;
@@ -30,16 +26,12 @@ export interface CaseLifecycleInput {
   by: Actor;
   /** The moves to make, in order, each a step. */
   moves: CaseMove[];
-  /** Wait this long, in seconds, for one more move to be signalled; absent, do not wait. */
-  awaitSignalSeconds?: number;
 }
 
 export interface CaseLifecycleResult {
   jobId: string;
   /** Every move made, in order; a move to the stage the job already had is listed as not moved. */
   moved: TransitionResult[];
-  /** The signalled move, when one came in time. */
-  signalled: CaseMove | null;
 }
 
 export interface CaseLifecycleDeps {
@@ -61,8 +53,6 @@ export interface CaseLifecycle {
   start(input: CaseLifecycleInput): Promise<WorkflowHandle<CaseLifecycleResult>>;
   /** The workflow's handle, for its status or result. */
   handle(businessId: string, jobId: string): WorkflowHandle<CaseLifecycleResult>;
-  /** Signal one more move to a waiting workflow. */
-  signal(businessId: string, jobId: string, move: CaseMove, idempotencyKey: string): Promise<void>;
 }
 
 /**
@@ -82,18 +72,7 @@ export function registerCaseLifecycle(deps: CaseLifecycleDeps): CaseLifecycle {
       const moved: TransitionResult[] = [];
       for (const move of input.moves)
         moved.push(await DBOS.runStep(() => moveStep(input, move), { name: `transition:${move.to}` }));
-      let signalled: CaseMove | null = null;
-      if (input.awaitSignalSeconds && input.awaitSignalSeconds > 0) {
-        // Always with a timeout (decision 4): a case nobody signals ends here.
-        const next = await DBOS.recv<CaseMove>(CASE_STAGE_TOPIC, {
-          timeoutSeconds: input.awaitSignalSeconds,
-        });
-        if (next) {
-          moved.push(await DBOS.runStep(() => moveStep(input, next), { name: `transition:${next.to}` }));
-          signalled = next;
-        }
-      }
-      return { jobId: input.jobId, moved, signalled };
+      return { jobId: input.jobId, moved };
     },
     { name: CASE_LIFECYCLE },
   );
@@ -106,7 +85,5 @@ export function registerCaseLifecycle(deps: CaseLifecycleDeps): CaseLifecycle {
       })(input),
     handle: (businessId, jobId) =>
       DBOS.retrieveWorkflow<CaseLifecycleResult>(caseWorkflowId(businessId, jobId)),
-    signal: (businessId, jobId, move, idempotencyKey) =>
-      DBOS.send(caseWorkflowId(businessId, jobId), move, CASE_STAGE_TOPIC, idempotencyKey),
   };
 }

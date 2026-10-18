@@ -22,12 +22,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import {
-  loadProductionConfig,
-  ProductionConfigError,
-  reportFailure,
-  type ProductionConfig,
-} from '@handy-os/contracts';
+import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
@@ -149,8 +144,6 @@ export function workerComposition(
 
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
-  // The durable workflow runtime records the deploy on every workflow (decision 4): never guessed.
-  if (!config.applicationVersion) throw new ProductionConfigError(['HANDY_APPLICATION_VERSION']);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
@@ -168,7 +161,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   });
   // DBOS Transact (decisions 2 and 4): the `dbos` schema in the same Postgres, the in-flight cases
   // of this version resumed before the queue is worked.
-  configureDbos({ pool: system, applicationVersion: config.applicationVersion });
+  configureDbos({ pool: system });
   registerCaseLifecycle({ db: handle.db });
   await launchDbos();
   const worker = createWorker({

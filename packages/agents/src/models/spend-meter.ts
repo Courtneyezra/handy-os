@@ -20,7 +20,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { computeCallCostPence, type TokenUsage } from './cost';
+import { computeCallCostPence, type TokenUsage, type CacheWriteTtl } from './cost';
 
 export type MeteredProvider = 'anthropic' | 'gateway' | 'gemini';
 
@@ -148,6 +148,7 @@ export function noteModelCall(call: {
   shape: string;
   usage: { [K in keyof TokenUsage]?: number | null } | null | undefined;
   webSearchRequests?: number;
+  cacheWriteTtl?: CacheWriteTtl;
   response?: unknown;
 }): void {
   if (!meter) return;
@@ -185,7 +186,7 @@ export function noteModelCall(call: {
         Object.values(call.usage).every(
           (value) => value == null || (Number.isSafeInteger(value) && value >= 0),
         )
-          ? computeCallCostPence(usage, call.model, webSearchRequests)
+          ? computeCallCostPence(usage, call.model, webSearchRequests, call.cacheWriteTtl)
           : null,
     };
     meter.calls.push(recorded);

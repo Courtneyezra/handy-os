@@ -61,6 +61,19 @@ export const MODEL_PRICES_USD_PER_MTOK: readonly ModelPrice[] = [
 
 export const CACHE_READ_MULTIPLIER = 0.1;
 export const CACHE_WRITE_MULTIPLIER = 1.25;
+export const CACHE_WRITE_HOUR_MULTIPLIER = 2;
+export type CacheWriteTtl = '5m' | '1h';
+
+export function cacheWriteTtlOf(request: unknown): CacheWriteTtl {
+  if (!request || typeof request !== 'object') return '5m';
+  if (Array.isArray(request)) return request.some((item) => cacheWriteTtlOf(item) === '1h') ? '1h' : '5m';
+  const node = request as Record<string, unknown>;
+  const cache = node.cache_control as { type?: unknown; ttl?: unknown } | undefined;
+  if (cache?.type === 'ephemeral' && cache.ttl === '1h') return '1h';
+  return ['system', 'tools', 'messages', 'content'].some((key) => cacheWriteTtlOf(node[key]) === '1h')
+    ? '1h'
+    : '5m';
+}
 export const USD_TO_GBP = 0.78;
 /**
  * Anthropic's fee for its native web search tool, charged on top of the request's tokens: $10 per
@@ -77,22 +90,32 @@ export function priceForModel(model: string | null | undefined): ModelPrice | nu
 }
 
 /** USD for a run, or null when the model is not priced. */
-export function computeCostUsd(usage: TokenUsage, model: string | null | undefined): number | null {
+export function computeCostUsd(
+  usage: TokenUsage,
+  model: string | null | undefined,
+  cacheWriteTtl: CacheWriteTtl = '5m',
+): number | null {
   const price = priceForModel(model);
   if (!price) return null;
   const cacheRead = price.cacheRead ?? price.input * CACHE_READ_MULTIPLIER;
   const inputUsd =
     (usage.inputTokens * price.input +
       usage.cacheReadTokens * cacheRead +
-      usage.cacheWriteTokens * price.input * CACHE_WRITE_MULTIPLIER) /
+      usage.cacheWriteTokens *
+        price.input *
+        (cacheWriteTtl === '1h' ? CACHE_WRITE_HOUR_MULTIPLIER : CACHE_WRITE_MULTIPLIER)) /
     1_000_000;
   const outputUsd = (usage.outputTokens * price.output) / 1_000_000;
   return inputUsd + outputUsd;
 }
 
 /** Whole pence (GBP) for a run, rounded to nearest; null when the model is not priced. */
-export function computeCostPence(usage: TokenUsage, model: string | null | undefined): number | null {
-  const usd = computeCostUsd(usage, model);
+export function computeCostPence(
+  usage: TokenUsage,
+  model: string | null | undefined,
+  cacheWriteTtl: CacheWriteTtl = '5m',
+): number | null {
+  const usd = computeCostUsd(usage, model, cacheWriteTtl);
   if (usd == null) return null;
   return Math.round(usd * USD_TO_GBP * 100);
 }
@@ -114,8 +137,9 @@ export function computeCallCostPence(
   usage: TokenUsage,
   model: string | null | undefined,
   webSearchRequests = 0,
+  cacheWriteTtl: CacheWriteTtl = '5m',
 ): number | null {
-  const usd = computeCostUsd(usage, model);
+  const usd = computeCostUsd(usage, model, cacheWriteTtl);
   if (usd == null) return null;
   return (usd + (webSearchRequests * WEB_SEARCH_USD_PER_1000) / 1000) * USD_TO_GBP * 100;
 }

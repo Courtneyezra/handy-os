@@ -7,7 +7,8 @@
  * The in-process tool servers (`../tools/servers.ts`) serve the same specs over MCP; this is the
  * provider's view of them, for the turn loop that hands tools to a model (WP3).
  */
-import type { ToolInputSchema, ToolSpec } from '../tools/servers';
+import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
+import type { ToolSpec } from '../tools/servers';
 
 export interface ProviderToolDefinition {
   name: string;
@@ -64,7 +65,9 @@ function closed(schema: unknown): unknown {
 export function providerToolDefinition(
   spec: Pick<ToolSpec<unknown>, 'name' | 'description' | 'inputSchema'>,
 ): ProviderToolDefinition {
-  const input = closed(spec.inputSchema as ToolInputSchema) as ProviderToolDefinition['input_schema'];
+  const input = closed(
+    jsonSchemaOutputFormat(spec.inputSchema as Parameters<typeof jsonSchemaOutputFormat>[0]).schema,
+  ) as ProviderToolDefinition['input_schema'];
   return { name: spec.name, description: spec.description, input_schema: input, strict: true };
 }
 

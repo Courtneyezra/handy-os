@@ -11,7 +11,7 @@ import { note, span, TraceCollector, traceLabel, withTrace, type TraceSpan } fro
 import { gatewayCallShape, GatewayModelClient, gatewayVisionCall } from './gateway';
 import { AnthropicModelClient } from './layer';
 import { enableSpendMeter, noteModelCall, resetSpendMeterForTests, spendSince } from './spend-meter';
-import { tracedAgentClient, tracedDescribe } from './traced';
+import { tracedAgentClient, tracedDescribe, tracedModelClient } from './traced';
 
 /** What a model span says the call cost. */
 const costOf = (s: TraceSpan | undefined): unknown =>
@@ -278,3 +278,78 @@ describe('a model span carries what the call cost', () => {
     expect(costOf(cached)).toBe(0);
   });
 });
+
+it.each(['direct', 'gateway'] as const)(
+  'prices the one-hour write in %s records, spans and spend metering',
+  async (route) => {
+    enableSpendMeter();
+    const direct = new AnthropicModelClient();
+    Object.assign(direct, {
+      client: {
+        messages: {
+          parse: async () => ({
+            content: [{ type: 'text', text: '{"ok":true}' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1000 },
+            parsed_output: { ok: true },
+          }),
+        },
+      },
+    });
+    const gateway = new GatewayModelClient({
+      apiKey: 'test-key',
+      fetch: answering({
+        model: 'anthropic/claude-sonnet-5.5',
+        choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 0,
+          prompt_tokens_details: { cache_write_tokens: 1000 },
+        },
+      }),
+    });
+    const trace = new TraceCollector();
+    const result = await withTrace(trace, () =>
+      tracedModelClient(route === 'direct' ? direct : gateway).structured({
+        role: 'specialist',
+        model: 'claude-sonnet-5-5',
+        effort: 'medium',
+        system: 's',
+        user: 'u',
+        schema: z.object({ ok: z.boolean() }),
+      }),
+    );
+    expect(result.output).toEqual({ ok: true });
+    expect(result.record.costPence).toBeCloseTo(0.312);
+    expect(spendSince()!.total).toMatchObject({ calls: 1, cacheWriteTokens: 1000, unpricedCalls: 0 });
+    expect(spendSince()!.total.pence).toBeCloseTo(0.312);
+    expect(costOf(trace.since()[0])).toBeCloseTo(0.312);
+  },
+);
+
+it.each(['system', 'tools', 'messages'] as const)(
+  'prices agent cache writes using the TTL on %s',
+  async (location) => {
+    const cache = { type: 'ephemeral', ttl: '1h' };
+    const request = {
+      model: 'claude-sonnet-5-5',
+      ...(location === 'system' ? { system: [{ type: 'text', text: 's', cache_control: cache }] } : {}),
+      ...(location === 'tools' ? { tools: [{ name: 'lookup', cache_control: cache }] } : {}),
+      ...(location === 'messages'
+        ? { messages: [{ role: 'user', content: [{ type: 'text', text: 'u', cache_control: cache }] }] }
+        : {}),
+    };
+    const trace = new TraceCollector();
+    await withTrace(trace, () =>
+      tracedAgentClient({
+        messages: {
+          create: async () => ({
+            content: [],
+            usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1000 },
+          }),
+        },
+      }).messages.create(request),
+    );
+    expect(costOf(trace.since()[0])).toBeCloseTo(0.312);
+  },
+);

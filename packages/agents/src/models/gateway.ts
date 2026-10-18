@@ -55,6 +55,7 @@ import {
   type ModelClient,
   type ModelRoute,
 } from './shape';
+import { cacheWriteTtlOf } from './cost';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import { tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall } from './spend-meter';
@@ -220,6 +221,7 @@ export async function gatewayPost(
       model: String(parsed?.model ?? (body as { model?: unknown } | null)?.model ?? 'unknown'),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
+      cacheWriteTtl: cacheWriteTtlOf(body),
       response: parsed,
     });
     upstreamError(parsed, text);
@@ -402,7 +404,7 @@ export class GatewayModelClient implements ModelClient {
         call.role,
         servedAs ?? call.model,
         call.effort,
-        usageOf(res?.usage),
+        { ...usageOf(res?.usage), cacheWriteTtl: '1h' },
         Date.now() - t0,
         call.context,
       );

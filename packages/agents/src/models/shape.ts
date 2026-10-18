@@ -22,7 +22,7 @@
  */
 import type { ProviderToolDefinition } from './provider-tools';
 import type { ZodType } from 'zod';
-import { computeCostUsd, USD_TO_GBP } from './cost';
+import { computeCostUsd, USD_TO_GBP, type CacheWriteTtl } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 export type Effort = 'low' | 'medium' | 'high';
@@ -42,6 +42,7 @@ export interface ModelUsage {
   outputTokens?: number | null;
   cacheReadTokens?: number | null;
   cacheWriteTokens?: number | null;
+  cacheWriteTtl?: CacheWriteTtl;
 }
 
 // ---------------------------------------------------------------- structured: text in, an object out
@@ -250,7 +251,11 @@ export function recordFromUsage(
     cacheReadTokens,
     cacheWriteTokens,
     costPence: fractionalPence(
-      computeCostUsd({ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }, model),
+      computeCostUsd(
+        { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens },
+        model,
+        usage?.cacheWriteTtl,
+      ),
     ),
     durationMs,
     ...withContext(context),
