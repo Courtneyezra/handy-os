@@ -192,6 +192,7 @@ describe('the belts', () => {
     'Can you do it any cheaper? £180 is more than I expected',
     'All done, thanks, Dan was great. Can you send the invoice?',
     'He showed up on time and did a great job; can you send the invoice?',
+    'I took the afternoon off to meet your fitter; what time is he coming?',
   ])('not a complaint: "%s"', (text) => {
     expect(caseBelts(text).complaint).toBeNull();
   });
@@ -222,6 +223,14 @@ describe('the belts', () => {
   it.each(["didn't", 'did not', 'never'])('keeps %s attendance as a complaint', (negation) => {
     for (const verb of ['show', 'turn'])
       expect(caseBelts(`They ${negation} ${verb} up.`).complaint).not.toBeNull();
+  });
+
+  it.each(['day', 'morning', 'afternoon'])('requires complaint context for taking a %s off', (period) => {
+    for (const article of ['the', 'a']) {
+      const timeOff = `I took ${article} ${period} off to meet your fitter; what time is he coming?`;
+      expect(caseBelts(timeOff).complaint).toBeNull();
+      expect(caseBelts(`Nobody turned up today. ${timeOff}`).complaint).not.toBeNull();
+    }
   });
 
   it('legal words and safety words are read in code', () => {
@@ -368,6 +377,22 @@ it('keeps a positive attendance invoice request on its post-job route without es
   );
   expect(route.intent).toBe('post_job');
   expect(route.caseId).toBe('case:completed');
+  expect(route.belts.complaint).toBeNull();
+  expect(route.escalations).toEqual([]);
+});
+
+it('keeps a time-off attendance question on its booked-job route without escalation', async () => {
+  const client = new FakeModelClient({
+    router: () => reading({ intent: 'booked_job', case_id: 'case:booked' }),
+  });
+  const route = await routeCase(
+    input('I took the afternoon off to meet your fitter; what time is he coming?', {
+      openCases: [open('case:booked', 'tap repair', 'booked', 1)],
+    }),
+    client,
+  );
+  expect(route.intent).toBe('booked_job');
+  expect(route.caseId).toBe('case:booked');
   expect(route.belts.complaint).toBeNull();
   expect(route.escalations).toEqual([]);
 });

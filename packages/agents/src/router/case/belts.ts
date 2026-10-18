@@ -15,7 +15,6 @@ import type { UrgencyLevel } from '@handy-os/contracts';
 const COMPLAINT = [
   /\b(?:unacceptable|disgraceful|appalling|shoddy|shocking service|terrible service|poor service|cowboys?)\b/i,
   /\b(?:(?:nobody|no ?one|no-one)\s+(?:never\s+)?|(?:he|she|they|your (?:man|guy|lad|fitter|handyman|engineer|worker))\s+never\s+)(?:turned|showed)\s+up\b|\b(?:didn'?t|did not|never) (?:turn|show) up\b|\bno[- ]show\b/i,
-  /\btook (?:the|a) (?:day|morning|afternoon) off\b/i,
   /\b(?:was|were|been|is|being) (?:so |really |very |quite )?rude\b/i,
   /\bnot (?:happy|pleased|satisfied) (?:with|about)\b|\bvery disappointed\b|\blet (?:me|us) down\b/i,
   /\b(?:make|making|file|raise|lodge|put in) a (?:formal )?complaint\b|\bwant to complain\b/i,
