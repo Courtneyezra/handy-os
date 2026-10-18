@@ -71,18 +71,31 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
 }
 
 export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
-  const statements = text.split(/[.?!;\n]+/).flatMap((statement) =>
-    statement
+  const statements = text.split(/[.?!;\n]+/).flatMap((statement) => {
+    const normalized = statement
       .trim()
       .replace(/^(?:actually|instead)[,:]?\s*/i, '')
       .replace(
         /(?:^|,\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b[^,]*?(?=,\s*|\s+(?:and|but)\s+|$)/gi,
         ' ',
+      );
+    const clauses: string[] = [];
+    let start = 0;
+    for (const boundary of normalized.matchAll(
+      /,(?!\s*not\b)\s*|\s+(?:and|but)\s+(?=(?:i|you|it|we|they|the|there|this|that|does|do|is|are|can|could|would|will|what|when|where|how|please|cancel|withdraw|remove|drop|replace|change|update|revise|actually|instead)\b)/gi,
+    )) {
+      const prefix = normalized.slice(start, boundary.index);
+      if (
+        /\bnot\s+(?:plaster|tiles?|tiled)\s*,?\s*$/i.test(prefix) &&
+        /^(?:,\s*)?\s*but\b/i.test(normalized.slice(boundary.index))
       )
-      .split(
-        /,(?!\s*not\b)\s*|\s+(?:and|but)\s+(?=(?:i|you|it|we|they|the|there|this|that|does|do|is|are|can|could|would|will|what|when|where|how|please|cancel|withdraw|remove|drop|replace|change|update|revise|actually|instead)\b)/i,
-      ),
-  );
+        continue;
+      clauses.push(prefix);
+      start = boundary.index + boundary[0].length;
+    }
+    clauses.push(normalized.slice(start));
+    return clauses;
+  });
   for (const statement of statements) {
     const part = statement
       .trim()

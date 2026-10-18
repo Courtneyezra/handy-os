@@ -98,7 +98,27 @@ const compositionCases = [
       .flatMap((parts) => separators.map((separator) => ({ mode: 'blocked', words: parts.join(separator) }))),
   ),
 ].filter((entry, index, all) => all.findIndex((other) => other.words === entry.words) === index);
+const linkedContrasts = [
+  'The wall is not plaster, but tiled.',
+  'The wall is not plaster but the surface is tiled',
+  'The wall is not tiled, but plaster.',
+  'The wall is not tiled but the surface is plaster.',
+  'The wall is not tiles, but plaster.',
+  'The wall is not plaster,but tiled.',
+  'The wall is not plaster , but the surface is tiled.',
+];
 const cases = [
+  ...linkedContrasts.flatMap((words) =>
+    [words, `${courtesy}, ${words}`, `${words} ${question}`, `${negatedCancellation}, ${words}`].map(
+      (words) => ({ mode: 'blocked', words }),
+    ),
+  ),
+  ...[
+    'Is the wall not plaster, but tiled?',
+    'Is the wall not plaster but the surface tiled?',
+    'Not a problem, but does the quote include materials?',
+    "Not a problem, but does the quote include materials? Don't cancel this job.",
+  ].map((words) => ({ mode: 'question', words })),
   ...compositionCases,
   { mode: 'blocked', words: 'The wall is tiled, not plaster' },
   { mode: 'released', words: 'The wall is tiled, not plaster' },
