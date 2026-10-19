@@ -6,7 +6,7 @@
  * goes to. High-impact open questions reopen the gate through `GateReopener` (WP4's seam).
  *
  * Which drafter a business runs is its `quoting.drafter` setting: the engine until it is switched.
- * Proved by `quote-agent-lane.test.ts` and the journeys `draft-quote-flex-dates-reach-handyman` and
+ * Proved by the journeys `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
  */
 import {

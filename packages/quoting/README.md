@@ -174,31 +174,32 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
     the deposit on that total;
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 
-  Duration edits remove only inherited days that no longer fit according to the scheduling resolver; surviving days keep their route order and reasons. An assignee change clears the old days and queues `quote.refresh_flex`; the worker regenerates them through its existing `suggest_slots` tool and records `quote.flex_options_set` through the price writer. A tier list without Pick a Day at full
-  price is refused. This is what the customer's date choice (WP7) reads. Proved by
-  `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and the journey
+  Duration edits and both reissues first filter inherited days through the scheduling resolver,
+  then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
+  day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
+  `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
+  date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
+  status, including after a newer held edit is declined. Pending refreshes, including those queued
+  on approval, follow successor versions created before they run.
+
+  An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
+  for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
+  A tier list without Pick a Day at full price is refused. This is what the customer's date choice
+  (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
+  `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
   `draft-quote-flex-dates-reach-handyman`.
 
-First reissues and renewals retain the agent’s questions, explanation and pricing identity, filter inherited days against capacity at reissue time while preserving surviving route order and reasons, recompute tier prices from the reissued total, and record the diff. Proved by `src/agent-quote.test.ts`; route preservation and capacity filtering are covered there too, and worker regeneration by `apps/worker/src/quote-agent-journeys.test.ts`.
+First reissues and renewals retain the agent's questions, explanation and pricing identity,
+recompute tier prices from the reissued total, and record the diff. Proved by
+`src/agent-quote.test.ts`.
 
 - **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
   `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
   Proved by `src/price-writer.test.ts` and `src/agent-quote.test.ts`.
 
-The tier values come from the old app's three-tier flex booking. The old app's tiers `fast`,
-`flexible` and `relaxed` are Pick a Day, Flex and Relax here:
-
-|               | Pick a Day | Flex | Relax |
-| ------------- | ---------- | ---- | ----- |
-| Discount      | 0%         | 10%  | 15%   |
-| Window (days) | 1          | 7    | 14    |
-
-- Who picks the day: the customer picks one date; the customer picks up to three dates; the
-  business picks within the window and confirms 24 hours ahead.
-- The values are still a PRD open question until they are signed off. `flex-tiers.json` says where
-  each value came from.
-- Pick a Day's 14-day horizon is an assumption.
-- The old app's margin multiplier is not adopted.
+The tier defaults, booking-choice rules, legacy provenance and unsigned assumptions are owned by
+[`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
+a business can override them through `quoting.flex_tiers`.
 
 ## Settings
 
@@ -230,7 +231,3 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
-
-Duration edits and both reissues enqueue `quote.flex_refresh` in the version transaction. The worker revalidates packed-work feasibility; `retainQuoteFlexDays` writes only the standing version, once per version, preserving inherited route reasons and order with planner-verified slots. Standing identity follows lifecycle status even after a newer held edit is declined (`src/agent-quote.test.ts`). Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
-
-Pending Flex refreshes, including approval-triggered deliveries, follow successor versions created before they run. Proved by the pending approval handoff in `apps/worker/src/quote-agent-journeys.test.ts`.

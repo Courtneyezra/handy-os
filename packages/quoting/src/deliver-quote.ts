@@ -8,7 +8,8 @@
  * here does not undo the approval.
  *
  * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`
- * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. `deliver-quote.test.ts`.
+ * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Proved by
+ * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import { quoteLinkPath, systemActor } from '@handy-os/contracts';
 import { sendMessage, sendStatuses, type Providers } from '@handy-os/comms';
