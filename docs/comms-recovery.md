@@ -261,7 +261,12 @@ rule for an earlier payment preceding a later price edit remains unchanged.
 
 Current quote reads and payment lookups now acquire job locks before contact or
 checkout locks. Bulk reads lock all jobs in ID order, then customers in ID order,
-before revalidating versions and pending input. Queue claims still precede those
+before revalidating versions and pending input. Intake likewise locks the customer's
+jobs in ID order before the customer, including automatic clarification and call
+handoff. It rereads the source after waiting; if another job appeared before the
+customer lock, it rejects that attempt rather than locking the new job out of order.
+`tools/v1/intake-currentness-contention.test.ts` exercises clarification and call
+handoff against the real PostgreSQL payment/quote guards. Queue claims still precede those
 business locks. There is no schema migration or configuration addition; retain
 0042/0043/0044. Rollback must preserve unallocated receipts/recovery and drain
 pending payment/currentness work before restoring an unfenced accepter.
@@ -408,7 +413,13 @@ already computed by intake. An explicit turn attribution supersedes that snapsho
 An open which-job hold applies to its listed candidates; closing that hold removes
 only its own routing obligation. A material burst routed to one job remains on the
 existing communication recovery queue until its current human owner records an
-actual disposition with a note. Routing rechecks the full held burst against the
+actual disposition with a note. Under human control, the named takeover actor owns
+that disposition; otherwise the attribution actor does. When that actor is a
+system identity (including automatic `system:desk-intake` attribution under desk
+or handyman control), a human with the existing `desk.reply` capability may resolve
+it. A different named human or a system caller cannot substitute for the owner.
+`tools/v1/intake-currentness-contention.test.ts` covers automatic attribution,
+authorized disposition and refused callers. Routing rechecks the full held burst against the
 selected job's current quoted line titles, including quantity contrasts that could
 not be recognized before job selection. Reading an attributed historical hold
 uses the same comparison; attribution alone does not hide a material hold.
