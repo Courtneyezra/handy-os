@@ -161,11 +161,15 @@ async function levelRow(scope: BusinessScope, key: string): Promise<LevelRow | n
 
 const resolvedLevel = (
   action: string,
+  segment: string | null,
   own: AutonomyLevel | undefined,
   global: AutonomyLevel | undefined,
-): AutonomyLevel => own ?? (global === 'auto' ? 'approve' : global) ?? launchAutonomy(action);
+): AutonomyLevel => {
+  if (segment === null) return global ?? launchAutonomy(action);
+  const local = own ?? launchAutonomy(action);
+  return global !== undefined && RANK[global] < RANK[local] ? global : local;
+};
 
-/** An action's level in a segment: its own row, else the action's row for every segment, else its launch level. */
 export async function autonomyLevel(
   scope: BusinessScope,
   action: string,
@@ -173,7 +177,7 @@ export async function autonomyLevel(
 ): Promise<AutonomyLevel> {
   const own = segment ? await levelRow(scope, autonomySettingKey(action, segment)) : null;
   const global = (await levelRow(scope, autonomySettingKey(action, null)))?.level;
-  return segment === null ? (global ?? launchAutonomy(action)) : resolvedLevel(action, own?.level, global);
+  return resolvedLevel(action, segment, own?.level, global);
 }
 
 /** Every level a person or a regression has set, by setting key. */
@@ -378,9 +382,12 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
   }
   const levelOf = (action: string, segment: string | null): AutonomyLevel => {
     const global = levels.get(autonomySettingKey(action, null));
-    return segment === null
-      ? (global ?? launchAutonomy(action))
-      : resolvedLevel(action, levels.get(autonomySettingKey(action, segment)), global);
+    return resolvedLevel(
+      action,
+      segment,
+      segment === null ? undefined : levels.get(autonomySettingKey(action, segment)),
+      global,
+    );
   };
   return [...pairs.values()]
     .sort((a, b) => a.action.localeCompare(b.action) || (a.segment ?? '').localeCompare(b.segment ?? ''))

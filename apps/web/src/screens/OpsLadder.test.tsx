@@ -106,3 +106,18 @@ it('shows Ben the ladder without the controls', async () => {
   );
   expect(screen.queryByRole('button', { name: 'Promote' })).toBeNull();
 });
+
+it('shows the effective capped level returned by the ladder', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsLadder', {
+        rungs: [rung({ segment: 'plumbing_minor', level: 'never', canDemote: false })],
+      }),
+    },
+  });
+  const row = await screen.findByRole('listitem', { name: 'transition.not_serviceable in plumbing_minor' });
+  expect(row).toHaveTextContent('Never agentic recorded');
+  expect(row).toHaveTextContent('initially Approval recorded');
+});

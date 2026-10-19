@@ -175,3 +175,21 @@ describe("Ben's review routes", () => {
     ).toBe(404);
   });
 });
+
+it('reports the global cap over an existing segment setting', async () => {
+  for (let i = 0; i < 2; i++) {
+    expect(
+      (
+        await ask('opsLadderChange', {}, 'founder', {
+          action: 'send_message',
+          segment: null,
+          direction: 'demote',
+        })
+      ).status,
+    ).toBe(200);
+  }
+  const view = API_ROUTES.opsLadder.response.parse(await (await ask('opsLadder', {}, 'operator')).json());
+  expect(view.rungs.find((r) => r.action === 'send_message' && r.segment === 'plumbing_minor')).toMatchObject(
+    { level: 'never' },
+  );
+});

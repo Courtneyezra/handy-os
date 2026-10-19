@@ -275,11 +275,19 @@ describe('the autonomy ladder, read from the decision log', () => {
     await expect(
       inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
     ).rejects.toMatchObject({ code: 'already_there' });
+    expect(await inFirst((scope) => autonomyLevel(scope, 'nudge', 'fencing'))).toBe('never');
+    await inFirst((scope) =>
+      demoteAction(scope, { action: 'segment_recovery', segment: 'fencing', by: founder() }),
+    );
     expect(
-      await inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: 'fencing', by: founder() })),
+      await inFirst((scope) =>
+        promoteAction(scope, { action: 'segment_recovery', segment: 'fencing', by: founder() }),
+      ),
     ).toEqual({ from: 'never', to: 'approve' });
     await expect(
-      inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: 'fencing', by: founder() })),
+      inFirst((scope) =>
+        promoteAction(scope, { action: 'segment_recovery', segment: 'fencing', by: founder() }),
+      ),
     ).rejects.toMatchObject({ code: 'promotion_not_held' });
   });
 
@@ -445,5 +453,37 @@ it('does not inherit a stored global auto setting and still permits global demot
       to: 'never',
     });
     expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('never');
+  });
+});
+
+it('caps a promoted segment immediately on global demotion', async () => {
+  await inFirst((scope) =>
+    decide(scope, {
+      count: 100,
+      distinct: true,
+      action: ACTION,
+      segment: 'plumbing_minor',
+      verdicts: () => 'approved',
+    }),
+  );
+  await inFirst(async (scope) => {
+    expect(await promoteAction(scope, { action: ACTION, segment: 'plumbing_minor', by: founder() })).toEqual({
+      from: 'approve',
+      to: 'auto',
+    });
+    expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('auto');
+    expect(await autonomyLevel(scope, ACTION, 'unpromoted')).toBe('approve');
+    expect(
+      (await readLadder(scope)).find((r) => r.action === ACTION && r.segment === 'plumbing_minor'),
+    ).toMatchObject({ level: 'auto' });
+    expect(await demoteAction(scope, { action: ACTION, segment: null, by: founder() })).toEqual({
+      from: 'approve',
+      to: 'never',
+    });
+    expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('never');
+    expect(await autonomyLevel(scope, ACTION, 'unpromoted')).toBe('never');
+    expect(
+      (await readLadder(scope)).find((r) => r.action === ACTION && r.segment === 'plumbing_minor'),
+    ).toMatchObject({ level: 'never' });
   });
 });
