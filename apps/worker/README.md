@@ -121,3 +121,7 @@ deadline; `src/call-first.test.ts` proves delayed processing preserves the origi
 
 Filtered phone intents stop before scoping, and Ben's explicit selection of a held call takes
 precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` proves both.
+
+Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
+customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
+proved by `src/call-case-routing.test.ts`.

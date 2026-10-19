@@ -32,6 +32,7 @@ import {
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { selectedCallJob } from './call-case-routing';
 import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
 import type { IntakeOutcome } from './desk-intake';
@@ -90,15 +91,15 @@ export async function handleCallTurn(
     const routed = bridge.direction === 'inbound' ? await recordedRouting(scope, turnId) : null;
     if (routed?.prefiltered || routed?.attachment === 'none')
       return { outcome: 'skipped' as const, reason: 'prefiltered' as const };
+    const selected = routed?.attachment === 'ambiguous' && (await selectedCallJob(scope, turnId, turn.jobId));
+    if (routed?.attachment === 'ambiguous' && !selected)
+      return { outcome: 'skipped' as const, reason: 'call' as const };
     const held = await callFile(
       scope,
       bridge,
       routed
         ? {
-            fresh:
-              routed.attachment === 'ambiguous' && turn.jobId
-                ? false
-                : routed.attachment === 'new' || !routed.caseId,
+            fresh: selected ? false : routed.attachment === 'new' || !routed.caseId,
           }
         : undefined,
     );

@@ -16,8 +16,9 @@
  */
 import { attributeTurnToJob, holdForWhichJob, liveJobsOf } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { raiseCallTask } from '@handy-os/scheduling';
 import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import {
   CASE_ROUTER,
   classifyBurst,
@@ -36,6 +37,28 @@ export type CallRouting =
   | { kind: 'case'; jobId: string | null; fresh: boolean }
   /** Ben decides: several cases fit, or the router escalated it. */
   | { kind: 'held'; partyId: string; jobIds: string[]; ask: boolean };
+
+export async function selectedCallJob(
+  scope: BusinessScope,
+  turnId: string,
+  jobId: string | null,
+): Promise<boolean> {
+  if (!jobId) return false;
+  const [selected] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, turnId),
+        eq(schema.events.type, 'turn.job_attributed'),
+        eq(schema.events.jobId, jobId),
+        like(schema.events.actor, 'party:%'),
+      ),
+    )
+    .limit(1);
+  return !!selected;
+}
 
 export async function routeCallTurn(
   scope: BusinessScope,
@@ -76,7 +99,7 @@ export async function routeCallTurn(
   // The call's turn is queued more than once (recorded, completed, transcribed): the first reading
   // puts the call on its case, and later passes take that decision as it stands.
   const decided = await recordedRouting(scope, turnId);
-  if (decided?.attachment === 'ambiguous' && row.jobId) {
+  if (decided?.attachment === 'ambiguous' && row.jobId && (await selectedCallJob(scope, turnId, row.jobId))) {
     if (bridge.jobId !== row.jobId) {
       await scope.tx
         .update(bridgeCalls)
@@ -116,8 +139,37 @@ export async function routeCallTurn(
   if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
   if (routed.attachment === 'ambiguous' || routed.escalations.length) {
-    if (routed.attachment === 'ambiguous')
+    if (routed.attachment === 'ambiguous') {
+      if (row.jobId) {
+        await scope.tx
+          .update(turns)
+          .set({ jobId: null })
+          .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+        await appendEvent(scope, {
+          type: 'turn.job_unattributed',
+          subjectId: turnId,
+          actor: CASE_ROUTER,
+          payload: { jobId: row.jobId },
+          idempotencyKey: `turn.job_unattributed:${turnId}:${row.jobId}`,
+          occurredAt: now,
+        });
+      }
+      if (bridge.jobId) {
+        await scope.tx
+          .update(bridgeCalls)
+          .set({ jobId: null, contractorPartyId: null, updatedAt: now })
+          .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridge.id)));
+        await appendEvent(scope, {
+          type: 'bridge.noted',
+          subjectId: bridge.id,
+          actor: CASE_ROUTER,
+          payload: {},
+          idempotencyKey: `bridge.noted:${bridge.id}:unplaced:${bridge.jobId}`,
+          occurredAt: now,
+        });
+      }
       await holdForWhichJob(scope, { turnIds: [turnId], jobIds: candidates, by: CASE_ROUTER });
+    }
     if (routed.escalations.length)
       await raiseException(scope, {
         kind: 'held',
@@ -133,10 +185,28 @@ export async function routeCallTurn(
   }
   const fresh = routed.attachment === 'new' || !routed.caseId;
   const jobId = fresh ? null : jobOfRef(routed.caseId!, files);
+  if (fresh && bridge.status === 'missed' && bridge.conversationId) {
+    const [enabled] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.first_enabled')),
+      );
+    if (enabled?.value !== false)
+      await raiseCallTask(scope, {
+        conversationId: bridge.conversationId,
+        jobId: null,
+        firstTurnId: turnId,
+        turnIds: [turnId],
+        mediaCount: 0,
+        at: bridge.occurredAt,
+        by: CASE_ROUTER,
+      });
+  }
   if (!decided && jobId !== bridge.jobId) {
     await scope.tx
       .update(bridgeCalls)
-      .set({ jobId, updatedAt: now })
+      .set({ jobId, ...(fresh ? { contractorPartyId: null } : {}), updatedAt: now })
       .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridge.id)));
     await appendEvent(scope, {
       type: 'bridge.noted',

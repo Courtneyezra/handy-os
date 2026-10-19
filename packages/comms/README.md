@@ -41,8 +41,8 @@ the desk's free text never goes by SMS.
 
 A handyman's own words (`contractor.message`) no longer bypass the approved-copy rule. By SMS they
 go only from the job's masked pool number (`src/pool-lines.ts`, PRD.md requirement 18). His four
-quick replies are approved SMS copy and may go from the business number. With no pool number, his
-free text does not go by SMS at all. Proved by `src/handyman-thread.test.ts`,
+quick replies use the same masked SMS path. With no pool number, neither presets nor free text go
+by SMS. Proved by `src/handyman-thread.test.ts`,
 `apps/api/src/handyman-messages.test.ts`, `apps/worker/src/accepted-contact.v1.test.ts` and the V1
 journey `handyman-messages-through-business-number`.
 

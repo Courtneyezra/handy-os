@@ -502,7 +502,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
   const { reach } = loaded;
   if (!reach.channel || !reach.address) return blocked([reach.notice ?? NO_ADDRESS]);
   if (reach.state === 'shut') return blocked([WINDOW_NOTICE]);
-  if (reach.channel === 'sms' && !preset && !loaded.maskedLine) return blocked([NO_MASKED_LINE]);
+  if (reach.channel === 'sms' && !loaded.maskedLine) return blocked([NO_MASKED_LINE]);
   const file = fileFor({
     customerPartyId: loaded.customerPartyId,
     customerName: loaded.customerName,

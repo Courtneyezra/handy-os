@@ -23,6 +23,7 @@ import {
   recordOptOut,
 } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
+import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import { conversationOf, setConversationControl } from './conversations';
 import { deliveryReported, sendMessage, smsBody, type OutboundMessage, type SendResult } from './gate';
@@ -875,6 +876,62 @@ describe('the WhatsApp window', () => {
 });
 
 describe('which channel a message leaves by', () => {
+  it('never sends handyman presets as unmasked SMS, including delayed WhatsApp failures', async () => {
+    const customer = await whatsappCustomer();
+    const jobId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const { jobId } = await openEnquiryJob(scope, { customerPartyId: customer.partyId, by: TEST });
+      const id = randomUUID();
+      await scope.tx
+        .insert(schema.assignments)
+        .values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          role: 'lead',
+          assignedAt: NOW,
+        });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        subjectId: id,
+        actor: TEST,
+        payload: { jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
+        idempotencyKey: `test:${id}`,
+      });
+      return jobId;
+    });
+    for (const body of [
+      'On my way.',
+      'Running late. On my way.',
+      "I've arrived.",
+      'Which door should I use?',
+    ]) {
+      const message = reply(customer.partyId, {
+        sender: 'contractor.message',
+        approver: partyActor(seeded.first.parties.contractor),
+        jobId,
+        body,
+      });
+      const before = providers.messaging.sent.length;
+      expect(await send({ ...message, channel: 'sms' })).toMatchObject({
+        outcome: 'refused',
+        reason: 'not_permitted',
+      });
+      expect(providers.messaging.sent).toHaveLength(before);
+      const sent = await send({ ...message, channel: 'whatsapp', idempotencyKey: `test:${randomUUID()}` });
+      if (sent.outcome !== 'sent') throw new Error(JSON.stringify(sent));
+      const wire = providers.messaging.sent.at(-1)!;
+      const reported = await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: wire.id, status: 'failed', code: 63003 },
+        { providers, now: () => NOW },
+      );
+      expect(reported).toMatchObject({ outcome: 'failed', turnId: sent.turnId });
+      expect(providers.messaging.sent.slice(before).map((message) => message.channel)).toEqual(['whatsapp']);
+    }
+  });
+
   it('a landline does not authorize free-text SMS', async () => {
     const phone = landline();
     const partyId = await typedParty([{ kind: 'phone_e164', value: phone }]);

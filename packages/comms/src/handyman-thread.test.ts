@@ -467,26 +467,24 @@ describe("the assigned handyman's message", () => {
     });
   });
 
-  it('uses SMS when she has never been on WhatsApp: his own words only from the masked pool number, a quick reply from the business number, never to a landline', async () => {
+  it('uses SMS when she has never been on WhatsApp: his own words and quick replies only from the masked pool number, never to a landline', async () => {
     const phone = mobile();
     const sms = await assignedCustomer([{ kind: 'phone_e164', value: phone }]);
     // No pool number yet: his own words do not go by SMS from the business number (PRD 18).
     const unmasked = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
     expect(unmasked).toMatchObject({ outcome: 'blocked' });
     expect(wiresTo(phone)).toEqual([]);
-    const quick = await send({ jobId: sms.jobId, preset: 'on_my_way' });
-    expect(quick).toMatchObject({ outcome: 'sent', channel: 'sms', body: 'On my way.' });
-    expect(wiresTo(phone)).toEqual([
-      expect.objectContaining({
-        channel: 'sms',
-        from: business().businessPhone,
-        to: phone,
-        body: 'On my way.',
-      }),
-    ]);
+    for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
+      expect(await send({ jobId: sms.jobId, preset })).toMatchObject({ outcome: 'blocked' });
+    }
+    expect(wiresTo(phone)).toEqual([]);
 
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
     try {
+      for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
+        expect(await send({ jobId: sms.jobId, preset })).toMatchObject({ outcome: 'sent', channel: 'sms' });
+        expect(wiresTo(phone).at(-1)?.from).toBe(POOL);
+      }
       const text = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
       expect(text).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: false });
       expect(wiresTo(phone).at(-1)).toEqual(
@@ -504,6 +502,8 @@ describe("the assigned handyman's message", () => {
     // A landline takes no SMS: the line type is read first (PRD 4), and nothing goes.
     const line = landline();
     const fixed = await assignedCustomer([{ kind: 'phone_e164', value: line }]);
+    providers.messaging.lineTypes.set(line, 'landline');
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
     const bySms = await send({ jobId: fixed.jobId, preset: 'running_late' });
     expect(bySms).toEqual({
       outcome: 'failed',
@@ -511,6 +511,7 @@ describe("the assigned handyman's message", () => {
     });
     expect(providers.messaging.lookedUp).toContain(line);
     expect(wiresTo(line)).toEqual([]);
+    await setTestSetting(t.db, business(), 'call.pool_numbers', []);
   });
 
   it('uses email when that is the only address, and says so when there is no address at all', async () => {

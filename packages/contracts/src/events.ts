@@ -528,6 +528,7 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ channel: z.enum(MESSAGE_CHANNELS) }),
   },
   /** The turn was attributed to the one job it is about. Not a new message, so the desk is not called. */
+  'turn.job_unattributed': { subject: 'turns', version: 1, payload: z.strictObject({ jobId: id }) },
   'turn.job_attributed': {
     subject: 'turns',
     version: 1,

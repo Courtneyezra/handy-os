@@ -489,6 +489,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     message.sender === 'contractor.message' && requested !== 'email'
       ? await poolLineFor(scope, message.jobId ?? message.toPartyId)
       : null;
+  if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
+    return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
+      channel,
+      purpose,
+    });
   let subject: string | null = null;
   if (requested === 'email') {
     const own = await senderIdentityFor(scope, 'email');
@@ -1536,6 +1541,7 @@ async function fallbackPlan(
   const sms = await senderIdentityFor(scope, 'sms');
   if (
     !to ||
+    (sender === 'contractor.message' && !masked) ||
     (!sms && !masked) ||
     (!masked && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
     (!masked && !systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
