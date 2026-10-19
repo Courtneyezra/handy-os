@@ -97,6 +97,11 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`case-router.test.ts`](src/router/case/case-router.test.ts) and the GA contract check in
   [`structured-output.test.ts`](src/models/structured-output.test.ts). Its prompt is pre-warmed with
   the others ([`prewarm.test.ts`](src/models/prewarm.test.ts)).
+  The reading treats ordinary fallen or damaged fence panels as non-urgent only without ongoing
+  danger; a structure about to fall remains an emergency. A go-ahead for the only open case is a
+  confident `quote_followup` regardless of its listed stage; asking when the handyman is coming
+  is `booked_job`. The live regression fixtures are owned by
+  [the router suite](../evals/fixtures/router/).
 - **Pre-filters before the model.** A known handyman's, supplier's or staff member's number and a
   system SMS never reach the model (@handy-os/comms `prefilter`). Proved by
   [`prefilter.test.ts`](../comms/src/prefilter.test.ts) and by the router suite binding
@@ -111,6 +116,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   instructed solicitor acting against the business, and accepted over-escalations. The binding test
   also plays a model that misses every complaint and urgency, and every regression case labelled
   `complaint` or `urgency != none` still passes.
+  Structural danger described as leaning over, about to fall or collapse, or going to come down
+  raises both safety and emergency urgency in code; the outcome table covers a leaning wall,
+  collapsing fence and falling chimney.
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval
