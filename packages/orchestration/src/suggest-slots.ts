@@ -178,9 +178,7 @@ export function windowProblem(
             if (half === 'day') return timeWindows('full_day', job.durationMinutes * 60);
             if (!occupied.size) return timeWindows('full_day', job.durationMinutes * 60);
             return (['am', 'pm'] as const).flatMap((slot) =>
-              occupied.has(slot) || occupied.has('day')
-                ? []
-                : timeWindows(slot, job.durationMinutes * 60),
+              occupied.has(slot) || occupied.has('day') ? [] : timeWindows(slot, job.durationMinutes * 60),
             );
           })(),
         }),
