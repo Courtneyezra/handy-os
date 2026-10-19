@@ -23,8 +23,8 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  *      message. Outside it the send is refused, on every channel: a shut window never becomes the
  *      same free text by SMS (ruling 34). An approved template may go at any time.
  *
- * An explicit channel is obeyed. SMS requires approved registry copy and evidence the number is
- * not on WhatsApp. A recipient rejection can carry approved copy by SMS; no other failure permits it.
+ * An explicit channel is obeyed. The SMS copy, evidence requirements and sender exceptions are
+ * documented in packages/comms/README.md; sms-policy.ts owns the approved-copy registry.
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
@@ -114,8 +114,7 @@ export function whatsappFailureOf(code: number | null): WhatsAppFailure {
 }
 
 /**
- * Whether a failed WhatsApp may be carried by SMS instead: when the recipient is not on WhatsApp, or
- * for any failure when the sender's row says so.
+ * Recipient rejection permits fallback; callers separately apply sender exceptions and SMS policy.
  */
 const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_on_whatsapp';
 

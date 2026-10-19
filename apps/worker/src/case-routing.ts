@@ -8,7 +8,7 @@
  *                the one holding reply pointing to WhatsApp (`@handy-os/comms` `sendHoldingReply`)
  *   route        a WhatsApp message or a web form is read by the case router (`@handy-os/agents`
  *                `routeCase`) against the open cases the person had before it arrived; its decision
- *                is recorded with its confidence (`agent.decided`), and an escalation goes to the desk
+ *                is recorded with its confidence (`router.decided`), and an escalation goes to the desk
  *                as `TurnOptions.escalation`, so nothing beyond an acknowledgement goes before Ben
  *
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
@@ -196,7 +196,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
   };
 }
 
-/** The `agent.decided` row for one routed burst (EVALS.md section 8; PRD.md requirement 1). */
+/** The `router.decided` row for one routed burst (EVALS.md section 8; PRD.md requirement 1). */
 export async function recordRouting(
   scope: BusinessScope,
   input: { turnId: string; route: CaseRoute; at: Date },

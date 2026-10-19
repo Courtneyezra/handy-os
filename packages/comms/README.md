@@ -32,8 +32,9 @@ SMS delivery path, with copy checked against their registered sender. The holdin
 inbound SMS once without a WhatsApp precondition. Other direct desk SMS requires approved copy and
 a recorded WhatsApp recipient rejection with no later WhatsApp inbound or delivery. Agent and
 holding-message fallback also require a prior inbound SMS from the exact recipient in the same
-business. Without that evidence, an undelivered message reaches Ben; other provider failures never
-permit fallback. Proved by `src/sms-policy.test.ts` and the notice tests in
+business. Without that evidence, an undelivered message reaches Ben. System senders retain their
+registered fallback rules, including invoice senders that allow SMS after any WhatsApp failure.
+Proved by `src/sms-policy.test.ts` and the notice tests in
 `packages/orchestration/src/progress.test.ts` and `packages/money/src/balance.test.ts`.
 A form lead without a proven WhatsApp address is held when its reply cannot pass this gate;
 the desk's free text never goes by SMS.
@@ -55,6 +56,8 @@ Call facts and Ben’s call list judge handyman control on the bridge’s select
 job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
 restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).
 
-Inbound missed calls use the existing approved `missed_call_ack` WhatsApp template through the
-one gate, including callers without an open WhatsApp window. Replayed dial callbacks send once.
-Proved by `apps/worker/src/call-first.test.ts`. SMS restrictions remain enforced by the gate.
+Inbound missed calls without a selected job use the approved `missed_call_ack` WhatsApp template,
+including callers without an open WhatsApp window. Calls with a selected job and unanswered
+outbound calls retain their approved missed-call SMS copy. All go through the one gate; replayed
+dial callbacks send once. Proved by `apps/worker/src/call-first.test.ts`,
+`src/call-bridge.test.ts` and `src/call-acceptance.test.ts`.

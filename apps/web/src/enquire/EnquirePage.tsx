@@ -1,6 +1,6 @@
 /**
- * The web form: a homeowner describes the work, and the reply comes back on WhatsApp, otherwise
- * by text, or by email when only an email was given. The page decides nothing. Posting asks the
+ * The web form: a homeowner describes the work. Channel eligibility and holding replies belong
+ * to the channel policy in packages/comms/README.md. The page decides nothing. Posting asks the
  * existing form route to record the enquiry.
  *
  * A missing postcode or an empty description is said in plain words, and what she typed stays.
