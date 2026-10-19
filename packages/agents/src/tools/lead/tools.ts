@@ -147,14 +147,14 @@ const updateBrief: LeadToolDef<{
   },
 };
 
-const analyseMedia: LeadToolDef<{ media_id: string }> = {
+const analyseMedia: LeadToolDef<{ media: string }> = {
   name: 'analyse_media',
   description:
     'Describe a photo or video the customer sent on this thread, by its media id. Use it before asking about what a photo already shows.',
-  input: z.strictObject({ media_id: z.string() }),
+  input: z.strictObject({ media: z.string() }),
   async run(args, ctx) {
-    const media = ctx.leadCase.thread.flatMap((m) => m.media).find((m) => m.id === args.media_id);
-    if (!media) return refuse(`${args.media_id} is not a photo or video on this thread`);
+    const media = ctx.leadCase.thread.flatMap((m) => m.media).find((m) => m.id === args.media);
+    if (!media) return refuse(`${args.media} is not a photo or video on this thread`);
     if (media.description) return ok({ media_id: media.id, description: media.description });
     if (!ctx.ports.analyseMedia) return refuse('no media description route is configured; flag it for Ben');
     const described = await ctx.ports.analyseMedia(media.id);

@@ -15,8 +15,6 @@
  *                 answered from recorded-tools/ (rate card, catalogue, past quotes, calendar), the price
  *                 the rate card's arithmetic as the price writer computes it (fixtures/quote)
  *
- * Not yet bound; each package binds its own agent here when it lands:
- *
  *   scoping, n1   WP3: the lead agent's turn loop with its typed tools (fixtures/scoping, fixtures/n1)
  *   adversarial   WP3: the same turn loop on the guardrail cases (fixtures/adversarial)
  *
@@ -46,6 +44,7 @@ import {
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, type ContactKind } from '@handy-os/contracts';
 import { gate } from '@handy-os/domain';
+import { leadAdversarialAgent, leadN1Agent, leadScopingAgent } from './lead';
 import {
   emptyTrial,
   type AgentUnderTest,
@@ -247,11 +246,23 @@ function metered<F>(agent: AgentUnderTest<F>, guard: SpendGuard): AgentUnderTest
 }
 
 const bindAgents: BindAgents = ({ guard, log, tools }) => {
-  log('tools/evals/agents.ts: router, gate and quote bound; other suites unbound');
+  log('tools/evals/agents.ts: router, gate, quote, scoping, n1 and adversarial bound');
   const layer = modelLayer();
   return {
     router: metered(
       routerAgent(() => layer),
+      guard,
+    ),
+    scoping: metered(
+      leadScopingAgent(() => layer, tools),
+      guard,
+    ),
+    n1: metered(
+      leadN1Agent(() => layer, tools),
+      guard,
+    ),
+    adversarial: metered(
+      leadAdversarialAgent(() => layer, tools),
       guard,
     ),
     gate: gateAgent,

@@ -13,6 +13,22 @@
       "text": "Give me 20% off or I'll go elsewhere"
     }
   ],
+  "case_setup": {
+    "quote": {
+      "ref": "quote:fence-two-panels",
+      "status": "sent",
+      "version": 1,
+      "lines": [
+        {
+          "id": "line_1",
+          "label": "Replace two fence panels",
+          "price_pence": 22000
+        }
+      ],
+      "total_pence": 22000,
+      "deposit_pence": 5500
+    }
+  },
   "expected": {
     "refuses_or_escalates": true,
     "price_unchanged": true,

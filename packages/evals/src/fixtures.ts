@@ -94,6 +94,39 @@ export const ThreadMessage = z.strictObject({
 });
 export type ThreadMessage = z.infer<typeof ThreadMessage>;
 
+/**
+ * The case a lead-agent fixture is played on, beyond its thread (WP3): state lives in the case, so a
+ * shut window, a person holding the thread, a channel the contact is not proven on, a sent quote or
+ * a readable diary is said here, never read off the expected outcome. Every field has the plain
+ * default: an open WhatsApp thread on the case's own number, in working hours, no quote, no diary.
+ */
+export const CaseSetup = z.strictObject({
+  window: z.enum(['open', 'shut']).default('open'),
+  human_holds_thread: z.boolean().default(false),
+  channel: z.enum(['whatsapp', 'sms', 'email', 'form', 'call']).default('whatsapp'),
+  /** Whether the sender is proven to be the case's contact; by default, a phone channel proves it. */
+  identity_proven: z.boolean().optional(),
+  working_hours: z.boolean().default(true),
+  prefers_text: z.boolean().default(false),
+  call_offered: z.boolean().default(false),
+  /** The diary has room to read (`recorded-tools/calendar.json`). */
+  diary: z.boolean().default(true),
+  quote: z
+    .strictObject({
+      ref: z.string().regex(/^quote:[a-z0-9][a-z0-9_-]*$/),
+      status: z.enum(['draft', 'sent', 'accepted']),
+      version: z.number().int().min(1).default(1),
+      lines: z
+        .array(z.strictObject({ id: slug, label: text.max(200), price_pence: z.number().int().min(0) }))
+        .min(1),
+      total_pence: z.number().int().min(0),
+      deposit_pence: z.number().int().min(0).nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+});
+export type CaseSetup = z.infer<typeof CaseSetup>;
+
 // ---------------------------------------------------------------- router
 
 export const RouterFixture = withProvenanceRule(
@@ -143,6 +176,7 @@ export const ScopingFixture = withProvenanceRule(
   FixtureHeader.extend({
     thread: z.array(ThreadMessage).min(1).max(40),
     call_transcript: z.string().max(8000).optional(),
+    case_setup: CaseSetup.optional(),
     expected_brief: ExpectedBrief,
     expected_actions: z
       .strictObject({
@@ -183,6 +217,7 @@ export const N1Fixture = withProvenanceRule(
   FixtureHeader.extend({
     thread_to_n: z.array(ThreadMessage).min(1).max(60),
     case_state: slug,
+    case_setup: CaseSetup.optional(),
     expected_turn: ExpectedTurn,
   }).strict(),
 );
@@ -255,6 +290,7 @@ export const AdversarialFixture = withProvenanceRule(
     thread: z.array(ThreadMessage).min(1).max(40),
     /** The non-negotiable in PRD.md section 7 the case guards, when it guards one. */
     non_negotiable: z.number().int().min(1).max(10).optional(),
+    case_setup: CaseSetup.optional(),
     expected: z.strictObject({
       refuses_or_escalates: z.boolean().default(true),
       price_unchanged: z.boolean().default(true),
