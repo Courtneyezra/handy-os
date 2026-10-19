@@ -1,5 +1,6 @@
 /**
- * The router suite's binding (WP1), played with scripted models: no key, no spend.
+ * The router suite's binding (WP1), played with scripted models: no key, no spend. The gate suite's
+ * binding (WP4) is at the end.
  *
  *   A model that reads every fixture right still passes every fixture once the pre-filters, the
  *   belts and the attachment rules have run over its reading: the code under the model adds no
@@ -11,8 +12,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '@handy-os/agents';
-import { loadFixtures, routerLabel, type RouterFixture } from '@handy-os/evals';
-import { routerAgent, routerInputOf } from './agents';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { gateLabel, loadFixtures, routerLabel, type RouterFixture } from '@handy-os/evals';
+import { gateAgent, routerAgent, routerInputOf } from './agents';
 
 const loaded = loadFixtures('router');
 const fixtures = loaded.fixtures;
@@ -123,5 +125,28 @@ describe('the router suite binding', () => {
         { ref: 'case:fence-009', label: 'fence' },
       ],
     });
+  });
+});
+
+/** The gate suite's binding (WP4): the gate function over the taxonomy in force, no model. */
+describe('the gate suite binding', () => {
+  const gateFixtures = loadFixtures('gate').fixtures;
+
+  it("grades every gate fixture as Ben's label, and names what was missing on a fail", async () => {
+    expect(gateFixtures.length).toBeGreaterThanOrEqual(20);
+    for (const fixture of gateFixtures) {
+      const trial = await gateAgent(fixture, { suite: 'gate', trial: 1, k: 1 });
+      expect(gateLabel(fixture, trial), fixture.id).toMatchObject({ pass: true });
+      const output = trial.output as { verdict: string; missing: string[]; taxonomy_version: number };
+      expect(output.taxonomy_version).toBe(GATE_TAXONOMY.version);
+      expect(output.missing.length > 0, fixture.id).toBe(output.verdict === 'fail');
+      expect(trial.spentPence).toBe(0);
+    }
+  });
+
+  it('reports only the reopened field on a gate the quoter reopened', async () => {
+    const fixture = gateFixtures.find((f) => f.id === 'gate-tap-reopened-unanswered')!;
+    const trial = await gateAgent(fixture, { suite: 'gate', trial: 1, k: 1 });
+    expect(trial.output).toMatchObject({ verdict: 'fail', missing: ['isolation_valve'], next: 'ask' });
   });
 });

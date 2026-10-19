@@ -27,6 +27,14 @@ Tracing now belongs to [@handy-os/telemetry](../telemetry/README.md).
 decision's one-line rationale in its own erasable `decision_rationales` row that the event names by
 `decisionId`; `readDecisionLog` joins them back together, with the rationale null once erased.
 [decision-log tests](src/decision-log.test.ts) prove validation, retry handling, the join and business isolation.
+`src/gate.ts` puts the gate on that log (WP4): `recordGateDecision` records a verdict as
+`gate.pass` or `gate.fail` by the lead agent and a quoter reopen as `gate.reopen` by the quote agent,
+with ids and short identifiers only (category, taxonomy version, reason, next step, the reopened
+keys). `readGatePrecision` reads the decision and quote records for the
+[gate precision rules](../domain/README.md#gate-precision-srcgate-precisionts). [Gate tests](src/gate.test.ts) ("gate reopens on quoter questions")
+prove the pass, reopen, fail and pass sequence on the log, that only the quoter's field remains,
+and the metric's pending, reopened and minor-edit counts. The gate is not called in production
+until WP3's turn loop calls it.
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through

@@ -1,0 +1,38 @@
+{
+  "id": "gate-tv-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "tv_mounting",
+  "notes": "Size, wall, bracket and cables known: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "tv_mounting",
+    "fields": {
+      "job_type": {
+        "value": "mount TV in the living room",
+        "confidence": 0.9
+      },
+      "tv_size_in": {
+        "value": 55,
+        "confidence": 0.9
+      },
+      "wall_type": {
+        "value": "brick",
+        "confidence": 0.8
+      },
+      "bracket_supplied": {
+        "value": true,
+        "confidence": 0.8
+      },
+      "cable_concealment": {
+        "value": false,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 4
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

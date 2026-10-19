@@ -1,0 +1,129 @@
+/**
+ * The gate's category taxonomy (WORK-PACKAGES.md WP4; PRD.md section 6, requirement 12): the job
+ * categories the gate knows, the fields each one requires before the quote agent drafts, the
+ * evidence that settles each field (a photo, a measurement or an answer) and the confidence each
+ * must reach. It is data, a versioned file (`gate-taxonomy.json`) reviewed like code
+ * (docs/handover/README.md, rule 7); a change bumps its `version` and runs the gate suite.
+ *
+ * The first ten categories are an open question to be written with Ben (PRD.md section 11). Until he
+ * confirms them the file says `status: draft`, and every category, field and threshold in it is the
+ * WP4 starting assumption.
+ *
+ * The file is snake_case like the fixtures; the parsed value is the shape the gate in
+ * @handy-os/domain reads (`GateRules`). `GateBrief` is the brief as the gate reads it, the shape a
+ * gate fixture's `brief` holds.
+ */
+import { z } from 'zod';
+import source from './gate-taxonomy.json' with { type: 'json' };
+import { JOB_CATEGORIES } from './vocabulary';
+
+export const GATE_EVIDENCE_TYPES = ['photo', 'measurement', 'answer'] as const;
+export type GateEvidenceType = (typeof GATE_EVIDENCE_TYPES)[number];
+
+/** How much an open question on a draft quote matters to its price; WP5's quote agent tags each one. */
+export const OPEN_QUESTION_IMPACTS = ['high', 'medium', 'low'] as const;
+export type OpenQuestionImpact = (typeof OPEN_QUESTION_IMPACTS)[number];
+
+const slug = z.string().regex(/^[a-z][a-z0-9_]*$/, 'a lower-case snake_case slug');
+const confidence = z.number().min(0).max(1);
+
+const GateField = z
+  .strictObject({
+    key: slug,
+    label: z.string().trim().min(1).max(120),
+    evidence: z.enum(GATE_EVIDENCE_TYPES),
+    min_confidence: confidence,
+  })
+  .transform((f) => ({ key: f.key, label: f.label, evidence: f.evidence, minConfidence: f.min_confidence }));
+
+const GateCategory = z
+  .strictObject({
+    id: slug,
+    label: z.string().trim().min(1).max(120),
+    /** The pricing category the quote's lines are drafted under. */
+    job_category: z.enum(JOB_CATEGORIES),
+    fields: z.array(GateField).min(1).max(20),
+  })
+  .refine((c) => new Set(c.fields.map((f) => f.key)).size === c.fields.length, {
+    message: 'a field is named twice in the category',
+  })
+  .refine((c) => c.fields.some((f) => f.key === 'job_type'), {
+    message: 'every category requires job_type',
+  })
+  .transform((c) => ({ id: c.id, label: c.label, jobCategory: c.job_category, fields: c.fields }));
+
+export const GateTaxonomy = z
+  .strictObject({
+    /** Bumped on every change, so a gate decision names the rules it was made under. */
+    version: z.number().int().min(1),
+    /** `draft` until Ben confirms the categories (PRD.md section 11). */
+    status: z.enum(['draft', 'confirmed']),
+    note: z.string().trim().min(1).max(600),
+    /** Questions the lead agent may ask before it offers a call or a site visit (PRD.md requirement 12). */
+    question_budget: z.number().int().min(1).max(20),
+    /** The open-question impacts that reopen the gate. */
+    reopen_impacts: z.array(z.enum(OPEN_QUESTION_IMPACTS)).min(1),
+    /** The threshold for a reopened field the category does not name. */
+    reopen_min_confidence: confidence,
+    /** The most the total may move between the draft and the sent quote for the edit to be minor (gate precision). */
+    minor_edit_max_total_change: z.number().min(0).max(1),
+    categories: z.array(GateCategory).min(1).max(50),
+  })
+  .refine((t) => new Set(t.categories.map((c) => c.id)).size === t.categories.length, {
+    message: 'a category is named twice',
+  })
+  .transform((t) => ({
+    version: t.version,
+    status: t.status,
+    note: t.note,
+    questionBudget: t.question_budget,
+    reopenImpacts: t.reopen_impacts,
+    reopenMinConfidence: t.reopen_min_confidence,
+    minorEditMaxTotalChange: t.minor_edit_max_total_change,
+    categories: t.categories,
+  }));
+export type GateTaxonomy = z.output<typeof GateTaxonomy>;
+
+/** The taxonomy in force: the file, parsed. A file that does not fit fails at import. */
+export const GATE_TAXONOMY: GateTaxonomy = GateTaxonomy.parse(source);
+
+/** The category ids the taxonomy knows. */
+export const gateCategoryIds = (taxonomy: GateTaxonomy = GATE_TAXONOMY): string[] =>
+  taxonomy.categories.map((c) => c.id);
+
+const BriefField = z
+  .strictObject({
+    value: z.unknown(),
+    confidence,
+    /** The brief revision the field was recorded at; a reopened field is met only by a later one. */
+    revision: z.number().int().min(0).optional(),
+  })
+  .transform((f) => ({ value: f.value, confidence: f.confidence, revision: f.revision ?? null }));
+
+const BriefReopen = z
+  .strictObject({
+    fields: z.array(GateField).min(1),
+    at_revision: z.number().int().min(0),
+  })
+  .transform((r) => ({
+    fields: r.fields,
+    atRevision: r.at_revision,
+  }));
+
+/** The brief as the gate reads it (`GateBriefInput` in @handy-os/domain). */
+export const GateBrief = z
+  .strictObject({
+    category: slug.nullable(),
+    fields: z.record(slug, BriefField),
+    questions_asked: z.number().int().min(0),
+    ben_marked_scoped: z.boolean().optional(),
+    reopened: BriefReopen.optional(),
+  })
+  .transform((b) => ({
+    category: b.category,
+    fields: b.fields,
+    questionsAsked: b.questions_asked,
+    benMarkedScoped: b.ben_marked_scoped ?? false,
+    reopened: b.reopened ?? null,
+  }));
+export type GateBrief = z.output<typeof GateBrief>;

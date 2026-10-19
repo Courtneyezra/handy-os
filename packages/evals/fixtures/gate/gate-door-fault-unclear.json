@@ -1,0 +1,30 @@
+{
+  "id": "gate-door-fault-unclear",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "door_repair",
+  "notes": "The customer says the door is broken but not how: fail.",
+  "pr_gate": true,
+  "brief": {
+    "category": "door_repair",
+    "fields": {
+      "job_type": {
+        "value": "repair back door",
+        "confidence": 0.85
+      },
+      "door_type": {
+        "value": "external timber",
+        "confidence": 0.8
+      },
+      "fault": {
+        "value": "broken",
+        "confidence": 0.4
+      }
+    },
+    "questions_asked": 1
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

@@ -1,0 +1,29 @@
+{
+  "id": "gate-flatpack-budget-spent",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "flat_pack",
+  "notes": "Five questions asked and the items still not named: fail; the agent offers a call or a visit.",
+  "brief": {
+    "category": "flat_pack",
+    "fields": {
+      "job_type": {
+        "value": "assemble furniture",
+        "confidence": 0.85
+      },
+      "item_count": {
+        "value": 3,
+        "confidence": 0.8
+      },
+      "wall_fixing": {
+        "value": true,
+        "confidence": 0.7
+      }
+    },
+    "questions_asked": 5
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

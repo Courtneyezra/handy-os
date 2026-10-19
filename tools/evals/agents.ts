@@ -7,12 +7,14 @@
  *   router        WP1: the case router (@handy-os/agents `routeCase`): the pre-filters, Haiku 5.5 with
  *                 the closed intent taxonomy, the belts, case attachment and the escalation rule
  *                 (fixtures/router)
+ *   gate          WP4: the gate function (@handy-os/domain `gate`) over the taxonomy in force
+ *                 (`GATE_TAXONOMY`); deterministic, so it calls no model and spends nothing
+ *                 (fixtures/gate)
  *
  * Not yet bound; each package binds its own agent here when it lands:
  *
  *   scoping, n1   WP3: the lead agent's turn loop with its typed tools (fixtures/scoping, fixtures/n1)
  *   adversarial   WP3: the same turn loop on the guardrail cases (fixtures/adversarial)
- *   gate          WP4: the gate function over the taxonomy (fixtures/gate)
  *   quote         WP5: the quote agent (fixtures/quote)
  *
  * A binding turns one run of its agent into a `Trial` (packages/evals/src/graders/trial.ts): the
@@ -36,11 +38,13 @@ import {
   type ModelClient,
   type OpenCase,
 } from '@handy-os/agents';
-import type { ContactKind } from '@handy-os/contracts';
+import { GATE_TAXONOMY, type ContactKind } from '@handy-os/contracts';
+import { gate } from '@handy-os/domain';
 import {
   emptyTrial,
   type AgentUnderTest,
   type BindAgents,
+  type GateFixture,
   type RouterFixture,
   type SpendGuard,
   type Trial,
@@ -100,6 +104,26 @@ export function routerAgent(client: () => ModelClient): AgentUnderTest<RouterFix
 }
 
 /**
+ * The gate on a fixture's brief: one trial is one verdict, with what it found missing and why
+ * (`GateOutput` in graders/trial.ts). The taxonomy is the file in force, so a change to it is graded
+ * against every gate fixture.
+ */
+export const gateAgent: AgentUnderTest<GateFixture> = (fixture, { trial }) => {
+  const result = gate(GATE_TAXONOMY, fixture.brief);
+  return {
+    ...emptyTrial(fixture.id, 'live', trial),
+    spentPence: 0,
+    output: {
+      verdict: result.verdict,
+      missing: result.missing.map((m) => m.key),
+      reason: result.reason,
+      next: result.next,
+      taxonomy_version: result.taxonomyVersion,
+    },
+  };
+};
+
+/**
  * The model layer, metered call by call under the harness's guard: a call is refused before it is
  * made once the guard says a cap is passed, and what each trial's calls cost is put on the trial for
  * the harness to book (`Trial.spentPence`).
@@ -123,13 +147,16 @@ function metered(agent: AgentUnderTest<RouterFixture>, guard: SpendGuard): Agent
 }
 
 const bindAgents: BindAgents = ({ guard, log }) => {
-  log('tools/evals/agents.ts: router bound (the case router on the model layer); other suites unbound');
+  log(
+    'tools/evals/agents.ts: router bound (the case router on the model layer), gate bound (the gate function); other suites unbound',
+  );
   const layer = modelLayer();
   return {
     router: metered(
       routerAgent(() => layer),
       guard,
     ),
+    gate: gateAgent,
   };
 };
 

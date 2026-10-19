@@ -1,0 +1,33 @@
+{
+  "id": "gate-flatpack-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "flat_pack",
+  "notes": "Items named and counted, nothing fixed to the wall: pass.",
+  "brief": {
+    "category": "flat_pack",
+    "fields": {
+      "job_type": {
+        "value": "assemble flat-pack furniture",
+        "confidence": 0.9
+      },
+      "item_count": {
+        "value": 2,
+        "confidence": 0.9
+      },
+      "item_type": {
+        "value": "two chests of drawers",
+        "confidence": 0.8
+      },
+      "wall_fixing": {
+        "value": false,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

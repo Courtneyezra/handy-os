@@ -224,7 +224,7 @@ describe('play a journey', () => {
 describe('the V1 journeys', () => {
   const loaded = loadV1Journeys();
 
-  it('every file is valid and all V1 journeys are ready to play', () => {
+  it('every file is valid and every V1 journey but the gate reopen is ready to play', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
@@ -252,6 +252,7 @@ describe('the V1 journeys', () => {
         'fresh-enquiry-job-pack',
         'fresh-enquiry-attaches-and-opens-a-case',
         'fresh-enquiry-unplaced-location',
+        'gate-reopens-on-quoter-questions',
         'urgent-enquiry-to-ben-first',
         'handyman-declines-next-then-ben',
         'handyman-edits-outside-guardrails-ben-exception',
@@ -268,7 +269,10 @@ describe('the V1 journeys', () => {
         'scoping-stalled-to-ben',
       ].sort(),
     );
-    expect(loaded.journeys.filter((item) => item.pending)).toEqual([]);
+    // The one journey not played yet waits for the lanes that wire it (WP3's turn loop, WP5's quote agent).
+    expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([
+      'gate-reopens-on-quoter-questions',
+    ]);
     expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
       'capability',
     );

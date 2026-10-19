@@ -190,6 +190,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:packages/desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:packages/domain
       '@handy-os/evals':
         specifier: workspace:*
         version: link:packages/evals
@@ -561,6 +564,9 @@ importers:
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       zod:
         specifier: ^4.6.5
         version: 4.6.5

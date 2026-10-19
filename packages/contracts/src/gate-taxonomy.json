@@ -1,0 +1,270 @@
+{
+  "version": 1,
+  "status": "draft",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. A change bumps version and runs the gate suite.",
+  "question_budget": 5,
+  "reopen_impacts": ["high"],
+  "reopen_min_confidence": 0.7,
+  "minor_edit_max_total_change": 0.1,
+  "categories": [
+    {
+      "id": "tap_replacement",
+      "label": "Replace a tap",
+      "job_category": "plumbing_minor",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Which tap, and replace or repair",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "tap_type",
+          "label": "Mixer, pillar or monobloc",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "under_sink_access",
+          "label": "Clear access under the sink",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "shelving",
+      "label": "Put up shelves",
+      "job_category": "shelving",
+      "fields": [
+        { "key": "job_type", "label": "What is being put up", "evidence": "answer", "min_confidence": 0.8 },
+        { "key": "shelf_count", "label": "How many shelves", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "wall_type",
+          "label": "Plasterboard, brick or block",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_shelves",
+          "label": "Whether the customer supplies the shelves",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "fence_repair",
+      "label": "Repair or replace fence panels",
+      "job_category": "fencing",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Repair or replace, and what",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        { "key": "panel_count", "label": "How many panels", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "panel_height_ft",
+          "label": "Panel height",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "post_condition",
+          "label": "Whether the posts are sound",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "side_access",
+          "label": "Access to the garden without going through the house",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_panels",
+          "label": "Whether the customer supplies the panels",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "decking",
+      "label": "Repair decking",
+      "job_category": "carpentry",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Boards, frame or a whole deck",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "board_count",
+          "label": "How many boards",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "joist_condition",
+          "label": "Whether the frame under the boards is sound",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_boards",
+          "label": "Whether the customer supplies the boards",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "door_repair",
+      "label": "Repair a door or its furniture",
+      "job_category": "door_fitting",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "What is wrong with the door",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "door_type",
+          "label": "Internal or external, and what it is made of",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "fault",
+          "label": "Sticking, hinge, handle or lock",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "extractor_fan",
+      "label": "Replace an extractor fan",
+      "job_category": "electrical_minor",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Which room and replace or new",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "fan_mount",
+          "label": "Wall, ceiling or window",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "like_for_like",
+          "label": "A like-for-like swap on the existing wiring",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        }
+      ]
+    },
+    {
+      "id": "plaster_repair",
+      "label": "Patch plaster",
+      "job_category": "plastering",
+      "fields": [
+        { "key": "job_type", "label": "What needs patching", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "hole_size",
+          "label": "How big the damage is",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "wall_type",
+          "label": "Plasterboard or solid wall",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "repaint",
+          "label": "Whether it is painted after",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "sealant",
+      "label": "Reseal a bath, shower or sink",
+      "job_category": "silicone_sealant",
+      "fields": [
+        { "key": "job_type", "label": "What is being resealed", "evidence": "answer", "min_confidence": 0.8 },
+        { "key": "scope", "label": "Which edges, and how long", "evidence": "answer", "min_confidence": 0.7 },
+        {
+          "key": "existing_sealant_removal",
+          "label": "The state of the old sealant",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "tv_mounting",
+      "label": "Mount a TV",
+      "job_category": "tv_mounting",
+      "fields": [
+        { "key": "job_type", "label": "Mount a TV, and where", "evidence": "answer", "min_confidence": 0.8 },
+        { "key": "tv_size_in", "label": "Screen size", "evidence": "measurement", "min_confidence": 0.7 },
+        {
+          "key": "wall_type",
+          "label": "Plasterboard, brick or block",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "bracket_supplied",
+          "label": "Whether the customer has the bracket",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "cable_concealment",
+          "label": "Whether the cables are hidden",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "flat_pack",
+      "label": "Assemble flat-pack furniture",
+      "job_category": "flat_pack",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "What is being assembled",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        { "key": "item_count", "label": "How many items", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "item_type",
+          "label": "Which items, by maker and product",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "wall_fixing",
+          "label": "Whether anything is fixed to the wall",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    }
+  ]
+}

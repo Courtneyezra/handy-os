@@ -216,11 +216,15 @@ describe('the thresholds', () => {
       mode: 'live',
     });
     const precision = gatePrecisionPerCategory(report);
-    expect(precision.tap_replacement).toBeCloseTo(1 / 3);
+    // Passing everything, precision is the share of the category's fixtures Ben labelled pass.
+    const taps = gate.filter((f) => f.category === 'tap_replacement');
+    const share = taps.filter((f) => f.expected === 'pass').length / taps.length;
+    expect(share).toBeLessThan(0.9);
+    expect(precision.tap_replacement).toBeCloseTo(share);
     const floor = withFloor({ gate: { precision_per_category: { tap_replacement: 0.9 } } });
     const v = verdictFor(report, floor);
     expect(v.pass).toBe(false);
-    expect(v.findings[0]!.text).toMatch(/precision for tap_replacement 33.3% is under the baseline 90%/);
+    expect(v.findings[0]!.text).toMatch(/precision for tap_replacement [\d.]+% is under the baseline 90%/);
   });
 
   it('quote: an invented catalogue item fails; the label passes', async () => {

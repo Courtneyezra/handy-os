@@ -65,6 +65,14 @@ export {
   type DecisionReview,
 } from './decision-log';
 export {
+  GATE_ACTIONS,
+  readGatePrecision,
+  recordGateDecision,
+  type GateAction,
+  type GateDecision,
+  type GatePrecisionWindow,
+} from './gate';
+export {
   JobStageRefusedError,
   transitionJobStage,
   type TransitionInput,

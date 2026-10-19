@@ -1,0 +1,29 @@
+{
+  "id": "gate-door-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "door_repair",
+  "notes": "Door type from a photo and the fault named: pass.",
+  "brief": {
+    "category": "door_repair",
+    "fields": {
+      "job_type": {
+        "value": "fix a sticking back door",
+        "confidence": 0.9
+      },
+      "door_type": {
+        "value": "external timber",
+        "confidence": 0.8
+      },
+      "fault": {
+        "value": "sticking",
+        "confidence": 0.85
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

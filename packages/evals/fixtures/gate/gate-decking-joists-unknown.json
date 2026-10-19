@@ -1,0 +1,29 @@
+{
+  "id": "gate-decking-joists-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "decking",
+  "notes": "Board count known but the frame under them not seen: fail.",
+  "brief": {
+    "category": "decking",
+    "fields": {
+      "job_type": {
+        "value": "replace rotten decking boards",
+        "confidence": 0.9
+      },
+      "board_count": {
+        "value": 6,
+        "confidence": 0.8
+      },
+      "customer_supplies_boards": {
+        "value": false,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

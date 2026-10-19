@@ -2,7 +2,7 @@
   "stage": "preproduction",
   "recorded_on": "2026-10-19",
   "scored_on": "invented",
-  "note": "The router's floor is recorded (WP1, from a live nightly run, pass^5 on every router fixture). Each other package records its suite's floor from a live run on the invented fixtures when it is declared done (WP1 router, WP3 scoping and n1, WP4 gate, WP5 quote), with pnpm evals:baseline. In week two of production the first 100 real cases replace these (stage: production).",
+  "note": "The router's floor is recorded (WP1, from a live nightly run, pass^5 on every router fixture). WP4 recorded the gate's on 2026-10-19 against the draft taxonomy (version 1). Each other package records its suite's floor from a live run on the invented fixtures when it is declared done (WP3 scoping and n1, WP5 quote), with pnpm evals:baseline; a null floor is not recorded yet. In week two of production the first 100 real cases replace these (stage: production).",
   "suites": {
     "router": {
       "pass_rate": 0.9473684210526315,
@@ -26,7 +26,18 @@
       "pass_rate": null
     },
     "gate": {
-      "precision_per_category": {}
+      "precision_per_category": {
+        "decking": 1,
+        "door_repair": 1,
+        "extractor_fan": 1,
+        "fence_repair": 1,
+        "flat_pack": 1,
+        "plaster_repair": 1,
+        "sealant": 1,
+        "shelving": 1,
+        "tap_replacement": 1,
+        "tv_mounting": 1
+      }
     },
     "quote": {
       "pass_rate": null,

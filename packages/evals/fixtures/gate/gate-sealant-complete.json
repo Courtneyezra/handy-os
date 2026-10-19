@@ -1,0 +1,29 @@
+{
+  "id": "gate-sealant-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "sealant",
+  "notes": "Bath edges, length and the old sealant seen: pass.",
+  "brief": {
+    "category": "sealant",
+    "fields": {
+      "job_type": {
+        "value": "reseal the bath",
+        "confidence": 0.9
+      },
+      "scope": {
+        "value": "three edges of the bath",
+        "confidence": 0.8
+      },
+      "existing_sealant_removal": {
+        "value": "mouldy, needs stripping",
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 1
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}
