@@ -94,7 +94,6 @@ const tally = (cases: ReadonlyArray<{ pass: boolean }>) => ({
 export function summariseRuns(
   records: readonly EvalTrialRecord[],
   suites: readonly string[] = SUITE_NAMES,
-  truncated = false,
 ): EvalSuiteView[] {
   return suites.map((suite) => {
     const runs = new Map<string, EvalTrialRecord[]>();
@@ -118,7 +117,6 @@ export function summariseRuns(
       }
       const all = [...cases.values()];
       const complete =
-        !truncated &&
         Number.isInteger(k) &&
         k > 0 &&
         Number.isInteger(expectedCases) &&
@@ -178,7 +176,7 @@ export function langfuseEvalRuns(
 ): EvalRunSource {
   const auth = `Basic ${Buffer.from(`${config.publicKey}:${config.secretKey}`).toString('base64')}`;
   const maxPages = options.maxPages ?? 50;
-  const read = async (suite: string): Promise<{ records: EvalTrialRecord[]; truncated: boolean }> => {
+  const read = async (suite: string): Promise<EvalTrialRecord[]> => {
     const now = options.now?.() ?? new Date();
     const since = options.since ?? new Date(now.getTime() - 30 * 24 * 60 * 60_000);
     const out: EvalTrialRecord[] = [];
@@ -199,18 +197,17 @@ export function langfuseEvalRuns(
         const trial = trialOf(trace);
         if (trial && trial.suite === suite) out.push(trial);
       }
-      if (!body.data?.length || page >= (body.meta?.totalPages ?? page))
-        return { records: out, truncated: false };
+      if (!body.data?.length || page >= (body.meta?.totalPages ?? page)) return out;
     }
-    return { records: out, truncated: true };
+    return out;
   };
   return {
     kind: 'langfuse',
     history: async (suites = SUITE_NAMES) => {
       const views: EvalSuiteView[] = [];
       for (const suite of suites) {
-        const { records, truncated } = await read(suite);
-        views.push(...summariseRuns(records, [suite], truncated));
+        const records = await read(suite);
+        views.push(...summariseRuns(records, [suite]));
       }
       return views;
     },

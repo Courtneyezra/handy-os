@@ -72,8 +72,8 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2) |
 | `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                            |
 | `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
-| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                 |
-| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                  |
+| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
+| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
@@ -128,7 +128,7 @@ operator, saw and when, and nothing else:
 | `handymanSeesDraft`                           | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                  |
 | `dateOptions`                                 | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                           |
 | `quoteVersion`, `quoteDiff`                   | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                   |
-| `threadHeld`                                | a person holds their thread after the beat, so nothing automated reaches them (PRD.md requirement 11, WP9)                                                                         |
+| `threadHeld`                                  | a person holds their thread after the beat, so nothing automated reaches them (PRD.md requirement 11, WP9)                                                                            |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
@@ -396,5 +396,5 @@ scoping set while the explicit Bramcote location remains supported
 
 Capturing a real VROOM response from invented inputs remains a follow-up.
 The ops history marks a run incomplete unless the export includes its expected case count and every
-case has distinct trials 1 through k. Stopped runs and page-capped reads are incomplete, with no
-pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).
+case has distinct trials 1 through k. A page cap does not invalidate fully fetched runs; a run
+missing its own cases or trials is incomplete, with no pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).

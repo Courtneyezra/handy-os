@@ -10,6 +10,8 @@ import {
   systemActor,
   type ApiRouteKey,
 } from '@handy-os/contracts';
+import { DEFAULT_FLEX_CONFIG, setQuotingSetting } from '@handy-os/quoting';
+import { opsConfig } from '../views/ops-config';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -142,11 +144,32 @@ describe('the ops console’s read-only routes', () => {
       slots: ['name', 'link'],
       contentSid: APPROVED_TEMPLATES.quote_ready_link!.id,
     });
+    expect(view.sections.find((s) => s.key === 'discount_tiers')).toMatchObject({
+      available: true,
+      discountTiers: DEFAULT_FLEX_CONFIG,
+    });
     expect(view.sections.filter((s) => !s.available).map((s) => [s.key, s.owner])).toEqual([
-      ['discount_tiers', 'WP5'],
       ['taxonomy', 'WP4'],
       ['facts', 'WP3'],
       ['state_config', 'WP3'],
     ]);
   });
+});
+
+it('shows effective business discount overrides without leaking another business’s settings', async () => {
+  const own = {
+    ...DEFAULT_FLEX_CONFIG,
+    roundToWholePounds: false,
+    tiers: DEFAULT_FLEX_CONFIG.tiers.map((t) => ({
+      ...t,
+      discountBps: t.tier === 'flex' ? 1250 : t.discountBps,
+    })),
+  };
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setQuotingSetting(scope, 'quoting.flex_tiers', own, systemActor('test')),
+  );
+  const view = API_ROUTES.opsConfig.response.parse(await (await ask('opsConfig', 'operator')).json());
+  expect(view.sections.find((s) => s.key === 'discount_tiers')?.discountTiers).toEqual(own);
+  const other = await withBusiness(t.db, seeded.second, opsConfig);
+  expect(other.sections.find((s) => s.key === 'discount_tiers')?.discountTiers).toEqual(DEFAULT_FLEX_CONFIG);
 });

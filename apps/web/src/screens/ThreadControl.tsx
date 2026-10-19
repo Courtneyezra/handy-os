@@ -6,6 +6,7 @@
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { usePost, useRoute } from '../api/hooks';
+import { ConversationThread } from './ConversationThread';
 
 export function ThreadControl({ jobId, conversationId }: { jobId?: string; conversationId?: string }) {
   const byJob = useRoute('deskJobThread', { jobId: jobId ?? '' }, { enabled: !!jobId && !conversationId });
@@ -23,27 +24,30 @@ export function ThreadControl({ jobId, conversationId }: { jobId?: string; conve
   const change = thread.held ? release : take;
   const busy = take.isPending || release.isPending;
   return (
-    <div className="hs-row" aria-label="The thread">
-      {thread.held ? (
-        <Chip tone="a">{thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}</Chip>
-      ) : (
-        <Chip tone="s">
-          {thread.control === 'handyman' ? 'The handyman has the thread' : 'The desk is replying'}
-        </Chip>
-      )}
-      <Button
-        variant={thread.held ? 'ghost' : 'dark'}
-        block={false}
-        size="sm"
-        busy={busy}
-        onClick={() => {
-          setFailed(false);
-          change.mutate({}, { onError: () => setFailed(true) });
-        }}
-      >
-        {thread.held ? 'Release' : 'Take over'}
-      </Button>
-      {failed && <span role="alert">That did not go through. Try again.</span>}
-    </div>
+    <>
+      <ConversationThread conversationId={thread.conversationId} />
+      <div className="hs-row" aria-label="The thread">
+        {thread.held ? (
+          <Chip tone="a">{thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}</Chip>
+        ) : (
+          <Chip tone="s">
+            {thread.control === 'handyman' ? 'The handyman has the thread' : 'The desk is replying'}
+          </Chip>
+        )}
+        <Button
+          variant={thread.held ? 'ghost' : 'dark'}
+          block={false}
+          size="sm"
+          busy={busy}
+          onClick={() => {
+            setFailed(false);
+            change.mutate({}, { onError: () => setFailed(true) });
+          }}
+        >
+          {thread.held ? 'Release' : 'Take over'}
+        </Button>
+        {failed && <span role="alert">That did not go through. Try again.</span>}
+      </div>
+    </>
   );
 }

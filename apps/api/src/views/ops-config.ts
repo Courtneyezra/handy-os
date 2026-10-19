@@ -6,7 +6,7 @@
  *
  * The approved templates are on main: the registry in @handy-os/contracts, with the ContentSid each
  * resolves to for this business (`comms.approved_templates` overrides, as the gate reads them). The
- * other four sections remain unavailable in this viewer and name their owning work package.
+ * other sections remain unavailable in this viewer and name their owning work package.
  * WP4's versioned taxonomy now exists in @handy-os/contracts, but its viewer is not wired yet.
  * The remaining sources depend on other work packages and open questions in PRD.md section 11.
  */
@@ -19,17 +19,13 @@ import {
   type OpsTemplate,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { loadFlexConfig } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 
 /** Unwired viewer sections, their owners, and their displayed availability explanations. */
-export const PENDING_CONFIG: ReadonlyArray<Omit<OpsConfigSection, 'available' | 'source' | 'templates'>> = [
-  {
-    key: 'discount_tiers',
-    title: 'Flex discount tiers',
-    owner: 'WP5',
-    reason:
-      'Not on main yet: WP5 adds the Pick a Day, Flex and Relax tiers as config; their values are an open question (PRD.md section 11).',
-  },
+export const PENDING_CONFIG: ReadonlyArray<
+  Omit<OpsConfigSection, 'available' | 'source' | 'templates' | 'discountTiers'>
+> = [
   {
     key: 'taxonomy',
     title: 'Category taxonomy',
@@ -108,6 +104,15 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
         reason: null,
         source: `packages/contracts/src/approved-templates.ts, with the business's ${APPROVED_TEMPLATE_SETTING} setting`,
         templates,
+      },
+      {
+        key: 'discount_tiers',
+        title: 'Flex discount tiers',
+        owner: 'WP5',
+        available: true,
+        reason: null,
+        source: 'packages/quoting/flex-tiers.json, with the business’s quoting.flex_tiers setting',
+        discountTiers: await loadFlexConfig(scope),
       },
       ...PENDING_CONFIG.map((section) => ({ ...section, available: false, source: null })),
     ],

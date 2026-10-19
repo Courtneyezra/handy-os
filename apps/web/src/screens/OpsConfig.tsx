@@ -52,6 +52,28 @@ export function OpsConfig() {
           </div>
           {section.source ? <Muted>{section.source}</Muted> : null}
           {section.reason ? <p>{section.reason}</p> : null}
+          {section.key === 'discount_tiers' && section.available && section.discountTiers ? (
+            <div className="hs-stack">
+              <Muted>
+                Round discounted prices to whole pounds:{' '}
+                {section.discountTiers.roundToWholePounds ? 'Yes' : 'No'}
+              </Muted>
+              <ul aria-label="Discount tiers" className="hs-stack">
+                {section.discountTiers.tiers.map((tier) => (
+                  <li key={tier.tier} aria-label={tier.label}>
+                    <b>{tier.label}</b>
+                    {tier.popular ? ' · Most popular' : ''}
+                    <p>{tier.summary}</p>
+                    <Muted>
+                      {tier.discountBps / 100}% discount · {tier.windowDays} day window · {tier.horizonDays}{' '}
+                      day horizon · {tier.chooser.replaceAll('_', ' ')} · up to {tier.maxDates} dates ·{' '}
+                      {tier.confirmNoticeHours} hours confirmation notice
+                    </Muted>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {section.key === 'templates' && section.available ? <Templates section={section} /> : null}
         </section>
       ))}

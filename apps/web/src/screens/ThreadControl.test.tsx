@@ -37,6 +37,21 @@ const held = {
 const base = {
   ...answer('me', meAs('operator', 'Test Operator')),
   ...answer('deskExceptions', { items: [complaint] }),
+  ...answer(
+    'deskThread',
+    {
+      ...free,
+      messages: [
+        {
+          id: 'turn-bath',
+          at: NOW.toISOString(),
+          direction: 'inbound',
+          body: 'The invented bath seal is leaking.',
+        },
+      ],
+    },
+    { conversationId: CONVERSATION },
+  ),
 };
 
 describe('the thread on an exception', () => {
@@ -50,6 +65,9 @@ describe('the thread on an exception', () => {
       at: '/desk',
     });
     const thread = await screen.findByLabelText('The thread');
+    expect(await screen.findByRole('region', { name: 'Conversation' })).toHaveTextContent(
+      'The invented bath seal is leaking.',
+    );
     expect(within(thread).getByText('The desk is replying')).toBeInTheDocument();
     await userEvent.click(within(thread).getByRole('button', { name: 'Take over' }));
     expect(
@@ -78,5 +96,6 @@ describe('the thread on an exception', () => {
     renderApp({ answers: base, at: '/desk' });
     expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The thread')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument();
   });
 });

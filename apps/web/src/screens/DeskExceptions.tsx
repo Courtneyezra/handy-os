@@ -35,7 +35,6 @@ import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
-import { ConversationThread } from './ConversationThread';
 import { ThreadControl } from './ThreadControl';
 import { OfferChain } from './JobSheet';
 import { RefundReasonPicker, ReversePayout } from './PayoutReversal';
@@ -677,13 +676,12 @@ export function ExceptionCard({
       }
     >
       {item.job && <JobFacts job={item.job} />}
-      {item.kind === 'escalation' && item.conversationId && (
-        <ConversationThread conversationId={item.conversationId} />
-      )}
       {item.job ? (
         <ThreadControl jobId={item.job.jobId} />
       ) : item.kind === 'held' && item.recovery ? (
         <ThreadControl conversationId={item.recovery.conversationId} />
+      ) : item.kind === 'held' && item.callTask ? (
+        <ThreadControl conversationId={item.callTask.conversationId} />
       ) : item.kind === 'escalation' && item.conversationId ? (
         <ThreadControl conversationId={item.conversationId} />
       ) : null}

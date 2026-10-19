@@ -1092,3 +1092,57 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
     );
   });
 });
+
+it.each(['payment_failed', 'anomaly', 'held'] as const)(
+  'shows the customer conversation next to takeover on a %s card',
+  async (kind) => {
+    const conversationId = '00000000-0000-4000-8000-000000000903';
+    const base = {
+      id: `${kind}:thread-test`,
+      job: job(4),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 75,
+      assignee: 'desk' as const,
+    };
+    const item: ExceptionItem =
+      kind === 'payment_failed'
+        ? { ...base, kind, stage: 'deposit', amountPence: 6900 }
+        : kind === 'anomaly'
+          ? { ...base, kind, check: 'refund_after_payout', expectedPence: 0, actualPence: 1000 }
+          : { ...held, ...base };
+    const thread = {
+      conversationId,
+      jobId: base.job.jobId,
+      control: 'desk' as const,
+      held: false,
+      by: null,
+      since: null,
+    };
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('deskJobThread', thread, { jobId: base.job.jobId }),
+        ...answer(
+          'deskThread',
+          {
+            ...thread,
+            messages: [
+              {
+                id: 'turn-thread-test',
+                at: minutesAgo(3),
+                direction: 'inbound',
+                body: 'Please explain the payment for my invented shelf job.',
+              },
+            ],
+          },
+          { conversationId },
+        ),
+      },
+    });
+    const conversation = await screen.findByRole('region', { name: 'Conversation' });
+    expect(conversation).toHaveTextContent('Please explain the payment for my invented shelf job.');
+    expect(screen.getByRole('button', { name: 'Take over' })).toBeVisible();
+  },
+);

@@ -260,3 +260,9 @@ V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quo
 The handyman's Finish job tap signs off his work; independent customer confirmation uses the existing
 quote link. For validation, invoice collection and separate contractor-pay approval, see
 [the money guide](../../packages/money/README.md#the-balance-invoice).
+
+Exception thread coverage (PRD 26): the shared thread control resolves job-backed conversations with
+`deskJobThread` and displays the existing conversation viewer beside takeover. Payment failures,
+anomalies and held cards are covered by `DeskExceptions.test.tsx`.
+The read-only discount tier viewer shows the effective configuration from the API;
+`OpsConfig.test.tsx` covers its values and absence of editing controls.

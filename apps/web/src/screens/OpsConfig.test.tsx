@@ -50,3 +50,53 @@ it('shows the approved templates read only, and who owns each config not on main
   expect(taxonomy).toHaveTextContent('Not on main yet');
   expect(within(taxonomy).queryByRole('button')).toBeNull();
 });
+
+it('renders the effective discount tiers without editing controls', async () => {
+  renderApp({
+    at: '/desk/config',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsConfig', {
+        sections: [
+          {
+            key: 'discount_tiers',
+            title: 'Flex discount tiers',
+            owner: 'WP5',
+            available: true,
+            reason: null,
+            source: 'quoting.flex_tiers',
+            discountTiers: {
+              roundToWholePounds: false,
+              tiers: [
+                {
+                  tier: 'flex',
+                  label: 'Flex',
+                  summary: 'Choose three dates',
+                  discountBps: 1250,
+                  windowDays: 7,
+                  horizonDays: 14,
+                  chooser: 'up_to_dates',
+                  maxDates: 3,
+                  confirmNoticeHours: 0,
+                  popular: true,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    },
+  });
+  const tiers = await screen.findByRole('list', { name: 'Discount tiers' });
+  expect(tiers).toHaveTextContent('12.5% discount');
+  expect(tiers).toHaveTextContent('7 day window');
+  expect(tiers).toHaveTextContent('14 day horizon');
+  expect(tiers).toHaveTextContent('up to dates');
+  expect(tiers).toHaveTextContent('up to 3 dates');
+  expect(tiers).toHaveTextContent('0 hours confirmation notice');
+  expect(tiers).toHaveTextContent('Most popular');
+  const section = screen.getByRole('region', { name: 'Flex discount tiers' });
+  expect(section).toHaveTextContent('Round discounted prices to whole pounds: No');
+  expect(within(section).queryByRole('button')).toBeNull();
+  expect(within(section).queryByRole('textbox')).toBeNull();
+});

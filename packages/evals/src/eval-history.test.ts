@@ -118,7 +118,7 @@ describe('the eval history', () => {
     expect(suite!.lastRun).toMatchObject({ complete: false, reported: { passRate: null } });
   });
 
-  it('marks capped history incomplete even when every fetched case has its trials', async () => {
+  it('keeps complete recent runs usable when the page cap cuts an older run', async () => {
     const traces = [1, 2, 3].map((trial) => ({
       id: `router-2026-10-14-live-k3-fixture-a-${trial}`,
       timestamp: '2026-10-14T02:00:00.000Z',
@@ -131,12 +131,24 @@ describe('the eval history', () => {
       async () => ({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: traces, meta: { totalPages: 2 } }),
+        text: async () =>
+          JSON.stringify({
+            data: [
+              ...traces,
+              {
+                ...traces[0],
+                id: 'router-2026-10-13-live-k3-fixture-a-1',
+                timestamp: '2026-10-13T02:00:00.000Z',
+              },
+            ],
+            meta: { totalPages: 2 },
+          }),
       }),
       { maxPages: 1 },
     );
     const [suite] = await source.history(['router']);
-    expect(suite!.lastRun).toMatchObject({ complete: false, reported: { passRate: null } });
+    expect(suite!.trend[0]).toMatchObject({ complete: false, reported: { passRate: null } });
+    expect(suite!.lastRun).toMatchObject({ complete: true, reported: { passRate: 1 } });
   });
 
   it('refuses a trace that is not one of the export’s', () => {

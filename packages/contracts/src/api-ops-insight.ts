@@ -129,6 +129,25 @@ export const OpsConfigSection = z.object({
   /** Where the data lives in the repository or the settings. */
   source: z.string().nullable(),
   templates: z.array(OpsTemplate).optional(),
+  discountTiers: z
+    .object({
+      roundToWholePounds: z.boolean(),
+      tiers: z.array(
+        z.object({
+          tier: z.enum(['pick_a_day', 'flex', 'relax']),
+          label: z.string(),
+          summary: z.string(),
+          discountBps: z.number().int().min(0).max(10000),
+          windowDays: z.number().int().positive(),
+          horizonDays: z.number().int().positive(),
+          chooser: z.enum(['exact_date', 'up_to_dates', 'business_picks']),
+          maxDates: z.number().int().positive(),
+          confirmNoticeHours: z.number().int().nonnegative(),
+          popular: z.boolean(),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type OpsConfigSection = z.infer<typeof OpsConfigSection>;
 

@@ -33,3 +33,7 @@ Proved by `../views/ops-metrics.test.ts` through raw-event reconciliation and th
 Messages per case counts each outbound agent turn once at its first `turn.sent` time, excluding
 pending and failed attempts. Proved by `../views/ops-metrics.test.ts` in the closed-week story and
 independent raw-event reconciliation.
+
+The discount tiers viewer reads the effective configuration through `@handy-os/quoting`'s
+`loadFlexConfig`, including the business's overrides and repository defaults. `insight.test.ts`
+covers both sources and business separation.
