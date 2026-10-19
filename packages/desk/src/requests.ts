@@ -150,11 +150,13 @@ export function restrictedScopeReview(
         ' ',
       );
     if (
-      /^(?:please\s+)?(?:cancel|withdraw|remove|drop)\b[^.?!]{0,80}\b(?:both|either|other|jobs)\b/i.test(part)
+      /^(?:please\s+)?(?:cancel|withdraw|remove|drop)\s+(?:(?:the|my|these|those)\s+)?(?:(?:both|either|other)\s+(?:(?:of\s+)?(?:the|my)\s+)?jobs?|jobs)\b/i.test(
+        part,
+      )
     )
       return 'clarify';
     if (
-      /^(?:please\s+)?(?:remove|withdraw|cancel|drop|replace|change|update|revise)\b[^.?!]{0,100}\b(?:everything|all\s+of\s+it|quote|work|job|fitting|repair|blinds?|tap|scope)\b/i.test(
+      /^(?:please\s+)?(?:remove|withdraw|cancel|drop|replace|change|update|revise)\s+(?:(?:all|of|the|this|my|quoted)\s+)*(?:everything|all\s+of\s+it|quote|work|job|fitting|repair|blinds?|tap|scope|items?|quantit(?:y|ies)|materials?)\b/i.test(
         part,
       ) ||
       /^(?:i\s+)?(?:no\s+longer\s+want|don['’]t\s+want|do\s+not\s+want)\s+(?:(?:any|all)\s+of\s+it|everything|(?:this|the)\s+(?:work|job|quote))\b/i.test(

@@ -240,6 +240,14 @@ const polarityCases = [
 ];
 const cases = [
   {
+    mode: 'question',
+    words: 'Please update my phone number for this job.',
+    variant: 'contact update',
+    automated: true,
+    scopeHint: null,
+    advancesScope: false,
+  },
+  {
     mode: 'blocked',
     words: 'Please withdraw all the work',
     variant: 'missing amendment hint',
@@ -482,6 +490,10 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
     business.businessId,
     quoted.jobId,
   ]);
+  const checkoutBefore = await t.admin('select * from checkouts where business_id=$1 and job_id=$2', [
+    business.businessId,
+    quoted.jobId,
+  ]);
   let sibling: Awaited<ReturnType<typeof loadQuoteVersion>> | null = null;
   if (mixed) {
     const held = await approveOrEditQuote(t.db, business, {
@@ -538,6 +550,16 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
         quoted.jobId,
       ]),
     ).toEqual(beforeScope);
+  if ('variant' in entry && entry.variant === 'contact update') {
+    expect(checkoutBefore).toHaveLength(1);
+    expect(checkoutBefore[0]!.status).toBe('open');
+    expect(
+      await t.admin('select * from checkouts where business_id=$1 and job_id=$2', [
+        business.businessId,
+        quoted.jobId,
+      ]),
+    ).toEqual(checkoutBefore);
+  }
   const item = stored.file.held.find((item) => item.reason.startsWith('scope_changed:'));
   if ('advancesScope' in entry) {
     expect(
