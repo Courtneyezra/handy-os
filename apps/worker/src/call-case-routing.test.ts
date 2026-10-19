@@ -15,6 +15,7 @@ import {
   receiveMessage,
   recordCallRecording,
   setConversationControl,
+  routeHeldTurn,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -28,6 +29,8 @@ import {
 import { createCaseFile, loadCaseFile, openEnquiryJob, type StoredCaseFile } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { workDeskQueue } from './desk-worker';
+import { routeCallTurn } from './call-case-routing';
+import { handleCallTurn } from './post-call';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -149,7 +152,11 @@ async function twoCases(assignTap = false) {
 }
 
 /** They ring the business number, Ben answers, and the recording's transcript comes back. */
-async function rings(phone: string, transcript: string) {
+async function rings(
+  phone: string,
+  transcript: string,
+  beforeTranscript?: (turnId: string) => Promise<unknown>,
+) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
   const twiml = await beginInboundCall(
@@ -159,12 +166,13 @@ async function rings(phone: string, transcript: string) {
     deps,
   );
   expect(twiml).toContain(BEN);
-  const [bridge] = await t.admin<{ id: string; job_id: string | null }>(
-    'select id, job_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
+  const [bridge] = await t.admin<{ id: string; job_id: string | null; turn_id: string }>(
+    'select id, job_id, turn_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
     [business.businessId, callSid],
   );
   // Two open cases and nothing said yet: no job is guessed at the start of the call.
   expect(bridge!.job_id).toBeNull();
+  await beforeTranscript?.(bridge!.turn_id);
   await onInboundDialEnded(
     t.db,
     business,
@@ -244,6 +252,69 @@ describe('an inbound call goes through the case router before it is put on a job
         .filter((m) => m.to === customer.phone && m.body !== 'Which job is this about?'),
     ).toEqual([]);
   });
+
+  it('honors Ben’s explicit job selection after an ambiguous call was held', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. Just ringing about the job.\n[Handyman]: Yes, we can do that in NG9 2AB.',
+    );
+    const model = client({ name: 'Sam', job: 'the job', evidence: 'about the job' });
+    await work(model);
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+      bridgeId,
+    ]);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeHeldTurn(scope, { turnId: bridge!.turn_id, jobId: customer.fence.jobId!, by: actor }),
+      ),
+    ).toBe('routed');
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+      ),
+    ).toMatchObject({ kind: 'case', jobId: customer.fence.jobId, fresh: false });
+    await handleCallTurn(t.db, business, bridge!.turn_id, { client: model, providers, now });
+    expect(await bridgeJob(bridgeId)).toBe(customer.fence.jobId);
+    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, customer.fence.file.id));
+    expect(held!.file.turns.some((turn) => turn.id === bridge!.turn_id)).toBe(true);
+  });
+
+  it.each(['supplier_or_spam', 'recruitment', 'handyman_ops'] as const)(
+    'never scopes a filtered %s call',
+    async (intent) => {
+      const customer = await twoCases();
+      const model = new FakeModelClient({
+        router: () => ({
+          intent,
+          case_id: null,
+          urgency: 'none',
+          confidence: 0.99,
+          entities: { job: null, location: null, when: null },
+        }),
+        specialist: () => {
+          throw new Error('filtered call reached specialist');
+        },
+      });
+      const bridgeId = await rings(
+        customer.phone,
+        '[Customer]: I am calling about other business.',
+        async (turnId) => {
+          const early = await work(model);
+          expect(early.turns).toContainEqual({ turnId, outcome: { outcome: 'skipped', reason: 'call' } });
+        },
+      );
+      const result = await work(model);
+      expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
+      expect(await bridgeJob(bridgeId)).toBeNull();
+      expect(model.calls.filter((call) => call.role === 'specialist')).toHaveLength(0);
+      const [count] = await t.admin<{ count: number }>(
+        'select count(*)::int as count from jobs where business_id=$1 and customer_party_id=$2',
+        [business.businessId, customer.partyId],
+      );
+      expect(count!.count).toBe(2);
+    },
+  );
 
   it('scopes a new enquiry made on the phone while a handyman holds another of their jobs', async () => {
     const customer = await twoCases(true);

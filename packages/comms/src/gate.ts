@@ -913,20 +913,19 @@ async function guardedDelivery(
 
 /**
  * Whether a number takes an SMS: the provider's lookup says it is a mobile (PRD requirement 4, "line
- * type checked first"). When the lookup cannot answer, the UK numbering plan decides: `+447` is a
- * mobile and nothing else is, so an outage neither blocks approved SMS nor texts a landline.
+ * type checked first"). A failed lookup does not authorize SMS.
  */
 async function takesSms(providers: Providers, to: string): Promise<{ ok: boolean; line: LineType }> {
   const line = await lineTypeOf(providers, to);
   return { ok: line === 'mobile', line };
 }
 
-/** The line type the provider's lookup reads for a number, or the UK numbering plan's when it cannot. */
+/** The line type the provider reads, or unknown when the lookup fails. */
 export async function lineTypeOf(providers: Providers, phone: string): Promise<LineType> {
   try {
     return await providers.messaging.lineType(phone);
   } catch {
-    return phone.startsWith('+447') ? 'mobile' : isUkNonMobile(phone) ? 'landline' : 'unknown';
+    return 'unknown';
   }
 }
 

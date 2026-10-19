@@ -22,6 +22,9 @@ it('plays the call-first lead from WhatsApp, through Ben’s recorded call, to c
   const report = await playJourney(door, journey);
   expect(report.pending).toBeNull();
   expect(report.failures).toEqual([]);
+  expect(
+    await t.admin("select id from exceptions where reason='call_pool_unconfigured' and resolved_at is null"),
+  ).toEqual([]);
 }, 60_000);
 
 it('measures the brief and the follow-up on the door’s clock, inside two minutes of the call ending', async () => {

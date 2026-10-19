@@ -60,6 +60,54 @@ export interface CallCaseRouting {
   fresh: boolean;
 }
 
+export async function ensureBridgeTurn(scope: BusinessScope, bridge: Bridge): Promise<Bridge | null> {
+  const customerPartyId = bridge.customerPartyId;
+  const conversationId = bridge.conversationId;
+  if (!customerPartyId || !conversationId) return null;
+  const bridgeJobId = await unendedJob(scope, bridge.jobId);
+  if (!bridge.turnId) {
+    const addresses = await addressesOfParty(scope, customerPartyId);
+    const phone = addresses.find((a) => a.kind === 'phone_e164');
+    if (!phone) return null;
+    const turnId = randomUUID();
+    await scope.tx.insert(schema.turns).values({
+      id: turnId,
+      businessId: scope.businessId,
+      conversationId: conversationId,
+      direction: 'inbound',
+      channel: 'call',
+      partyIdentifierId: phone.identifierId,
+      body: '',
+      status: 'received',
+      deliveryId: `bridge:${bridge.id}`,
+      jobId: bridgeJobId,
+      retentionClass: 'conversation',
+      occurredAt: bridge.occurredAt,
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      subjectId: turnId,
+      actor: ACTOR,
+      payload: { conversationId: conversationId, direction: 'inbound', channel: 'call' },
+      idempotencyKey: `turn.recorded:bridge:${bridge.id}`,
+      occurredAt: bridge.occurredAt,
+    });
+    await scope.tx
+      .update(schema.bridgeCalls)
+      .set({ turnId })
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridge.id)));
+    await appendEvent(scope, {
+      type: 'bridge.noted',
+      subjectId: bridge.id,
+      actor: ACTOR,
+      payload: {},
+      idempotencyKey: `bridge.noted:${bridge.id}:live-turn`,
+    });
+    return { ...bridge, turnId };
+  }
+  return bridge;
+}
+
 export async function callFile(
   scope: BusinessScope,
   bridge: Bridge,
@@ -89,45 +137,9 @@ export async function callFile(
     held = candidates.length === 1 ? candidates[0]! : null;
   }
   if (held && held.conversationId !== conversationId) return null;
-  if (!bridge.turnId) {
-    const addresses = await addressesOfParty(scope, customerPartyId);
-    const phone = addresses.find((a) => a.kind === 'phone_e164');
-    if (!phone) return null;
-    const turnId = randomUUID();
-    await scope.tx.insert(schema.turns).values({
-      id: turnId,
-      businessId: scope.businessId,
-      conversationId: conversationId,
-      direction: 'inbound',
-      channel: 'call',
-      partyIdentifierId: phone.identifierId,
-      body: '',
-      status: 'received',
-      deliveryId: `bridge:${bridge.id}`,
-      jobId: bridgeJobId,
-      retentionClass: 'conversation',
-      occurredAt: bridge.occurredAt,
-    });
-    await appendEvent(scope, {
-      type: 'turn.recorded',
-      subjectId: turnId,
-      actor: ACTOR,
-      payload: { conversationId: conversationId, direction: 'inbound', channel: 'call' },
-      idempotencyKey: `turn.recorded:bridge:${bridge.id}`,
-    });
-    await scope.tx
-      .update(schema.bridgeCalls)
-      .set({ turnId })
-      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridge.id)));
-    await appendEvent(scope, {
-      type: 'bridge.noted',
-      subjectId: bridge.id,
-      actor: ACTOR,
-      payload: {},
-      idempotencyKey: `bridge.noted:${bridge.id}:live-turn`,
-    });
-    bridge = { ...bridge, turnId };
-  }
+  const withTurn = await ensureBridgeTurn(scope, bridge);
+  if (!withTurn) return null;
+  bridge = withTurn;
   const [turn] = await scope.tx
     .select()
     .from(schema.turns)

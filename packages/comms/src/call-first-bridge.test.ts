@@ -226,6 +226,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     'records Ben’s note after the customer is %s with landline=%s',
     async (dialStatus, landline) => {
       const customer = await lead(landline ? `+441632960${serial++}` : undefined);
+      if (landline) providers.messaging.lineTypes.set(customer.phone, 'landline');
       const placed = await placeBenCall(
         t.db,
         business,
@@ -256,7 +257,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     },
   );
 
-  it('shows the business number while the pool is empty, and gives the same customer the same pool number every time', async () => {
+  it('refuses an empty pool and gives the same customer the same configured pool number every time', async () => {
     const customer = await lead();
     const ring = async () => {
       const placed = await placeBenCall(
@@ -279,7 +280,42 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     expect(await ring()).toBe(first);
     await setTestSetting(t.db, business, 'call.pool_numbers', [], now);
     try {
-      expect(await ring()).toBe(business.businessPhone);
+      const before = voice.placed.length;
+      expect(
+        await placeBenCall(
+          t.db,
+          business,
+          { conversationId: customer.conversationId, runId: randomUUID() },
+          deps(),
+        ),
+      ).toEqual({ ok: false, reason: 'no_pool_number' });
+      expect(voice.placed).toHaveLength(before);
+      expect(await withBusiness(t.db, business, listOpenExceptions)).toContainEqual(
+        expect.objectContaining({
+          reason: 'call_pool_unconfigured',
+          conversationId: customer.conversationId,
+        }),
+      );
+    } finally {
+      await setTestSetting(t.db, business, 'call.pool_numbers', POOL, now);
+    }
+  });
+
+  it('refuses the customer leg if the pool is removed after Ben was rung', async () => {
+    const customer = await lead();
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: customer.conversationId, runId: randomUUID() },
+      deps(),
+    );
+    if (!placed.ok) throw new Error(JSON.stringify(placed));
+    await setTestSetting(t.db, business, 'call.pool_numbers', [], now);
+    try {
+      expect(await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps())).toContain('<Hangup/>');
+      expect(await withBusiness(t.db, business, listOpenExceptions)).toContainEqual(
+        expect.objectContaining({ reason: 'call_pool_unconfigured' }),
+      );
     } finally {
       await setTestSetting(t.db, business, 'call.pool_numbers', POOL, now);
     }
@@ -379,6 +415,87 @@ describe('a missed inbound call', () => {
     }
   });
 
+  it.each([false, true])(
+    'creates one callback task at inbound arrival with voicemail=%s',
+    async (voicemail) => {
+      const phone = `+447700900${serial++}`;
+      const call = await missed(phone);
+      const [bridge] = await t.admin<{ conversation_id: string; turn_id: string }>(
+        'select conversation_id, turn_id from bridge_calls where id=$1',
+        [call.bridgeId],
+      );
+      if (voicemail) {
+        await recordCallRecording(t.db, business, {
+          providerCallId: call.callSid,
+          recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+        });
+        await noteBridgeRecording(
+          t.db,
+          business,
+          call.callSid,
+          deps({ transcriber: createFakeTranscriber('[Customer]: Please call about my leaking tap.') }),
+        );
+      }
+      await onInboundDialEnded(
+        t.db,
+        business,
+        call.bridgeId,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      const tasks = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+        (item) => item.key === exceptionKey.callTask(bridge!.conversation_id),
+      );
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({
+        context: {
+          callTask: {
+            firstTurnId: bridge!.turn_id,
+            turnIds: [bridge!.turn_id],
+            dueAt: new Date(now.getTime() + 15 * 60_000).toISOString(),
+          },
+        },
+      });
+      const [turn] = await t.admin<{ body: string }>('select body from turns where id=$1', [bridge!.turn_id]);
+      expect(turn!.body).toBe(voicemail ? '[Customer]: Please call about my leaking tap.' : '');
+    },
+  );
+
+  it('does not duplicate a lead’s existing callback task', async () => {
+    const customer = await lead();
+    await missed(customer.phone);
+    expect(
+      (await withBusiness(t.db, business, listOpenExceptions)).filter(
+        (item) => item.key === exceptionKey.callTask(customer.conversationId),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('uses WhatsApp on unknown line type and never guesses SMS after WhatsApp fails', async () => {
+    const available = `+447700900${serial++}`;
+    providers.messaging.lineTypes.set(available, 'error');
+    await missed(available);
+    expect(
+      providers.messaging.sent
+        .filter((message) => message.to === available)
+        .map((message) => message.channel),
+    ).toEqual(['whatsapp']);
+    const unavailable = `+447700900${serial++}`;
+    providers.messaging.lineTypes.set(unavailable, 'error');
+    providers.messaging.failNext('whatsapp', unavailable, 63003);
+    const call = await missed(unavailable);
+    expect(providers.messaging.sent.filter((message) => message.to === unavailable)).toEqual([]);
+    expect(call.twiml).not.toContain('sent you a text');
+    const [bridge] = await t.admin<{ conversation_id: string }>(
+      'select conversation_id from bridge_calls where id=$1',
+      [call.bridgeId],
+    );
+    expect(await withBusiness(t.db, business, listOpenExceptions)).toContainEqual(
+      expect.objectContaining({ kind: 'message_unsent', conversationId: bridge!.conversation_id }),
+    );
+  });
+
   it('takes a voicemail, whose words land on their conversation as the call, and the call stays a missed one', async () => {
     const phone = `+447700900${serial++}`;
     const call = await missed(phone);
@@ -446,6 +563,7 @@ describe('a missed inbound call', () => {
 
   it('reads the line type before the missed-call text: a landline gets none', async () => {
     const phone = `+441632960${serial++}`;
+    providers.messaging.lineTypes.set(phone, 'landline');
     const before = providers.messaging.sent.length;
     const call = await missed(phone);
     expect(providers.messaging.lookedUp).toContain(phone);

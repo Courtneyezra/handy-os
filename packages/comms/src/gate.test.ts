@@ -1010,7 +1010,7 @@ describe('which channel a message leaves by', () => {
     expect(wires(landlineCustomer.phone)).toEqual([]);
   });
 
-  it('when the lookup cannot answer, the UK numbering plan decides: a +447 mobile still gets its SMS', async () => {
+  it('a failed lookup stays unknown and cannot authorize fallback SMS', async () => {
     const customer = await whatsappCustomer();
     await receiveSms(customer.phone);
     providers.messaging.lineTypes.set(customer.phone, 'error');
@@ -1018,8 +1018,8 @@ describe('which channel a message leaves by', () => {
     const result = await send(
       reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
-    expect(result).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: true });
-    expect(wires(customer.phone)).toEqual(['sms']);
+    expect(result).toMatchObject({ outcome: 'failed' });
+    expect(wires(customer.phone)).toEqual([]);
   });
 
   it('an email goes from the business mailbox, and a person with only an email is emailed', async () => {

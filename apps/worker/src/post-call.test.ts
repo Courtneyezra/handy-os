@@ -320,6 +320,7 @@ describe('Ben call handoff', () => {
     const call = await inbound();
     await finish(call, null);
     await work();
+    expect(await file(call)).toBeNull();
     expect(sent(call)).toEqual([]);
     // Missing transcript is visible even while the original inbound queue row is settled.
     expect(

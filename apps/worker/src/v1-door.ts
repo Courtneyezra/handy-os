@@ -284,7 +284,6 @@ export function createV1Door(
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
-  let masked = false;
   /** What Ben's call on this beat showed, for the beat's checkpoints. */
   let lastCall: CallSeen | null = null;
   const client = new FakeModelClient({
@@ -1827,6 +1826,7 @@ export function createV1Door(
   return {
     prepare: async (journey) => {
       play = fresh();
+      await setTestSetting(db, business, 'call.pool_numbers', [MASKED_POOL], now());
       clock.ms = TUESDAY;
       currentText = '';
       if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
@@ -1841,11 +1841,6 @@ export function createV1Door(
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
-      // A handyman's own words go by SMS only from the job's masked pool number (PRD requirement 18).
-      if (journey.fixture === 'assigned-message' || masked) {
-        masked = journey.fixture === 'assigned-message';
-        await setTestSetting(db, business, 'call.pool_numbers', masked ? [MASKED_POOL] : [], now());
-      }
       if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
         await prepareLeadOffer();
       if (
@@ -1914,8 +1909,8 @@ export function createV1Door(
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];
-        if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
-          throw new Error('the accepted call offer did not ring Ben from the business number');
+        if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
+          throw new Error('the accepted call offer did not ring Ben from the pool number');
       }
       return observe(journey, started, sentAt, emailAt, noticeAt, before);
     },

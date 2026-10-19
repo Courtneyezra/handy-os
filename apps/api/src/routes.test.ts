@@ -699,16 +699,14 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
         .select()
         .from(schema.turns)
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, firstTurn!.id)));
-      await scope.tx
-        .insert(schema.documents)
-        .values({
-          id: documentId,
-          businessId: scope.businessId,
-          kind: 'customer_photo',
-          storageKey,
-          durability: 'stored',
-          retentionClass: 'conversation',
-        });
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        kind: 'customer_photo',
+        storageKey,
+        durability: 'stored',
+        retentionClass: 'conversation',
+      });
       await appendEvent(scope, {
         type: 'document.recorded',
         subjectId: documentId,
@@ -716,17 +714,15 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
         payload: { kind: 'customer_photo' },
         idempotencyKey: `test:${documentId}`,
       });
-      await scope.tx
-        .insert(schema.turns)
-        .values({
-          ...original!,
-          id: secondTurnId,
-          direction: 'inbound',
-          body: 'Here is the door photo.',
-          media: [documentId],
-          deliveryId: null,
-          occurredAt: new Date(original!.occurredAt.getTime() + 1000),
-        });
+      await scope.tx.insert(schema.turns).values({
+        ...original!,
+        id: secondTurnId,
+        direction: 'inbound',
+        body: 'Here is the door photo.',
+        media: [documentId],
+        deliveryId: null,
+        occurredAt: new Date(original!.occurredAt.getTime() + 1000),
+      });
       await appendEvent(scope, {
         type: 'turn.recorded',
         subjectId: secondTurnId,
@@ -1499,6 +1495,7 @@ describe('POST /v1/jobs/:jobId/calls', () => {
       [seeded.first.businessId],
     );
     await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900996'], NOW);
     const request = (person: Person, conversationId = conversation!.id) =>
       createApp({ auth, calls: { voice, publicBaseUrl: ORIGIN } }).request(
         `${ORIGIN}/v1/desk/conversations/${conversationId}/calls`,

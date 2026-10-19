@@ -211,6 +211,7 @@ const PLACE_STATUS: Record<PlaceCallRefusal, 403 | 404 | 409 | 422 | 502 | 503> 
   do_not_contact: 422,
   switched_off: 503,
   no_business_number: 503,
+  no_pool_number: 503,
   dial_failed: 502,
 };
 

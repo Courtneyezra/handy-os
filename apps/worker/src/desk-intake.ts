@@ -244,6 +244,7 @@ export async function handleInboundTurn(
       await deps.claim?.assertCurrent(scope);
       return routeCallTurn(scope, turnId, router, (partyId) => roleOf(scope, partyId), now());
     });
+    if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
     if (routedCall.kind === 'held') {
       if (routedCall.ask && deps.routerReply) await deps.routerReply(routedCall.partyId, turnId, 'question');
       return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };

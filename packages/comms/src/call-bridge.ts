@@ -28,6 +28,8 @@
  * cannot be texted. The whisper never includes a phone number.
  */
 import { randomUUID } from 'node:crypto';
+import { raiseCallTask } from '@handy-os/scheduling';
+import { ensureBridgeTurn } from './call-facts';
 import {
   exceptionKey,
   systemActor,
@@ -148,6 +150,7 @@ export type PlaceCallRefusal =
   | 'no_customer_phone'
   | 'no_assignee_phone'
   | 'no_business_number'
+  | 'no_pool_number'
   | 'switched_off'
   | 'do_not_contact'
   | 'assignee_busy'
@@ -208,14 +211,13 @@ const isBen = (row: Pick<Bridge, 'direction' | 'runId'>): boolean =>
 
 /**
  * The number Ben's call shows: the pool number for the job, or the customer when there is none yet
- * (TECHNICAL-DECISIONS 11), else the business number while the pool is empty.
+ * (TECHNICAL-DECISIONS 11).
  */
 function benLine(
   settings: CallSettings,
   row: Pick<Bridge, 'jobId' | 'customerPartyId' | 'id'>,
-  business: string,
-): string {
-  return poolLineOf(settings.poolNumbers, row.jobId ?? row.customerPartyId ?? row.id) ?? business;
+): string | null {
+  return poolLineOf(settings.poolNumbers, row.jobId ?? row.customerPartyId ?? row.id);
 }
 
 /** `call.ended`, once, when a bridge reaches an end: what the post-call clock is timed from. */
@@ -868,15 +870,28 @@ export async function placeBenCall(
     if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
     const line = await businessLine(scope);
     if (!line) return { ok: false as const, reason: 'no_business_number' as const };
-    if (!settings.benPhone || settings.benPhone === line.number)
-      return { ok: false as const, reason: 'no_assignee_phone' as const };
-    if (await benBusy(scope, now)) return { ok: false as const, reason: 'assignee_busy' as const };
     const [conversation] = await scope.tx
       .select()
       .from(conversations)
       .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
     if (!conversation) return { ok: false as const, reason: 'not_found' as const };
     const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
+    if (!settings.poolNumbers.length) {
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_pool_unconfigured',
+        context: {},
+        key: `call_pool:${conversation.id}`,
+        conversationId: conversation.id,
+        jobId: null,
+        by: BRIDGE,
+        at: now,
+      });
+      return { ok: false as const, reason: 'no_pool_number' as const };
+    }
+    if (!settings.benPhone || settings.benPhone === line.number)
+      return { ok: false as const, reason: 'no_assignee_phone' as const };
+    if (await benBusy(scope, now)) return { ok: false as const, reason: 'assignee_busy' as const };
     if (jobId) {
       const [job] = await scope.tx
         .select({ id: jobs.id })
@@ -954,7 +969,7 @@ export async function placeBenCall(
       bridgeId,
       to: settings.benPhone,
       // Operative-first from the pool (TECHNICAL-DECISIONS 11): Ben's leg shows the pool number too.
-      from: benLine(settings, { id: bridgeId, jobId, customerPartyId: conversation.partyId }, line.number),
+      from: benLine(settings, { id: bridgeId, jobId, customerPartyId: conversation.partyId })!,
     };
   });
   if (!prepared.ok || prepared.duplicate) return prepared;
@@ -1034,6 +1049,21 @@ async function connectCustomer(
   const barred = row.customerPartyId
     ? await optOutBarring(scope, row.customerPartyId, 'service_reply')
     : null;
+  const callerId = isBen(row) ? benLine(settings, row) : line?.number;
+  if (isBen(row) && !callerId) {
+    await raiseException(scope, {
+      kind: 'held',
+      reason: 'call_pool_unconfigured',
+      context: {},
+      key: `call_pool:${row.conversationId}`,
+      conversationId: row.conversationId,
+      jobId: row.jobId,
+      by: BRIDGE,
+      at: now,
+    });
+    await advance(scope, row, ['ringing_assignee'], 'refused', { error: 'no_pool_number' }, now);
+    return sayThenHangup(settings.voice, REFUSED_LINE);
+  }
   const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
   if (
     !settings.enabled ||
@@ -1055,19 +1085,7 @@ async function connectCustomer(
   }
   const recording: BridgeRecording | null = settings.recording ? 'pending' : null;
   const next = await advance(scope, row, ['ringing_assignee'], 'connecting', { recording }, now);
-  return customerDial(
-    settings,
-    next,
-    customerPhone,
-    callerIdFor(settings, next, line.number),
-    deps.publicBaseUrl,
-    scope.businessId,
-  );
-}
-
-/** The number the customer's phone shows: the pool number on Ben's call, else the business number. */
-function callerIdFor(settings: CallSettings, row: Bridge, business: string): string {
-  return isBen(row) ? benLine(settings, row, business) : business;
+  return customerDial(settings, next, customerPhone, callerId!, deps.publicBaseUrl, scope.businessId);
 }
 
 /**
@@ -1092,16 +1110,29 @@ export async function onAssigneeAnswered(
       const settings = await loadCallSettings(scope);
       const line = await businessLine(scope);
       const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
-      if (!line || !customerPhone || customerPhone === line.number || !dialAllowed(deps, customerPhone))
+      const callerId = isBen(row) ? benLine(settings, row) : line?.number;
+      if (isBen(row) && !callerId) {
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'call_pool_unconfigured',
+          context: {},
+          key: `call_pool:${row.conversationId}`,
+          conversationId: row.conversationId,
+          jobId: row.jobId,
+          by: BRIDGE,
+          at: now,
+        });
         return HANGUP_TWIML;
-      return customerDial(
-        settings,
-        row,
-        customerPhone,
-        callerIdFor(settings, row, line.number),
-        deps.publicBaseUrl,
-        scope.businessId,
-      );
+      }
+      if (
+        !callerId ||
+        !line ||
+        !customerPhone ||
+        customerPhone === line.number ||
+        !dialAllowed(deps, customerPhone)
+      )
+        return HANGUP_TWIML;
+      return customerDial(settings, row, customerPhone, callerId, deps.publicBaseUrl, scope.businessId);
     }
     if (row.status !== 'ringing_assignee') return HANGUP_TWIML;
     if ((answer.answeredBy ?? '').trim().toLowerCase() !== 'human') {
@@ -1593,7 +1624,7 @@ async function ensureMissedText(
       await note(scope, row, { error: code }, `bridge.noted:${bridgeId}:error:${code}`, now);
     });
   // The line type first: a landline takes no WhatsApp and no SMS.
-  if (cue.phone && (await lineTypeOf(deps.providers, cue.phone)) !== 'mobile') {
+  if (cue.phone && ['landline', 'voip'].includes(await lineTypeOf(deps.providers, cue.phone))) {
     await noteError('not_mobile');
     return false;
   }
@@ -2042,6 +2073,28 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     ...(open.jobId ? { jobId: open.jobId } : {}),
     ...(open.customerPartyId ? { partyId: open.customerPartyId } : {}),
   });
+  if (!open.jobId && open.customerPartyId && open.conversationId && !open.error) {
+    const [firstEnabled] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.first_enabled')),
+      );
+    if (firstEnabled?.value !== false) {
+      const row = await lockBridge(scope, bridgeId);
+      const withTurn = row && (await ensureBridgeTurn(scope, row));
+      if (withTurn?.turnId)
+        await raiseCallTask(scope, {
+          conversationId: open.conversationId,
+          jobId: null,
+          firstTurnId: withTurn.turnId,
+          turnIds: [withTurn.turnId],
+          mediaCount: 0,
+          at: open.now,
+          by: BRIDGE,
+        });
+    }
+  }
   if (open.status === 'failed' && (open.jobId || open.conversationId))
     await raiseCallToReconcile(scope, {
       jobId: open.jobId,

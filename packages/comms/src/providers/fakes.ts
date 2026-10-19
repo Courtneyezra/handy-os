@@ -23,8 +23,7 @@ export interface FakeMessagingProvider extends MessagingProvider {
   /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
   /**
-   * What a lookup says a number is. Unset numbers read as the UK numbering plan says: `+447` is a
-   * mobile, any other `+44` a landline, anything else unknown. `'error'` makes the lookup throw.
+   * What a lookup says a number is. Unset test numbers read as mobile. `'error'` makes the lookup throw.
    */
   readonly lineTypes: Map<string, LineType | 'error'>;
   /** Every number a lookup was asked about, in order. */
@@ -54,7 +53,7 @@ export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvide
       const set = lineTypes.get(phone);
       if (set === 'error') throw new Error('fake lookup could not be reached');
       if (set) return set;
-      return phone.startsWith('+447') ? 'mobile' : phone.startsWith('+44') ? 'landline' : 'unknown';
+      return 'mobile';
     },
     async sendWhatsApp(message) {
       refuse('whatsapp', message.to);

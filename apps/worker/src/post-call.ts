@@ -4,6 +4,7 @@ import { readCompletedCall, type ModelClient } from '@handy-os/agents';
 import {
   callFile,
   confirmedBenFacts,
+  storedCallFile,
   conversationControl,
   liveJobsOf,
   sendMessage,
@@ -80,12 +81,26 @@ export async function handleCallTurn(
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
     if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
+    if (bridge.direction === 'inbound' && !turn.body.trim()) {
+      const existing = await storedCallFile(scope, bridge);
+      if (!existing || !confirmedBenFacts(existing, bridge.id))
+        return { outcome: 'skipped' as const, reason: 'call' as const };
+    }
     // The case router has read an inbound call already (call-case-routing.ts): its decision stands.
     const routed = bridge.direction === 'inbound' ? await recordedRouting(scope, turnId) : null;
+    if (routed?.prefiltered || routed?.attachment === 'none')
+      return { outcome: 'skipped' as const, reason: 'prefiltered' as const };
     const held = await callFile(
       scope,
       bridge,
-      routed ? { fresh: routed.attachment === 'new' || !routed.caseId } : undefined,
+      routed
+        ? {
+            fresh:
+              routed.attachment === 'ambiguous' && turn.jobId
+                ? false
+                : routed.attachment === 'new' || !routed.caseId,
+          }
+        : undefined,
     );
     if (!held) return null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))

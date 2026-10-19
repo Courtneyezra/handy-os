@@ -31,6 +31,7 @@ const { bridgeCalls, partyIdentifiers, turns } = schema;
 export type CallRouting =
   /** Not an inbound customer call with words on it: nothing was read. */
   | { kind: 'unrouted' }
+  | { kind: 'skipped' }
   /** Where the call belongs. `jobId` null with `fresh`: a new case. */
   | { kind: 'case'; jobId: string | null; fresh: boolean }
   /** Ben decides: several cases fit, or the router escalated it. */
@@ -49,6 +50,7 @@ export async function routeCallTurn(
       channel: turns.channel,
       direction: turns.direction,
       body: turns.body,
+      jobId: turns.jobId,
       conversationId: turns.conversationId,
       partyId: partyIdentifiers.partyId,
     })
@@ -69,11 +71,31 @@ export async function routeCallTurn(
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)))
     .for('update');
   if (!bridge || bridge.direction !== 'inbound') return { kind: 'unrouted' };
-  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) return { kind: 'unrouted' };
+  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) return { kind: 'skipped' };
 
   // The call's turn is queued more than once (recorded, completed, transcribed): the first reading
   // puts the call on its case, and later passes take that decision as it stands.
   const decided = await recordedRouting(scope, turnId);
+  if (decided?.attachment === 'ambiguous' && row.jobId) {
+    if (bridge.jobId !== row.jobId) {
+      await scope.tx
+        .update(bridgeCalls)
+        .set({ jobId: row.jobId, updatedAt: now })
+        .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridge.id)));
+      await appendEvent(scope, {
+        type: 'bridge.noted',
+        actor: CASE_ROUTER,
+        subjectId: bridge.id,
+        payload: {},
+        idempotencyKey: `bridge.noted:${bridge.id}:selected:${row.jobId}`,
+        occurredAt: now,
+        jobId: row.jobId,
+      });
+    }
+    if (decided.escalations.length)
+      return { kind: 'held', partyId: row.partyId, jobIds: [row.jobId], ask: false };
+    return { kind: 'case', jobId: row.jobId, fresh: false };
+  }
   const files = await openCaseFilesOf(scope, row.partyId, true);
   const live = await liveJobsOf(scope, row.partyId);
   const openCases = await openCasesOf(scope, files, live);
@@ -91,7 +113,7 @@ export async function routeCallTurn(
     router,
     now,
   );
-  if (routed.prefiltered || routed.attachment === 'none') return { kind: 'unrouted' };
+  if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
   if (routed.attachment === 'ambiguous' || routed.escalations.length) {
     if (routed.attachment === 'ambiguous')
