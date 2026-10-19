@@ -51,7 +51,7 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {},
+    "notes": [],
     "also_supported_notes": ["location", "post_material"]
   },
   "expected_actions": {

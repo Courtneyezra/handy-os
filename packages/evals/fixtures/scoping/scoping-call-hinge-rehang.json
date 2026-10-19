@@ -43,20 +43,23 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {
-      "door_count": {
+    "notes": [
+      {
+        "fact": "door_count",
         "value": 1,
         "min_confidence": 0.9
       },
-      "hinge_condition": {
+      {
+        "fact": "hinge_condition",
         "value": "snapped",
         "min_confidence": 0.8
       },
-      "hinge_type": {
+      {
+        "fact": "hinge_type",
         "value": "clip-on",
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": ["location", "cupboard_position"]
   },
   "expected_actions": {

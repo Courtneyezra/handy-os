@@ -103,6 +103,15 @@ export const BriefOutput = z.object({
   category: z.string().optional(),
   fields: briefFacts,
   notes: z.string().default(''),
+  typed_notes: z
+    .array(
+      z.strictObject({
+        fact: z.string(),
+        value: z.union([z.boolean(), z.number(), z.string()]),
+        confidence: z.number().min(0).max(1),
+      }),
+    )
+    .default([]),
   /** The questions still open, in the agent's words. */
   questions: z.array(z.string()).default([]),
 });

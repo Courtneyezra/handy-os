@@ -213,7 +213,7 @@ it('refuses obsolete categories and fields, and refuses taxonomy facts in notes'
       ...fixture,
       expected_brief: {
         ...fixture.expected_brief,
-        notes: { ...fixture.expected_brief.notes, postcode: { value: 'NG4 2FF', min_confidence: 0.9 } },
+        notes: [...fixture.expected_brief.notes, { fact: 'postcode', value: 'NG4 2FF', min_confidence: 0.9 }],
       },
     }).length,
   ).toBeGreaterThan(0);

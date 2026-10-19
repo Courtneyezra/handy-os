@@ -43,12 +43,13 @@
     "also_supported": ["postcode"],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {
-      "customer_supplies_paint": {
+    "notes": [
+      {
+        "fact": "customer_supplies_paint",
         "value": true,
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": []
   },
   "expected_actions": {

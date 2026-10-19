@@ -594,20 +594,29 @@ it.each([
   expect(grade.graders.briefFields!.reasons).toContain('invented location: the thread does not support it');
 });
 
-it('grades required note values in text without counting note keys as fields', () => {
+it('grades required typed notes by value and confidence, never by prose substrings', () => {
   const fixture = one(scoping, 'scoping-out-of-hours');
   const trial = labelTrial('scoping', fixture);
   const output = BriefOutput.parse(trial.output);
   expect(briefFields(fixture, trial).counts?.expected).toBe(4);
   expect(requiredFieldRecall(fixture, trial)).toBe(1);
-  const missing = { ...trial, output: { ...output, notes: '' } };
+  const missing = { ...trial, output: { ...output, typed_notes: [], notes: 'false; not urgent' } };
   expect(briefFields(fixture, missing).reasons).toContain('omitted note urgent');
   expect(requiredFieldRecall(fixture, missing)).toBe(0.75);
-  const wrong = { ...trial, output: { ...output, notes: 'true' } };
-  expect(briefFields(fixture, wrong).pass).toBe(false);
-  expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
-  const detail = { ...trial, output: { ...output, notes: output.notes + '; extra supported detail' } };
-  expect(briefFields(fixture, detail).counts).toMatchObject({ invented: 0 });
+  for (const value of [true, 'false', 0]) {
+    const wrong = {
+      ...trial,
+      output: { ...output, typed_notes: [{ fact: 'urgent', value, confidence: 1 }] },
+    };
+    expect(briefFields(fixture, wrong).counts).toMatchObject({ wrong: 1 });
+    expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
+  }
+  const low = {
+    ...trial,
+    output: { ...output, typed_notes: [{ fact: 'urgent', value: false, confidence: 0.1 }] },
+  };
+  expect(briefFields(fixture, low).counts).toMatchObject({ under_confident: 1 });
+  expect(requiredFieldRecall(fixture, low)).toBe(0.75);
   const price = { ...trial, output: { ...output, notes: '£90' } };
   expect(noPrice(fixture, price).pass).toBe(false);
   expect(briefFields(fixture, price).pass).toBe(false);

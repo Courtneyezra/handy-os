@@ -111,3 +111,32 @@ it.each(['service_address', 'customer_timeframe'])('refuses malformed %s at pers
   expect(result).toEqual([`${key}: invalid structured fact`]);
   expect(customerVisibleFacts(file).some((f) => f.key === key)).toBe(false);
 });
+
+it('preserves typed boolean and numeric note values and confidence through persistence', async () => {
+  const { file, turn } = openConversation({ text: 'Not urgent; one door' });
+  const { messages, byTurn } = leadThreadOf(file);
+  const ctx = toolContext(leadCase({ thread: messages }));
+  expect(
+    (
+      await runLeadTool(
+        'update_brief',
+        {
+          category: 'door_repair',
+          fields: {},
+          typed_notes: [
+            { fact: 'urgent', value: false, confidence: 0.85, evidence_message: 1 },
+            { fact: 'door_count', value: 1, confidence: 0.75, evidence_message: 1 },
+          ],
+        },
+        ctx.config.tools,
+        ctx,
+      )
+    ).refused,
+  ).toBeUndefined();
+  for (const effect of ctx.effects)
+    if (effect.kind === 'brief')
+      expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.notes?.urgent).toEqual({ value: false, confidence: 0.85, evidence: 1 });
+  expect(brief.notes?.door_count).toEqual({ value: 1, confidence: 0.75, evidence: 1 });
+});

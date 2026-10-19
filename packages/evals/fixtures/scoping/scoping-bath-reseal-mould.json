@@ -38,12 +38,13 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 4,
-    "notes": {
-      "removal_required": {
+    "notes": [
+      {
+        "fact": "removal_required",
         "value": true,
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": ["mould_present"]
   },
   "expected_actions": {}

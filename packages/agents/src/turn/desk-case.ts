@@ -77,7 +77,18 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
     if (fact.key === 'category') {
       continue;
     }
-    const value = /^(?:true|false)$/.test(fact.value) ? fact.value === 'true' : fact.value;
+    let value: string | number | boolean = /^(?:true|false)$/.test(fact.value)
+      ? fact.value === 'true'
+      : fact.value;
+    if (fact.key.startsWith('brief_note:') && fact.key !== 'brief_note:detail') {
+      try {
+        const parsed: unknown = JSON.parse(fact.value);
+        if (typeof parsed === 'string' || typeof parsed === 'number' || typeof parsed === 'boolean')
+          value = parsed;
+      } catch {
+        value = fact.value;
+      }
+    }
     const evidence = fact.source.kind === 'thread' ? (byTurn.get(fact.source.turnId) ?? null) : null;
     const key = fact.key.startsWith('brief_note:')
       ? fact.key.slice('brief_note:'.length)
@@ -184,7 +195,9 @@ export function recordLeadBrief(
   for (const [key, note] of Object.entries(brief.notes ?? {})) {
     put(
       ['service_address', 'customer_timeframe'].includes(key) ? key : `brief_note:${key}`,
-      String(note.value),
+      ['detail', 'service_address', 'customer_timeframe'].includes(key)
+        ? String(note.value)
+        : JSON.stringify(note.value),
       note.evidence,
       note.confidence,
     );

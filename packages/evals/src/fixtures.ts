@@ -164,7 +164,7 @@ const expectedFact = z.strictObject({
 
 export const ExpectedBrief = z.strictObject({
   fields: z.record(slug, expectedFact),
-  notes: z.record(slug, expectedFact).default({}),
+  notes: z.array(expectedFact.extend({ fact: slug })).default([]),
   also_supported_notes: z.array(slug).default([]),
   /** Fields the thread also supports; a field in the brief that is in neither list is invented. */
   also_supported: z.array(slug).default([]),
@@ -201,7 +201,7 @@ export const ScopingFixture = withProvenanceRule(
         message: 'non-taxonomy facts belong in notes',
       });
   for (const key of [
-    ...Object.keys(fixture.expected_brief.notes),
+    ...fixture.expected_brief.notes.map((note) => note.fact),
     ...fixture.expected_brief.also_supported_notes,
   ])
     if (fields.has(key))

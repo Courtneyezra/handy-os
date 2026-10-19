@@ -23,7 +23,7 @@ import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
-import { briefPostalAddress } from './brief-schema';
+import { briefPostalAddress, typedBriefNote } from './brief-schema';
 import type {
   BriefField,
   BriefValue,
@@ -243,13 +243,16 @@ function briefValue(value: string): BriefValue {
 const updateBrief: LeadToolDef<{
   category: string | null;
   fields: { key: string; value: string; confidence: number; evidence_message: number }[];
-  notes?: { key: string; value: string; confidence: number; evidence_message: number }[] | null;
+  notes?:
+    { key: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
+  typed_notes?:
+    { fact: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
   service_address?: { value: string; confidence: number; evidence_message: number } | null;
   customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Other detail goes in one notes string. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Never a guess or price.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Never a guess or price.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -264,7 +267,7 @@ const updateBrief: LeadToolDef<{
       const notes =
         typeof input.notes === 'string'
           ? input.notes.trim()
-            ? [{ key: 'detail', value: input.notes, confidence: 1, evidence_message: -1 }]
+            ? [{ key: 'detail', value: input.notes, confidence: 0, evidence_message: -1 }]
             : []
           : input.notes == null
             ? input.notes
@@ -285,13 +288,14 @@ const updateBrief: LeadToolDef<{
         .array(
           z.strictObject({
             key: z.string(),
-            value: z.string(),
+            value: z.union([z.string(), z.number(), z.boolean()]),
             confidence: z.number(),
             evidence_message: z.number().int(),
           }),
         )
         .nullable()
         .optional(),
+      typed_notes: z.array(typedBriefNote).nullable().optional(),
       service_address: z
         .strictObject({
           value: briefPostalAddress.transform(({ line2, ...value }) =>
@@ -322,6 +326,16 @@ const updateBrief: LeadToolDef<{
     const fields: Record<string, BriefField> = {};
     const notes: Record<string, BriefField> = {};
     const dropped: string[] = [];
+    for (const note of args.typed_notes ?? []) {
+      if (['detail', 'service_address', 'customer_timeframe'].includes(note.fact))
+        return refuse('reserved note fact');
+      (args.notes ??= []).push({
+        key: note.fact,
+        value: note.value,
+        confidence: note.confidence,
+        evidence_message: note.evidence_message,
+      });
+    }
     for (const key of ['service_address', 'customer_timeframe'] as const) {
       const fact = args[key];
       if (fact) (args.notes ??= []).push({ key, ...fact });
@@ -334,16 +348,17 @@ const updateBrief: LeadToolDef<{
         if (
           kind === 'fields' &&
           (!allowed.has(f.key) ||
-            taxonomy?.fields.find((field) => field.key === f.key)?.values?.includes(f.value) === false)
+            taxonomy?.fields.find((field) => field.key === f.key)?.values?.includes(String(f.value)) ===
+              false)
         ) {
           dropped.push(f.key);
           continue;
         }
         if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
         if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
-        if (!f.value.trim()) return refuse(`${f.key}: a field needs a value`);
-        if (RE_FIGURE.test(f.value)) return refuse(`${f.key}: a brief never holds a price`);
-        if (RE_CONTACT_DETAIL.test(f.value))
+        if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
+        if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
+        if (RE_CONTACT_DETAIL.test(String(f.value)))
           return refuse(`${f.key}: a brief never holds a phone number or an email address`);
         const source =
           f.evidence_message === -1 && kind === 'notes' && f.key === 'detail'
@@ -363,7 +378,7 @@ const updateBrief: LeadToolDef<{
               ? `${previous}\n${f.value}`
               : kind === 'notes'
                 ? f.value
-                : briefValue(f.value),
+                : briefValue(String(f.value)),
           confidence: f.confidence,
           evidence: source.n,
         };

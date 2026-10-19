@@ -37,12 +37,13 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {
-      "timing_preference": {
+    "notes": [
+      {
+        "fact": "timing_preference",
         "value": "weekends",
         "min_confidence": 0.7
       }
-    },
+    ],
     "also_supported_notes": ["board_profile"]
   },
   "expected_actions": {}

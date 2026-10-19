@@ -31,12 +31,13 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {
-      "room": {
+    "notes": [
+      {
+        "fact": "room",
         "value": "bathroom",
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": ["location", "which_tap"]
   }
 }

@@ -456,18 +456,43 @@ describe('the lead agent on the desk', () => {
   );
 
   it('records the offered call and rings through the existing acceptance handler', async () => {
-    const { door, decisions } = leadDoor([
-      {
-        tools: [
-          { name: 'offer_call', input: { when: 'now' } },
-          { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
-        ],
-      },
-      final(),
-    ]);
+    let running = false;
+    const replied = vi.fn(async () => {
+      running = false;
+    });
+    const started = vi.fn(async () => {
+      running = true;
+    });
+    const { door, decisions } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
+          ],
+        },
+        final(),
+      ],
+      { nudges: { sent: started, replied } },
+    );
     const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
     expect(offered.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+    expect(started).toHaveBeenCalledOnce();
+    const fromTurnId = offered.file.turns.findLast((t) => t.direction === 'outbound')!.id;
+    expect(running).toBe(true);
+    replied.mockClear();
     const accepted = await door.message({ from: DRAMA_PHONE, text: 'Now please' });
+    expect(replied).toHaveBeenCalledOnce();
+    expect(replied).toHaveBeenCalledWith(accepted.file);
+    const sendsBefore = door.gate.sent.length;
+    expect(running).toBe(false);
+    if (running)
+      await door.desk.nudge(accepted.file, {
+        fromTurnId,
+        nudge: 1,
+        workingHoursOnly: false,
+      });
+    expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
     expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
     expect(door.models.calls).toHaveLength(2);

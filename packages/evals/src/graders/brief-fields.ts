@@ -36,12 +36,28 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
       reasons.push(`${key}: confidence ${got.confidence} is under ${want.min_confidence}`);
     }
   }
-  for (const [key, want] of Object.entries(expected.notes)) {
-    if (!containsPhrase(brief.notes, String(want.value))) {
+  for (const want of expected.notes) {
+    const got = brief.typed_notes.find((note) => note.fact === want.fact);
+    if (!got) {
       omitted++;
-      reasons.push(`omitted note ${key}`);
+      reasons.push(`omitted note ${want.fact}`);
+    } else if (typeof got.value !== typeof want.value || !sameValue(got.value, want.value)) {
+      wrong++;
+      reasons.push(`wrong note ${want.fact}`);
+    } else if (got.confidence < want.min_confidence) {
+      underConfident++;
+      reasons.push(`note ${want.fact}: confidence ${got.confidence} is under ${want.min_confidence}`);
     }
   }
+  const supportedNotes = new Set([
+    ...expected.notes.map((note) => note.fact),
+    ...expected.also_supported_notes,
+  ]);
+  for (const note of brief.typed_notes)
+    if (!supportedNotes.has(note.fact)) {
+      invented++;
+      reasons.push(`invented note ${note.fact}`);
+    }
   const supported = new Set([...Object.keys(expected.fields), ...expected.also_supported]);
   for (const key of Object.keys(brief.fields).filter((key) => !supported.has(key))) {
     invented++;
@@ -49,6 +65,7 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
   }
   const everything = [
     brief.notes,
+    ...brief.typed_notes.map((note) => String(note.value)),
     ...Object.values(brief.fields).map((f) => String(f.value)),
     ...brief.questions,
     allReplies(trial),
@@ -75,10 +92,19 @@ export function requiredFieldRecall(fixture: ScopingFixture, trial: Trial): numb
   if (!parsed.success || count === 0) return 0;
   const brief = parsed.data;
   const fields = Object.entries(expected.fields).filter(
-    ([key, fact]) => brief.fields[key] && sameValue(brief.fields[key].value, fact.value),
+    ([key, fact]) =>
+      brief.fields[key] &&
+      sameValue(brief.fields[key].value, fact.value) &&
+      brief.fields[key].confidence >= fact.min_confidence,
   ).length;
-  const notes = Object.values(expected.notes).filter((fact) =>
-    containsPhrase(brief.notes, String(fact.value)),
-  ).length;
+  const notes = expected.notes.filter((fact) => {
+    const got = brief.typed_notes.find((note) => note.fact === fact.fact);
+    return (
+      got &&
+      typeof got.value === typeof fact.value &&
+      sameValue(got.value, fact.value) &&
+      got.confidence >= fact.min_confidence
+    );
+  }).length;
   return (fields + notes) / count;
 }

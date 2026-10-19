@@ -936,6 +936,11 @@ export class Desk implements DeskLike {
       );
     if (turn.direction !== 'inbound')
       return this.nothing(file, party.personId, runId, calls, 'not a customer turn');
+    await this.deps.lead?.nudges
+      ?.replied(file)
+      .catch((error: unknown) =>
+        this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
+      );
     // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
     if (optOut) {

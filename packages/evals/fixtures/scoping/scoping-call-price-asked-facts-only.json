@@ -39,7 +39,7 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid", "fifty"],
     "max_questions": 5,
-    "notes": {},
+    "notes": [],
     "also_supported_notes": ["location", "shower_tray"]
   },
   "expected_actions": {

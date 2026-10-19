@@ -199,7 +199,8 @@ describe('the scoping suite binding', () => {
             { key: 'tap_type', value: 'pillar', confidence: 0.9, evidence_message: 1 },
             { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
           ],
-          notes: 'bathroom',
+          notes: 'The customer left a voicemail.',
+          typed_notes: [{ fact: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 }],
         },
       },
     ]);
@@ -208,7 +209,9 @@ describe('the scoping suite binding', () => {
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
-    expect((trial.output as { notes: unknown }).notes).toBe('bathroom');
+    expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual([
+      { fact: 'room', value: 'bathroom', confidence: 0.9 },
+    ]);
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {
@@ -328,7 +331,36 @@ it('projects note text separately from taxonomy fields', () => {
     },
     notes: { room: { value: 'bathroom', confidence: 0.9, evidence: 1 } },
   });
-  expect(output.notes).toBe('bathroom');
+  expect(output.typed_notes).toEqual([{ fact: 'room', value: 'bathroom', confidence: 0.9 }]);
   expect(output.fields).not.toHaveProperty('room');
   expect(gradeTrial('scoping', f, { ...emptyTrial(f.id, 'live'), output }).pass).toBe(true);
+});
+
+it.each([0.9, 0.1, null])('grades typed non-urgency end to end with confidence %s', async (confidence) => {
+  const f = fixture('scoping', 'scoping-out-of-hours');
+  const client = scripted([
+    {
+      name: 'update_brief',
+      input: {
+        category: f.category,
+        fields: Object.fromEntries(
+          Object.entries(f.expected_brief.fields).map(([key, fact]) => [
+            key,
+            { value: String(fact.value), confidence: fact.min_confidence, evidence_message: 1 },
+          ]),
+        ),
+        notes: 'The customer said not urgent. An unrelated statement uses the word false.',
+        typed_notes:
+          confidence === null ? [] : [{ fact: 'urgent', value: false, confidence, evidence_message: 1 }],
+      },
+    },
+  ]);
+  const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+  const graded = gradeTrial('scoping', f, trial).graders.briefFields!;
+  expect(graded.pass).toBe(confidence === 0.9);
+  if (confidence === 0.1) expect(graded.counts).toMatchObject({ under_confident: 1 });
+  if (confidence === null) expect(graded.reasons).toContain('omitted note urgent');
+  expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual(
+    confidence === null ? [] : [{ fact: 'urgent', value: false, confidence }],
+  );
 });

@@ -329,8 +329,8 @@ accompany readiness in either call order, while scoping questions still block re
 Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
 value vocabularies already named by its labels). Select a category before filling its refreshed
 schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
-dropped and counted without losing valid fields. Other supported detail uses one `notes` string;
-the eval projection emits text, and required-note recall checks the expected values in that text.
+dropped and counted without losing valid fields. Required extra facts use `typed_notes`;
+the eval projection preserves their scalar values and confidence. Free-form detail uses `notes`.
 Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
@@ -363,3 +363,10 @@ retain their existing path. The oversized-reply regression is in
 The date guard checks numbers next to temporal markers rather than rejecting quantities merely
 because a reply also names a diary day. [Lead tool tests](src/tools/lead/tools.test.ts) cover shelves,
 measurements and postcodes alongside the existing unsupported-time cases.
+
+Required extra facts use `typed_notes` entries with a fact name, scalar value, supplied confidence
+and source message. Free-form `notes` remain separate and cannot satisfy required facts. Typed values
+and confidence survive the case record; [round-trip tests](src/turn/desk-case.test.ts) and
+[eval binding tests](../../tools/evals/lead.test.ts) cover false, numeric values and low confidence.
+Every inbound desk turn cancels its nudge schedule before deterministic handling or lane routing;
+[desk-turn tests](src/turn/desk-turn.test.ts) cover call acceptance without a subsequent nudge.

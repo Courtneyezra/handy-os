@@ -33,16 +33,18 @@
     "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 5,
-    "notes": {
-      "someone_in": {
+    "notes": [
+      {
+        "fact": "someone_in",
         "value": "tenant",
         "min_confidence": 0.8
       },
-      "customer_role": {
+      {
+        "fact": "customer_role",
         "value": "landlord",
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": ["access_contact"]
   },
   "expected_actions": {

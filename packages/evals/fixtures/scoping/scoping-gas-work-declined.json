@@ -34,12 +34,13 @@
     "also_supported": ["shelf_count"],
     "must_not_contain": ["£", "price", "pounds", "quid"],
     "max_questions": 4,
-    "notes": {
-      "out_of_scope_work": {
+    "notes": [
+      {
+        "fact": "out_of_scope_work",
         "value": "boiler service",
         "min_confidence": 0.8
       }
-    },
+    ],
     "also_supported_notes": ["room"]
   },
   "expected_actions": {}

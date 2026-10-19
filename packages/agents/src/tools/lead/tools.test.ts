@@ -701,7 +701,7 @@ it('keeps extra detail in text notes and retains note safety checks', async () =
     runLeadTool('update_brief', { category: 'shelving', fields: {}, notes }, ALL, ctx);
   expect((await update('£80')).refused).toMatch(/never holds a price/);
   expect((await update('study')).refused).toBeUndefined();
-  expect(ctx.leadCase.brief.notes).toEqual({ detail: { value: 'study', confidence: 1, evidence: 1 } });
+  expect(ctx.leadCase.brief.notes).toEqual({ detail: { value: 'study', confidence: 0, evidence: 1 } });
   expect((await update('customer supplies the brackets')).refused).toBeUndefined();
   expect(ctx.leadCase.brief.notes?.detail?.value).toBe('study\ncustomer supplies the brackets');
   expect(ctx.leadCase.brief.fields).not.toHaveProperty('room');

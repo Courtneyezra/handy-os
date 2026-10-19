@@ -407,7 +407,7 @@ missing its own cases or trials is incomplete, with no pass rate shown in the la
 Scoping fixtures use `gate-taxonomy.json`'s category and field keys; postcode remains a
 conversation prerequisite. Required non-taxonomy facts live in `expected_brief.notes`, with their
 original confidence thresholds; optional supported notes live in `also_supported_notes`.
-Trial `output.notes` uses the same value, confidence and evidence shape as fields. The projection
+Trial `output.typed_notes` carries fact names, typed values and confidence; `output.notes` is prose. The projection
 reads notes from the brief itself and does not convert unsupported fields into notes. The grader,
 required-fact recall and no-price check all read both stores. Proved by `fixtures.test.ts`,
 `graders/graders.test.ts` and `tools/evals/lead.test.ts`. Agent note extraction is separate from
@@ -427,3 +427,8 @@ Reconciliation against `packages/contracts/src/gate-taxonomy.json` version 1:
 | `extractor_fan.fields`                                 | Tenant access and landlord role remain required as notes; access contact stays supported as a note.                                                                                                                        |
 
 No scoping fixture is in the signed journey manifests; those manifests are unchanged.
+
+Scoping note expectations are typed facts with their original minimum confidence. The shared
+projection emits typed values and confidence separately from prose; both grading and recall require
+matching typed values at the stated threshold. [Grader tests](src/graders/graders.test.ts) prove that
+unrelated prose containing “false” cannot satisfy non-urgency and low confidence cannot pass.

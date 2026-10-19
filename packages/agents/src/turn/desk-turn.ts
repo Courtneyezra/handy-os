@@ -196,12 +196,6 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
-  if (trigger === 'inbound')
-    await lead.nudges
-      ?.replied(file)
-      .catch((error: unknown) =>
-        hooks.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
-      );
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
