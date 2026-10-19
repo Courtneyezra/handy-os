@@ -170,7 +170,8 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
   - its rule: who picks the day, the window, and how many days the customer may offer;
-  - its total at the tier's discount, rounded to the pound (Pick a Day keeps the full total), and
+  - its total at the tier's discount, rounded to the pound when `roundToWholePounds` is enabled
+    (a tier without a discount keeps the full total), and
     the deposit on that total;
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 

@@ -1,6 +1,6 @@
 # The routing sidecar: VROOM behind vroom-express (TECHNICAL-DECISIONS.md decisions 15 and 19).
 #
-# Private network only. The service is never given a public domain: a customer's location reaches it
+# Private network only. The service is never given a public domain: matrix indices and durations reach it
 # only from the worker, over Railway's private network (vroom.railway.internal:3000). No routing
 # engine runs in this container. Every request carries its own duration matrix, built by the
 # worker's travel provider (the self-hosted OSRM table or the local estimate), so VROOM solves the

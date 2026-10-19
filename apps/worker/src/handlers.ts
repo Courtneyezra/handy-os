@@ -92,7 +92,6 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         startDraftOfferChain(scope, work.payload, now, offerChain),
       ),
-    // The handyman answered the draft's questions: the quote agent redrafts from the draft that stands.
     'quote.refresh_flex': (work, now) =>
       refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
     'quote.flex_refresh': (work, now) =>

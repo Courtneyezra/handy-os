@@ -8,7 +8,7 @@
  *                        quote suite's live floor is recorded and the captain switches a business over
  *
  * A row that does not hold a valid value is ignored and the default stands, as with the pricing
- * settings. Proved by `quote-agent-settings.test.ts`.
+ * settings.
  */
 import { randomUUID } from 'node:crypto';
 import { FLEX_TIERS, type Actor } from '@handy-os/contracts';
