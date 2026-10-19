@@ -8,6 +8,7 @@ import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerRefundEntryKey } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
+import { checkJobMoney } from './anomalies';
 import { ukDate } from './dates';
 import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
@@ -98,5 +99,6 @@ export async function refundCustomer(
     by: input.by,
     idempotencyKey: customerRefundEntryKey(input.idempotencyKey),
   });
+  await checkJobMoney(scope, { jobId: input.jobId, by: input.by, at: input.at });
   return { entryId, recorded: true };
 }

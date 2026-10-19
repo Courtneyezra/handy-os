@@ -68,7 +68,7 @@ import {
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
-  raiseException,
+  raiseEscalation,
   open,
   openCaseFilesOf,
   loadCaseFile,
@@ -670,13 +670,12 @@ async function prepare(
       const jobIds = openCases.map((c) => c.ref.slice(5));
       await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
       if (classification.escalations.length)
-        await raiseException(scope, {
-          kind: 'held',
-          key: `held:router_escalation:${row.id}`,
-          reason: 'router_escalation',
+        await raiseEscalation(scope, {
+          subjectId: row.id,
+          escalations: classification.escalations,
+          turnId: row.id,
           conversationId: row.conversationId,
           jobId: null,
-          context: {},
           by: DESK_INTAKE,
           at: now,
         });

@@ -954,3 +954,115 @@ it('shows recovery request, evidence, role owner and missing acknowledgement, th
     }),
   );
 });
+
+describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
+  it('shows an escalation with what the router flagged, and offers no answer of its own', async () => {
+    const item: ExceptionItem = {
+      id: 'escalation:held-1',
+      kind: 'escalation',
+      reason: 'safety',
+      escalations: ['safety', 'complaint'],
+      conversationId: null,
+      job: job(3, { title: 'Look at a gas smell' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(3),
+      urgency: 95,
+      assignee: 'desk',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(await screen.findByText('Sent to you first')).toBeVisible();
+    expect(screen.getByText(/a safety matter, a complaint/)).toBeVisible();
+    expect(screen.getByText(/Nothing more is sent until a person answers/)).toBeVisible();
+  });
+
+  it('shows a failed customer payment with its stage and amount', async () => {
+    const item: ExceptionItem = {
+      id: 'payment_failed:job-4:deposit',
+      kind: 'payment_failed',
+      stage: 'deposit',
+      amountPence: 6_900,
+      job: job(4),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 75,
+      assignee: 'desk',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(await screen.findByText(/deposit payment of £69.00 failed/)).toBeVisible();
+    expect(screen.getByText(/The date they chose has been given back/)).toBeVisible();
+  });
+
+  it('reverses the payout an anomaly is about, with a reason off the list', async () => {
+    const payoutId = '7c5b0a8e-2f1d-4d8b-9a51-3e7f4c2b1a09';
+    const item: ExceptionItem = {
+      id: 'anomaly:refund_after_payout:job-5',
+      kind: 'anomaly',
+      check: 'refund_after_payout',
+      expectedPence: 0,
+      actualPence: 1_000,
+      payoutId,
+      job: job(5),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 70,
+      assignee: 'desk',
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('deskReversePayout', { payoutId, reversed: true, netPence: 4_000 }, { payoutId }),
+      },
+    });
+    expect(await screen.findByText(/had £10.00 back after the handyman was paid/)).toBeVisible();
+    const reverse = screen.getByRole('button', { name: 'Reverse the payout' });
+    expect(reverse).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Why it is reversed'), 'job_refunded');
+    await userEvent.click(reverse);
+    expect(await screen.findByText('Payout reversed in the books.')).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('deskReversePayout', { payoutId }),
+        body: { reason: 'job_refunded' },
+      }),
+    );
+  });
+
+  it('sends the reason Ben picks with a complaint’s refund', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-9',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(6, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'desk',
+      refundedPence: 0,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    await userEvent.type(await screen.findByLabelText('Refund, in pounds'), '40');
+    await userEvent.selectOptions(screen.getByLabelText('Why the refund is given'), 'quality');
+    await userEvent.type(
+      screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+      'Part refund for the finish.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        body: {
+          resolution: 'refunded',
+          amountPence: 4_000,
+          note: 'Part refund for the finish.',
+          refundReason: 'quality',
+        },
+      }),
+    );
+  });
+});

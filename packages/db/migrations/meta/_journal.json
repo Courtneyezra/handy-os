@@ -407,6 +407,13 @@
       "when": 1792383826934,
       "tag": "0057_guard_contractor_rate_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1792383826935,
+      "tag": "0058_ops_console_money",
+      "breakpoints": true
     }
   ]
 }

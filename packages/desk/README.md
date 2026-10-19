@@ -49,6 +49,29 @@ Not here yet: the inbox and the knowledge base's own store. Contact ownership is
 The [communication recovery guide](../../docs/comms-recovery.md) owns recovery producers,
 dispositions, diagnostic retention and erasure, and migration/rollback requirements.
 
+## Escalations, failed payments, anomalies and refund reasons
+
+WP9 adds three kinds to Ben's queue (PRD.md section 6 requirement 26), each through its own raise
+helper in `src/exceptions.ts`, with ids, closed words and pence only on the card:
+
+- `escalation` (`raiseEscalation`): a message the case router sent to Ben first. The case file's
+  `router_escalation:` hold becomes this card rather than a communication recovery, ranked by the
+  escalation with the most at stake (safety and urgent at 95, legal and complaint at 88, low
+  confidence at 85); the desk releasing the hold closes it. Proved by `src/exceptions.test.ts` ("ranks
+  an escalation by what is at stake…") and `apps/worker/src/case-routing.test.ts` ("an escalated
+  message gets the acknowledgement alone, and Ben's card…").
+- `payment_failed` (`raisePaymentFailed`, `clearPaymentFailed`): a customer's deposit or balance
+  failed after the checkout took it; one card per job and stage, cleared when a payment of that stage
+  goes through. Proved by `src/exceptions.test.ts` and `apps/api/src/quote-page.test.ts` ("gives the
+  date back when the payment fails…").
+- `anomaly` (`raiseAnomaly`): a rule over the job's money broke (`ANOMALY_CHECKS`). The checks run in
+  `@handy-os/money` (`checkJobMoney`).
+
+Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
+`REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
+refund card was raised with one, `customer_request` when the conversation raised it). Proved by
+`src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
+
 ## Fresh-enquiry projection
 
 `projectEnquiry` records the confirmed full postcode, property link and intake work through
@@ -71,6 +94,46 @@ quote's `lineKey`, so renamed work retains its detail and removed work disappear
 
 Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
 the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## Thread takeover
+
+`ThreadHolds` (`src/thread-hold.ts`) is the seam Ben's one-tap takeover and release go through
+(PRD.md requirement 11, non-negotiable 7; WP9). While a person holds a thread the agent is muted:
+the desk composes nothing and the gate sends nothing automated, and the person's own reply still
+goes. Released, the thread goes back to the assigned handyman when the customer has a live job
+with a lead, otherwise to the desk. The implementation in use is `conversationThreadHolds` in
+`@handy-os/comms`, over the conversation's control `human`; WP3's `human_holds_thread` flag and
+`human.took_thread` / `human.released_thread` events replace it behind the same interface.
+
+Proved by the journey
+[ben-takes-thread-agent-muted-releases](../../packages/evals/v1/ben-takes-thread-agent-muted-releases.json)
+(played by `apps/worker/src/v1-journeys.test.ts`) and `apps/api/src/ops/threads.test.ts`.
+
+## The autonomy ladder and Ben's review
+
+`src/ladder.ts` is the autonomy ladder (PRD.md requirement 27 and section 8; EVALS.md sections 5
+and 8). `readLadderDecisions` is the query over the decision log: every `agent.decided` on a case
+with its latest `agent.decision_reviewed` and its segment (the decision's `category` argument, else
+the job's first quote line). The rates and the promotion rule are `@handy-os/domain`'s
+(`src/ladder.ts` there), the same functions the eval harness re-exports. Levels live in `settings`
+(`autonomy.level:<action>:<segment or *>`), written with `setting.changed` and
+`autonomy.level_changed`; unset, an action runs at `LAUNCH_AUTONOMY` (@handy-os/contracts).
+
+| Rule                                                                                                                                           | Proof                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Promotion to auto is refused until the last 100 reviewed decisions of the action in the segment are 90% unedited with no high-severity failure | [ladder tests](src/ladder.test.ts): "refuses promotion until 100 consecutive reviewed decisions are unedited at 90%" |
+| The ladder reads per segment                                                                                                                   | [ladder tests](src/ladder.test.ts): "reads per segment"                                                              |
+| An action at `never` at launch is never promoted (PRD.md section 7)                                                                            | [ladder tests](src/ladder.test.ts): "never promotes an action that is never agentic"                                 |
+| A review that rejects a decision or marks it high severity demotes an action at auto in that segment, in the review's transaction              | [ladder tests](src/ladder.test.ts): "demotes on its own…", "demotes a send_message segment…"                         |
+| A person may demote at any time, and climb back from never to approve without the threshold                                                    | [ladder tests](src/ladder.test.ts): "lets a person demote…"                                                          |
+| Another business's decisions and levels are invisible                                                                                          | [ladder tests](src/ladder.test.ts): "sees none of another business's…"                                               |
+
+`src/review-capture.ts` is Ben's after-the-fact review (PRD.md confirmed tension 1):
+`readReviewSample` lists the first 50 threads the agents worked, oldest first, with how much of each
+is reviewed; `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
+tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regression. Proved by the
+[ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
+routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).
 
 ## Rulings a file holds
 

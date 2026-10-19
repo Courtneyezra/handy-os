@@ -1061,9 +1061,16 @@ describe('the payment provider’s webhook', () => {
     });
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
 
+    // WP9 (PRD 26): the failed payment is on Ben's queue, and a payment that then goes through clears it.
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'payment_failed', stage: 'deposit' }]);
+
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
     const retry = await checkout(token, DEPOSIT);
     expect(referenceOf(retry.payUrl)).not.toBe(reference);
+    payments.settlePayment(referenceOf(retry.payUrl), minutesOn(3));
+    now = minutesOn(4);
+    expect(await (await webhook(referenceOf(retry.payUrl))).json()).toMatchObject({ ok: true });
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
   });
 
   it('books nothing for a payment that lands after the price lock lapsed: the money is held for the desk', async () => {

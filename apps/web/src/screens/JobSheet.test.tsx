@@ -204,13 +204,16 @@ describe('the job sheet', () => {
     expect(refund).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Open a complaint' }));
     await userEvent.type(screen.getByLabelText('Refund, in pounds'), '300');
+    // A refund is asked for with its reason (WP9; PRD 26).
+    expect(refund).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Why the refund is given'), 'work_not_done');
     await userEvent.click(refund);
     expect(await screen.findByText('Above £250, so it is with the founder.')).toBeInTheDocument();
     expect(calls.map((call) => [call.path, call.body])).toEqual([
       ['/v1/me', undefined],
       [pathOf('jobSheet', { jobId: JOB_ID }), undefined],
       [pathOf('raiseJobComplaint', { jobId: JOB_ID }), {}],
-      [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000 }],
+      [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000, reason: 'work_not_done' }],
     ]);
   });
 

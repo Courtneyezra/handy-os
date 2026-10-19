@@ -12,6 +12,7 @@
  * assumption, what rests on it, and the agent/marketplace model kept as a documented fallback.
  */
 export * from './agreement';
+export * from './anomalies';
 export * from './balance';
 export * from './balance-view';
 export * from './checkout';
@@ -35,6 +36,7 @@ export * from './ledger';
 export * from './payment-terms';
 export * from './payout-rules';
 export * from './payouts';
+export * from './payout-reversal';
 export * from './pence';
 export * from './provider';
 export * from './quote-lines';

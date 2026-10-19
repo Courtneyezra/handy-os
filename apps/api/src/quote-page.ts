@@ -67,7 +67,14 @@ import {
   type QuoteCheckoutStarted,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { raiseComplaint, raisePaidWithoutDate, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  clearPaymentFailed,
+  raiseComplaint,
+  raisePaidWithoutDate,
+  raisePaymentFailed,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -926,17 +933,44 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           });
         return result.recorded ? 'refunded' : 'already_refunded';
       }
-      if (balanceId && event.type === 'payment.failed') return 'failed';
-      if (balanceId && event.type === 'payment.expired') return 'expired';
-      if (balanceId)
-        return (
-          await settleBalancePayment(scope, {
-            invoiceId: balanceId,
+      if (balanceId && event.type === 'payment.failed') {
+        // A failed balance payment is Ben's to chase (WP9; PRD 26): the card names the job and stage.
+        const [invoice] = await scope.tx
+          .select({ jobId: invoices.jobId })
+          .from(invoices)
+          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)));
+        if (invoice)
+          await raisePaymentFailed(scope, {
+            jobId: invoice.jobId,
+            stage: 'balance',
+            amountPence: event.amountPence,
+            paymentKey: event.reference,
             by: PROVIDER_ACTOR,
-            provider: payments.name,
-            payment: balancePayment,
-          })
-        ).outcome;
+            at: event.occurredAt,
+          });
+        return 'failed';
+      }
+      if (balanceId && event.type === 'payment.expired') return 'expired';
+      if (balanceId) {
+        const settled = await settleBalancePayment(scope, {
+          invoiceId: balanceId,
+          by: PROVIDER_ACTOR,
+          provider: payments.name,
+          payment: balancePayment,
+        });
+        const [invoice] = await scope.tx
+          .select({ jobId: invoices.jobId, status: invoices.status })
+          .from(invoices)
+          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)));
+        if (invoice?.status === 'paid')
+          await clearPaymentFailed(scope, {
+            jobId: invoice.jobId,
+            stage: 'balance',
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
+        return settled.outcome;
+      }
       if (event.type === 'payment.expired') {
         const [checkout] = await scope.tx
           .select()
@@ -958,12 +992,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       if (event.type === 'payment.failed') {
         const failed = await failCheckout(scope, payment, now);
-        if (failed)
+        if (failed) {
           await releaseHold(
             scope,
             { bookingId: failed.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
             now,
           );
+          // The customer paid at the checkout and the payment then failed: Ben's (WP9; PRD 26).
+          await raisePaymentFailed(scope, {
+            jobId: failed.jobId,
+            stage: 'deposit',
+            amountPence: event.amountPence,
+            paymentKey: event.reference,
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
+        }
         return failed ? 'failed' : 'nothing_to_do';
       }
       const settled = await settleCheckout(scope, {
@@ -981,6 +1025,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
         now,
       );
+      await clearPaymentFailed(scope, {
+        jobId: settled.jobId,
+        stage: 'deposit',
+        by: PROVIDER_ACTOR,
+        at: event.occurredAt,
+      });
       if (booked) {
         await resolveException(scope, {
           key: exceptionKey.paidWithoutDate(settled.jobId),

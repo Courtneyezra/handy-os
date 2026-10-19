@@ -165,6 +165,8 @@ export const LEDGER_ENTRY_KINDS = [
   'provider_settlement',
   'hmrc_payment',
   'adjustment',
+  /** A paid payout undone by a person from the console: the mirror of its due and paid entries. */
+  'contractor_payout_reversed',
 ] as const;
 export type LedgerEntryKind = (typeof LEDGER_ENTRY_KINDS)[number];
 
@@ -183,9 +185,10 @@ export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 /**
  * `due`: approved and owed to the handyman. `sending`: a weekly run has asked the bank to transfer
  * it. `paid`: the bank confirmed it and the ledger records it. `failed`: the bank refused it; it is
- * owed still, and on Ben's queue.
+ * owed still, and on Ben's queue. `reversed`: a person undid a paid payout from the console; the
+ * ledger holds the mirror of its entries, and it is neither owed nor paid.
  */
-export const PAYOUT_STATUSES = ['due', 'sending', 'paid', 'failed'] as const;
+export const PAYOUT_STATUSES = ['due', 'sending', 'paid', 'failed', 'reversed'] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
 
 /**

@@ -1175,6 +1175,14 @@ describe('POST /v1/desk/exceptions', () => {
     expect((await refund(10_000, confirming)).status).toBe(200);
     expect(asked).toEqual([10_000, 10_000]);
     expect(await taken(jobId)).toBe(before - 9_000);
+    // WP9 (PRD 26): the close records why the refund was given; a complaint's is the complaint.
+    expect(
+      await t.admin(
+        `select e.payload from events e join exceptions x on x.business_id = e.business_id and x.id = e.subject_id
+          where x.public_key = $1 and e.type = 'exception.resolved'`,
+        [key],
+      ),
+    ).toEqual([{ payload: { resolution: 'refunded', refundReason: 'complaint' } }]);
   });
 
   it('keeps the card open as pending when the provider’s answer never comes, and a retry asks after the same refund', async () => {
@@ -1284,7 +1292,7 @@ describe('POST /v1/desk/exceptions', () => {
     const raised = await ask(pathOf('raiseJobRefund', jobId), {
       method: 'POST',
       as: 'operator',
-      body: { amountPence: 10_000 },
+      body: { amountPence: 10_000, reason: 'goodwill' },
     });
     expect(await raised.json()).toEqual({
       id: exceptionKey.refund(`raised:${jobId}:10000`),
@@ -1385,10 +1393,15 @@ describe('POST /v1/desk/exceptions', () => {
     const again = await ask(pathOf('raiseJobComplaint', jobId), { method: 'POST', as: 'operator', body: {} });
     expect(await again.json()).toEqual(opened);
 
+    // WP9 (PRD 26): a refund is asked for with its reason, a closed word, or not at all.
+    for (const body of [{ amountPence: 30_000 }, { amountPence: 30_000, reason: 'felt like it' }]) {
+      const refused = await ask(pathOf('raiseJobRefund', jobId), { method: 'POST', as: 'operator', body });
+      expect(refused.status).toBe(400);
+    }
     const refund = await ask(pathOf('raiseJobRefund', jobId), {
       method: 'POST',
       as: 'operator',
-      body: { amountPence: 30_000 },
+      body: { amountPence: 30_000, reason: 'work_not_done' },
     });
     expect(await refund.json()).toEqual({
       id: exceptionKey.refund(`raised:${jobId}:30000`),

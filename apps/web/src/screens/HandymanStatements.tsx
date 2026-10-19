@@ -10,6 +10,7 @@ const PAY_WORDS: Record<string, string> = {
   sending: 'With the bank',
   paid: 'Paid',
   failed: 'The bank refused it; Handy is on it',
+  reversed: 'Reversed by Handy; not owed',
 };
 
 export function HandymanStatements() {

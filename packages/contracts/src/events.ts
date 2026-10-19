@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { AGENT_TOOLS, AUTONOMY_LEVELS, DECISION_VERDICTS } from './agent-tools';
+import {
+  AGENT_TOOLS,
+  AUTONOMY_CHANGE_CAUSES,
+  AUTONOMY_LEVELS,
+  DECISION_VERDICTS,
+  REVIEW_TAGS,
+} from './agent-tools';
 import {
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
@@ -53,7 +59,13 @@ import {
   Pence,
   POSTING_DIRECTIONS,
 } from './money';
-import { EXCEPTION_ASSIGNEES, EXCEPTION_KINDS, EXCEPTION_RESOLUTIONS } from './exceptions';
+import {
+  EXCEPTION_ASSIGNEES,
+  EXCEPTION_KINDS,
+  EXCEPTION_RESOLUTIONS,
+  PAYOUT_REVERSAL_REASONS,
+  REFUND_REASONS,
+} from './exceptions';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -488,7 +500,32 @@ export const EVENT_REGISTRY = {
   'agent.decision_reviewed': {
     subject: 'case_files',
     version: 1,
-    payload: z.strictObject({ decisionEventId: id, verdict: z.enum(DECISION_VERDICTS) }),
+    payload: z.strictObject({
+      decisionEventId: id,
+      verdict: z.enum(DECISION_VERDICTS),
+      /** The reviewer marked the failure high severity: it blocks promotion and demotes (EVALS.md section 5). */
+      highSeverity: z.boolean().optional(),
+      /** What went wrong, in the closed review vocabulary; never a sentence. */
+      tags: z.array(z.enum(REVIEW_TAGS)).max(REVIEW_TAGS.length).optional(),
+    }),
+  },
+  /**
+   * An action's level on the autonomy ladder moved (PRD.md requirement 27). The subject is the
+   * `settings` row the level is kept in; `segment` null is every segment.
+   */
+  'autonomy.level_changed': {
+    subject: 'settings',
+    version: 1,
+    payload: z.strictObject({
+      action: DecisionAction,
+      segment: z
+        .string()
+        .regex(/^[a-z][a-z0-9_]*$/)
+        .nullable(),
+      from: z.enum(AUTONOMY_LEVELS),
+      to: z.enum(AUTONOMY_LEVELS),
+      cause: z.enum(AUTONOMY_CHANGE_CAUSES),
+    }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {
@@ -724,6 +761,15 @@ export const EVENT_REGISTRY = {
     }),
   },
   'payout.paid': { subject: 'payouts', version: 1, payload: z.strictObject({ paidOn: IsoDate }) },
+  /**
+   * A person undid a paid payout from the console (PRD 25). The reversing entry is in the ledger;
+   * no bank was asked to move money back. `reason` is a closed word.
+   */
+  'payout.reversed': {
+    subject: 'payouts',
+    version: 1,
+    payload: z.strictObject({ entryId: id, reason: z.enum(PAYOUT_REVERSAL_REASONS), netPence: Pence }),
+  },
   /** A weekly run asked the bank to transfer it. `attempt` counts the runs that have tried. */
   'payout.sending': {
     subject: 'payouts',
@@ -960,10 +1006,14 @@ export const EVENT_REGISTRY = {
       assignee: z.enum(EXCEPTION_ASSIGNEES),
     }),
   },
+  /** A card closed as refunded carries why the refund was given (`REFUND_REASONS`, PRD 26). */
   'exception.resolved': {
     subject: 'exceptions',
     version: 1,
-    payload: z.strictObject({ resolution: z.enum(EXCEPTION_RESOLUTIONS) }),
+    payload: z.strictObject({
+      resolution: z.enum(EXCEPTION_RESOLUTIONS),
+      refundReason: z.enum(REFUND_REASONS).optional(),
+    }),
   },
   /** The provider did not confirm a refund. The card stays open, carrying the reason. */
   'exception.refund_failed': {

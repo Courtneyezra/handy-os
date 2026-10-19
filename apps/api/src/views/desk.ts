@@ -300,6 +300,7 @@ function toItem(
         ...shared,
         kind: 'refund',
         amountPence: row.context.amountPence,
+        reason: row.reason,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
         ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
       };
@@ -334,6 +335,31 @@ function toItem(
         ...(row.context.postedPence !== undefined ? { postedPence: row.context.postedPence } : {}),
       };
     }
+    case 'escalation':
+      return {
+        ...shared,
+        kind: 'escalation',
+        reason: row.context.escalations[0]!,
+        escalations: row.context.escalations,
+        conversationId: row.conversationId,
+        ...(row.context.turnId ? { turnId: row.context.turnId } : {}),
+      };
+    case 'payment_failed':
+      return {
+        ...shared,
+        kind: 'payment_failed',
+        stage: row.context.stage,
+        amountPence: row.context.amountPence,
+      };
+    case 'anomaly':
+      return {
+        ...shared,
+        kind: 'anomaly',
+        check: row.context.check,
+        expectedPence: row.context.expectedPence,
+        actualPence: row.context.actualPence,
+        ...(row.context.payoutId ? { payoutId: row.context.payoutId } : {}),
+      };
     case 'held':
       return {
         ...shared,

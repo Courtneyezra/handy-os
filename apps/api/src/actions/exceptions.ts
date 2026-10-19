@@ -5,10 +5,16 @@
  * the person may not. A refund goes back through the payment provider only when someone allowed to
  * decide closes it as refunded, and is posted and closed only once the provider confirms it. Ben's
  * £250 is for all the refunds on a job together: one that would take the job past it is the
- * founder's.
+ * founder's. Every refund carries a closed reason word (`REFUND_REASONS`), recorded on the card
+ * when it is raised and on the event that closes it as refunded.
  */
 import { randomUUID } from 'node:crypto';
-import type { ExceptionActionResult, ExceptionAssignee, ExceptionResolution } from '@handy-os/contracts';
+import type {
+  ExceptionActionResult,
+  ExceptionAssignee,
+  ExceptionResolution,
+  RefundReason,
+} from '@handy-os/contracts';
 import { EXCEPTION_REASON, isUuid, partyActor, refundAssignee } from '@handy-os/contracts';
 import {
   enqueueJob,
@@ -24,6 +30,7 @@ import {
   raiseComplaint,
   raiseRefund,
   reassignException,
+  isRefundReason,
   REFUND_PENDING,
   refundAttemptKey,
   refundedOnJob,
@@ -123,6 +130,7 @@ export async function resolveDeskException(
   delivery?: (GateDeps & { publicSiteOrigin?: string }) | null,
   amountPence?: number,
   payments?: PaymentProvider | null,
+  refundReason?: RefundReason,
 ): Promise<ExceptionActionResult> {
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
@@ -200,8 +208,22 @@ export async function resolveDeskException(
   if ((open.kind === 'complaint' || open.kind === 'refund') && resolution === 'refunded') {
     const amount = open.kind === 'refund' ? open.context.amountPence : amountPence;
     if (!open.jobId || amount === undefined) throw new DeskActionError(400, 'bad_request');
+    // Every refund carries why it was given (PRD 26): the one Ben names, or else the card's own (a
+    // complaint's is the complaint; a refund card was raised with one).
+    const reason: RefundReason =
+      refundReason ??
+      (open.kind === 'complaint'
+        ? 'complaint'
+        : isRefundReason(open.reason)
+          ? open.reason
+          : 'customer_request');
     try {
-      return await refundThroughProvider(db, principal, open, open.jobId, amount, { now, note, payments });
+      return await refundThroughProvider(db, principal, open, open.jobId, amount, {
+        now,
+        note,
+        payments,
+        reason,
+      });
     } catch (error) {
       const mapped = badRequest(error);
       if (mapped) throw mapped;
@@ -239,7 +261,12 @@ async function refundThroughProvider(
   open: OpenException<'complaint' | 'refund'>,
   jobId: string,
   amountPence: number,
-  { now, note, payments }: { now: Date; note?: string; payments?: PaymentProvider | null },
+  {
+    now,
+    note,
+    payments,
+    reason,
+  }: { now: Date; note?: string; payments?: PaymentProvider | null; reason: RefundReason },
 ): Promise<ExceptionActionResult> {
   const by = partyActor(principal.partyId);
   const step: { outcome: 'resolved' | 'reassigned' } | { attempt: string; paymentReferences: string[] } =
@@ -261,6 +288,7 @@ async function refundThroughProvider(
           subjectId: randomUUID(),
           amountPence,
           refundedPence: refunded,
+          reason,
           by,
           at: now,
         });
@@ -343,6 +371,7 @@ async function refundThroughProvider(
       by,
       at: now,
       note,
+      refundReason: reason,
     });
     if (closed) return;
     const [settled] = await scope.tx
@@ -384,8 +413,10 @@ export async function raiseJobRefund(
   jobId: string,
   amountPence: number,
   now: Date,
+  reason: RefundReason,
 ): Promise<{ id: string; assignee: ExceptionAssignee }> {
   if (!Number.isSafeInteger(amountPence) || amountPence <= 0) throw new DeskActionError(400, 'bad_request');
+  if (!isRefundReason(reason)) throw new DeskActionError(400, 'bad_request');
   const raised = await withBusiness(db, principal, async (scope) => {
     if (!(await jobOnRecord(scope, jobId))) return null;
     return raiseRefund(scope, {
@@ -393,6 +424,7 @@ export async function raiseJobRefund(
       subjectId: `raised:${jobId}:${amountPence}`,
       amountPence,
       refundedPence: await refundedOnJob(scope, jobId),
+      reason,
       by: partyActor(principal.partyId),
       at: now,
     });

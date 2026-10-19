@@ -13,9 +13,15 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  clearPaymentFailed,
+  escalationsInHold,
   listOpenExceptions,
+  raiseAnomaly,
   raiseComplaint,
+  raiseConversationHolds,
+  raiseEscalation,
   raiseException,
+  raisePaymentFailed,
   raiseReceiptToCheck,
   raiseRefund,
   reassignException,
@@ -177,5 +183,115 @@ describe('raiseException', () => {
     const theirs = await withBusiness(t.db, seeded.second, listOpenExceptions);
     expect(theirs.map((row) => row.key)).not.toContain(raised.key);
     await inFirst((scope) => resolveException(scope, { key: raised.key, resolution: 'cleared', by: BY }));
+  });
+});
+
+describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
+  const resolvedPayload = async (id: string) =>
+    (
+      await t.admin<{ payload: unknown }>(
+        `select payload from events where subject_id = $1 and type = 'exception.resolved'`,
+        [id],
+      )
+    ).map((row) => row.payload);
+
+  it('reads the escalations a router hold names, and nothing from any other hold', () => {
+    expect(escalationsInHold('router_escalation: complaint, urgent')).toEqual(['complaint', 'urgent']);
+    expect(escalationsInHold('router_escalation: low_confidence')).toEqual(['low_confidence']);
+    expect(escalationsInHold('callback: asked to be rung')).toEqual([]);
+    expect(escalationsInHold(undefined)).toEqual([]);
+  });
+
+  it('ranks an escalation by what is at stake, and raises it from the case file’s hold, once', async () => {
+    const itemId = `held_${randomUUID()}`;
+    const hold = (released: { itemId: string; reason: string }[] = []) =>
+      inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: released.length
+            ? []
+            : [
+                {
+                  id: itemId,
+                  exception: null,
+                  asked: 'gas smell',
+                  reason: 'router_escalation: complaint, safety',
+                },
+              ],
+          released,
+          by: BY,
+        }),
+      );
+    await hold();
+    await hold();
+    const cards = (await inFirst(listOpenExceptions)).filter((row) => row.kind === 'escalation');
+    expect(
+      cards.map((c) => ({ key: c.key, reason: c.reason, urgency: c.urgency, context: c.context })),
+    ).toEqual([
+      {
+        key: `escalation:${itemId}`,
+        reason: 'safety',
+        urgency: 95,
+        context: { escalations: ['safety', 'complaint'], itemId },
+      },
+    ]);
+    // The desk releasing the hold closes the card.
+    await hold([{ itemId, reason: 'router_escalation: complaint, safety' }]);
+    expect(await keysOf()).not.toContain(`escalation:${itemId}`);
+    await expect(
+      inFirst((scope) =>
+        raiseEscalation(scope, { jobId: seeded.first.jobId, subjectId: 'x', escalations: [], by: BY }),
+      ),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it('keeps one failed-payment card per job and stage, which the payment going through clears', async () => {
+    const jobId = seeded.first.jobId;
+    const failed = (paymentKey: string) =>
+      inFirst((scope) =>
+        raisePaymentFailed(scope, { jobId, stage: 'deposit', amountPence: 6_900, paymentKey, by: BY }),
+      );
+    const card = await failed('pay_1');
+    expect((await failed('pay_2')).id).toBe(card.id);
+    expect(card).toMatchObject({ kind: 'payment_failed', reason: 'deposit_failed', urgency: 75 });
+    await inFirst((scope) => clearPaymentFailed(scope, { jobId, stage: 'deposit', by: BY }));
+    expect(await keysOf()).not.toContain(card.key);
+    expect(await resolvedPayload(card.id)).toEqual([{ resolution: 'cleared' }]);
+  });
+
+  it('records why a refund was given on the close, from the card when Ben names none', async () => {
+    const jobId = seeded.first.jobId;
+    const asked = await inFirst((scope) =>
+      raiseRefund(scope, { jobId, subjectId: randomUUID(), amountPence: 1_000, reason: 'quality', by: BY }),
+    );
+    await inFirst((scope) => resolveException(scope, { key: asked.key, resolution: 'refunded', by: BY }));
+    expect(await resolvedPayload(asked.id)).toEqual([{ resolution: 'refunded', refundReason: 'quality' }]);
+    const named = await inFirst((scope) => raiseComplaint(scope, { jobId, subjectId: randomUUID(), by: BY }));
+    await inFirst((scope) =>
+      resolveException(scope, { key: named.key, resolution: 'refunded', refundReason: 'goodwill', by: BY }),
+    );
+    expect(await resolvedPayload(named.id)).toEqual([{ resolution: 'refunded', refundReason: 'goodwill' }]);
+  });
+
+  it('raises an anomaly once per check and job, with ids and pence only', async () => {
+    const jobId = seeded.first.jobId;
+    const raise = () =>
+      inFirst((scope) =>
+        raiseAnomaly(scope, {
+          jobId,
+          check: 'payout_exceeds_receipts',
+          expectedPence: 100,
+          actualPence: 900,
+          by: BY,
+        }),
+      );
+    const first = await raise();
+    expect((await raise()).id).toBe(first.id);
+    expect(first).toMatchObject({
+      key: `anomaly:payout_exceeds_receipts:${jobId}`,
+      reason: 'payout_exceeds_receipts',
+      context: { check: 'payout_exceeds_receipts', expectedPence: 100, actualPence: 900 },
+    });
   });
 });

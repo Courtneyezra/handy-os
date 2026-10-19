@@ -3,6 +3,7 @@ import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { openException, resolveException } from '@handy-os/desk';
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { checkJobMoney } from './anomalies';
 import { latestCisVerification } from './cis-verification-store';
 import { getContractorTaxProfile, latestAcceptedAgreement, selfBillingInForce } from './contractors';
 import { ukDate } from './dates';
@@ -296,6 +297,8 @@ export async function markPayoutPaid(
         .for('update')
     : [];
   if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  // A reversed payout stays reversed: it is neither owed nor paid (payout-reversal.ts).
+  if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   if (!input.provider.trim() || !input.providerReference.trim() || !Number.isFinite(input.paidAt.getTime()))
     throw new MoneyRuleError('a payout payment needs its provider, reference and date');
   const paidOn = ukDate(input.paidAt);
@@ -350,6 +353,7 @@ export async function markPayoutPaid(
     partyId: payout.contractorPartyId,
   });
   await clearSettledPayoutException(scope, input);
+  await checkJobMoney(scope, { jobId: payout.jobId, by: input.by, at: input.paidAt });
   return { paid: true, paidOn };
 }
 
@@ -381,6 +385,7 @@ export async function markPayoutSending(
     : [];
   if (!payout) throw new NotFoundError('payout', String(input.payoutId));
   if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
+  if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   if (payout.status === 'sending') {
     // In flight already: asked for under its current attempt, by this run or one that never finished.
     // This run adopts it and asks the bank again under the same key, so the bank answers the same.
@@ -437,6 +442,7 @@ export async function markPayoutFailed(
     : [];
   if (!payout) throw new NotFoundError('payout', String(input.payoutId));
   if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
+  if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   const failure = /^[a-z][a-z0-9_]*$/.test(input.failure) ? input.failure : 'refused';
   if (payout.status === 'failed' && payout.runId === input.runId) return { attempt: payout.sendAttempts };
   await scope.tx

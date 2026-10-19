@@ -105,3 +105,34 @@ it('records the amount, date and reference only after Ben verifies the bank tran
     verified: true,
   });
 });
+
+it('lets Ben reverse a paid payout with a reason, and says a reversed one is neither owed nor paid', async () => {
+  const payoutId = '00000000-0000-4000-8000-000000000712';
+  const paid = {
+    ...money,
+    payoutId,
+    owedPence: 0,
+    paidPence: 9200,
+    status: 'paid' as const,
+    paidOn: '2026-10-06',
+    transferReference: 'EXAMPLE-BANK-REF',
+  };
+  const { calls } = open(
+    paid,
+    answer('deskReversePayout', { payoutId, reversed: true, netPence: 9200 }, { payoutId }),
+  );
+  const form = await screen.findByRole('form', { name: 'Reverse the payout' });
+  expect(within(form).getByText(/sends no money/)).toBeVisible();
+  const button = within(form).getByRole('button', { name: 'Reverse the payout' });
+  expect(button).toBeDisabled();
+  await userEvent.selectOptions(within(form).getByLabelText('Why it is reversed'), 'paid_in_error');
+  await userEvent.click(button);
+  expect(await within(form).findByRole('status')).toHaveTextContent('Payout reversed in the books.');
+  expect(calls.find((call) => call.path.endsWith('/reverse'))?.body).toEqual({ reason: 'paid_in_error' });
+});
+
+it('shows a reversed payout as reversed, with nothing to record', async () => {
+  open({ ...money, payoutId: '00000000-0000-4000-8000-000000000713', owedPence: 0, status: 'reversed' });
+  expect(await screen.findByText('This payout was reversed. Nothing is owed or paid on it.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Record bank transfer' })).toBeNull();
+});

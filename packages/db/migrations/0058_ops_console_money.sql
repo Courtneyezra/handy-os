@@ -1,0 +1,8 @@
+ALTER TABLE "exceptions" DROP CONSTRAINT "exceptions_kind_check";--> statement-breakpoint
+ALTER TABLE "exceptions" DROP CONSTRAINT "exceptions_resolution_check";--> statement-breakpoint
+ALTER TABLE "ledger_entries" DROP CONSTRAINT "ledger_entries_kind_check";--> statement-breakpoint
+ALTER TABLE "payouts" DROP CONSTRAINT "payouts_status_check";--> statement-breakpoint
+ALTER TABLE "exceptions" ADD CONSTRAINT "exceptions_kind_check" CHECK ("exceptions"."kind" in ('unassigned', 'outside_guardrails', 'complaint', 'refund', 'unallocated_payment', 'paid_without_date', 'receipt_to_check', 'message_unsent', 'call_to_reconcile', 'below_paid', 'payout_failed', 'escalation', 'payment_failed', 'anomaly', 'held'));--> statement-breakpoint
+ALTER TABLE "exceptions" ADD CONSTRAINT "exceptions_resolution_check" CHECK ("exceptions"."resolution" in ('assigned', 'approved', 'declined', 'refunded', 'checked', 'sent', 'reconciled', 'cleared', 'reversed'));--> statement-breakpoint
+ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_kind_check" CHECK ("ledger_entries"."kind" in ('customer_payment', 'unallocated_receipt', 'contractor_payout_due', 'contractor_payout_paid', 'provider_fee', 'provider_settlement', 'hmrc_payment', 'adjustment', 'contractor_payout_reversed'));--> statement-breakpoint
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_status_check" CHECK ("payouts"."status" in ('due', 'sending', 'paid', 'failed', 'reversed'));
