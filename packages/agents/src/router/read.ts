@@ -154,7 +154,7 @@ async function readRoute(
     system: ROUTER_SYSTEM,
     user,
     schema: routerOutputSchema,
-    maxTokens: 500,
+    maxTokens: 1500,
   });
   const reading = res.output;
   // The fallback route (answer 170), and the route of a turn nobody can classify (X30): Scoping before ready, Service after.
