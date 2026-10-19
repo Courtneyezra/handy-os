@@ -32,3 +32,7 @@ Complaint cards and escalations whose classification includes `complaint` are ex
 per week, including those with a higher-ranked primary reason. The raised event preserves the full
 escalation classification.
 Proved by `../views/ops-metrics.test.ts` through raw-event reconciliation and the closed-week story.
+
+Messages per case counts each outbound agent turn once at its first `turn.sent` time, excluding
+pending and failed attempts. Proved by `../views/ops-metrics.test.ts` in the closed-week story and
+independent raw-event reconciliation.

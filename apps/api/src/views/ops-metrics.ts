@@ -206,6 +206,7 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
   };
   const quoteTurns = new Map<string, { jobId: string; partyId: string | null }>();
   const agentMessages = new Map<string, Date[]>();
+  const agentTurns = new Map<string, string>();
   const benCalls = new Map<string, Date[]>();
   const sent = new Map<string, { at: Date; partyId: string | null }>();
   const drafts = new Map<string, { quoteId: string; byPerson: boolean }>();
@@ -235,13 +236,18 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
         if (p.direction === 'inbound' && e.partyId && eligible(e.partyId))
           push(inbound, e.partyId, e.occurredAt);
         if (p.direction === 'outbound' && p.sender === 'agent.desk' && e.partyId)
-          push(agentMessages, e.partyId, e.occurredAt);
+          agentTurns.set(e.subjectId, e.partyId);
         const jobId = (p.jobId as string | undefined) ?? e.jobId;
         if (p.direction === 'outbound' && p.sender === 'system.quote' && jobId)
           quoteTurns.set(e.subjectId, { jobId, partyId: e.partyId });
         break;
       }
       case 'turn.sent': {
+        const partyId = agentTurns.get(e.subjectId);
+        if (partyId) {
+          push(agentMessages, partyId, e.occurredAt);
+          agentTurns.delete(e.subjectId);
+        }
         const quote = quoteTurns.get(e.subjectId);
         if (quote && !sent.has(quote.jobId))
           sent.set(quote.jobId, { at: e.occurredAt, partyId: quote.partyId });

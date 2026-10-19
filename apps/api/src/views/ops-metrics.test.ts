@@ -211,7 +211,7 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   // Monday 09:00 London. Called in 10 working minutes; quoted as drafted 90 minutes in; paid.
-  await story(seeded.first, '+447700900931', {
+  const firstStory = await story(seeded.first, '+447700900931', {
     inbound: '2026-10-05T08:00:00Z',
     agentMessages: ['2026-10-05T08:01:00Z', '2026-10-05T08:05:00Z'],
     benCall: '2026-10-05T08:10:00Z',
@@ -224,6 +224,43 @@ beforeAll(async () => {
     offers: [{ made: '2026-10-05T08:45:00Z', response: 'accepted', answered: '2026-10-05T08:50:00Z' }],
     paid: '2026-10-07T12:00:00Z',
   });
+  const record = recorder(seeded.first);
+  for (const attempt of [
+    { recorded: '2026-10-05T08:02:00Z', failed: false, sent: [] },
+    { recorded: '2026-10-05T08:03:00Z', failed: true, sent: [] },
+    {
+      recorded: '2026-10-05T07:59:00Z',
+      failed: true,
+      sent: ['2026-10-05T08:06:00Z', '2026-10-05T08:07:00Z'],
+    },
+    { recorded: '2026-10-05T08:04:00Z', failed: false, sent: ['2026-10-05T10:00:00Z'] },
+  ]) {
+    const turnId = await record(
+      'turn.recorded',
+      attempt.recorded,
+      {
+        conversationId: randomUUID(),
+        direction: 'outbound',
+        channel: 'whatsapp',
+        sender: 'agent.desk',
+      },
+      { partyId: firstStory.partyId },
+    );
+    if (attempt.failed)
+      await record(
+        'turn.send_failed',
+        attempt.recorded,
+        { channel: 'whatsapp', providerCodes: [] },
+        { subjectId: turnId, partyId: firstStory.partyId },
+      );
+    for (const sent of attempt.sent)
+      await record(
+        'turn.sent',
+        sent,
+        { channel: 'whatsapp', providerCodes: [] },
+        { subjectId: turnId, partyId: firstStory.partyId },
+      );
+  }
   // Tuesday 18:00 London, after hours. Called at 08:20 the next morning; the handyman edits the draft.
   await story(seeded.first, '+447700900932', {
     inbound: '2026-10-06T17:00:00Z',
@@ -373,15 +410,22 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
     const lead = leadOf(s.party, s.at);
     if (!lead) continue;
     toQuote.push(minutesBetween(lead, s.at));
-    messages.push(
-      of('turn.recorded').filter(
-        (r) =>
-          r.payload.sender === 'agent.desk' &&
-          r.party_id === s.party &&
-          r.occurred_at >= lead &&
-          r.occurred_at <= s.at,
-      ).length,
-    );
+    const delivered = new Set<string>();
+    const firstSends = new Set<string>();
+    for (const send of of('turn.sent')) {
+      if (firstSends.has(send.subject_id)) continue;
+      firstSends.add(send.subject_id);
+      const turn = of('turn.recorded').find((r) => r.subject_id === send.subject_id);
+      if (
+        turn?.payload.direction === 'outbound' &&
+        turn.payload.sender === 'agent.desk' &&
+        turn.party_id === s.party &&
+        send.occurred_at >= lead &&
+        send.occurred_at <= s.at
+      )
+        delivered.add(send.subject_id);
+    }
+    messages.push(delivered.size);
   }
 
   const calls: number[] = [];
@@ -567,7 +611,7 @@ describe('the ops console metrics', () => {
     // The open offer is not counted until it is answered.
     expect(byKey.offer_acceptance).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });
     expect(byKey.quote_to_booking).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });
-    expect(byKey.messages_per_case).toMatchObject({ value: 1.5, numerator: 3, denominator: 2 });
+    expect(byKey.messages_per_case).toMatchObject({ value: 2, numerator: 4, denominator: 2 });
     // The complaint is not counted.
     expect(byKey.exceptions_per_week).toMatchObject({ value: 2 });
     expect(view.trend.at(-2)!.values.callback_time).toBe(5);
