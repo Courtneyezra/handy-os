@@ -74,6 +74,17 @@ it.each(['route', 'close'] as const)(
       );
       expect(checkout.status).toBe(200);
       const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+      let signed: ReturnType<typeof payments.webhookFor> | undefined;
+      const pay = () => {
+        signed ??= payments.webhookFor(reference, 'synthetic-secret', NOW);
+        return routes(
+          new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
+            method: 'POST',
+            body: signed.rawBody,
+            headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
+          }),
+        );
+      };
       const arrivals: string[] = [];
       for (const body of ['Not a problem', 'Cancel both jobs']) {
         const turn = await receiveMessage(
@@ -103,6 +114,15 @@ it.each(['route', 'close'] as const)(
         [arrivals[0], 'turn.recorded'],
       );
       expect(new Set(recorded[0]!.payload.candidateJobIds)).toEqual(new Set([A.jobId, B.jobId]));
+      expect(await t.admin('select job_id from turns where id=any($1)', [arrivals])).toEqual([
+        { job_id: null },
+        { job_id: null },
+      ]);
+      if (action === 'route') {
+        payments.settlePayment(reference, NOW);
+        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'unallocated' });
+        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
+      }
       const client = new FakeModelClient({
         router: () => {
           throw Error('no restricted model');
@@ -139,17 +159,6 @@ it.each(['route', 'close'] as const)(
         ).toBe('absent');
         expect(await pending()).toEqual({ A: false, B: false, C: false });
       } else {
-        payments.settlePayment(reference, NOW);
-        const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
-        const pay = () =>
-          routes(
-            new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
-              method: 'POST',
-              body: signed.rawBody,
-              headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
-            }),
-          );
-        expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'unallocated' });
         expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
         expect(
           await withBusiness(t.db, business, (scope) =>

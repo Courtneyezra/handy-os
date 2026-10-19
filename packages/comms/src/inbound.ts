@@ -59,6 +59,7 @@ import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { detectOptOut } from './opt-out-detect';
+import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -197,6 +198,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     jobId: null,
     media: turn.media ?? [],
   });
+  const candidateJobIds = (await liveJobsOf(scope, turn.from.partyId)).map((job) => job.jobId);
   const turnId = randomUUID();
   await scope.tx.insert(turns).values({
     id: turnId,
@@ -222,6 +224,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
       conversationId: conversation.conversationId,
       direction: 'inbound',
       channel: turn.channel,
+      candidateJobIds,
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
