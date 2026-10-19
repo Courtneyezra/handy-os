@@ -28,6 +28,7 @@ vi.setConfig({ testTimeout: 120_000 });
 let t: RealPostgres;
 /** The runtime's own pool, as the worker gives it one (openSystemPool). */
 let system: Pool;
+const systemDisconnected: Promise<void>[] = [];
 let business: SeededBusiness;
 let lifecycle: CaseLifecycle;
 const deps: CaseLifecycleDeps = { db: null as never };
@@ -38,6 +39,9 @@ const configure = () => configureDbos({ pool: system, name: 'handy-worker-test',
 beforeAll(async () => {
   t = await realPostgres('handy_dbos');
   system = new Pool({ connectionString: t.url, max: 5 });
+  system.on('remove', (client) => {
+    systemDisconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
+  });
   business = (await seedTestBusinesses(t.db)).first;
   deps.db = t.db;
   expect(configure().applicationVersion).toBe(DBOS_APPLICATION_VERSION);
@@ -47,6 +51,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await shutdownDbos();
   await system.end();
+  // Pool.end() can resolve before its clients' sockets have closed.
+  await Promise.all(systemDisconnected);
   await t.close();
 });
 
