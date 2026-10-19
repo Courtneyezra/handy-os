@@ -74,6 +74,38 @@ export function OpsConfig() {
               </ul>
             </div>
           ) : null}
+          {section.available && section.taxonomy ? (
+            <div className="hs-stack">
+              <Chip tone={section.taxonomy.status === 'draft' ? 'a' : 's'}>
+                {section.taxonomy.status === 'draft' ? 'Draft' : 'Confirmed'}
+              </Chip>
+              <p>{section.taxonomy.note}</p>
+              <Muted>
+                Version {section.taxonomy.version} · Question budget: {section.taxonomy.questionBudget}
+                {' · '}Reopen impacts: {section.taxonomy.reopenImpacts.join(', ')}
+                {' · '}Reopen confidence threshold: {section.taxonomy.reopenMinConfidence}
+                {' · '}Minor edit maximum total change: {section.taxonomy.minorEditMaxTotalChange * 100}%
+              </Muted>
+              <ul aria-label="Taxonomy categories" className="hs-stack">
+                {section.taxonomy.categories.map((category) => (
+                  <li key={category.id} aria-label={category.label}>
+                    <b>{category.label}</b>
+                    <Muted>
+                      {category.id} · Pricing category: {category.jobCategory}
+                    </Muted>
+                    <ul aria-label="Required fields">
+                      {category.fields.map((field) => (
+                        <li key={field.key}>
+                          {field.label} ({field.key}) · Evidence: {field.evidence}
+                          {' · '}Minimum confidence: {field.minConfidence}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {section.key === 'templates' && section.available ? <Templates section={section} /> : null}
         </section>
       ))}

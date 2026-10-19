@@ -6,6 +6,8 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
+import { GATE_EVIDENCE_TYPES } from './gate-taxonomy';
+import { JOB_CATEGORIES, OPEN_QUESTION_IMPACTS } from './vocabulary';
 
 /** The metrics of PRD.md section 10, in its order. */
 export const OPS_METRIC_KEYS = [
@@ -128,6 +130,32 @@ export const OpsConfigSection = z.object({
   reason: z.string().nullable(),
   /** Where the data lives in the repository or the settings. */
   source: z.string().nullable(),
+  taxonomy: z
+    .object({
+      version: z.number().int().positive(),
+      status: z.enum(['draft', 'confirmed']),
+      note: z.string(),
+      questionBudget: z.number().int().positive(),
+      reopenImpacts: z.array(z.enum(OPEN_QUESTION_IMPACTS)),
+      reopenMinConfidence: z.number().min(0).max(1),
+      minorEditMaxTotalChange: z.number().min(0).max(1),
+      categories: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          jobCategory: z.enum(JOB_CATEGORIES),
+          fields: z.array(
+            z.object({
+              key: z.string(),
+              label: z.string(),
+              evidence: z.enum(GATE_EVIDENCE_TYPES),
+              minConfidence: z.number().min(0).max(1),
+            }),
+          ),
+        }),
+      ),
+    })
+    .optional(),
   templates: z.array(OpsTemplate).optional(),
   discountTiers: z
     .object({

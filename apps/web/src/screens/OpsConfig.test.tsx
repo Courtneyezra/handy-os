@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -33,9 +34,10 @@ it('shows the approved templates read only, and who owns each config not on main
             key: 'taxonomy',
             title: 'Category taxonomy',
             owner: 'WP4',
-            available: false,
-            reason: 'Not on main yet: WP4 adds the versioned taxonomy file.',
-            source: null,
+            available: true,
+            reason: null,
+            source: 'packages/contracts/src/gate-taxonomy.json',
+            taxonomy: GATE_TAXONOMY,
           },
         ],
       }),
@@ -46,8 +48,21 @@ it('shows the approved templates read only, and who owns each config not on main
   expect(quote).toHaveTextContent('Slots: name, link');
   expect(quote).toHaveTextContent('HXe181e8dc98db5977824e58d7190b7af1');
   const taxonomy = screen.getByRole('region', { name: 'Category taxonomy' });
-  expect(taxonomy).toHaveTextContent('Owned by WP4');
-  expect(taxonomy).toHaveTextContent('Not on main yet');
+  expect(taxonomy).toHaveTextContent('Draft');
+  expect(taxonomy).toHaveTextContent(GATE_TAXONOMY.note);
+  expect(taxonomy).toHaveTextContent('Question budget: 5');
+  expect(taxonomy).toHaveTextContent('Reopen confidence threshold: 0.7');
+  expect(taxonomy).toHaveTextContent('Minor edit maximum total change: 10%');
+  for (const category of GATE_TAXONOMY.categories) {
+    const item = within(taxonomy).getByRole('listitem', { name: category.label });
+    expect(item).toHaveTextContent(category.jobCategory);
+    for (const field of category.fields) {
+      expect(item).toHaveTextContent(field.label);
+      expect(item).toHaveTextContent(`Evidence: ${field.evidence}`);
+      expect(item).toHaveTextContent(`Minimum confidence: ${field.minConfidence}`);
+    }
+  }
+  expect(within(taxonomy).queryByRole('textbox')).toBeNull();
   expect(within(taxonomy).queryByRole('button')).toBeNull();
 });
 

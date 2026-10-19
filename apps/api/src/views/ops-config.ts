@@ -8,13 +8,13 @@
  * resolves to for this business (`comms.approved_templates` overrides, as the gate reads them). The
  * discount tiers use the effective configuration from @handy-os/quoting. Other sections remain
  * unavailable in this viewer and name their owning work package.
- * WP4's versioned taxonomy now exists in @handy-os/contracts, but its viewer is not wired yet.
  * The remaining sources depend on other work packages and open questions in PRD.md section 11.
  */
 import {
   APPROVED_TEMPLATE_SETTING,
   APPROVED_TEMPLATES,
   CONTENT_SID,
+  GATE_TAXONOMY,
   type OpsConfigSection,
   type OpsConfigView,
   type OpsTemplate,
@@ -28,23 +28,16 @@ export const PENDING_CONFIG: ReadonlyArray<
   Omit<OpsConfigSection, 'available' | 'source' | 'templates' | 'discountTiers'>
 > = [
   {
-    key: 'taxonomy',
-    title: 'Category taxonomy',
-    owner: 'WP4',
-    reason:
-      'Not on main yet: WP4 adds the versioned taxonomy file; the first ten categories and their required fields are an open question (PRD.md section 11).',
-  },
-  {
     key: 'facts',
     title: 'Business facts',
-    owner: 'WP3',
+    owner: 'WP3 (packages/agents)',
     reason:
       'Not on main yet: WP3 adds the facts file; its approved answers are an open question (PRD.md section 11). The eval harness’s invented sheet is not an approved answer and is not shown.',
   },
   {
     key: 'state_config',
     title: 'State config',
-    owner: 'WP3',
+    owner: 'WP3 (packages/agents)',
     reason:
       'Not on main yet: WP3 adds the state_config table that mounts instructions and tools per case stage.',
   },
@@ -114,6 +107,15 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
         reason: null,
         source: 'packages/quoting/flex-tiers.json, with the business’s quoting.flex_tiers setting',
         discountTiers: await loadFlexConfig(scope),
+      },
+      {
+        key: 'taxonomy',
+        title: 'Category taxonomy',
+        owner: 'The gate (packages/contracts)',
+        available: true,
+        reason: null,
+        source: 'packages/contracts/src/gate-taxonomy.json',
+        taxonomy: GATE_TAXONOMY,
       },
       ...PENDING_CONFIG.map((section) => ({ ...section, available: false, source: null })),
     ],

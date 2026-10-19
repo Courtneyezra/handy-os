@@ -7,6 +7,7 @@ import {
   API_ROUTES,
   APPROVED_TEMPLATES,
   BUSINESS_HEADER,
+  GATE_TAXONOMY,
   systemActor,
   type ApiRouteKey,
 } from '@handy-os/contracts';
@@ -148,10 +149,13 @@ describe('the ops console’s read-only routes', () => {
       available: true,
       discountTiers: DEFAULT_FLEX_CONFIG,
     });
+    expect(view.sections.find((s) => s.key === 'taxonomy')).toMatchObject({
+      available: true,
+      taxonomy: GATE_TAXONOMY,
+    });
     expect(view.sections.filter((s) => !s.available).map((s) => [s.key, s.owner])).toEqual([
-      ['taxonomy', 'WP4'],
-      ['facts', 'WP3'],
-      ['state_config', 'WP3'],
+      ['facts', 'WP3 (packages/agents)'],
+      ['state_config', 'WP3 (packages/agents)'],
     ]);
   });
 });
