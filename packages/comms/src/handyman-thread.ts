@@ -1,5 +1,5 @@
 /**
- * The assigned handyman's messages to the customer, through the business number (ruling 262).
+ * The assigned handyman's messages; channel and masking policy is owned by ../README.md.
  *
  * He sends as himself: the approver is `party:<his party id>` under the sender-registry row
  * `contractor.message`. There is no `contractor:` actor. The words go through the one outbound
@@ -44,6 +44,7 @@ import {
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
+import { poolLineFor } from './pool-lines';
 import { inboundUnopened } from './inbound-media';
 import type { Providers } from './providers/types';
 
@@ -76,6 +77,10 @@ const NO_ADDRESS = 'There is no number for them, so nothing can be sent.';
 const OPTED_OUT = 'They asked not to be contacted.';
 const EMPTY = 'Type a message, or pick a quick one.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
+/** Without a pool number, neither free text nor quick replies may go by SMS (PRD requirement 18). */
+const NO_MASKED_LINE =
+  'They are not on WhatsApp, and texts go only through the job number, which is not set up yet. Pick a quick reply, or ask the desk.';
+const NOT_MOBILE = 'Their number cannot take a text, so it was not sent.';
 const STILL_SENDING = 'That is still being sent.';
 
 /** The words the guard quoted from his message: the first quoted span of its note. */
@@ -455,6 +460,8 @@ type Loaded =
       openFile: CaseFile | null;
       figures: QuoteFigure[];
       reach: Reach;
+      /** The job's masked pool number, the only number his own words may go by SMS from. */
+      maskedLine: string | null;
     };
 
 async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): Promise<Loaded> {
@@ -482,6 +489,7 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     openFile,
     figures: await quoteFigures(scope, job.id),
     reach: await reachOf(scope, job.customerPartyId, now),
+    maskedLine: await poolLineFor(scope, job.id),
   };
 }
 
@@ -494,6 +502,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
   const { reach } = loaded;
   if (!reach.channel || !reach.address) return blocked([reach.notice ?? NO_ADDRESS]);
   if (reach.state === 'shut') return blocked([WINDOW_NOTICE]);
+  if (reach.channel === 'sms' && !loaded.maskedLine) return blocked([NO_MASKED_LINE]);
   const file = fileFor({
     customerPartyId: loaded.customerPartyId,
     customerName: loaded.customerName,
@@ -541,7 +550,11 @@ function fromGate(result: Exclude<SendResult, { outcome: 'sent' }>): HandymanSen
       explanation: 'Delivery is uncertain. The desk must check the original message before trying again.',
     };
   if (result.outcome === 'pending') return { outcome: 'failed', explanation: STILL_SENDING };
-  if (result.outcome === 'failed') return { outcome: 'failed', explanation: FAILED };
+  if (result.outcome === 'failed')
+    return {
+      outcome: 'failed',
+      explanation: result.attempts.some((attempt) => attempt.notMobile) ? NOT_MOBILE : FAILED,
+    };
   switch (result.reason) {
     case 'not_permitted':
       return { outcome: 'absent' };

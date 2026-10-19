@@ -1,8 +1,8 @@
 # @handy-os/comms
 
 The channel layer: what arrives (`src/inbound.ts`), what leaves through the one outbound gate
-(`src/gate.ts`), the call bridge, and the sender registry. This file records the WP1 rules it holds
-(docs/handover/WORK-PACKAGES.md WP1), each with the test that proves it.
+(`src/gate.ts`), the call bridge, and the sender registry. This file records the WP1 and WP2 rules
+it holds (docs/handover/WORK-PACKAGES.md WP1 and WP2), each with the test that proves it.
 
 ## The router's pre-filters (`src/prefilter.ts`)
 
@@ -39,8 +39,12 @@ Proved by `src/sms-policy.test.ts` and the notice tests in
 A form lead without a proven WhatsApp address is held when its reply cannot pass this gate;
 the desk's free text never goes by SMS.
 
-WP2 known gap: `contractor.message` retains its existing free-text SMS behavior in WP1 by the
-firstmate's decision. WP2 owns handyman-to-customer contact through masked pool numbers.
+A handyman's own words (`contractor.message`) no longer bypass the approved-copy rule. By SMS they
+go only from the job's masked pool number (`src/pool-lines.ts`, PRD.md requirement 18). His four
+quick replies use the same masked SMS path. With no pool number, neither presets nor free text go
+by SMS. Proved by `src/handyman-thread.test.ts`,
+`apps/api/src/handyman-messages.test.ts`, `apps/worker/src/accepted-contact.v1.test.ts` and the V1
+journey `handyman-messages-through-business-number`.
 
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
@@ -56,8 +60,32 @@ Call facts and Ben’s call list judge handyman control on the bridge’s select
 job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
 restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).
 
-Inbound missed calls without a selected job use the approved `missed_call_ack` WhatsApp template,
-including callers without an open WhatsApp window. Calls with a selected job and unanswered
-outbound calls retain their approved missed-call SMS copy. All go through the one gate; replayed
-dial callbacks send once. Proved by `apps/worker/src/call-first.test.ts`,
-`src/call-bridge.test.ts` and `src/call-acceptance.test.ts`.
+## The call-first flow (WP2)
+
+| Rule                                                                                                                                                                                                                                                                                                                                                                                                              | Where                                                                                                                   | Proved by                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| The line type is read before any SMS, first or as the fallback, at the one delivery boundary (`deliver`). Only a mobile gets an SMS. A Lookup outage remains unknown and never authorizes SMS (PRD.md requirement 4).                                                                                                                                                                                             | `src/gate.ts`, `lineType` on the Twilio client (`src/providers/twilio.ts`)                                              | `src/gate.test.ts` (line type), `src/providers/providers.test.ts` (Lookup v2)                                                             |
+| Handyman control vetoes a post-call follow-up only for that handyman's live job. Human takeover is still the whole conversation.                                                                                                                                                                                                                                                                                  | `src/gate.ts` (`handymanHolds`), `src/call-facts.ts` (`callFile` with the routed case)                                  | `apps/worker/src/call-case-routing.test.ts` (a new enquiry scoped beside another job's handyman)                                          |
+| Ben's call is operative-first. He is rung from the pool number with machine detection. His whisper names the job, the customer and the area, with the recording notice, and asks for 1. Only a 1 dials the customer, from the pool number, with the notice, `record-from-answer-dual`, a recording callback, and an action on the dial's end (PRD.md requirement 6; TECHNICAL-DECISIONS 11).                      | `src/call-bridge.ts` (`placeBenCall`, `onAssigneeAnswered`, `onBridgeAccepted`), `src/call-twiml.ts` (`benScreenTwiml`) | `src/call-first-bridge.test.ts`, `apps/worker/src/call-first.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping`              |
+| The recording notice is said to both legs of every recorded bridged call.                                                                                                                                                                                                                                                                                                                                         | `src/call-twiml.ts`, `src/call-bridge.ts`                                                                               | every dial in `src/call-bridge.test.ts`, `src/call-acceptance.test.ts` and `src/call-first-bridge.test.ts`, through `src/notice-check.ts` |
+| An empty pool refuses Ben's call and raises a configuration exception. A job, or a customer with no job, gets the same pool number every time. A call back to a pool number, or an SMS reply to one, is to the business and lands on the customer's case (the relay to the handyman is WP6's).                                                                                                                    | `src/pool-lines.ts`, `src/call-bridge.ts`                                                                               | `src/call-first-bridge.test.ts`                                                                                                           |
+| Ben's call connecting closes his call task.                                                                                                                                                                                                                                                                                                                                                                       | `src/call-bridge.ts` (`onCustomerAnswered`)                                                                             | `src/call-first-bridge.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping`                                                    |
+| `call.ended` is recorded once when a bridge ends. The post-call clock is timed from it.                                                                                                                                                                                                                                                                                                                           | `src/call-bridge.ts` (`noteCallEnded`)                                                                                  | `src/call-first-bridge.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping` (two minutes, on the door's clock)                 |
+| A missed inbound call takes a voicemail when the call is recorded and the caller is still on the line. It takes the same recording and transcript path onto their conversation, and the call stays a missed call.                                                                                                                                                                                                 | `src/call-bridge.ts` (`missedInbound`, `noteBridgeRecording`), the `voicemail` webhook                                  | `src/call-first-bridge.test.ts`                                                                                                           |
+| The missed-call text reads the line type first, and a non-mobile gets none. An inbound miss, and Ben's missed call, go as the utility template naming the call (`PROPOSED_TEMPLATES`, sent once approved and configured). The gate falls back to the same words by SMS only when the number is not on WhatsApp. Until the template is approved and configured, a held item is raised for Ben and nothing is sent. | `src/call-bridge.ts` (`ensureMissedText`), `src/sms-policy.ts`                                                          | `src/call-first-bridge.test.ts`, `src/call-bridge.test.ts`, `src/call-acceptance.test.ts`                                                 |
+| Recordings and voicemails are read by Deepgram Nova-3 in `en-GB`, multichannel, with diarisation and the business's keyterms (`call.keyterms`; TECHNICAL-DECISIONS 12).                                                                                                                                                                                                                                           | `src/providers/deepgram.ts`                                                                                             | `src/providers/providers.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping` (recorded Deepgram answer)                       |
+| An inbound call names a job before anything is said only when there is one open, or one the rung handyman accepted. The case router puts it on a job from its transcript.                                                                                                                                                                                                                                         | `src/call-bridge.ts` (`beginInboundCall`), with `apps/worker/src/call-case-routing.ts`                                  | `apps/worker/src/call-case-routing.test.ts`                                                                                               |
+
+The settings are `call.pool_numbers`, `call.callback_target_minutes` and `call.keyterms`
+(`src/call-settings.ts`). All sends go through the one gate, and replayed dial callbacks send once.
+
+Every voicemail prompt says the configured recording notice, including direct inbound misses. Ben's
+busy or unanswered outbound call offers a recorded note alongside the missed text. Both paths use
+the recording callback and are proved by `src/call-first-bridge.test.ts`.
+
+New unanswered inbound leads receive one call task on their conversation at call creation, with
+arrival time and a turn reference that later holds their voicemail. `src/call-first-bridge.test.ts`
+proves both missed-call and voicemail paths, repeat callbacks and pool configuration refusal.
+
+Transcribing Ben’s note after an unanswered customer call preserves its missed outcome and end time,
+proved by `src/call-first-bridge.test.ts`.

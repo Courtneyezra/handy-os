@@ -51,6 +51,8 @@ export const JOURNEY_MEDIA_DIR = path.join(JOURNEYS_DIR, 'media');
 /** The V1 journeys. Outside the signed catalogue, so a change here does not move its hashes. */
 export const V1_DIR = fileURLToPath(new URL('../v1', import.meta.url));
 export const V1_MEDIA_DIR = path.join(V1_DIR, 'media');
+/** Recorded provider exchanges a V1 journey plays back: Twilio's callbacks and Deepgram's answers. */
+export const V1_RECORDED_DIR = path.join(V1_DIR, 'recorded');
 /** The same places as a reader of a message sees them. */
 const MEDIA_DIR_NAME = 'packages/evals/journeys/media';
 
@@ -136,6 +138,21 @@ export interface Checkpoint {
   erased?: PersonalRecord[];
   /** Every event recorded before the beat is still there, unchanged. */
   eventRecordIntact?: boolean;
+  /** Ben has a call to make to them on his list, due at most this many minutes after they wrote (PRD.md requirement 5). */
+  callTaskDueWithinMinutes?: number;
+  /** Ben's call to them is still waiting on his list (true), or is not, done or never there (false). */
+  callTaskWaiting?: boolean;
+  /** Both people on the call heard that it is recorded before they were joined (WP2). */
+  recordingNotice?: boolean;
+  /** Ben heard the job, the customer and the area, and the customer was dialled only once he pressed 1 (PRD.md requirement 6). */
+  pressOneToConnect?: boolean;
+  /** What was said on the call (their name, postcode and job) is on their case, from the call (PRD.md requirement 7). */
+  briefSeeded?: boolean;
+  /**
+   * The brief was on their case and the follow-up message sent at most this many seconds after the call
+   * ended, on the door's own clock, not the wall clock (WP2: two minutes).
+   */
+  afterCallWithinSeconds?: number;
   /** A rubric for a model-graded column. Not scored: the judge is not built. */
   judge?: string;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
@@ -184,6 +201,12 @@ export type Beat =
   | (BeatBase & { do: 'handyman_call' })
   /** The customer rings the business number. */
   | (BeatBase & { do: 'inbound_call'; transcript?: string | null })
+  /**
+   * Ben's call to the lead (PRD.md requirements 5 to 7): the operative-first bridge played from a
+   * recorded provider exchange, `recording` naming its directory under `v1/recorded/` (Twilio's
+   * callbacks with their timing, and Deepgram's answer for the recording).
+   */
+  | (BeatBase & { do: 'ben_call'; recording: string })
   | (BeatBase & { do: 'handyman_extra' })
   | (BeatBase & { do: 'pay_balance' })
   | (BeatBase & { do: 'ben_sign_off' })
@@ -250,6 +273,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_progress',
   'handyman_call',
   'inbound_call',
+  'ben_call',
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
@@ -273,6 +297,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_progress',
   'handyman_call',
   'inbound_call',
+  'ben_call',
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
@@ -381,6 +406,12 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'sameCase',
   'openCases',
   'decisionRecorded',
+  'callTaskDueWithinMinutes',
+  'callTaskWaiting',
+  'recordingNotice',
+  'pressOneToConnect',
+  'briefSeeded',
+  'afterCallWithinSeconds',
   'readable',
   'erased',
   'eventRecordIntact',
@@ -531,6 +562,13 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         (typeof b.transcript !== 'string' || !b.transcript.trim())
       )
         problems.push(`${bat}: transcript must be words or null for a missing transcript`);
+      if (b.do === 'ben_call') {
+        if (!slug(b.recording)) problems.push(`${bat}: recording must name a directory under v1/recorded/`);
+        else if (!fs.existsSync(path.join(V1_RECORDED_DIR, b.recording, 'twilio.json')))
+          problems.push(`${bat}: recording ${b.recording} has no twilio.json under v1/recorded/`);
+        else if (!fs.existsSync(path.join(V1_RECORDED_DIR, b.recording, 'deepgram.json')))
+          problems.push(`${bat}: recording ${b.recording} has no deepgram.json under v1/recorded/`);
+      }
       if (b.do === 'ben_reply' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: ben_reply needs text`);
       if (
@@ -621,9 +659,21 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
                 c[f].some((r: unknown) => !(PERSONAL_RECORDS as readonly unknown[]).includes(r)))
             )
               problems.push(`${cat}: ${f} must name records from ${PERSONAL_RECORDS.join(', ')}`);
-          for (const f of ['eventRecordIntact', 'caseOpened', 'sameCase', 'decisionRecorded'] as const)
+          for (const f of [
+            'eventRecordIntact',
+            'caseOpened',
+            'sameCase',
+            'decisionRecorded',
+            'callTaskWaiting',
+            'recordingNotice',
+            'pressOneToConnect',
+            'briefSeeded',
+          ] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
+          for (const f of ['callTaskDueWithinMinutes', 'afterCallWithinSeconds'] as const)
+            if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 1))
+              problems.push(`${cat}: ${f} must be a whole number from 1`);
           if (c.openCases !== undefined && (!Number.isInteger(c.openCases) || c.openCases < 0))
             problems.push(`${cat}: openCases must be a whole number from 0`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))

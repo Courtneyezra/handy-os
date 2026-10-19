@@ -5,7 +5,7 @@
  * No keys and no network.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, HandymanMessageResult, systemActor } from '@handy-os/contracts';
 import { appendEvent, withBusiness } from '@handy-os/db';
 import {
@@ -331,22 +331,44 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     expect(providers.messaging.sent).toHaveLength(before);
   });
 
-  it('falls back to SMS when she is not on WhatsApp', async () => {
+  it('falls back to SMS when she is not on WhatsApp, only from the job’s masked pool number', async () => {
     providers.messaging.failNext('whatsapp', seeded.first.customerPhone, 63003);
-    const response = await post(
-      seeded.first.jobId,
-      { text: 'The isolator is the red one.', idempotencyKey: 'msg-fallback' },
-      'handyman',
-      { providers },
+    const before = providers.messaging.sent.length;
+    const unmasked = HandymanMessageResult.parse(
+      await (
+        await post(
+          seeded.first.jobId,
+          { text: 'The isolator is the red one.', idempotencyKey: 'msg-fallback-unmasked' },
+          'handyman',
+          { providers },
+        )
+      ).json(),
     );
-    const sent = HandymanMessageResult.parse(await response.json());
-    expect(sent).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
-    expect(providers.messaging.sent.at(-1)).toMatchObject({
-      channel: 'sms',
-      from: seeded.first.businessPhone,
-      to: seeded.first.customerPhone,
-      body: 'The isolator is the red one.',
-    });
+    // No pool number: his own words never go by SMS from the business number (PRD requirement 18).
+    expect(unmasked).toMatchObject({ outcome: 'failed' });
+    expect(providers.messaging.sent).toHaveLength(before);
+
+    const pool = '+447700900998';
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', [pool]);
+    try {
+      providers.messaging.failNext('whatsapp', seeded.first.customerPhone, 63003);
+      const response = await post(
+        seeded.first.jobId,
+        { text: 'The isolator is the red one.', idempotencyKey: 'msg-fallback' },
+        'handyman',
+        { providers },
+      );
+      const sent = HandymanMessageResult.parse(await response.json());
+      expect(sent).toMatchObject({ outcome: 'sent', channel: 'sms' });
+      expect(providers.messaging.sent.at(-1)).toMatchObject({
+        channel: 'sms',
+        from: pool,
+        to: seeded.first.customerPhone,
+        body: 'The isolator is the red one.',
+      });
+    } finally {
+      await setTestSetting(t.db, seeded.first, 'call.pool_numbers', []);
+    }
   });
 
   it('refuses the wrong person, a bad body, a missing sender, and a job that is not his', async () => {

@@ -173,3 +173,35 @@ export const HANDYMAN_NOTICE_COPY = {
   category: 'utility',
   variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
 } as const;
+
+/**
+ * Utility copy the call-first flow needs (WORK-PACKAGES.md WP2), proposed for approval. Like the
+ * handyman notice, each sends only once the business configures its approved ContentSid in
+ * `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`; until then it resolves to
+ * nothing and the missed-call flow raises a desk exception without sending legacy copy.
+ *
+ *   missed_call_utility_v1   a missed inbound call, named as a call (PRD requirement 4)
+ *   ben_missed_you_v1        Ben rang a lead and they did not answer
+ */
+export const PROPOSED_TEMPLATES: Readonly<
+  Record<
+    string,
+    {
+      body: string;
+      category: 'utility';
+      variables: Readonly<Record<string, 'name' | 'job' | 'link' | 'time'>>;
+    }
+  >
+> = {
+  handy_handyman_notice: HANDYMAN_NOTICE_COPY,
+  missed_call_utility_v1: {
+    body: 'Hi {{1}}, sorry we missed your call to Handy Services just now. Reply here with what needs doing, or leave it with us and we will call you back.',
+    category: 'utility',
+    variables: { '1': 'name' },
+  },
+  ben_missed_you_v1: {
+    body: 'Hi {{1}}, Ben from Handy Services tried to call you just now about {{2}}. Reply here with a good time for a call, or send a few photos of the job and we will price it up.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+};

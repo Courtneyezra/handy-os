@@ -42,6 +42,7 @@ import {
   EXCEPTION_REASON,
   isUuid,
   SendLine,
+  type LineType,
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
@@ -77,6 +78,7 @@ import {
 } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
+import { poolLineFor } from './pool-lines';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
@@ -174,6 +176,8 @@ export interface SendAttempt {
   error?: string;
   /** A transport error does not prove rejection or permit fallback. */
   unknown?: boolean;
+  /** An SMS not sent because the number is not a mobile: what the lookup read it as. */
+  notMobile?: LineType;
 }
 
 export type SendResult =
@@ -399,7 +403,13 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     });
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
-  if (postCallFollowup && conversation?.control === 'handyman')
+  // A handyman holds the contact on his own jobs only: a follow-up about another case still goes
+  // (WP2). Human takeover above is the whole conversation, whatever the job.
+  if (
+    postCallFollowup &&
+    conversation?.control === 'handyman' &&
+    (await handymanHolds(scope, message.toPartyId, message.jobId ?? null))
+  )
     return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
   if (entry.kind === 'agent' && conversation?.control === 'handyman') {
     const [addressed] = message.jobId
@@ -473,6 +483,17 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   const from: Plan['from'] = {};
   const channel: MessageChannel = requested;
+  // A handyman's own words never go by SMS from the business number: only from the job's masked
+  // pool number (PRD requirement 18), and with no pool number not by SMS at all.
+  const masked =
+    message.sender === 'contractor.message' && requested !== 'email'
+      ? await poolLineFor(scope, message.jobId ?? message.toPartyId)
+      : null;
+  if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
+    return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
+      channel,
+      purpose,
+    });
   let subject: string | null = null;
   if (requested === 'email') {
     const own = await senderIdentityFor(scope, 'email');
@@ -483,7 +504,8 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   } else {
     const sms = await senderIdentityFor(scope, 'sms');
     if (sms) from.sms = sms.address;
-    if (channel === 'sms' && !sms)
+    if (masked) from.sms = masked;
+    if (channel === 'sms' && !sms && !masked)
       return refuse('no_sender_identity', 'the business has no number to send SMS from', {
         channel,
         purpose,
@@ -537,7 +559,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       : [];
   if (
     channel === 'sms' &&
-    message.sender !== 'contractor.message' &&
+    !masked &&
     (!smsApproved ||
       (!systemSms(message.sender) && !inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
   )
@@ -624,7 +646,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       template,
       postCallFollowup,
       smsFallbackAllowed:
-        message.sender === 'contractor.message' ||
+        !!masked ||
         (smsApproved && (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
@@ -757,6 +779,12 @@ async function whatsappWindowOpen(
 const replySubject = (subject: string | null | undefined): string | null =>
   subject?.trim() ? (/^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject.trim()}`) : null;
 
+/** Whether the job a send is about is one a handyman holds; a send naming no job is taken to be. */
+async function handymanHolds(scope: BusinessScope, partyId: string, jobId: string | null): Promise<boolean> {
+  if (!jobId) return true;
+  return (await liveJobsOf(scope, partyId)).some((job) => job.jobId === jobId);
+}
+
 // ---------------------------------------------------------------- the wire
 
 async function attempt(channel: MessageChannel, send: () => Promise<{ id: string }>): Promise<SendAttempt> {
@@ -822,7 +850,12 @@ async function guardedDelivery(
     )
       return { attempts: [], sent: null };
     const contact = await conversationControl(scope, plan.conversationId);
-    if (plan.postCallFollowup && contact.control === 'handyman') return { attempts: [], sent: null };
+    if (
+      plan.postCallFollowup &&
+      contact.control === 'handyman' &&
+      (await handymanHolds(scope, plan.partyId, plan.jobId))
+    )
+      return { attempts: [], sent: null };
     if (
       contact.control === 'human' &&
       (plan.entry.kind !== 'person' ||
@@ -883,12 +916,42 @@ async function guardedDelivery(
   });
 }
 
+/**
+ * Whether a number takes an SMS: the provider's lookup says it is a mobile (PRD requirement 4, "line
+ * type checked first"). A failed lookup does not authorize SMS.
+ */
+async function takesSms(providers: Providers, to: string): Promise<{ ok: boolean; line: LineType }> {
+  const line = await lineTypeOf(providers, to);
+  return { ok: line === 'mobile', line };
+}
+
+/** The line type the provider reads, or unknown when the lookup fails. */
+export async function lineTypeOf(providers: Providers, phone: string): Promise<LineType> {
+  try {
+    return await providers.messaging.lineType(phone);
+  } catch {
+    return 'unknown';
+  }
+}
+
 /** Ask the providers, in the order the plan allows. The only code in the system that does. */
 async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
-  const sms = (from: string) =>
-    attempt('sms', () =>
+  // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
+  const sms = async (from: string): Promise<SendAttempt> => {
+    const reach = await takesSms(providers, plan.to);
+    if (!reach.ok)
+      return {
+        channel: 'sms',
+        ok: false,
+        unknown: false,
+        code: null,
+        notMobile: reach.line,
+        error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
+      };
+    return attempt('sms', () =>
       providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
     );
+  };
 
   if (plan.channel === 'email') {
     const tried = await attempt('email', () =>
@@ -1125,7 +1188,7 @@ async function settle(
       conversationId: plan.conversationId,
       sender: plan.sender,
       turnId: plan.turnId,
-      refusal: delivery.whatsappFailure,
+      refusal: delivery.attempts.some((a) => a.notMobile) ? 'sms_not_mobile' : delivery.whatsappFailure,
       by: plan.approver,
     });
     return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
@@ -1473,12 +1536,15 @@ async function fallbackPlan(
     .where(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
     );
+  const masked =
+    sender === 'contractor.message' && to ? await poolLineFor(scope, turn.jobId ?? to.partyId) : null;
   const sms = await senderIdentityFor(scope, 'sms');
   if (
     !to ||
-    !sms ||
-    (sender !== 'contractor.message' && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
-    (!systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
+    (sender === 'contractor.message' && !masked) ||
+    (!sms && !masked) ||
+    (!masked && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
+    (!masked && !systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
     (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
   )
     return null;
@@ -1499,7 +1565,7 @@ async function fallbackPlan(
     smsFallbackAllowed: true,
     entry,
     sender: sender ?? '',
-    from: { sms: sms.address },
+    from: { sms: masked ?? sms!.address },
     emailThread: null,
     jobId: turn.jobId,
     conversationId: turn.conversationId,

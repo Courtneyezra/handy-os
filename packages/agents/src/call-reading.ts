@@ -46,7 +46,11 @@ export async function readCompletedCall(client: ModelClient, transcript: string)
   return {
     facts: {
       ...reading.facts,
-      postcode: fullPostcodeIn(reading.facts.postcode) ?? '',
+      name: exact(reading.facts.name, reading.evidence.name) ? reading.facts.name : 'Unknown',
+      job: exact(reading.facts.job, reading.evidence.job) ? reading.facts.job : 'Unknown',
+      postcode: exact(reading.facts.postcode, reading.evidence.postcode)
+        ? (fullPostcodeIn(reading.facts.postcode) ?? '')
+        : '',
       fit:
         reading.facts.fit === 'clear' && (!valid || !fitProven || regulatedMatch(transcript))
           ? ('uncertain' as const)

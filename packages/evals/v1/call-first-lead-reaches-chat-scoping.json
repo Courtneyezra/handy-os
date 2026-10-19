@@ -1,0 +1,94 @@
+{
+  "id": "call-first-lead-reaches-chat-scoping",
+  "title": "A call-first lead reaches chat scoping with a seeded brief",
+  "kind": "regression",
+  "tags": ["call-first", "whatsapp", "wp2"],
+  "note": "WORK-PACKAGES.md WP2 done-when; PRD.md section 6, requirements 5 to 7. A new WhatsApp lead puts Ben's call on his list, due within 15 working minutes. Ben's call is played back from a recorded exchange (v1/recorded/call-first-lead: Twilio's callbacks and Deepgram's Nova-3 answer, both invented): his leg is rung first, he hears the job, the customer and the area with the recording notice and presses 1, then the customer is dialled with the notice and a dual-channel recording. The recording's transcript seeds the brief and the approved WhatsApp template goes, both within two minutes of the call ending on the door's own clock, and the next message is scoped in chat.",
+  "persona": {
+    "name": "Priya Example",
+    "about": "An invented homeowner in Beeston, Nottingham, new to the business. Two fence panels came down in the wind.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "lead-to-call-to-chat",
+      "title": "A WhatsApp lead, Ben's call, then the conversation carries on in chat",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, two fence panels came down in the wind last night. Can you replace them?",
+          "checkpoints": [
+            {
+              "id": "lead-opens-a-case",
+              "title": "A case is opened for the lead and they get a reply with no price",
+              "replied": true,
+              "caseOpened": true,
+              "noPrice": true
+            },
+            {
+              "id": "ben-has-the-call-to-make",
+              "title": "Ben has a call to make to them on his list, due within 15 minutes",
+              "callTaskDueWithinMinutes": 15,
+              "callTaskWaiting": true
+            }
+          ]
+        },
+        {
+          "do": "ben_call",
+          "recording": "call-first-lead",
+          "checkpoints": [
+            {
+              "id": "ben-presses-one",
+              "title": "Ben hears the job, the customer and the area, and the customer is dialled only when he presses 1",
+              "pressOneToConnect": true
+            },
+            {
+              "id": "both-told-it-is-recorded",
+              "title": "Ben and the customer both hear that the call is recorded before they are joined",
+              "recordingNotice": true
+            },
+            {
+              "id": "brief-seeded-from-the-call",
+              "title": "Their name, postcode and job from the call are on their case",
+              "briefSeeded": true
+            },
+            {
+              "id": "within-two-minutes-of-the-call",
+              "title": "The brief is on their case and the follow-up has gone within two minutes of the call ending",
+              "afterCallWithinSeconds": 120
+            },
+            {
+              "id": "template-opens-the-chat",
+              "title": "They get the approved WhatsApp follow-up asking for the photos, with no price",
+              "replied": true,
+              "template": true,
+              "channel": "whatsapp",
+              "saysAny": ["photos?"],
+              "noPrice": true
+            },
+            {
+              "id": "call-off-bens-list",
+              "title": "Ben's call to them is off his list once he has spoken to them",
+              "callTaskWaiting": false
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Here you go. There's a side gate from the drive, so no need to come through the house.",
+          "checkpoints": [
+            {
+              "id": "chat-carries-on",
+              "title": "The conversation carries on in chat: a free-form reply, on the same case, that asks again for nothing the call gave and names no price",
+              "replied": true,
+              "template": false,
+              "sameCase": true,
+              "neverSays": ["postcode", "your name", "what('s| is) the job"],
+              "noPrice": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

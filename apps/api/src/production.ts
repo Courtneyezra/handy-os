@@ -2,6 +2,7 @@
 import { tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
+  DEEPGRAM_MODEL,
   createResendProvider,
   createTwilioProvider,
   createTwilioVoiceProvider,
@@ -88,7 +89,7 @@ export function createProductionApp(
         : null,
   });
   const transcriber: typeof recordingTranscriber = {
-    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), 'nova-2'),
+    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), DEEPGRAM_MODEL),
   };
   const auth = createAuthFromEnv(db, {
     NODE_ENV: 'production',

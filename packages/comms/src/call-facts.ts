@@ -52,26 +52,19 @@ export async function storedCallFile(
   return matches.length === 1 ? loadCaseFile(scope, matches[0]!.id) : null;
 }
 
-export async function callFile(
-  scope: BusinessScope,
-  bridge: Bridge,
-): Promise<(StoredCaseFile & { callTurnId: string }) | null> {
-  if (!bridge.customerPartyId || !bridge.conversationId || bridge.contractorPartyId) return null;
-  const principal = await loadPrincipal(scope, bridge.customerPartyId);
-  if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) return null;
+/**
+ * Where the case router put a call (the worker's call-case-routing.ts): the bridge's job, or a new
+ * case. Absent, the call was not routed, and only a call that cannot be a handyman's job is taken.
+ */
+export interface CallCaseRouting {
+  fresh: boolean;
+}
+
+export async function ensureBridgeTurn(scope: BusinessScope, bridge: Bridge): Promise<Bridge | null> {
   const customerPartyId = bridge.customerPartyId;
   const conversationId = bridge.conversationId;
-  if ((await liveJobsOf(scope, customerPartyId)).some((job) => !bridge.jobId || job.jobId === bridge.jobId))
-    return null;
-  let held = await storedCallFile(scope, bridge);
+  if (!customerPartyId || !conversationId) return null;
   const bridgeJobId = await unendedJob(scope, bridge.jobId);
-  if (bridge.jobId && !bridgeJobId) return null;
-  if (!held && !bridge.jobId) {
-    await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
-    const candidates = await openCaseFilesOf(scope, customerPartyId, true);
-    held = candidates.length === 1 ? candidates[0]! : null;
-  }
-  if (held && held.conversationId !== conversationId) return null;
   if (!bridge.turnId) {
     const addresses = await addressesOfParty(scope, customerPartyId);
     const phone = addresses.find((a) => a.kind === 'phone_e164');
@@ -97,6 +90,7 @@ export async function callFile(
       actor: ACTOR,
       payload: { conversationId: conversationId, direction: 'inbound', channel: 'call' },
       idempotencyKey: `turn.recorded:bridge:${bridge.id}`,
+      occurredAt: bridge.occurredAt,
     });
     await scope.tx
       .update(schema.bridgeCalls)
@@ -109,8 +103,43 @@ export async function callFile(
       payload: {},
       idempotencyKey: `bridge.noted:${bridge.id}:live-turn`,
     });
-    bridge = { ...bridge, turnId };
+    return { ...bridge, turnId };
   }
+  return bridge;
+}
+
+export async function callFile(
+  scope: BusinessScope,
+  bridge: Bridge,
+  routing?: CallCaseRouting,
+): Promise<(StoredCaseFile & { callTurnId: string }) | null> {
+  if (!bridge.customerPartyId || !bridge.conversationId || bridge.contractorPartyId) return null;
+  const principal = await loadPrincipal(scope, bridge.customerPartyId);
+  if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) return null;
+  const customerPartyId = bridge.customerPartyId;
+  const conversationId = bridge.conversationId;
+  const live = await liveJobsOf(scope, customerPartyId);
+  // A handyman's job is his: a call on it is not scoped. Routed, only the job the call was put on
+  // counts, so a new enquiry is taken beside another job's handyman; unrouted, any live job does.
+  if (
+    routing
+      ? !routing.fresh && live.some((job) => job.jobId === bridge.jobId)
+      : live.some((job) => !bridge.jobId || job.jobId === bridge.jobId)
+  )
+    return null;
+  // A new case's file is found by its job once the first pass has opened it.
+  let held = await storedCallFile(scope, bridge);
+  const bridgeJobId = await unendedJob(scope, bridge.jobId);
+  if (bridge.jobId && !bridgeJobId) return null;
+  if (!held && !bridge.jobId && !routing?.fresh) {
+    await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
+    const candidates = await openCaseFilesOf(scope, customerPartyId, true);
+    held = candidates.length === 1 ? candidates[0]! : null;
+  }
+  if (held && held.conversationId !== conversationId) return null;
+  const withTurn = await ensureBridgeTurn(scope, bridge);
+  if (!withTurn) return null;
+  bridge = withTurn;
   const [turn] = await scope.tx
     .select()
     .from(schema.turns)

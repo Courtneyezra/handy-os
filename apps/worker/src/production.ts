@@ -15,6 +15,7 @@ import {
   createTwilioCustomerMediaProvider,
   createTwilioVoiceProvider,
   createDeepgramCallTranscriber,
+  DEEPGRAM_MODEL,
   readCallRecording,
   stagingPhoneAllowed,
   stagingProviders,
@@ -102,7 +103,7 @@ export function workerComposition(
     },
   });
   const transcriber: typeof recordingTranscriber = {
-    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), 'nova-2'),
+    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), DEEPGRAM_MODEL),
   };
   return {
     providers,

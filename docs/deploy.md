@@ -71,8 +71,14 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
-Call-first timing, emergency bridges, missed-call follow-up and post-call acknowledgements are
-owned by the [product guide](../README.md#notification-and-message-tone).
+Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
+callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
+Configure the pool and Ben's handset through the business settings described in
+[`call-settings.ts`](../packages/comms/src/call-settings.ts).
+For missed-call utility copy, configure each proposed purpose using the approval object documented
+in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
+Emergency behavior and customer wording are owned by the
+[product guide](../README.md#notification-and-message-tone).
 The approved template copy, default ContentSids and variables are defined in
 [`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts).
 The business setting `comms.approved_templates` can override each post-call purpose with its

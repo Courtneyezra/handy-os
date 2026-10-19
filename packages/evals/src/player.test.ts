@@ -115,6 +115,80 @@ describe('score a checkpoint', () => {
   });
 });
 
+describe('the call-first checkpoints (WP2)', () => {
+  const call = {
+    id: 'call',
+    title: 'Ben calls the lead',
+    callTaskDueWithinMinutes: 15,
+    pressOneToConnect: true,
+    recordingNotice: true,
+    briefSeeded: true,
+    afterCallWithinSeconds: 120,
+  };
+
+  it('passes a call task due in time, a press-1 connect with the notice, and a brief seeded inside two minutes of the call', () => {
+    expect(
+      scoreCheckpoint(
+        call,
+        blank({
+          callTaskDueMinutes: 15,
+          pressOneToConnect: true,
+          recordingNotice: true,
+          briefSeeded: true,
+          afterCallSeconds: 54,
+        }),
+        [],
+      ),
+    ).toEqual([]);
+  });
+
+  it('names each miss: no task, a late task, no key press, no notice, no brief, too slow, or never', () => {
+    expect(scoreCheckpoint(call, blank({ callTaskDueMinutes: null, afterCallSeconds: null }), [])).toEqual([
+      'no call to them is waiting on Ben’s list',
+      'someone on the call was not told it is recorded',
+      'Ben was not asked to press 1 before the customer was dialled',
+      'what was said on the call is not on their case',
+      'the brief was not seeded and the follow-up sent after the call ended',
+    ]);
+    expect(
+      scoreCheckpoint(
+        call,
+        blank({
+          callTaskDueMinutes: 30,
+          pressOneToConnect: true,
+          recordingNotice: true,
+          briefSeeded: true,
+          afterCallSeconds: 300,
+        }),
+        [],
+      ),
+    ).toEqual([
+      'Ben’s call is due 30 minutes after they wrote, past 15',
+      'the brief and the follow-up took 300s after the call ended, past 120s',
+    ]);
+    expect(
+      scoreCheckpoint(
+        { id: 'done', title: 'Off the list', callTaskWaiting: false },
+        blank({ callTaskDueMinutes: 15 }),
+        [],
+      ),
+    ).toEqual(['Ben’s call is still on his list']);
+  });
+
+  it('refuses a recorded call that names no recorded exchange', () => {
+    const bad = journey({
+      stages: [
+        {
+          id: 'one',
+          title: 'first',
+          beats: [{ do: 'ben_call', recording: 'no-such-exchange', checkpoints: [] }],
+        },
+      ],
+    });
+    expect(validateJourney(bad).join('\n')).toMatch(/no-such-exchange has no twilio\.json/);
+  });
+});
+
 describe('play a journey', () => {
   it('scores the door and does not play a pending journey', async () => {
     const seen: string[] = [];
@@ -156,6 +230,7 @@ describe('the V1 journeys', () => {
       [
         'ben-call-facts-to-scoping',
         'ben-call-missing-transcript',
+        'call-first-lead-reaches-chat-scoping',
         'ben-manual-quote-to-deposit',
         'accepted-offer-contact-and-review',
         'cold-window-handyman-notice',

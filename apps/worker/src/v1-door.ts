@@ -19,9 +19,15 @@ import {
 } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  createDeepgramCallTranscriber,
   onInboundDialEnded,
   placeAssignedCall,
+  placeBenCall,
   onAssigneeAnswered,
+  onAssigneeStatus,
+  onBridgeAccepted,
+  onBridgeNotice,
+  onCustomerAnswered,
   onCustomerDialEnded,
   recordCallRecording,
   noteBridgeRecording,
@@ -34,6 +40,7 @@ import {
   createFakeProviders,
   createFakeVoiceProvider,
   createFakeTranscriber,
+  setTestSetting,
   type FakeProviders,
 } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -52,6 +59,7 @@ import {
 import {
   JOURNEY_MEDIA_DIR,
   V1_MEDIA_DIR,
+  V1_RECORDED_DIR,
   type Beat,
   type Journey,
   type JourneyDoor,
@@ -103,6 +111,8 @@ import { createWorker, type Worker } from './queue';
 const DESK = systemActor('desk');
 const FIXTURE = systemActor('v1-journey');
 const TUESDAY = Date.parse('2026-10-06T09:00:00Z');
+/** The job's masked pool number in the plays that need one: a drama-range mobile, never a person's. */
+const MASKED_POOL = '+447700900996';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
@@ -125,6 +135,7 @@ interface DraftLine {
 }
 
 interface Play {
+  conversationId: string | null;
   phone: string;
   partyId: string | null;
   jobId: string | null;
@@ -143,8 +154,26 @@ interface Wire {
   template: string | null;
 }
 
+/** What Ben's recorded call showed (`ben_call`). */
+type CallSeen = Pick<
+  BeatObservation,
+  'recordingNotice' | 'pressOneToConnect' | 'briefSeeded' | 'afterCallSeconds'
+>;
+
+/** A recorded Twilio exchange (v1/recorded/<name>/twilio.json). */
+interface RecordedTwilio {
+  parentCallSid: string;
+  callbacks: Array<{ at: number; route: string; fields: Record<string, string | undefined> }>;
+  transcribedAt: number;
+  handedToDeskAt: number;
+}
+
+/** Ben's handset in the plays: a drama-range landline, as the call settings hold it. */
+const BEN_PHONE = '+441632960811';
+
 const fresh = (): Play => ({
   phone: '',
+  conversationId: null,
   partyId: null,
   jobId: null,
   quoteId: null,
@@ -257,12 +286,25 @@ export function createV1Door(
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
+  /** What Ben's call on this beat showed, for the beat's checkpoints. */
+  let lastCall: CallSeen | null = null;
   const client = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
         ? scriptCaseReading(currentText, call.user)
         : scriptRouter(currentText),
     specialist: (call) => {
+      // The recorded call-first lead (v1/recorded/call-first-lead): the customer's own words.
+      if (call.system.includes('completed call with Ben') && call.user.includes("I'm Priya"))
+        return {
+          facts: { name: 'Priya', postcode: 'NG9 3QF', job: 'Two fence panels came down', fit: 'clear' },
+          evidence: {
+            name: "I'm Priya.",
+            postcode: "It's NG9 3QF.",
+            job: 'Two fence panels came down',
+          },
+          fitEvidence: 'we can do that in NG9 3QF',
+        };
       if (call.system.includes('completed call with Ben'))
         return {
           facts: { name: 'Alex', postcode: 'NG9 2AB', job: 'leaking kitchen tap', fit: 'clear' },
@@ -790,6 +832,13 @@ export function createV1Door(
 
   const prepareMessage = async (journey: Journey): Promise<void> => {
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
+      await setTestSetting(
+        db,
+        business,
+        'comms.approved_templates',
+        { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+        now(),
+      );
       await withBusiness(db, business, async (scope) => {
         const id = randomUUID();
         await scope.tx.insert(schema.settings).values({
@@ -867,6 +916,8 @@ export function createV1Door(
       });
       return { partyId, jobId };
     });
+    if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text')
+      providers.messaging.failNext('whatsapp', phone, 63003);
     play.phone = phone;
     play.partyId = opened.partyId;
     play.jobId = opened.jobId;
@@ -1223,17 +1274,19 @@ export function createV1Door(
           voice,
           transcriber: createFakeTranscriber(text),
         };
+        const placedBefore = voice.placed.length;
         const call = await placeAssignedCall(db, principal, { jobId: play.jobId }, deps);
         if (!call.ok) throw new Error(`the call was refused: ${call.reason}`);
+        const legs = voice.placed.slice(placedBefore);
         const [bridge] = await admin<{ parent_call_sid: string }>(
           'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
           [business.businessId, call.bridgeId],
         );
         if (!bridge) throw new Error('the bridge was not stored');
         if (
-          voice.placed.length !== 1 ||
-          voice.placed[0]?.from !== business.businessPhone ||
-          voice.placed[0]?.to !== business.contractorPhone
+          legs.length !== 1 ||
+          legs[0]?.from !== business.businessPhone ||
+          legs[0]?.to !== business.contractorPhone
         )
           throw new Error('the assignee leg did not leave through the business number');
         const dial = await onAssigneeAnswered(
@@ -1275,12 +1328,13 @@ export function createV1Door(
         );
         if (beat.transcript !== undefined) {
           if (!first.includes('+441632960811')) throw new Error('the new enquiry did not ring Ben');
-          const [call] = await admin<{ id: string; customer_party_id: string }>(
-            'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+          const [call] = await admin<{ id: string; customer_party_id: string; conversation_id: string }>(
+            'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
             [business.businessId, callSid],
           );
           if (!call) throw new Error('the inbound bridge was not stored');
           play.partyId = call.customer_party_id;
+          play.conversationId = call.conversation_id;
           await onInboundDialEnded(
             db,
             business,
@@ -1321,6 +1375,9 @@ export function createV1Door(
         await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
         return;
       }
+      case 'ben_call':
+        lastCall = await benCall(beat.recording, journey);
+        return;
       case 'clock':
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
@@ -1354,6 +1411,173 @@ export function createV1Door(
       default:
         throw new Error(`the door does not play ${beat.do}`);
     }
+  };
+
+  /**
+   * Ben's call to the lead, played back from a recorded exchange (v1/recorded/<name>): the bridge's own
+   * handlers are called with Twilio's recorded fields, each at its recorded second on the door's clock,
+   * and the recording is read through the Deepgram adapter answering with Deepgram's recorded body.
+   */
+  const benCall = async (name: string, journey: Journey): Promise<CallSeen> => {
+    const twilio = JSON.parse(
+      readFileSync(join(V1_RECORDED_DIR, name, 'twilio.json'), 'utf8'),
+    ) as RecordedTwilio;
+    const deepgram = JSON.parse(readFileSync(join(V1_RECORDED_DIR, name, 'deepgram.json'), 'utf8')) as {
+      response: unknown;
+    };
+    if (!play.partyId) throw new Error('there is no lead for Ben to call');
+    const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
+    if (!stored) throw new Error('the lead has no open case');
+    const deps = { ...bridge, now };
+    const placedAt = clock.ms;
+    const placed = await placeBenCall(
+      db,
+      business,
+      {
+        conversationId: stored.conversationId,
+        runId: `v1:${journey.id}:${randomUUID()}`,
+        jobId: stored.jobId,
+      },
+      deps,
+    );
+    if (!placed.ok || placed.duplicate)
+      throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
+    const benLeg = voice.placed.at(-1);
+    if (!benLeg || benLeg.to !== BEN_PHONE || !benLeg.machineDetection)
+      throw new Error('Ben was not rung first, with answering-machine detection');
+    const [row] = await admin<{ parent_call_sid: string }>(
+      'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
+      [business.businessId, placed.bridgeId],
+    );
+    // The recorded parent call stands for the call the fake provider placed, and each other recorded
+    // id for a fresh one, so a second play on the same database is a second call.
+    const replayed = new Map<string, string>();
+    const sid = (value: string | undefined) =>
+      value === undefined
+        ? null
+        : value === twilio.parentCallSid
+          ? row!.parent_call_sid
+          : (replayed.get(value) ??
+            replayed.set(value, `${value.slice(0, 2)}${randomUUID().replaceAll('-', '')}`).get(value)!);
+    let screen = '';
+    let dial = '';
+    let notice = '';
+    for (const callback of twilio.callbacks) {
+      clock.ms = placedAt + callback.at * 1000;
+      const f = callback.fields;
+      if (callback.route === 'answer')
+        screen = await onAssigneeAnswered(
+          db,
+          business,
+          placed.bridgeId,
+          { answeredBy: f.AnsweredBy ?? null, callSid: sid(f.CallSid) },
+          deps,
+        );
+      else if (callback.route === 'accept')
+        dial = await onBridgeAccepted(db, business, placed.bridgeId, f.Digits ?? '', deps);
+      else if (callback.route === 'customer')
+        await onCustomerAnswered(
+          db,
+          business,
+          placed.bridgeId,
+          { callStatus: f.CallStatus ?? '', callSid: sid(f.CallSid), durationSeconds: null },
+          deps,
+        );
+      else if (callback.route === 'notice') notice = await onBridgeNotice(db, business, placed.bridgeId);
+      else if (callback.route === 'dialled')
+        await onCustomerDialEnded(
+          db,
+          business,
+          placed.bridgeId,
+          {
+            dialStatus: f.DialCallStatus ?? '',
+            callStatus: f.CallStatus ?? null,
+            dialCallSid: sid(f.DialCallSid),
+            durationSeconds: f.DialCallDuration ? Number(f.DialCallDuration) : null,
+          },
+          deps,
+        );
+      else if (callback.route === 'status')
+        await onAssigneeStatus(
+          db,
+          business,
+          placed.bridgeId,
+          {
+            callStatus: f.CallStatus ?? '',
+            callSid: sid(f.CallSid),
+            durationSeconds: f.CallDuration ? Number(f.CallDuration) : null,
+          },
+          deps,
+        );
+      else if (callback.route === 'recording-status')
+        await recordCallRecording(db, business, {
+          providerCallId: sid(f.CallSid)!,
+          recordingId: sid(f.RecordingSid) ?? '',
+        });
+    }
+    clock.ms = placedAt + twilio.transcribedAt * 1000;
+    await noteBridgeRecording(db, business, row!.parent_call_sid, {
+      ...deps,
+      transcriber: createDeepgramCallTranscriber({
+        apiKey: 'invented-replay-key',
+        fetch: async () => Response.json(deepgram.response),
+        readAudio: async () => ({
+          bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46]),
+          contentType: 'audio/wav',
+        }),
+      }),
+    });
+    clock.ms = placedAt + twilio.handedToDeskAt * 1000;
+    const pass = await workDeskQueue(db, business, { providers, now, desk: { client } });
+    if (pass.turns.some((turn) => turn.outcome.outcome === 'failed')) throw new Error('call handoff failed');
+    play.jobId = stored.jobId;
+
+    const customerPhone = play.phone;
+    const noticeWords = 'This call is recorded so it can be kept on the job.';
+    const [ended] = await admin<{ occurred_at: Date }>(
+      `select occurred_at from events where business_id = $1 and subject_id = $2 and type = 'call.ended'`,
+      [business.businessId, placed.bridgeId],
+    );
+    const [bridgeRow] = await admin<{ turn_id: string | null }>(
+      'select turn_id from bridge_calls where business_id = $1 and id = $2',
+      [business.businessId, placed.bridgeId],
+    );
+    const file = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
+    const fromCall = ['customer_name', 'location', 'job_type'].map((key) =>
+      file?.file.facts.findLast(
+        (fact) =>
+          fact.key === key &&
+          fact.source.kind === 'thread' &&
+          fact.source.turnId === bridgeRow?.turn_id &&
+          fact.source.callConfirmed,
+      ),
+    );
+    const briefSeeded = fromCall.every(Boolean);
+    const [sent] = ended
+      ? await admin<{ occurred_at: Date }>(
+          `select occurred_at from turns where business_id = $1 and conversation_id = $2
+             and direction = 'outbound' and template_id is not null and status in ('sent', 'delivered')
+             and occurred_at >= $3 order by occurred_at limit 1`,
+          [business.businessId, stored.conversationId, ended.occurred_at],
+        )
+      : [];
+    const seededAt = briefSeeded ? Math.max(...fromCall.map((fact) => Date.parse(fact!.at))) : null;
+    return {
+      recordingNotice:
+        screen.includes(noticeWords) && dial.includes(noticeWords) && notice.includes(noticeWords),
+      pressOneToConnect:
+        /<Gather input="dtmf" numDigits="1"/.test(screen) &&
+        screen.includes('Press 1 to connect.') &&
+        !screen.includes(customerPhone) &&
+        dial.includes(customerPhone) &&
+        dial.includes('record="record-from-answer-dual"') &&
+        dial.includes('recordingStatusCallback='),
+      briefSeeded,
+      afterCallSeconds:
+        ended && sent && seededAt !== null
+          ? Math.max(seededAt, sent.occurred_at.getTime()) / 1000 - ended.occurred_at.getTime() / 1000
+          : null,
+    };
   };
 
   const wiresSince = (sentAt: number, emailAt: number): Wire[] => {
@@ -1409,12 +1633,16 @@ export function createV1Door(
       : null;
     if (stored?.jobId && !play.jobId) play.jobId = stored.jobId;
     const open = await withBusiness(db, business, (scope) => listOpenExceptions(scope));
+    // Ben's call to every new lead (WP2) is routine, not the desk handing something to him: it has
+    // its own checkpoints (`callTaskDueWithinMinutes`, `callTaskWaiting`).
     const forBen =
       (stored?.file.held.length ?? 0) > 0 ||
       open.some(
         (item) =>
-          (!!play.jobId && item.jobId === play.jobId) ||
-          (!!stored && item.conversationId === stored.conversationId),
+          item.reason !== 'call_task' &&
+          ((!!play.jobId && item.jobId === play.jobId) ||
+            (!!(stored?.conversationId ?? play.conversationId) &&
+              item.conversationId === (stored?.conversationId ?? play.conversationId))),
       );
     const quotes = play.jobId
       ? await admin<{
@@ -1567,7 +1795,16 @@ export function createV1Door(
           )
         )[0]?.n ?? 0)
       : 0;
+    const [task] = stored
+      ? await admin<{ raised_at: Date; due_at: string }>(
+          `select raised_at, context->'callTask'->>'dueAt' as due_at from exceptions
+            where business_id = $1 and conversation_id = $2 and reason = 'call_task' and resolved_at is null`,
+          [business.businessId, stored.conversationId],
+        )
+      : [];
     return {
+      callTaskDueMinutes: task ? (Date.parse(task.due_at) - task.raised_at.getTime()) / 60_000 : null,
+      ...(lastCall ?? {}),
       caseOpened: !!caseId && caseId !== before.caseId,
       sameCase: !!caseId && caseId === before.caseId,
       openCases,
@@ -1602,6 +1839,7 @@ export function createV1Door(
   return {
     prepare: async (journey) => {
       play = fresh();
+      await setTestSetting(db, business, 'call.pool_numbers', [MASKED_POOL], now());
       clock.ms = TUESDAY;
       currentText = '';
       if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
@@ -1621,6 +1859,7 @@ export function createV1Door(
       if (
         [
           'web-form-lead',
+          'call-first-lead-reaches-chat-scoping',
           'ben-call-facts-to-scoping',
           'ben-call-missing-transcript',
           'inbound-call-routed-to-assignee-then-missed-call-text',
@@ -1673,6 +1912,7 @@ export function createV1Door(
         });
     },
     play: async (beat, journey) => {
+      lastCall = null;
       const sentAt = providers.messaging.sent.length;
       const emailAt = providers.email.sent.length;
       const noticeAt = notifier.notices.length;
@@ -1682,8 +1922,8 @@ export function createV1Door(
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];
-        if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
-          throw new Error('the accepted call offer did not ring Ben from the business number');
+        if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
+          throw new Error('the accepted call offer did not ring Ben from the pool number');
       }
       return observe(journey, started, sentAt, emailAt, noticeAt, before);
     },

@@ -56,6 +56,15 @@ journeys
 [urgent-enquiry-to-ben-first](../../packages/evals/v1/urgent-enquiry-to-ben-first.json) and
 [web-form-lead](../../packages/evals/v1/web-form-lead.json), played by `src/v1-journeys.test.ts`.
 
+## The call-first flow (WP2)
+
+| Rule                                                                                                                                                                                                                                                                                              | Where                                                        | Proved by                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| A new lead's case raises Ben's call task (PRD.md requirement 5). Unless `call.first_enabled` is off; task context and deadlines are owned by the [scheduling guide](../../packages/scheduling/README.md).                                                                                         | `src/desk-intake.ts`, `@handy-os/scheduling` `raiseCallTask` | `packages/scheduling/src/call-task.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping`                                       |
+| An inbound call is routed by its transcript before it is put on a job (PRD.md requirement 1). The decision is recorded with its confidence, content picks between open cases, and a call nothing places is held for Ben. A new enquiry opens a new case. Only the first reading moves the bridge. | `src/call-case-routing.ts`, `src/desk-intake.ts`             | `src/call-case-routing.test.ts`                                                                                                          |
+| Post-call scoping is vetoed only by the handyman who holds that call's job. The brief's facts are stamped on the injected clock.                                                                                                                                                                  | `src/post-call.ts`                                           | `src/call-case-routing.test.ts`, `src/v1-call-first-lead.test.ts`                                                                        |
+| The brief is seeded from the transcript and the approved template sent within two minutes of `call.ended`.                                                                                                                                                                                        | `src/post-call.ts`                                           | the V1 journey `call-first-lead-reaches-chat-scoping` (`src/v1-call-first-lead.test.ts`, recorded Twilio and Deepgram, the door's clock) |
+
 ## Telemetry
 
 Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/desk-queue.ts`), so
@@ -103,3 +112,16 @@ not block the selected enquiry’s transcript from seeding scoping. Proved by
 Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
 customer’s open window, and record the delivered channel on the case. Proved by
 `src/call-first.test.ts` (retry and emergency missed-call advice cases).
+
+Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;
+`src/post-call.test.ts` proves this through the recording callbacks and worker queue.
+
+`src/call-first.test.ts` proves delayed processing preserves the arrival-based deadline defined in
+the [scheduling guide](../../packages/scheduling/README.md).
+
+Filtered phone intents stop before scoping, and Ben's explicit selection of a held call takes
+precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` proves both.
+
+Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
+customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
+proved by `src/call-case-routing.test.ts`.

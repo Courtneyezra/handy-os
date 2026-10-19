@@ -26,6 +26,7 @@ export function stagingProviders(providers: Providers, allow: StagingAllowlist):
         if (!phone(message.to)) throw refused();
         return providers.messaging.sendWhatsApp(message);
       },
+      lineType: (number) => providers.messaging.lineType(number),
     },
     email: {
       sendEmail: async (message) => {

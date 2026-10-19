@@ -19,6 +19,12 @@ export const REFUSED_LINE = 'Sorry, this customer cannot be connected now.';
 export const MISSED_AND_TEXTED_LINE = 'Sorry we missed you. We have sent you a text.';
 /** What the customer hears when nobody answered and no text could be sent. */
 export const MISSED_LINE = 'Sorry we missed you.';
+/** What the caller hears after the missed-call line, before the voicemail tone. */
+export const VOICEMAIL_PROMPT = 'Please leave a short message about the job after the tone.';
+/** The longest voicemail or note recorded, in seconds. */
+export const VOICEMAIL_SECONDS = 120;
+/** How long Ben has to press 1 on his whisper before his leg is a miss. */
+export const BEN_SCREEN_SECONDS = 10;
 
 /** Text made safe inside XML. */
 export function xmlEscape(text: string): string {
@@ -78,11 +84,52 @@ export interface DialTwiml {
  * The screen on the assignee's inbound leg: the line, then one key. Only a press of 1 reaches
  * `actionUrl`; silence, as from a voicemail, hangs his leg up and the call is a miss.
  */
-export function screenTwiml(voice: string, line: string, actionUrl: string): string {
+export function screenTwiml(
+  voice: string,
+  line: string | readonly string[],
+  actionUrl: string,
+  seconds = SCREEN_SECONDS,
+): string {
+  const said = (typeof line === 'string' ? [line] : line)
+    .filter((text) => text.trim())
+    .map((text) => `<Say voice="${xmlEscape(voice)}">${xmlEscape(text)}</Say>`)
+    .join('');
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>` +
-    `<Gather input="dtmf" numDigits="1" timeout="${SCREEN_SECONDS}" action="${xmlEscape(actionUrl)}" method="POST">` +
-    `<Say voice="${xmlEscape(voice)}">${xmlEscape(line)}</Say></Gather><Hangup/></Response>`
+    `<Gather input="dtmf" numDigits="1" timeout="${seconds}" action="${xmlEscape(actionUrl)}" method="POST">` +
+    `${said}</Gather><Hangup/></Response>`
+  );
+}
+
+/**
+ * Ben's whisper on a call he is about to be connected to (PRD requirement 6; TECHNICAL-DECISIONS
+ * 11): the job, the customer and the area, the recording notice when the call is recorded, then one
+ * key. Only a press of 1 connects the customer; silence or his voicemail hangs up and is a miss.
+ */
+export function benScreenTwiml(
+  voice: string,
+  whisper: string,
+  notice: string | null,
+  actionUrl: string,
+): string {
+  return screenTwiml(voice, [whisper, notice ?? '', 'Press 1 to connect.'], actionUrl, BEN_SCREEN_SECONDS);
+}
+
+/**
+ * Say a line, then record a message: a caller's voicemail, or Ben's note when the customer did not
+ * answer. The recording takes the call's recording path (`recordingStatusUrl`) to its transcript.
+ */
+export function voicemailTwiml(input: {
+  voice: string;
+  prompt: string;
+  actionUrl: string;
+  recordingStatusUrl: string;
+}): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>` +
+    `<Say voice="${xmlEscape(input.voice)}">${xmlEscape(input.prompt)}</Say>` +
+    `<Record maxLength="${VOICEMAIL_SECONDS}" timeout="5" playBeep="true" trim="trim-silence" action="${xmlEscape(input.actionUrl)}" method="POST" recordingStatusCallback="${xmlEscape(input.recordingStatusUrl)}" recordingStatusCallbackEvent="completed" recordingStatusCallbackMethod="POST"/>` +
+    `<Hangup/></Response>`
   );
 }
 
@@ -120,6 +167,23 @@ export function bridgeWhisper(input: {
   const job = input.jobTitle?.trim().slice(0, 60) || null;
   const who = job ? `${name}, ${job}` : name;
   return `${input.businessName} call. ${who}. Connecting you now.`;
+}
+
+/**
+ * What Ben hears before he accepts a call to a customer: the business, who, the job and where it is.
+ * A name the record does not hold is left out, as is a job or an area. No phone number is spoken.
+ */
+export function benWhisper(input: {
+  businessName: string;
+  customerName: string | null;
+  jobTitle: string | null;
+  area: string | null;
+}): string {
+  const title = input.jobTitle?.trim().slice(0, 60);
+  // An enquiry's job is titled "New enquiry" until it is scoped: spoken as it reads in a sentence.
+  const job = title && !/^new enquiry$/i.test(title) ? title : 'a new enquiry';
+  const area = input.area?.trim().slice(0, 60);
+  return `${input.businessName} call to ${spokenName(input.customerName)}, about ${job}${area ? `, in ${area}` : ''}.`;
 }
 
 /**

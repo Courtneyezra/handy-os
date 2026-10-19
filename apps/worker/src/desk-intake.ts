@@ -96,10 +96,12 @@ import {
   recordedRouting,
   type RoutedBurst,
   holdNotConversational,
-  openCasesBefore,
+  openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
+import { raiseCallTask } from '@handy-os/scheduling';
+import { routeCallTurn } from './call-case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
 const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
@@ -235,6 +237,19 @@ export async function handleInboundTurn(
     await deps.claim?.assertCurrent(scope);
     await resetEndedContact(scope, turnId, now());
   });
+  if (deps.caseRouter) {
+    // A call is routed by what was said before it is put on a job (PRD.md requirement 1; WP2).
+    const router = deps.caseRouter;
+    const routedCall = await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
+      return routeCallTurn(scope, turnId, router, (partyId) => roleOf(scope, partyId), now());
+    });
+    if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
+    if (routedCall.kind === 'held') {
+      if (routedCall.ask && deps.routerReply) await deps.routerReply(routedCall.partyId, turnId, 'question');
+      return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };
+    }
+  }
   const call = await deps.callTurn?.(turnId, deps.claim);
   if (call) return call;
   if (deps.media) {
@@ -538,20 +553,7 @@ async function prepare(
   const live = await liveJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
   const files = router ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
-  const openCases: OpenCase[] = files.flatMap((file) => openCasesBefore(file));
-  for (const job of live) {
-    if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
-    const [record] = await scope.tx
-      .select({ scope: jobs.scope, stage: jobs.stage })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.jobId)));
-    openCases.push({
-      ref: `case:${job.jobId}`,
-      label: JSON.stringify(record?.scope ?? {}),
-      stage: record?.stage ?? 'booked',
-      lastActivityAt: null,
-    });
-  }
+  const openCases: OpenCase[] = await openCasesOf(scope, files, live);
   if (router) standing = files.find((f) => f.file.waits?.some((w) => w.turnIds.includes(row.id))) ?? standing;
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
@@ -801,9 +803,46 @@ async function prepare(
     jobId,
     by: DESK_INTAKE,
   });
+  // A new lead puts Ben's call on his desk (PRD.md requirement 5; WP2), unless call-first is off.
+  if (await callFirstOn(scope))
+    // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
+    await raiseCallTask(scope, {
+      conversationId: row.conversationId,
+      jobId: null,
+      firstTurnId: first.id,
+      turnIds: burst.map((turn) => turn.id),
+      mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
+      formFields: await formFieldsOf(scope, first, from.partyId),
+      at: first.occurredAt,
+      by: DESK_INTAKE,
+    });
   const route = await routeOf(scope, held, live, wait.turnIds);
 
   return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
+}
+
+/** Call-first is on unless the business has switched it off (`call.first_enabled`). */
+async function callFirstOn(scope: BusinessScope): Promise<boolean> {
+  const [setting] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.first_enabled')),
+    );
+  return setting?.value !== false;
+}
+
+/** The web form's fields a lead filled in, by name: what Ben's call task lists. None for another channel. */
+async function formFieldsOf(scope: BusinessScope, first: TurnRow, partyId: string): Promise<string[]> {
+  if (first.channel !== 'form') return [];
+  const addresses = await addressesOfParty(scope, partyId);
+  return [
+    'name',
+    ...(addresses.some((a) => a.kind === 'phone_e164') ? ['phone'] : []),
+    ...(addresses.some((a) => a.kind === 'email') ? ['email'] : []),
+    ...(/(^|\n)Postcode: /.test(first.body) ? ['postcode'] : []),
+    'message',
+  ];
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {

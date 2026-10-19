@@ -253,6 +253,40 @@ describe('the Twilio voice adapter', () => {
   });
 });
 
+describe('the Twilio line type lookup', () => {
+  it('asks Lookup v2 for line type intelligence and reads it down to four kinds', async () => {
+    const answers: Record<string, unknown> = {
+      '+447700900001': { line_type_intelligence: { type: 'mobile' } },
+      '+441632960001': { line_type_intelligence: { type: 'landline' } },
+      '+447700900002': { line_type_intelligence: { type: 'nonFixedVoip' } },
+      '+447700900003': { line_type_intelligence: { type: 'tollFree' } },
+      '+447700900004': { line_type_intelligence: null },
+    };
+    const { fetch, calls } = stubFetch((call) =>
+      json(200, answers[decodeURIComponent(new URL(call.url).pathname.split('/').at(-1)!)]),
+    );
+    const twilio = createTwilioProvider({ accountSid: 'ACtest', authToken: 'token', fetch });
+    expect(await Promise.all(Object.keys(answers).map((phone) => twilio.lineType(phone)))).toEqual([
+      'mobile',
+      'landline',
+      'voip',
+      'unknown',
+      'unknown',
+    ]);
+    const url = new URL(calls[0]!.url);
+    expect(url.origin).toBe('https://lookups.twilio.com');
+    expect(url.pathname).toBe('/v2/PhoneNumbers/%2B447700900001');
+    expect(url.searchParams.get('Fields')).toBe('line_type_intelligence');
+    expect(calls[0]!.init.method).toBe('GET');
+  });
+
+  it('throws when Lookup does not answer, so the gate can fall back to the numbering plan', async () => {
+    const { fetch } = stubFetch(() => json(503, {}));
+    const twilio = createTwilioProvider({ accountSid: 'ACtest', authToken: 'token', fetch });
+    await expect(twilio.lineType('+447700900001')).rejects.toThrow(/503/);
+  });
+});
+
 describe('the Deepgram transcriber', () => {
   it('labels the two channels in the order the call was recorded', () => {
     expect(
@@ -292,5 +326,27 @@ describe('the Deepgram transcriber', () => {
     expect(calls[0]?.url).toContain('/v1/listen?');
     expect(calls[0]?.url).toContain('multichannel=true');
     expect(calls[0]?.init.headers).toMatchObject({ authorization: 'Token dg_test' });
+  });
+
+  it('asks for Nova-3 in UK English with diarisation and the business’s keyterms (TECHNICAL-DECISIONS 12)', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      json(200, { results: { channels: [{ alternatives: [{ transcript: 'Two fence panels' }] }] } }),
+    );
+    const transcriber = createDeepgramCallTranscriber({
+      apiKey: 'dg_test',
+      fetch,
+      readAudio: async () => ({ bytes: Uint8Array.from([1, 2, 3]), contentType: 'audio/wav' }),
+    });
+    await transcriber.transcribe({
+      bridgeId: 'bridge-1',
+      recordingDocumentId: 'doc-1',
+      keyterms: ['fence panel', 'gravel board'],
+    });
+    const url = new URL(calls[0]!.url);
+    expect(url.searchParams.get('model')).toBe('nova-3');
+    expect(url.searchParams.get('language')).toBe('en-GB');
+    expect(url.searchParams.get('diarize')).toBe('true');
+    expect(url.searchParams.get('multichannel')).toBe('true');
+    expect(url.searchParams.getAll('keyterm')).toEqual(['fence panel', 'gravel board']);
   });
 });

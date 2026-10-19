@@ -2,7 +2,7 @@ import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
   CONTENT_SID,
-  HANDYMAN_NOTICE_COPY,
+  PROPOSED_TEMPLATES,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
@@ -25,7 +25,8 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
     configured && typeof configured === 'object' && !Array.isArray(configured)
       ? (configured as Record<string, unknown>)
       : {};
-  const pendingNotice = ref.id === 'handy_handyman_notice';
+  // Proposed copy (the handyman notice, the call-first lines) sends only once approved and configured.
+  const pendingNotice = Object.hasOwn(PROPOSED_TEMPLATES, ref.id);
   const noticeConfig = overrides[ref.id];
   if (
     pendingNotice &&
@@ -51,7 +52,7 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
       return { template: ref, body: null, category: 'utility' as const };
     return null;
   }
-  const approved = pendingNotice ? { ...HANDYMAN_NOTICE_COPY, id: '' } : APPROVED_TEMPLATES[purpose]!;
+  const approved = pendingNotice ? { ...PROPOSED_TEMPLATES[ref.id]!, id: '' } : APPROVED_TEMPLATES[purpose]!;
   const override = overrides[purpose];
   const id =
     typeof override === 'string'

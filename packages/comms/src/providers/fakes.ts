@@ -2,7 +2,7 @@
  * In-memory providers for tests and local development: they record what the gate handed them and
  * fail when told to. Nothing here touches a network.
  */
-import { refuseProductionHost } from '@handy-os/contracts';
+import { refuseProductionHost, type LineType } from '@handy-os/contracts';
 import {
   ProviderSendError,
   type EmailMessage,
@@ -22,12 +22,20 @@ export interface FakeMessagingProvider extends MessagingProvider {
   >;
   /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
+  /**
+   * What a lookup says a number is. Unset test numbers read as mobile. `'error'` makes the lookup throw.
+   */
+  readonly lineTypes: Map<string, LineType | 'error'>;
+  /** Every number a lookup was asked about, in order. */
+  readonly lookedUp: string[];
 }
 
 export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvider {
   refuseProductionHost('the fake messaging provider');
   const sent: FakeMessagingProvider['sent'] = [];
   const failures = new Map<string, number | null>();
+  const lineTypes = new Map<string, LineType | 'error'>();
+  const lookedUp: string[] = [];
   let n = 0;
   const refuse = (channel: string, to: string) => {
     const key = `${channel}:${to}`;
@@ -37,7 +45,16 @@ export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvide
   };
   return {
     sent,
+    lineTypes,
+    lookedUp,
     failNext: (channel, to, code) => void failures.set(`${channel}:${to}`, code),
+    async lineType(phone) {
+      lookedUp.push(phone);
+      const set = lineTypes.get(phone);
+      if (set === 'error') throw new Error('fake lookup could not be reached');
+      if (set) return set;
+      return 'mobile';
+    },
     async sendWhatsApp(message) {
       refuse('whatsapp', message.to);
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;

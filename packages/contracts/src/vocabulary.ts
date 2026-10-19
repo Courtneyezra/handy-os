@@ -218,6 +218,13 @@ export const WHATSAPP_FAILURES = [
 ] as const;
 export type WhatsAppFailure = (typeof WHATSAPP_FAILURES)[number];
 
+/**
+ * What kind of line a phone number is, as the provider's lookup reads it. Only a `mobile` takes an
+ * SMS (PRD requirement 4: line type is checked before any SMS).
+ */
+export const LINE_TYPES = ['mobile', 'landline', 'voip', 'unknown'] as const;
+export type LineType = (typeof LINE_TYPES)[number];
+
 export const CALL_DIRECTIONS = ['inbound', 'outbound'] as const;
 export type CallDirection = (typeof CALL_DIRECTIONS)[number];
 

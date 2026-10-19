@@ -1,0 +1,128 @@
+/**
+ * Ben's call to a new lead (PRD.md requirements 5 and 8; WORK-PACKAGES.md WP2). Every new lead puts
+ * a call task on Ben's desk with the contact, the message that opened the case, its media and the
+ * web form's fields (ids, counts and field names: the conversation holds the words). It is due
+ * `call.callback_target_minutes` working minutes after the lead came in, 15 by default: within
+ * working hours that is 15 minutes; out of hours, or on a bank holiday, it is due 15 minutes into
+ * the next working morning, while the desk scopes in chat and offers the call for then. Ben's call
+ * connecting closes it (the call bridge).
+ */
+import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, or, sql } from 'drizzle-orm';
+import { loadCallSettings } from '@handy-os/comms';
+import { raiseException } from '@handy-os/desk';
+import { isEnglandBankHoliday } from './bank-holidays';
+import { addWorkingMinutes, isWithinClock, OFFICE_HOURS } from './working-hours';
+import { ukDay } from './uk-time';
+
+const CALL_TASK = systemActor('call_first');
+/** A call task in working hours is near the top of Ben's queue; one for the morning sits lower. */
+export const CALL_TASK_URGENCY = { now: 85, morning: 50 } as const;
+
+/** When Ben's call to a lead that came in at `at` is due: `minutes` working minutes on, holidays skipped. */
+export function callTaskDue(at: Date, minutes: number): Date {
+  return addWorkingMinutes(at, minutes, {
+    ...OFFICE_HOURS,
+    excludes: (instant) => isEnglandBankHoliday(ukDay(instant)),
+  });
+}
+
+/** Whether a lead at `at` came in outside Ben's call hours (a weekday 08:00 to 18:00, not a bank holiday). */
+export function outOfCallHours(at: Date): boolean {
+  return !isWithinClock(at, OFFICE_HOURS) || isEnglandBankHoliday(ukDay(at));
+}
+
+export async function raiseCallTask(
+  scope: BusinessScope,
+  input: {
+    conversationId: string;
+    jobId: string | null;
+    firstTurnId?: string;
+    turnIds?: readonly string[];
+    mediaCount: number;
+    formFields?: readonly string[];
+    at: Date;
+    by?: Actor;
+  },
+): Promise<{ dueAt: Date; outOfHours: boolean }> {
+  const firstTurnId = input.firstTurnId ?? input.turnIds?.[0];
+  let taskId: string | undefined;
+  if (firstTurnId) {
+    const [prior] = await scope.tx
+      .select({ id: schema.exceptions.id })
+      .from(schema.exceptions)
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.exceptions.conversationId, input.conversationId),
+          eq(schema.exceptions.kind, 'held'),
+          eq(schema.exceptions.reason, 'call_task'),
+          or(
+            sql`${schema.exceptions.context}->'callTask'->>'firstTurnId' = ${firstTurnId}`,
+            sql`${schema.exceptions.context}->'callTask'->'turnIds' ? ${firstTurnId}`,
+          ),
+        ),
+      )
+      .limit(1);
+    taskId = prior?.id;
+  }
+  const settings = await loadCallSettings(scope);
+  const outOfHours = outOfCallHours(input.at);
+  const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
+  const initialTask = {
+    dueAt: dueAt.toISOString(),
+    outOfHours,
+    ...(firstTurnId ? { firstTurnId } : {}),
+    ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
+    mediaCount: input.mediaCount,
+    formFields: [...new Set(input.formFields ?? [])].filter((field) => /^[a-z][a-z0-9_]{0,39}$/.test(field)),
+  };
+  if (!taskId) {
+    const raised = await raiseException(scope, {
+      kind: 'held',
+      reason: 'call_task',
+      key: exceptionKey.callTask(input.conversationId),
+      conversationId: input.conversationId,
+      jobId: input.jobId,
+      urgency: outOfHours ? CALL_TASK_URGENCY.morning : CALL_TASK_URGENCY.now,
+      context: {
+        callTask: initialTask,
+      },
+      by: input.by ?? CALL_TASK,
+      at: input.at,
+    });
+    taskId = raised.id;
+  }
+  const [row] = await scope.tx
+    .select()
+    .from(schema.exceptions)
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, taskId)))
+    .for('update');
+  const context = EXCEPTION_CONTEXT.held.parse(row!.context);
+  const task = context.callTask ?? initialTask;
+  const turnIds = [
+    ...new Set([
+      ...(task.firstTurnId ? [task.firstTurnId] : []),
+      ...(task.turnIds ?? []),
+      ...(firstTurnId ? [firstTurnId] : []),
+      ...(input.turnIds ?? []),
+    ]),
+  ];
+  if (!context.callTask || turnIds.some((id) => !task.turnIds?.includes(id))) {
+    await scope.tx
+      .update(schema.exceptions)
+      .set({ context: { ...context, callTask: { ...task, turnIds } } })
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, taskId)));
+    await appendEvent(scope, {
+      type: 'exception.context_changed',
+      actor: input.by ?? CALL_TASK,
+      subjectId: taskId,
+      payload: {},
+      idempotencyKey: `exception.context_changed:call_task:${taskId}:${turnIds.length}`,
+      occurredAt: input.at,
+      ...(row!.jobId ? { jobId: row!.jobId } : {}),
+    });
+  }
+  return { dueAt: new Date(task.dueAt), outOfHours: task.outOfHours };
+}

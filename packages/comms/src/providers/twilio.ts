@@ -1,9 +1,22 @@
 /**
- * Twilio, behind the messaging adapter: WhatsApp and SMS from the business number, over Twilio's
- * REST API with plain `fetch`. Nothing in the tests reaches it: `fetch` is handed in.
+ * Twilio, behind the messaging adapter: WhatsApp and SMS from the business number, and the line type
+ * of a number from Lookup v2, over Twilio's REST API with plain `fetch`. Nothing in the tests reaches
+ * it: `fetch` is handed in.
  */
-import { CONTENT_SID } from '@handy-os/contracts';
+import { CONTENT_SID, type LineType } from '@handy-os/contracts';
 import { ProviderSendError, type MessagingProvider } from './types';
+
+/** Lookup v2's `line_type_intelligence.type`, read down to the four kinds the gate decides on. */
+export function lineTypeFromLookup(body: unknown): LineType {
+  const type =
+    body && typeof body === 'object'
+      ? (body as { line_type_intelligence?: { type?: unknown } | null }).line_type_intelligence?.type
+      : undefined;
+  if (type === 'mobile') return 'mobile';
+  if (type === 'landline') return 'landline';
+  if (type === 'fixedVoip' || type === 'nonFixedVoip') return 'voip';
+  return 'unknown';
+}
 
 export interface TwilioConfig {
   accountSid: string;
@@ -14,6 +27,8 @@ export interface TwilioConfig {
   /** A hung connection fails rather than holding a send open. */
   timeoutMs?: number;
   apiUrl?: string;
+  /** Lookup's own host. */
+  lookupUrl?: string;
 }
 
 export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
@@ -85,5 +100,15 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
     },
     sendSms: (message) =>
       post({ From: message.from, To: message.to, Body: message.body }, message.turnId, 'sms'),
+    lineType: async (phone) => {
+      const lookup = `${(config.lookupUrl ?? 'https://lookups.twilio.com').replace(/\/$/, '')}/v2/PhoneNumbers/${encodeURIComponent(phone)}?Fields=line_type_intelligence`;
+      const response = await doFetch(lookup, {
+        method: 'GET',
+        headers: { authorization },
+        signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
+      });
+      if (!response.ok) throw new Error(`Twilio Lookup answered HTTP ${response.status}`);
+      return lineTypeFromLookup(await response.json());
+    },
   };
 }

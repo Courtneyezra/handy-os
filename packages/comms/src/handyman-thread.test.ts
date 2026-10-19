@@ -28,6 +28,7 @@ import {
 import { sendMessage } from './gate';
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
+import { setTestSetting } from './test-settings';
 
 const TEST = systemActor('test');
 const DAY = 24 * 60 * 60 * 1000;
@@ -54,6 +55,8 @@ const shutAt = () => new Date(openedAt.getTime() + DAY + 60 * 60 * 1000);
 let serial = 700;
 const mobile = () => `+447700900${serial++}`;
 const landline = () => `+441632960${serial++}`;
+/** The masked pool's one number in these tests: a drama-range mobile, never a person's. */
+const POOL = '+447700900999';
 
 const wiresTo = (to: string) => providers.messaging.sent.filter((message) => message.to === to);
 const emailTo = (to: string) => providers.email.sent.filter((message) => message.to === to);
@@ -464,27 +467,51 @@ describe("the assigned handyman's message", () => {
     });
   });
 
-  it('uses SMS when she has never been on WhatsApp, including a landline, and that is not a fallback', async () => {
+  it('uses SMS when she has never been on WhatsApp: his own words and quick replies only from the masked pool number, never to a landline', async () => {
     const phone = mobile();
     const sms = await assignedCustomer([{ kind: 'phone_e164', value: phone }]);
-    const text = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
-    expect(text).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: false });
-    expect(wiresTo(phone)).toEqual([
-      expect.objectContaining({ channel: 'sms', from: business().businessPhone, to: phone }),
-    ]);
+    // No pool number yet: his own words do not go by SMS from the business number (PRD 18).
+    const unmasked = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(unmasked).toMatchObject({ outcome: 'blocked' });
+    expect(wiresTo(phone)).toEqual([]);
+    for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
+      expect(await send({ jobId: sms.jobId, preset })).toMatchObject({ outcome: 'blocked' });
+    }
+    expect(wiresTo(phone)).toEqual([]);
 
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    try {
+      for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
+        expect(await send({ jobId: sms.jobId, preset })).toMatchObject({ outcome: 'sent', channel: 'sms' });
+        expect(wiresTo(phone).at(-1)?.from).toBe(POOL);
+      }
+      const text = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
+      expect(text).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: false });
+      expect(wiresTo(phone).at(-1)).toEqual(
+        expect.objectContaining({
+          channel: 'sms',
+          from: POOL,
+          to: phone,
+          body: 'Morning, the isolator is under the sink.',
+        }),
+      );
+    } finally {
+      await setTestSetting(t.db, business(), 'call.pool_numbers', []);
+    }
+
+    // A landline takes no SMS: the line type is read first (PRD 4), and nothing goes.
     const line = landline();
     const fixed = await assignedCustomer([{ kind: 'phone_e164', value: line }]);
+    providers.messaging.lineTypes.set(line, 'landline');
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
     const bySms = await send({ jobId: fixed.jobId, preset: 'running_late' });
-    expect(bySms).toMatchObject({
-      outcome: 'sent',
-      channel: 'sms',
-      fellBackToSms: false,
-      body: 'Running late. On my way.',
+    expect(bySms).toEqual({
+      outcome: 'failed',
+      explanation: 'Their number cannot take a text, so it was not sent.',
     });
-    expect(wiresTo(line)).toEqual([
-      expect.objectContaining({ channel: 'sms', body: 'Running late. On my way.' }),
-    ]);
+    expect(providers.messaging.lookedUp).toContain(line);
+    expect(wiresTo(line)).toEqual([]);
+    await setTestSetting(t.db, business(), 'call.pool_numbers', []);
   });
 
   it('uses email when that is the only address, and says so when there is no address at all', async () => {
@@ -588,19 +615,33 @@ describe("the assigned handyman's message", () => {
   it('falls back to SMS only when she is not on WhatsApp, and a failed send stays off the thread', async () => {
     const unreachable = await wroteOnWhatsApp();
     providers.messaging.failNext('whatsapp', unreachable.phone, 63003);
-    const fell = await send({
+    const unmasked = await send({
       jobId: unreachable.jobId,
       text: 'Morning, the isolator is under the sink.',
     });
-    expect(fell).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
-    expect(wiresTo(unreachable.phone)).toEqual([
-      expect.objectContaining({
-        channel: 'sms',
-        from: business().businessPhone,
-        to: unreachable.phone,
-        body: 'Morning, the isolator is under the sink.',
-      }),
-    ]);
+    // No pool number: his own words do not fall back to SMS from the business number.
+    expect(unmasked).toMatchObject({ outcome: 'failed' });
+    expect(wiresTo(unreachable.phone)).toEqual([]);
+
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    try {
+      providers.messaging.failNext('whatsapp', unreachable.phone, 63003);
+      const fell = await send({
+        jobId: unreachable.jobId,
+        text: 'Morning, the isolator is under the sink, again.',
+      });
+      expect(fell).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
+      expect(wiresTo(unreachable.phone)).toEqual([
+        expect.objectContaining({
+          channel: 'sms',
+          from: POOL,
+          to: unreachable.phone,
+          body: 'Morning, the isolator is under the sink, again.',
+        }),
+      ]);
+    } finally {
+      await setTestSetting(t.db, business(), 'call.pool_numbers', []);
+    }
 
     const dropped = await wroteOnWhatsApp();
     const went = await send({ jobId: dropped.jobId, text: 'Morning, the isolator is under the sink.' });

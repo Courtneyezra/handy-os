@@ -124,6 +124,42 @@ const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
   providers.messaging.sent.filter((s) => s.to === call.phone);
 
 describe('Ben call handoff', () => {
+  it('extracts voicemail facts and continues scoping without Ben confirming fit', async () => {
+    const call = await inbound();
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      call.deps,
+    );
+    await recordCallRecording(t.db, seeded.first, {
+      providerCallId: call.callSid,
+      recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+    });
+    await noteBridgeRecording(t.db, seeded.first, call.callSid, {
+      ...call.deps,
+      transcriber: createFakeTranscriber(
+        '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap.',
+      ),
+    });
+    await work(
+      new FakeModelClient({
+        specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
+      }),
+    );
+    const held = await file(call);
+    expect(held?.file.stage).toBe('scoping');
+    expect(held?.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
+    expect(factFor(held!.file, 'job_type')?.source).not.toHaveProperty('callConfirmed');
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
+        (item) => item.key === `call_fit:${call.id}`,
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     ['success', false],
     ['failure', false],
@@ -284,6 +320,7 @@ describe('Ben call handoff', () => {
     const call = await inbound();
     await finish(call, null);
     await work();
+    expect(await file(call)).toBeNull();
     expect(sent(call)).toEqual([]);
     // Missing transcript is visible even while the original inbound queue row is settled.
     expect(

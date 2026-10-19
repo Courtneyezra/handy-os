@@ -32,7 +32,7 @@ The captain's words for V1, 5 October 2026:
 
 End to end, in those terms: a lead comes in on any channel, the desk scopes it on its own, a handyman is
 matched and notified, he and Ben both see it, he approves or edits the draft quote inside the limits,
-he can call and message the customer through the business number, the customer accepts, pays a deposit
+he can call and message the customer through the [contact paths](packages/comms/README.md), the customer accepts, pays a deposit
 and books a date from that handyman's diary, the job is tracked (on the way, arrived, a change of
 scope, complete, photos), the balance and the invoice are settled, and the finished job is recorded on
 the property.
@@ -52,8 +52,8 @@ Also in V1, from the same definition and the 6 October additions:
   times); each month, quality and growth (reviews, rework, repeat customers, the handyman roster).
 - Homeowners in Nottingham first. The current three handymen come onto the app and through V1 before
   anyone new is recruited. Derby waits until there are enough handymen there.
-- All customer messages and calls go through the business number. The handyman's own number is never
-  shown. Everything is recorded on the job. His messages get the desk's full safety checks (ruling 262).
+- Customer contact follows the [channel and masking rules](packages/comms/README.md). The handyman's
+  own number is never shown. Everything is recorded on the job; messages get the desk's safety checks.
 - The customer sees the handyman's name on the quote. The handyman sees the area on an offer and the
   full address only once the job is booked. He sees his own pay. The customer's price stays off his screens.
 - He buys materials and is paid them back with the job. Anything not on the price list is added with a
@@ -139,7 +139,7 @@ later rebook or recommend us.
    the booking and the quote, and a parking note is saved without involving Ben.
 7. **H7 The day** ([S3](docs/design/v1-screens.html#S3), [S8](docs/design/v1-screens.html#S8A),
    [S9](docs/design/v1-screens.html#S9)). She is told when he is on the way, with a travel time, and when he
-   has arrived. If he messages or calls, it comes from the business number she already has.
+   has arrived. If he messages or calls, it follows the [contact paths](packages/comms/README.md).
 8. **H8 Extra work, if he finds any** ([S13-A](docs/design/v1-screens.html#S13A),
    [S13-B](docs/design/v1-screens.html#S13B)). A revised quote replaces the first (ruling 243). It shows
    what was added and why. She accepts or declines before any extra work starts. Who prices it is open
@@ -183,7 +183,7 @@ the job's details or to report extra work.
    Plus and minus move each task's time in fixed steps. Materials come from the price list, or from a
    receipt photo if the item is missing. The engine sets the price. He sees his pay.
 4. **M4 Talks to the customer if he needs to** ([S9](docs/design/v1-screens.html#S9)). A thread and a call
-   button. Both use the business number. Messages are checked before they send. A blocked message is
+   button. See the [contact paths](packages/comms/README.md). Messages are checked before they send. A blocked message is
    explained and he fixes it.
 5. **M5 The customer books into his diary** ([S7](docs/design/v1-screens.html#S7A)). He is told she accepted
    and which slot, and the slot came from his diary.
@@ -386,7 +386,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Who.** The homeowner. She gets the link in the thread within a minute of the handyman sending it.
 - **Shown.** What was found, in his words, with a photo. The new fixed price, the previous price, and
   the extra as its own line, marked new. The deposit she has already paid, and the balance if she says yes.
-- **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the thread, via the business number).
+- **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the job thread).
 - **Empty.** Not used. The page is the revision.
 - **Loading.** The new total is being prepared. The old quote remains the one she can still see until the new one is ready (ruling 243).
 - **Error.** Accept or decline did not go through. She can try again. The handyman has not started the extra.
@@ -617,9 +617,9 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 [Prototype](docs/design/v1-screens.html#S9).
 
-- **Purpose.** Let him talk to her as the assigned handyman, on the business number, with the safety checks in the way.
+- **Purpose.** Let him talk to her as the assigned handyman, through the [contact paths](packages/comms/README.md), with the safety checks in the way.
 - **Who.** The lead handyman from offer acceptance, before the customer books. She sees the business
-  name and the business number, never his number. Customer messages route to him;
+  name and a business-owned number, never his number. Customer messages route to him;
   Ben's own desk reply takes over contact. Acceptance preserves any existing Ben takeover.
   Declining accepted work before customer acceptance, or Ben reassigning it, releases the old lead.
   Contact returns to the desk unless another live job or Ben still holds it.
@@ -630,13 +630,13 @@ and is counted ("1 of 2"). It does not appear beside the first.
   on the job. The thread, including messages the desk sent. Presets: On my way, Running late, Arrived,
   Need access. A composer. Call.
 - **Actions.** Send. Use a preset. Edit a stopped message. Send it again without the part that was
-  stopped. Call. A call rings her through the business number. Both legs are recorded and the transcript lands on the job.
+  stopped. Call. Calls follow the [comms guide](packages/comms/README.md); the transcript lands on the job.
 - **Empty.** No messages yet. The banner and the presets are enough to send the first one.
 - **Loading.** A send is in flight. The bubble shows that it is checking, then that it was sent.
 - **Error.** The send failed for a reason other than a safety check (no signal). The bubble stays in
   the composer and he can retry. An uncertain delivery asks the desk to check the original message
-  before another attempt; see [communication recovery](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation). A missed call to her leaves him a plain result, and the missed-call
-  text to her is one message, not a retry loop.
+  before another attempt; see [communication recovery](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation). A missed call to her leaves him a plain result;
+  follow-up obeys the [missed-call policy](packages/comms/README.md#the-call-first-flow-wp2).
 - **Expired.** Outside the WhatsApp window, typed messages and quick replies are refused until she
   messages again. No handyman quick reply has an approved Meta template; a closed window does not
   send the message by SMS instead. The composer explains this.
@@ -649,7 +649,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
   assignments. After scoped offer acceptance, calls from that customer party ring the live lead
   linked to the accepted offer on an open job, then Ben, then send one missed-call text. Multiple
   eligible jobs may share that lead; different eligible contractors route to Ben. Ben takeover
-  keeps calls with Ben. Both legs use the Handy business number; personal numbers stay private.
+  keeps calls with Ben. For caller identities and masking, see the [comms guide](packages/comms/README.md).
 - **Chosen variant.** Stop, explain, and he fixes it himself.
 
 #### S13-A — Flag extra work
@@ -811,7 +811,7 @@ it Done with a note; quote review or release clears the reminder.
 - **Purpose.** Place a job the chain could not place.
 - **Who.** Ben.
 - **Shown.** Who was offered it, what each did (declined, no answer, does not cover the area), and the handymen he can still choose, with area and whether they are free.
-- **Actions.** Assign. Offer again. Ring the customer, through the business number.
+- **Actions.** Assign. Offer again. Ring the customer through the [contact paths](packages/comms/README.md).
 - **Empty.** Nobody left who covers the area. The screen says so and leaves ring-the-customer as the action.
 - **Loading.** Availability is being read.
 - **Error.** The assignment did not save. The previous assignment state remains.
@@ -945,6 +945,10 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
+  attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
+  owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
+  owns the operative-first bridge and missed-call policy.
 - A new WhatsApp job enquiry can get a short, optional call offer after basic what and
   where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
@@ -1047,11 +1051,12 @@ _scope-change-mid-job-requote-reapprove_, _balance-invoice-close-recorded-on-pro
 
 ### Phase 1, milestone 3 — The business number
 
-He messages and calls her as the assigned handyman. The business number is the only number she sees.
+He messages and calls her as the assigned handyman. See the [comms guide](packages/comms/README.md)
+for the current contact and masking rules.
 
 **Done when** a message goes through the checks and is stored on the job, a blocked message is stopped
-and repaired by him, a call has both legs on the business number and a transcript on the job, an
-inbound call follows the [S9 routing rules](#s9--messages-and-calls), and a missed call gets one text.
+and repaired by him, a call has a transcript on the job, and inbound routing and missed-call
+follow-up obey the [comms guide](packages/comms/README.md).
 
 **Screens.** S9, call from S6 and S8, the running-late message.
 

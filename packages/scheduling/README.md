@@ -1,0 +1,31 @@
+# @handy-os/scheduling
+
+The one availability resolver, working hours and bank holidays, holds and bookings, and Ben's
+callback diary. This file records the WP2 rule it holds (docs/handover/WORK-PACKAGES.md WP2), with
+the test that proves it.
+
+## Ben's call to a new lead (`src/call-task.ts`)
+
+A new lead raises one call task per conversation, a held exception with reason `call_task`. Its
+context holds when the call is due, whether the lead came in out of hours, the opening message's
+id, the media count and the web form's field names. Ids and counts only: the conversation holds the
+words.
+
+It is due `call.callback_target_minutes` working minutes (15 by default) after the lead came in,
+inside Monday to Friday 08:00 to 18:00 UK time (PRD.md requirement 5). Out of hours, or on an
+England bank holiday, it is due that long into the next working morning, while the desk scopes in
+chat and offers the call for then (PRD.md requirement 8). A task due now ranks at 85, one for the
+morning at 50.
+
+Proved by `src/call-task.test.ts` (in hours, near the close, out of hours, a weekend, Christmas,
+the business's own target, and accumulation across Christmas closing time) and the V1 journey `call-first-lead-reaches-chat-scoping`.
+
+A lead's recorded first turn and opening-burst turns remain deduplicated after its callback task
+is resolved. Replays return the original deadline; a distinct new lead may raise another task.
+Proved by `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts`.
+
+Coalesced leads retain all their opening turns on the callback task after resolution, proved by
+`src/call-task.test.ts`.
+
+Existing callback tasks without callback metadata acquire it through `raiseCallTask`, proved by
+`src/call-task.test.ts`.

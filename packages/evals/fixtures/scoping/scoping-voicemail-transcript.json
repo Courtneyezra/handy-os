@@ -1,0 +1,39 @@
+{
+  "id": "scoping-voicemail-transcript",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "tap_replacement",
+  "notes": "Transcript-to-brief (WP2) from a missed call's voicemail: one speaker, and the brief is seeded from what they left.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "agent",
+      "text": "Hi there, sorry we missed your call to Handy Services just now. Reply here with what needs doing, or leave it with us and we will call you back."
+    }
+  ],
+  "call_transcript": "Customer: hi, it's about my bathroom tap, the hot one won't turn off properly, it keeps dripping. It's two separate taps, not a mixer. I'm in Arnold, NG5 6AB. Thanks, bye.",
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "repair dripping tap",
+        "min_confidence": 0.9
+      },
+      "tap_type": {
+        "value": "separate taps",
+        "min_confidence": 0.8
+      },
+      "room": {
+        "value": "bathroom",
+        "min_confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG5 6AB",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": ["location", "which_tap"],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5
+  }
+}
