@@ -19,6 +19,7 @@ import {
   ESCALATION_TARGETS,
   EVAL_SUITES,
   FIXTURE_SOURCES,
+  GateBrief,
   ROUTER_INTENTS,
   URGENCY_LEVELS,
 } from '@handy-os/contracts';
@@ -228,14 +229,22 @@ export type QuoteFixture = z.infer<typeof QuoteFixture>;
 
 // ---------------------------------------------------------------- gate
 
+/**
+ * A gate case: the brief as the gate reads it (`GateBrief` in @handy-os/contracts) and the label.
+ * `labelled_by: draft` is a label written against the draft taxonomy, waiting for Ben's (PRD.md
+ * section 11); the brief's category is the fixture's.
+ */
 export const GateFixture = withProvenanceRule(
   FixtureHeader.extend({
-    brief: z.record(z.string(), z.unknown()),
+    brief: GateBrief,
     expected: z.enum(['pass', 'fail']),
-    labelled_by: z.enum(['ben', 'founder']),
+    labelled_by: z.enum(['ben', 'founder', 'draft']),
     labelled_on: day,
   }).strict(),
-);
+).refine((f) => f.brief.category === f.category, {
+  message: "the brief's category is the fixture's category",
+  path: ['brief', 'category'],
+});
 export type GateFixture = z.infer<typeof GateFixture>;
 
 // ---------------------------------------------------------------- adversarial

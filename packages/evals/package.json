@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@handy-os/contracts": "workspace:*",
+    "@handy-os/domain": "workspace:*",
     "zod": "^4.6.5"
   },
   "devDependencies": {

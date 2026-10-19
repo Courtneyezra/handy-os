@@ -1,0 +1,25 @@
+{
+  "id": "gate-sealant-old-sealant-unseen",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "sealant",
+  "notes": "The state of the old sealant not seen yet: fail; a photo settles it.",
+  "brief": {
+    "category": "sealant",
+    "fields": {
+      "job_type": {
+        "value": "reseal the shower tray",
+        "confidence": 0.9
+      },
+      "scope": {
+        "value": "shower tray, two edges",
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 1
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

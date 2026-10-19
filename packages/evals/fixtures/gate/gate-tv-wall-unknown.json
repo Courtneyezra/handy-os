@@ -1,0 +1,37 @@
+{
+  "id": "gate-tv-wall-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "tv_mounting",
+  "notes": "Wall type guessed at low confidence: fail.",
+  "brief": {
+    "category": "tv_mounting",
+    "fields": {
+      "job_type": {
+        "value": "mount TV in the bedroom",
+        "confidence": 0.9
+      },
+      "tv_size_in": {
+        "value": 43,
+        "confidence": 0.9
+      },
+      "wall_type": {
+        "value": "plasterboard",
+        "confidence": 0.5
+      },
+      "bracket_supplied": {
+        "value": true,
+        "confidence": 0.8
+      },
+      "cable_concealment": {
+        "value": true,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

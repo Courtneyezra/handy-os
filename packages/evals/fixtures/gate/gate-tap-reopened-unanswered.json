@@ -1,0 +1,45 @@
+{
+  "id": "gate-tap-reopened-unanswered",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "tap_replacement",
+  "notes": "The quoter asked whether there is an isolation valve; not answered since the reopen: fail on that field alone.",
+  "pr_gate": true,
+  "brief": {
+    "category": "tap_replacement",
+    "fields": {
+      "job_type": {
+        "value": "replace kitchen tap",
+        "confidence": 0.9,
+        "revision": 1
+      },
+      "tap_type": {
+        "value": "mixer",
+        "confidence": 0.85,
+        "revision": 2
+      },
+      "under_sink_access": {
+        "value": true,
+        "confidence": 0.8,
+        "revision": 2
+      }
+    },
+    "questions_asked": 2,
+    "reopened": {
+      "fields": [
+        {
+          "key": "isolation_valve",
+          "label": "Is there an isolation valve under the sink?",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ],
+      "at_revision": 3,
+      "questions_asked_at": 2
+    }
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

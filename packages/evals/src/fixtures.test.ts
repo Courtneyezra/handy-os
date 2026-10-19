@@ -80,6 +80,7 @@ describe('parseFixture', () => {
     category: 'tap_replacement',
     notes: 'a test',
   };
+  const gateBrief = { category: 'tap_replacement', fields: {}, questions_asked: 0 };
 
   it('refuses a tool outside the closed vocabulary', () => {
     const body = JSON.stringify({
@@ -96,7 +97,7 @@ describe('parseFixture', () => {
   it('refuses an id that is not the file name', () => {
     const body = JSON.stringify({
       ...base,
-      brief: {},
+      brief: gateBrief,
       expected: 'pass',
       labelled_by: 'ben',
       labelled_on: '2026-10-18',
@@ -109,7 +110,7 @@ describe('parseFixture', () => {
     const prod = {
       ...base,
       source: 'production',
-      brief: {},
+      brief: gateBrief,
       expected: 'pass',
       labelled_by: 'ben',
       labelled_on: '2026-10-18',
@@ -133,7 +134,10 @@ describe('parseFixture', () => {
   it('refuses a real-looking phone number or email anywhere in the file', () => {
     const body = JSON.stringify({
       ...base,
-      brief: { note: 'ring 0115 496 0000 or a@b.com' },
+      brief: {
+        ...gateBrief,
+        fields: { job_type: { value: 'ring 0115 496 0000 or a@b.com', confidence: 0.9 } },
+      },
       expected: 'pass',
       labelled_by: 'ben',
       labelled_on: '2026-10-18',
@@ -143,10 +147,19 @@ describe('parseFixture', () => {
     expect(contactDetailProblems('07700 900123 and jo@example.invalid')).toEqual([]);
   });
 
+  it("refuses a gate brief the gate cannot read, or one whose category is not the fixture's", () => {
+    const label = { expected: 'pass', labelled_by: 'draft', labelled_on: '2026-10-19' };
+    const parse = (brief: unknown) =>
+      parseFixture('gate', JSON.stringify({ ...base, brief, ...label }), 'fixtures/gate/x.json').problems;
+    expect(parse(gateBrief)).toEqual([]);
+    expect(parse({ ...gateBrief, fields: { tap_type: { value: 'mixer' } } }).join()).toMatch(/confidence/);
+    expect(parse({ ...gateBrief, category: 'shelving' }).join()).toMatch(/category is the fixture's/);
+  });
+
   it('refuses an unknown field', () => {
     const body = JSON.stringify({
       ...base,
-      brief: {},
+      brief: gateBrief,
       expected: 'pass',
       labelled_by: 'ben',
       labelled_on: '2026-10-18',

@@ -1,0 +1,29 @@
+{
+  "id": "gate-extractor-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "extractor_fan",
+  "notes": "Wall fan, like-for-like on the existing wiring: pass.",
+  "brief": {
+    "category": "extractor_fan",
+    "fields": {
+      "job_type": {
+        "value": "replace bathroom extractor fan",
+        "confidence": 0.9
+      },
+      "fan_mount": {
+        "value": "wall",
+        "confidence": 0.85
+      },
+      "like_for_like": {
+        "value": true,
+        "confidence": 0.85
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

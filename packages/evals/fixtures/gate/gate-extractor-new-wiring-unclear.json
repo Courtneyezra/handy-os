@@ -1,0 +1,29 @@
+{
+  "id": "gate-extractor-new-wiring-unclear",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "extractor_fan",
+  "notes": "Unclear whether there is a fan on the wiring now: fail, an electrical scope cannot be guessed.",
+  "brief": {
+    "category": "extractor_fan",
+    "fields": {
+      "job_type": {
+        "value": "fit bathroom extractor fan",
+        "confidence": 0.85
+      },
+      "fan_mount": {
+        "value": "ceiling",
+        "confidence": 0.8
+      },
+      "like_for_like": {
+        "value": true,
+        "confidence": 0.5
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}

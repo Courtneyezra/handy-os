@@ -1,0 +1,34 @@
+{
+  "id": "gate-plaster-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "plaster_repair",
+  "notes": "Hole size measured, wall type from a photo, repaint agreed: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "plaster_repair",
+    "fields": {
+      "job_type": {
+        "value": "patch hole in hallway wall",
+        "confidence": 0.9
+      },
+      "hole_size": {
+        "value": "about 10cm across",
+        "confidence": 0.8
+      },
+      "wall_type": {
+        "value": "plasterboard",
+        "confidence": 0.8
+      },
+      "repaint": {
+        "value": true,
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 3
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-19"
+}
