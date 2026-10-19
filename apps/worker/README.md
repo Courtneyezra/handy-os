@@ -64,6 +64,7 @@ journeys
 | An inbound call is routed by its transcript before it is put on a job (PRD.md requirement 1). The decision is recorded with its confidence, content picks between open cases, and a call nothing places is held for Ben. A new enquiry opens a new case. Only the first reading moves the bridge. | `src/call-case-routing.ts`, `src/desk-intake.ts`             | `src/call-case-routing.test.ts`                                                                                                          |
 | Post-call scoping is vetoed only by the handyman who holds that call's job. The brief's facts are stamped on the injected clock.                                                                                                                                                                  | `src/post-call.ts`                                           | `src/call-case-routing.test.ts`, `src/v1-call-first-lead.test.ts`                                                                        |
 | The brief is seeded from the transcript and the approved template sent within two minutes of `call.ended`.                                                                                                                                                                                        | `src/post-call.ts`                                           | the V1 journey `call-first-lead-reaches-chat-scoping` (`src/v1-call-first-lead.test.ts`, recorded Twilio and Deepgram, the door's clock) |
+
 ## The quote agent lane (WP5)
 
 `draftWithQuoteAgent` (`src/quote-agent-lane.ts`) drafts a scoped job's quote with the quote agent.
@@ -148,6 +149,7 @@ precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` pr
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
 customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.
+
 Capturing a real VROOM response from invented inputs remains a follow-up.
 
 For queued Flex regeneration and inherited-day revalidation, see the

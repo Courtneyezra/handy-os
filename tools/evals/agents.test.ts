@@ -1,4 +1,3 @@
-import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
  * The router suite's binding (WP1) and the quote suite's (WP5), played with scripted models: no key,
  * no spend.
@@ -15,6 +14,7 @@ import { GATE_TAXONOMY } from '@handy-os/contracts';
  */
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import {
   gateLabel,
   loadFixtures,
