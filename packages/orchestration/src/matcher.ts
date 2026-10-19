@@ -12,6 +12,10 @@
  * straight-line distance, nearest first with an unknown distance last) with availability read from
  * the resolver rather than left to the date picker.
  *
+ * THE ORDER THE CHAIN USES is `routedDayMatch` in `day.ts`: this order re-ranked by how the job fits
+ * his days, then by `rankForOffer` (@handy-os/domain) on route fit, his rating and fairness (how long
+ * since he was last given a job). PRD requirement 15.
+ *
  * WHAT IT DOES NOT READ: how he answered earlier offers. A handyman is free to decline with no
  * penalty, so declining, or not answering, never moves him down the order or out of it for any other
  * job. The one thing an earlier offer does is on the same job: the chain does not put a job to the
@@ -25,11 +29,12 @@ import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
 import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, max, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
 
-const { contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } = schema;
+const { assignments, contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } =
+  schema;
 
 /** How far ahead his diary is read: the thirty days the date picker shows. */
 export const MATCH_HORIZON_DAYS = 30;
@@ -44,6 +49,10 @@ export interface MatchCandidate {
   firstFreeDay: string;
   /** How many days in the horizon the job could start on. */
   freeDays: number;
+  /** The business's rating of his work, 1 to 5; null when unrated. */
+  rating?: number | null;
+  /** Days since he was last given a job (a lead assignment); null when he never has been. */
+  daysSinceLastJob?: number | null;
 }
 
 export interface MatchQuery {
@@ -142,6 +151,21 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When each handyman was last given a job: his newest lead assignment, released or not. Fairness
+ * reads this and never an offer's answer, so declining costs nothing.
+ */
+async function lastJobOf(scope: BusinessScope): Promise<Map<string, Date>> {
+  const rows = await scope.tx
+    .select({ partyId: assignments.contractorPartyId, at: max(assignments.assignedAt) })
+    .from(assignments)
+    .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.role, 'lead')))
+    .groupBy(assignments.contractorPartyId);
+  return new Map(rows.flatMap((row) => (row.at ? [[row.partyId, row.at] as const] : [])));
+}
+
 /** Nearest first, an unknown distance last; then the soonest free; then a fixed order, so a tie is stable. */
 export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCandidate[] {
   return [...candidates].sort((a, b) => {
@@ -167,6 +191,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     .select()
     .from(contractorProfiles)
     .where(eq(contractorProfiles.businessId, scope.businessId));
+  const lastJobs = await lastJobOf(scope);
   const candidates: MatchCandidate[] = [];
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
@@ -195,12 +220,15 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     const [firstFreeDay] = starts;
     if (!firstFreeDay) continue;
 
+    const lastJob = lastJobs.get(profile.partyId);
     candidates.push({
       contractorPartyId: profile.partyId,
       skills: needs.skills,
       distanceMiles: distance,
       firstFreeDay,
       freeDays: starts.length,
+      rating: profile.rating,
+      daysSinceLastJob: lastJob ? Math.max(0, (now.getTime() - lastJob.getTime()) / DAY_MS) : null,
     });
   }
   const ranked = rankCandidates(candidates);

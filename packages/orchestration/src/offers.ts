@@ -201,12 +201,19 @@ const offered = (offer: Offer): ChainStep => ({
   expiresAt: offer.expiresAt,
 });
 
-/** Why this handyman, as kept on the offer: the three things the matcher decided on. */
+const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+
+/** Why this handyman, as kept on the offer: what the matcher decided on. */
 const reasonsFor = (candidate: MatchCandidate) => ({
   skills: candidate.skills,
-  distanceMiles: candidate.distanceMiles === null ? null : Math.round(candidate.distanceMiles * 10) / 10,
+  distanceMiles: candidate.distanceMiles === null ? null : oneDecimal(candidate.distanceMiles),
   firstFreeDay: candidate.firstFreeDay,
   freeDays: candidate.freeDays,
+  rating: candidate.rating ?? null,
+  daysSinceLastJob:
+    candidate.daysSinceLastJob === undefined || candidate.daysSinceLastJob === null
+      ? null
+      : oneDecimal(candidate.daysSinceLastJob),
 });
 
 interface Advance {

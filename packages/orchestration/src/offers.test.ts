@@ -110,7 +110,14 @@ describe('offered and accepted', () => {
       first.offerId,
     ]);
     expect(row).toEqual({
-      reasons: { skills: [skill], distanceMiles: 1, firstFreeDay: '2026-10-06', freeDays: 22 },
+      reasons: {
+        skills: [skill],
+        distanceMiles: 1,
+        firstFreeDay: '2026-10-06',
+        freeDays: 22,
+        rating: null,
+        daysSinceLastJob: null,
+      },
       offered_at: NOW,
       response: null,
     });

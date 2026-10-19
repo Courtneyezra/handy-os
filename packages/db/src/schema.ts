@@ -624,6 +624,8 @@ export const contractorProfiles = pgTable(
     baseLongitude: doublePrecision('base_longitude'),
     /** How far from his base he takes work. */
     radiusMiles: doublePrecision('radius_miles').notNull(),
+    /** The business's rating of his work, 1 to 5. Null until somebody rates him: the matcher reads the middle. */
+    rating: doublePrecision('rating'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -633,6 +635,10 @@ export const contractorProfiles = pgTable(
     unique('contractor_profiles_party_key').on(t.businessId, t.partyId),
     isActor('contractor_profiles_updated_by_check', t.updatedBy),
     check('contractor_profiles_radius_check', sql`${t.radiusMiles} > 0`),
+    check(
+      'contractor_profiles_rating_check',
+      sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`,
+    ),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
   ],
 );

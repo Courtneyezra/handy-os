@@ -1,7 +1,7 @@
 /**
  * The suggested day. `matchJob` still ranks nearest-first. This wraps it: the offer goes to the
- * handyman the job brings closest to his aim, and the dates a customer is shown put a day he is
- * already nearby first.
+ * handyman the job brings closest to his aim, weighed with his rating and how long since he was last
+ * given a job (`rankForOffer`), and the dates a customer is shown put a day he is already nearby first.
  *
  * Diary reads go through the one resolver. It takes booked and held work off a day; work that is
  * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
@@ -18,6 +18,8 @@ import {
   planDay,
   postcodeDistrict,
   rankByAim,
+  rankForOffer,
+  routeFit,
   type DayPlan,
   type DayShape,
   type DayStop,
@@ -42,7 +44,7 @@ import {
   type MatchCandidate,
   type MatchQuery,
 } from './matcher';
-import { readDayPlanSettings, type RoutingSettings } from './settings';
+import { readDayPlanSettings, readOfferRankWeights, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, jobs, objectives, offers, payouts, properties } = schema;
@@ -515,7 +517,17 @@ export async function routedDayMatch(
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
-  const result = rankByAim(fits).map((item) => item.candidate);
+  // The routed-day order, then rating and fairness weighed against route fit (PRD requirement 15).
+  const weights = await readOfferRankWeights(scope);
+  const result = rankForOffer(
+    rankByAim(fits),
+    (fit) => ({
+      routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
+      rating: fit.candidate.rating ?? null,
+      daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
+    }),
+    weights,
+  ).map(({ item }) => item.candidate);
   return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 

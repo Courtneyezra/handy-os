@@ -78,8 +78,10 @@ export {
   DEFAULT_MAX_OFFER_EXPIRIES,
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
+  MATCHING_SETTING_KEYS,
   OFFER_SETTING_KEYS,
   readDayPlanSettings,
+  readOfferRankWeights,
   readOfferSettings,
 } from './settings';
 export {
