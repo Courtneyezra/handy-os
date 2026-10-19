@@ -8,10 +8,11 @@
  *           window, then any other day in it, soonest first; the business picks.
  *
  * The place found is held while the customer pays (a soft hold, `holdSlot`), and the deposit
- * confirms it. Nothing here prices anything: what a choice costs is what `QuoteChoices.charge`
- * says, and the deposit is the money package's rule over those lines. Proved by `quote-choice.test.ts`
- * and the journeys `customer-accepts-two-of-three-lines-and-pays-deposit` and
- * `customer-picks-flex-and-hold-confirms` (packages/evals/v1).
+ * confirms it. Whether the days keep to the tier is `checkFlexChoice` (@handy-os/domain). Nothing
+ * here prices anything: what a choice costs is what `QuoteChoices.charge` says, and the deposit is
+ * the money package's rule over those lines. Proved by `quote-choice.test.ts` and the journeys
+ * `customer-accepts-two-of-three-lines-and-pays-deposit` and `customer-picks-flex-and-hold-confirms`
+ * (packages/evals/v1).
  */
 import type {
   DiarySlot,
@@ -21,6 +22,7 @@ import type {
   QuotePageLine,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
+import { checkFlexChoice } from '@handy-os/domain';
 import { lineTotals, loadVatAccounting, paymentPlan, sumPence, type PaymentTerms } from '@handy-os/money';
 import type { QuoteVersionView } from '@handy-os/quoting';
 import { addDays } from '@handy-os/scheduling';
@@ -216,29 +218,38 @@ export async function resolveChoice(
   const tier = rule?.tier ?? null;
   const charged = await chargeFor(scope, choices, version, accepted, tier);
 
+  const offered = rule ? tierDays(rule, dates, firstDay) : [];
+  if (rule) {
+    const days =
+      rule.chooser === 'exact_date'
+        ? request.day
+          ? [request.day]
+          : []
+        : rule.chooser === 'up_to_dates'
+          ? (request.days ?? [])
+          : [...(request.days ?? []), ...(request.day ? [request.day] : [])];
+    const check = checkFlexChoice(
+      rule,
+      { tier: rule.tier, dates: days },
+      offered.map((d) => d.day),
+      firstDay,
+    );
+    if (!check.ok) throw new ChoiceRefused('tier_unavailable');
+  }
+
   let places: Place[];
   if (!rule || rule.chooser === 'exact_date') {
     if (!request.day || !request.slot) throw new ChoiceRefused('tier_unavailable');
-    if (rule && !tierDays(rule, dates, firstDay).some((d) => d.day === request.day))
-      throw new ChoiceRefused('tier_unavailable');
     places = [{ day: request.day, slot: request.slot }];
   } else {
-    const offered = tierDays(rule, dates, firstDay);
     const suggested = new Map(rule.days.map((d) => [d.date, d.slot]));
     if (rule.chooser === 'up_to_dates') {
-      const chosen = [...new Set(request.days ?? [])];
-      if (
-        !chosen.length ||
-        chosen.length > rule.maxDates ||
-        chosen.some((d) => !offered.some((o) => o.day === d))
-      )
-        throw new ChoiceRefused('tier_unavailable');
+      const chosen = new Set(request.days);
       // The route picks: the customer's days in the order it ranks them.
       places = offered
-        .filter((o) => chosen.includes(o.day))
+        .filter((o) => chosen.has(o.day))
         .map((o) => ({ day: o.day, slot: partOf(o.slots, suggested.get(o.day)) }));
     } else {
-      if (request.days?.length || request.day) throw new ChoiceRefused('tier_unavailable');
       // The business picks: the route's days first, then any other day the window has, soonest first.
       const lastDay = addDays(firstDay, rule.windowDays - 1);
       const rest = dates.filter(

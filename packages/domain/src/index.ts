@@ -59,6 +59,12 @@ export {
 } from './completion-gate';
 export { depositFor } from './deposit';
 export {
+  checkFlexChoice,
+  type FlexChoiceCheck,
+  type FlexChoiceRule,
+  type FlexDayChoice,
+} from './flex-choice';
+export {
   allowedMinutes,
   checkEnvelope,
   DEFAULT_MAX_STEPS,
