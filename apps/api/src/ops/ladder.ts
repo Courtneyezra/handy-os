@@ -73,6 +73,7 @@ export function mountLadder(ctx: OpsContext): void {
   opsWrite(ctx, 'opsReviewDecision', async ({ scope, principal, now, params, body }) => {
     if (!isUuid(params.eventId)) throw new OpsRefusal(404, 'not_found');
     const review = body as {
+      operationId: string;
       verdict: 'approved' | 'edited' | 'rejected';
       highSeverity: boolean;
       tags: ReviewTag[];
@@ -80,6 +81,7 @@ export function mountLadder(ctx: OpsContext): void {
     try {
       return await recordReview(scope, {
         decisionEventId: params.eventId!,
+        operationId: review.operationId,
         verdict: review.verdict,
         highSeverity: review.highSeverity,
         tags: review.tags,

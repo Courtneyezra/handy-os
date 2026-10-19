@@ -1,6 +1,6 @@
 /**
  * The autonomy ladder (PRD.md requirement 27 and section 8; EVALS.md sections 5 and 8): per action
- * an agent decides, and per segment, the level it runs at, read from the decision log.
+ * an agent decides, and per segment, its recorded level, read from the decision log.
  *
  * `readLadderDecisions` is the query: every `agent.decided` on a case in the business, with the
  * latest `agent.decision_reviewed` on it, and the segment it falls in (the decision's own
@@ -9,7 +9,7 @@
  * promotion holds) is @handy-os/domain's, the same functions the eval harness reads.
  *
  * A level lives in a `settings` row (`autonomy.level:<action>:<segment or *>`), written with
- * `setting.changed` and `autonomy.level_changed` in one transaction; with no row an action runs at
+ * `setting.changed` and `autonomy.level_changed` in one transaction; with no row an action records
  * its launch level (`LAUNCH_AUTONOMY`). A person promotes only when promotion holds over the log,
  * and never an action whose launch level is `never` (PRD.md section 7). A person may always demote.
  * A regression demotes on its own: a review that rejects a decision, or marks it high severity, on

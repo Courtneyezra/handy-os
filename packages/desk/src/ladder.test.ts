@@ -12,7 +12,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { recordAgentDecision, reviewAgentDecision } from './decision-log';
+import { readDecisionLog, recordAgentDecision, reviewAgentDecision } from './decision-log';
 import { autonomyLevel, demoteAction, promoteAction, readLadder, readLadderDecisions } from './ladder';
 import { readReviewSample, readReviewThread, recordReview } from './review-capture';
 
@@ -294,5 +294,38 @@ describe("Ben's review of the first 50 threads", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+it('keeps deliberate re-reviews latest and deduplicates a retry of an earlier operation', async () => {
+  const [eventId] = await inFirst((scope) =>
+    decide(scope, {
+      count: 1,
+      action: 'review_test',
+      segment: 'review_test',
+      verdicts: () => 'unreviewed',
+    }),
+  );
+  const submit = (
+    operationId: string,
+    verdict: 'approved' | 'rejected',
+    tags: ['too_many_questions'] | [] = [],
+  ) =>
+    inFirst((scope) =>
+      recordReview(scope, { decisionEventId: eventId!, operationId, verdict, tags, by: ben() }),
+    );
+  await submit('review-one', 'approved');
+  const rejected = await submit('review-two', 'rejected');
+  await submit('review-three', 'approved');
+  await submit('review-four', 'approved', ['too_many_questions']);
+  await submit('review-five', 'approved');
+  expect((await submit('review-two', 'rejected')).reviewEventId).toBe(rejected.reviewEventId);
+  await inFirst(async (scope) => {
+    const log = (await readDecisionLog(scope, seeded.first.caseFileId)).find(
+      (decision) => decision.eventId === eventId,
+    );
+    const ladder = (await readLadderDecisions(scope)).find((decision) => decision.eventId === eventId);
+    expect(log).toMatchObject({ verdict: 'approved', tags: [] });
+    expect(ladder).toMatchObject({ verdict: 'approved' });
   });
 });

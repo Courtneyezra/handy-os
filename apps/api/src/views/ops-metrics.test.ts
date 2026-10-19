@@ -29,7 +29,8 @@ import {
 } from '@handy-os/db/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
-import { opsMetrics } from './ops-metrics';
+import { factsOf, metricsFor, opsMetrics } from './ops-metrics';
+import { lastClosedWeek } from './london';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -237,6 +238,14 @@ beforeAll(async () => {
     agentMessages: ['2026-10-08T10:02:00Z'],
     offers: [{ made: '2026-10-08T10:30:00Z' }],
   });
+  await story(seeded.first, '+447700900935', {
+    inbound: '2026-10-09T15:55:00Z',
+    agentMessages: [],
+  });
+  await story(seeded.first, '+447700900936', {
+    inbound: '2026-10-11T10:00:00Z',
+    agentMessages: [],
+  });
   // A lead the week before, so the trend has two weeks with something in them.
   await story(seeded.first, '+447700900934', {
     inbound: '2026-09-29T09:00:00Z',
@@ -342,7 +351,7 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
         b.occurred_at >= lead.at &&
         (!next || b.occurred_at < next),
     );
-    calls.push(minutesBetween(lead.at, call ? call.occurred_at : end));
+    if (call) calls.push(minutesBetween(lead.at, call.occurred_at));
   }
 
   // Unedited: a person's first approval of an AI-drafted quote, on the drafted version, unchanged.
@@ -404,6 +413,20 @@ const london = (date: string) => {
 };
 
 describe('the ops console metrics', () => {
+  it.each(['2026-10-09T15:55:00Z', '2026-10-11T10:00:00Z'])(
+    'does not count an uncalled lead at %s as a callback',
+    (start) => {
+      const facts = factsOf([]);
+      facts.leads.set(randomUUID(), [at(start)]);
+      expect(metricsFor(facts, lastClosedWeek(NOW)).find((m) => m.key === 'callback_time')).toMatchObject({
+        value: null,
+        numerator: 0,
+        denominator: 1,
+        detail: '0% within 15 working minutes; median from 0 callbacks',
+      });
+    },
+  );
+
   it('match the event log, week by week, and count nothing of the other business', async () => {
     const view = await withBusiness(t.db, seeded.first, (scope) => opsMetrics(scope, NOW));
     const raw = await t.admin<Raw>(
@@ -429,9 +452,9 @@ describe('the ops console metrics', () => {
     const byKey = Object.fromEntries(view.metrics.map((m) => [m.key, m]));
     // 90 working minutes on Monday; 120 from Tuesday's close to Wednesday 10:00.
     expect(byKey.time_to_quote_sent).toMatchObject({ value: 105, denominator: 2 });
-    // 10 and 20 working minutes, and one lead never called; one in three on target.
-    expect(byKey.callback_time).toMatchObject({ value: 20, numerator: 1, denominator: 3 });
-    expect(byKey.callback_time!.detail).toBe('33% within 15 working minutes');
+    // 10 and 20 working minutes, and three leads never called; one in five on target.
+    expect(byKey.callback_time).toMatchObject({ value: 15, numerator: 1, denominator: 5 });
+    expect(byKey.callback_time!.detail).toBe('20% within 15 working minutes; median from 2 callbacks');
     expect(byKey.gate_precision).toMatchObject({ available: false, value: null });
     expect(byKey.unedited_send_rate).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });
     // The open offer is not counted until it is answered.

@@ -94,6 +94,7 @@ export class ReviewRefusedError extends Error {
 }
 
 export interface ReviewInput {
+  operationId?: string;
   /** The `agent.decided` event being judged. */
   decisionEventId: string;
   verdict: Exclude<DecisionVerdict, 'unreviewed'>;
@@ -120,6 +121,7 @@ export async function recordReview(
     throw new ReviewRefusedError('not_reviewable');
   const review = await reviewAgentDecision(scope, {
     caseFileId: decided.subjectId,
+    ...(input.operationId ? { operationId: input.operationId } : {}),
     decisionEventId: input.decisionEventId,
     verdict: input.verdict,
     by: input.by,
@@ -127,6 +129,7 @@ export async function recordReview(
     ...(input.highSeverity ? { highSeverity: true } : {}),
     ...(input.tags?.length ? { tags: input.tags } : {}),
   });
+  if (review.replayed) return { reviewEventId: review.id, demoted: false };
   const entry = (await readLadderDecisions(scope)).find((d) => d.eventId === input.decisionEventId);
   const demoted = entry ? await demoteOnRegression(scope, entry, input.by, input.at) : false;
   return { reviewEventId: review.id, demoted };

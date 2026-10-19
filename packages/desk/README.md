@@ -117,7 +117,10 @@ with its latest `agent.decision_reviewed` and its segment (the decision's `categ
 the job's first quote line). The rates and the promotion rule are `@handy-os/domain`'s
 (`src/ladder.ts` there), the same functions the eval harness re-exports. Levels live in `settings`
 (`autonomy.level:<action>:<segment or *>`), written with `setting.changed` and
-`autonomy.level_changed`; unset, an action runs at `LAUNCH_AUTONOMY` (@handy-os/contracts).
+`autonomy.level_changed`; unset, the recorded level is `LAUNCH_AUTONOMY` (@handy-os/contracts).
+This package records levels and computes promotions and demotions from the decision log. Levels
+are enforced only once the lead agent (WP3) reads them; wiring the turn loop to the ladder is a
+follow-up after WP3 merges.
 
 | Rule                                                                                                                                           | Proof                                                                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |

@@ -310,13 +310,14 @@ export function metricsFor(facts: Facts, w: DateWindow): OpsMetric[] {
   }
 
   const callbacks: number[] = [];
+  let callbackLeads = 0;
   for (const [partyId, starts] of facts.leads)
     for (const [i, start] of starts.entries()) {
       if (!within(start, w)) continue;
       const next = starts[i + 1];
       const call = (facts.benCalls.get(partyId) ?? []).find((at) => at >= start && (!next || at < next));
-      // A lead not yet called back counts against the target, at the working time it has waited so far.
-      callbacks.push(workingMinutes(start, call ?? w.end));
+      callbackLeads++;
+      if (call) callbacks.push(workingMinutes(start, call));
     }
   const onTime = callbacks.filter((m) => m <= CALLBACK_TARGET_MINUTES).length;
 
@@ -332,9 +333,9 @@ export function metricsFor(facts: Facts, w: DateWindow): OpsMetric[] {
     metric('callback_time', {
       value: median(callbacks),
       numerator: onTime,
-      denominator: callbacks.length,
-      detail: callbacks.length
-        ? `${Math.round((onTime / callbacks.length) * 100)}% within ${CALLBACK_TARGET_MINUTES} working minutes`
+      denominator: callbackLeads,
+      detail: callbackLeads
+        ? `${Math.round((onTime / callbackLeads) * 100)}% within ${CALLBACK_TARGET_MINUTES} working minutes; median from ${callbacks.length} callbacks`
         : undefined,
     }),
     unavailable('gate_precision', 'The gate is WP4’s and records no gate pass on main yet.'),

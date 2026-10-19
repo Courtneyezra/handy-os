@@ -105,6 +105,7 @@ export const ReviewCaseView = z.object({
 export type ReviewCaseView = z.infer<typeof ReviewCaseView>;
 
 export const ReviewDecisionRequest = z.strictObject({
+  operationId: id,
   verdict: z.enum(['approved', 'edited', 'rejected']),
   highSeverity: z.boolean().default(false),
   tags: z.array(z.enum(REVIEW_TAGS)).max(REVIEW_TAGS.length).default([]),

@@ -60,6 +60,19 @@ export async function issueCisStatements(
     const taxMonth = taxMonthOf(row.paidOn!);
     months.set(`${row.partyId}:${taxMonth.startsOn}`, { partyId: row.partyId, taxMonth });
   }
+  const issued = await scope.tx
+    .select({ partyId: cisStatements.partyId, startsOn: cisStatements.taxMonthStartsOn })
+    .from(cisStatements)
+    .where(
+      and(
+        eq(cisStatements.businessId, scope.businessId),
+        lt(cisStatements.taxMonthStartsOn, current.startsOn),
+      ),
+    );
+  for (const row of issued) {
+    const taxMonth = taxMonthOf(row.startsOn);
+    months.set(`${row.partyId}:${taxMonth.startsOn}`, { partyId: row.partyId, taxMonth });
+  }
   const result: IssuedStatements = { issued: [], alreadyIssued: 0 };
   if (!months.size) return result;
   const issuer = await loadIssuer(scope);

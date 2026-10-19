@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exceptionKey, systemActor, type JobStage } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -212,6 +212,40 @@ describe('the durable store', () => {
     const own = await inBusiness((scope) => loadCaseFile(scope, seeded.second.caseFileId), seeded.second);
     expect(own!.file.stage).toBe('done');
     expect(await inBusiness((scope) => loadCaseFile(scope, seeded.second.caseFileId))).toBeNull();
+  });
+
+  it('resolving an escalation releases only its named held item', async () => {
+    const stored = await kept(seeded.first.parties.admin);
+    const held = holdItem(stored.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Please call me about the work',
+      reason: 'router_escalation: urgent',
+      missing: { kind: 'rule', name: 'urgent' },
+      exception: null,
+    });
+    if (!held.ok) throw new Error(held.reason);
+    const other = holdItem(stored.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Check the date separately',
+      reason: 'The date is unconfirmed',
+      missing: { kind: 'rule', name: 'date_unconfirmed' },
+      exception: 'date_unconfirmed',
+    });
+    if (!other.ok) throw new Error(other.reason);
+    await inBusiness((scope) => saveCaseFile(scope, stored, { by: TEST }));
+    await inBusiness((scope) =>
+      resolveException(scope, {
+        key: exceptionKey.escalation(held.value.id),
+        resolution: 'cleared',
+        by: partyActor(seeded.first.parties.operator),
+      }),
+    );
+    const read = await inBusiness((scope) => loadCaseFile(scope, stored.file.id));
+    expect(read!.file.held.map((item) => item.id)).toEqual([other.value.id]);
+    expect(read!.file.releases).toContainEqual(expect.objectContaining({ itemId: held.value.id }));
+    expect((await inBusiness(listOpenExceptions)).map((row) => row.key)).not.toContain(
+      exceptionKey.escalation(held.value.id),
+    );
   });
 
   it('raises a complaint and a priced refund, and does not open a card Ben has already closed', async () => {

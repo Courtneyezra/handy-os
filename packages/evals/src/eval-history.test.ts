@@ -1,24 +1,18 @@
 /**
  * The eval view's history (WP9): the last nightly run per suite, its pass rate and the ten-run
  * trend, read from the export's format. Langfuse is played by a recorded fetch over invented trace
- * pages (recorded-langfuse/traces.json); the local reader is fed a suite report through the export's
- * own `eventsFor`, so both read the same records.
+ * pages (recorded-langfuse/traces.json).
  */
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   evalRunsFromEnv,
   langfuseEvalRuns,
-  readReportsDir,
-  reportEvalRuns,
   summariseRuns,
   trialOf,
   type ExportedTrace,
 } from './eval-history';
 import type { Fetch } from './langfuse-export';
-import type { SuiteReport } from './suite';
 
 const recorded = JSON.parse(
   fs.readFileSync(new URL('../recorded-langfuse/traces.json', import.meta.url), 'utf8'),
@@ -111,78 +105,10 @@ describe('the eval history', () => {
     ).toBeNull();
   });
 
-  it('reads a local suite report through the export’s own format', async () => {
-    const report: SuiteReport = {
-      suite: 'router',
-      k: 2,
-      mode: 'label',
-      ranAt: '2026-10-14T02:00:00.000Z',
-      unbound: null,
-      stopped: null,
-      cases: [
-        {
-          id: 'router-a',
-          membership: 'regression',
-          source: 'invented',
-          category: 'complaint',
-          pr_gate: true,
-          trials: [1, 2].map((trial) => ({
-            trial,
-            mode: 'label' as const,
-            pass: true,
-            graders: {},
-            spentPence: 0,
-          })),
-          pass: true,
-        },
-        {
-          id: 'router-b',
-          membership: 'regression',
-          source: 'production',
-          category: 'new_enquiry',
-          pr_gate: true,
-          trials: [1, 2].map((trial) => ({
-            trial,
-            mode: 'label' as const,
-            pass: trial === 1,
-            graders: {},
-            spentPence: 0,
-          })),
-          pass: false,
-        },
-      ],
-      summary: {
-        all: { cases: 2, passed: 1 },
-        bySource: {},
-        byMembership: {},
-        byCategory: {},
-        spentPence: 0,
-      },
-    };
-    const [router] = await reportEvalRuns([report]).history(['router']);
-    expect(router!.lastRun).toMatchObject({
-      runName: 'router-2026-10-14-label-k2',
-      reported: { cases: 1, passed: 0, passRate: 0 },
-      synthetic: { cases: 1, passed: 1, passRate: 1 },
-    });
-
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-history-'));
-    try {
-      fs.writeFileSync(path.join(dir, 'router.report.json'), JSON.stringify(report));
-      fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a report');
-      expect(readReportsDir(dir)).toHaveLength(1);
-      const fromEnv = evalRunsFromEnv({ EVAL_REPORTS_DIR: dir });
-      if (!('source' in fromEnv)) throw new Error(fromEnv.reason);
-      expect(fromEnv.source.kind).toBe('reports');
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('chooses Langfuse when its keys are set, and says why there is no source when nothing is', () => {
     const langfuse = evalRunsFromEnv({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' });
     expect('source' in langfuse && langfuse.source.kind).toBe('langfuse');
     const none = evalRunsFromEnv({});
-    expect('reason' in none && none.reason).toMatch(/LANGFUSE_PUBLIC_KEY.*EVAL_REPORTS_DIR/);
+    expect('reason' in none && none.reason).toMatch(/LANGFUSE_PUBLIC_KEY/);
   });
 });

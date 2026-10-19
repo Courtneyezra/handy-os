@@ -189,7 +189,7 @@ export interface AppOptions {
   channels?: Omit<ChannelRouteDeps, 'db'>;
   /**
    * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
-   * Langfuse when `LANGFUSE_*` is set, the local reports under `EVAL_REPORTS_DIR`, or none.
+   * Langfuse when `LANGFUSE_*` is set, or none.
    */
   evalRuns?: EvalRunSource | null;
 }

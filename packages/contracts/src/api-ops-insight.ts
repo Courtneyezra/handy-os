@@ -82,7 +82,7 @@ export const EvalSuiteView = z.object({
 });
 export type EvalSuiteView = z.infer<typeof EvalSuiteView>;
 
-export const OPS_EVAL_SOURCES = ['langfuse', 'reports', 'none'] as const;
+export const OPS_EVAL_SOURCES = ['langfuse', 'none'] as const;
 
 export const OpsEvalsView = z.object({
   source: z.enum(OPS_EVAL_SOURCES),

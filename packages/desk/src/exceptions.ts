@@ -41,7 +41,9 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import { OPT_OUT_HOLD } from './case-file';
+import { OPT_OUT_HOLD, releaseItem } from './case-file';
+import { loadCaseFile, saveCaseFile } from './database-store';
+import { BEN } from './guards';
 
 const { events, exceptions, ledgerPostings } = schema;
 
@@ -318,6 +320,26 @@ export async function resolveException(
     occurredAt: at,
     ...(open.jobId ? { jobId: open.jobId } : {}),
   });
+  if (open.kind === 'escalation') {
+    const context = toOpen(open) as OpenException<'escalation'>;
+    if (context.context.caseFileId && context.context.itemId) {
+      const stored = await loadCaseFile(scope, context.context.caseFileId);
+      const item = stored?.file.held.find((held) => held.id === context.context.itemId);
+      if (stored && item) {
+        if (
+          !input.by.startsWith('party:') ||
+          item.approver.kind !== 'human' ||
+          (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
+        )
+          throw new TypeError('the held item still needs its named approver');
+        const released = releaseItem(stored.file, item.id, item.approver, input.note?.trim() || 'Done', {
+          now: () => at,
+        });
+        if (!released.ok) throw new TypeError(released.reason);
+        await saveCaseFile(scope, stored, { by: input.by, now: at });
+      }
+    }
+  }
   return toOpen(open);
 }
 

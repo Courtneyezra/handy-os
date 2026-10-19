@@ -6,22 +6,17 @@
  *
  *   langfuseEvalRuns   reads the traces the nightly export wrote (langfuse-export.ts), one page at a
  *                      time through Langfuse's public API, configured by `LANGFUSE_*`
- *   reportEvalRuns     reads the suite reports the nightly run keeps locally (`*.report.json`), the
- *                      same trial records before they are exported
  *
- * Both read one record per trial, in the export's own format (`eventsFor`): the trace id is the run
+ * Reads one record per trial, in the export's own format (`eventsFor`): the trace id is the run
  * name, the fixture and the trial; the tags are the suite, the source, the membership, the category
  * and the mode; the output is the verdict. A case passes only when every one of its k trials passed
  * (pass^k). Production fixtures are the reported pass rate; invented and simulated ones are counted
  * apart and never contribute to it (EVALS.md section 9). Ids, verdicts and counts only: no fixture's
  * thread is read.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import type { EvalRunView, EvalSuiteView } from '@handy-os/contracts';
 import { SUITE_NAMES } from './fixtures';
-import { eventsFor, langfuseConfig, runNameFor, type Fetch, type LangfuseConfig } from './langfuse-export';
-import type { SuiteReport } from './suite';
+import { langfuseConfig, type Fetch, type LangfuseConfig } from './langfuse-export';
 
 /** How many runs the trend shows. */
 export const TREND_RUNS = 10;
@@ -41,7 +36,7 @@ export interface EvalTrialRecord {
 
 /** Where the eval view's runs come from. */
 export interface EvalRunSource {
-  readonly kind: 'langfuse' | 'reports';
+  readonly kind: 'langfuse';
   /** Every suite's runs, oldest first, with the last ten in the trend. */
   history(suites?: readonly string[]): Promise<EvalSuiteView[]>;
 }
@@ -126,35 +121,6 @@ export function summariseRuns(
   });
 }
 
-/** The trial records of a suite report, through the export's own format. */
-export function trialsOfReport(report: SuiteReport): EvalTrialRecord[] {
-  const runName = runNameFor(report);
-  return report.cases.flatMap((c) =>
-    eventsFor(report, runName, c)
-      .filter((e) => e.type === 'trace-create')
-      .map((e) => trialOf(e.body as ExportedTrace))
-      .filter((t): t is EvalTrialRecord => t !== null),
-  );
-}
-
-/** The runs in suite reports already read. */
-export function reportEvalRuns(reports: readonly SuiteReport[]): EvalRunSource {
-  return {
-    kind: 'reports',
-    history: async (suites) => summariseRuns(reports.flatMap(trialsOfReport), suites),
-  };
-}
-
-/** The suite reports in a directory (`<suite>.report.json`, as the nightly run writes them). */
-export function readReportsDir(dir: string): SuiteReport[] {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith('.report.json'))
-    .sort()
-    .map((name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as SuiteReport);
-}
-
 export interface LangfuseReadOptions {
   /** How far back to read; thirty days when not given. Ten nightly runs fit in it. */
   since?: Date;
@@ -212,8 +178,7 @@ export function langfuseEvalRuns(
 }
 
 /**
- * The source the environment configures: Langfuse when its keys are set, the local reports when
- * `EVAL_REPORTS_DIR` names a directory, otherwise none and the reason.
+ * The source the environment configures: Langfuse when its keys are set, otherwise none and the reason.
  */
 export function evalRunsFromEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -221,7 +186,5 @@ export function evalRunsFromEnv(
 ): { source: EvalRunSource } | { reason: string } {
   const langfuse = langfuseConfig(env);
   if ('config' in langfuse) return { source: langfuseEvalRuns(langfuse.config, fetchImpl) };
-  const dir = env.EVAL_REPORTS_DIR?.trim();
-  if (dir) return { source: reportEvalRuns(readReportsDir(dir)) };
-  return { reason: `${langfuse.refusal}; EVAL_REPORTS_DIR is not set either` };
+  return { reason: langfuse.refusal };
 }

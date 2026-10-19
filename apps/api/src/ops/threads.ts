@@ -73,6 +73,9 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = conversationT
         conversationId: params.conversationId!,
         by: partyActor(principal.partyId),
         at: now,
+      }).catch((error: unknown) => {
+        if (error instanceof TypeError) throw new OpsRefusal(400, 'bad_request');
+        throw error;
       });
       if (!result) throw new OpsRefusal(404, 'not_found');
       return { ...(await viewOf(scope, result.state)), changed: result.changed };

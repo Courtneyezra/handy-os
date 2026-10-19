@@ -15,6 +15,9 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createParty, createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { createCaseFile, holdItem, loadCaseFile, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '../app';
 import type { Auth } from '../auth';
 
@@ -77,6 +80,44 @@ const ask = (key: ApiRouteKey, params: Record<string, string>, as = 'operator') 
 };
 
 describe('taking and releasing a thread', () => {
+  it('releasing the thread resolves its escalation and releases the case hold', async () => {
+    const { file } = openConversation(
+      { personId: seeded.first.parties.tenant, text: 'Please call urgently' },
+      { newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+    );
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Please call urgently',
+      reason: 'router_escalation: urgent',
+      missing: { kind: 'rule', name: 'urgent' },
+      exception: null,
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = await createCaseFile(scope, {
+        file,
+        conversationId: enquiryConversation,
+        partyId: seeded.first.parties.tenant,
+        jobId: null,
+        by,
+      });
+      await saveCaseFile(scope, stored, { by });
+    });
+    await ask('deskTakeThread', { conversationId: enquiryConversation });
+    const released = await ask('deskReleaseThread', { conversationId: enquiryConversation });
+    expect(released.status).toBe(200);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = await loadCaseFile(scope, file.id);
+      expect(stored!.file.held).toEqual([]);
+      expect(stored!.file.releases).toContainEqual(expect.objectContaining({ itemId: held.value.id }));
+      expect(
+        (await listOpenExceptions(scope)).some(
+          (row) => row.kind === 'escalation' && row.context.itemId === held.value.id,
+        ),
+      ).toBe(false);
+    });
+  });
+
   it('holds the thread for Ben, then hands it to the assigned handyman', async () => {
     const conversationId = seeded.first.conversationId;
     const before = API_ROUTES.deskThread.response.parse(

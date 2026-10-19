@@ -1,5 +1,5 @@
 /**
- * The autonomy ladder (PRD.md requirement 27): per action and per segment, the level it runs at,
+ * The autonomy ladder (PRD.md requirement 27): per action and per segment, its recorded level,
  * how often a person agreed with it, how long a review took and how often it was edited, read from
  * the decision log. The founder promotes or demotes; the API refuses a promotion the log does not
  * hold, and never moves an action that is never agentic. A regression demotes on its own.
@@ -13,9 +13,9 @@ import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 
 const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
-  auto: 'Auto',
-  approve: 'A person approves',
-  never: 'Never agentic',
+  auto: 'Auto recorded',
+  approve: 'Approval recorded',
+  never: 'Never agentic recorded',
 };
 
 const REFUSAL_WORDS: Record<string, string> = {
@@ -43,7 +43,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         <strong>{rung.segment ?? 'Every segment'}</strong>{' '}
         <Chip tone={rung.level === 'auto' ? undefined : 'a'}>{LEVEL_WORDS[rung.level]}</Chip>
         {rung.level !== rung.launchLevel ? (
-          <span className="hs-tiny hs-mut"> (launched at {LEVEL_WORDS[rung.launchLevel]})</span>
+          <span className="hs-tiny hs-mut"> (initially {LEVEL_WORDS[rung.launchLevel]})</span>
         ) : null}
       </p>
       <Muted>
@@ -93,7 +93,7 @@ export function OpsLadder() {
       <DeskTabs />
       <PageTitle
         title="Autonomy"
-        about="How much each agent action runs on its own. Promotion needs 90% unedited over 100 reviewed in a row."
+        about="Recorded levels — enforced once the lead agent reads them. Promotion needs 90% unedited over 100 reviewed in a row."
       />
       {byAction.size ? (
         [...byAction].map(([action, rungs]) => (

@@ -243,6 +243,10 @@ export async function resolveDeskException(
         now,
       );
     return resolved;
+  }).catch((error: unknown) => {
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
   });
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };

@@ -13,7 +13,6 @@ import { DeskTabs } from './DeskTabs';
 
 const SOURCE_LABEL: Record<OpsEvalsView['source'], string> = {
   langfuse: 'Read from Langfuse',
-  reports: 'Read from the local nightly reports',
   none: 'No eval source',
 };
 

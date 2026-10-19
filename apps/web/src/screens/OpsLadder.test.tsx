@@ -64,6 +64,8 @@ it('shows each action per segment with its rates, and lets the founder promote',
     '100 decisions, 100 reviewed · agreement 100% · unedited 95% · edited 5%',
   );
   expect(plumbing).toHaveTextContent('review time 30 min');
+  expect(plumbing).toHaveTextContent('Approval recorded');
+  expect(screen.getByText(/Recorded levels — enforced once the lead agent reads them/)).toBeInTheDocument();
   expect(plumbing).toHaveTextContent('Promotion: unedited 95% over the last 100 reviewed');
   const never = screen.getByRole('listitem', { name: 'price.set' });
   expect(within(never).getByRole('button', { name: 'Promote' })).toBeDisabled();
@@ -97,6 +99,8 @@ it('shows Ben the ladder without the controls', async () => {
     at: '/desk/ladder',
     answers: { ...answer('me', meAs('operator')), ...answer('opsLadder', ladder) },
   });
-  expect(await screen.findByRole('listitem', { name: 'price.set' })).toHaveTextContent('Never agentic');
+  expect(await screen.findByRole('listitem', { name: 'price.set' })).toHaveTextContent(
+    'Never agentic recorded',
+  );
   expect(screen.queryByRole('button', { name: 'Promote' })).toBeNull();
 });

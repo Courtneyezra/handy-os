@@ -69,7 +69,9 @@ function DecisionReview({ decision }: { decision: ReviewDecisionView }) {
             block={false}
             variant={variant}
             disabled={review.isPending}
-            onClick={() => review.mutate({ verdict, highSeverity: severe, tags })}
+            onClick={() =>
+              review.mutate({ operationId: crypto.randomUUID(), verdict, highSeverity: severe, tags })
+            }
           >
             {label}
           </Button>

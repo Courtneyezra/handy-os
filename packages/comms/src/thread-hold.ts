@@ -12,7 +12,13 @@
  * WP3's `human_holds_thread` flag and `human.took_thread` / `human.released_thread` events replace
  * this behind the same interface once they land.
  */
-import type { ThreadHoldChange, ThreadHoldState, ThreadHolds } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  resolveException,
+  type ThreadHoldChange,
+  type ThreadHoldState,
+  type ThreadHolds,
+} from '@handy-os/desk';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { conversationControl, setConversationControl } from './conversations';
@@ -93,6 +99,16 @@ export const conversationThreadHolds: ThreadHolds = {
     if (!(await lock(scope, conversationId))) return null;
     const before = (await stateOf(scope, conversationId))!;
     if (!before.held) return { changed: false, state: before };
+    const escalations = await listOpenExceptions(scope);
+    for (const row of escalations)
+      if (row.kind === 'escalation' && row.conversationId === conversationId)
+        await resolveException(scope, {
+          key: row.key,
+          resolution: 'cleared',
+          by,
+          at,
+          note: 'Released thread',
+        });
     const led = await ledJobs(scope, before.partyId);
     if (!led.length) await setConversationControl(scope, { conversationId, control: 'desk', by, at });
     for (const jobId of led)

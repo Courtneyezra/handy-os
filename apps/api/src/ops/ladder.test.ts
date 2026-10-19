@@ -71,7 +71,15 @@ const ask = (key: ApiRouteKey, params: Record<string, string>, as: string, body?
       [BUSINESS_HEADER]: seeded.first.businessId,
       ...(post ? { 'content-type': 'application/json' } : {}),
     },
-    ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
+    ...(post
+      ? {
+          body: JSON.stringify(
+            key === 'opsReviewDecision'
+              ? { operationId: crypto.randomUUID(), ...((body ?? {}) as object) }
+              : (body ?? {}),
+          ),
+        }
+      : {}),
   });
 };
 

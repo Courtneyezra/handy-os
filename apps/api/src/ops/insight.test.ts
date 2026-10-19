@@ -17,7 +17,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { reportEvalRuns, type EvalRunSource } from '@handy-os/evals';
+import { langfuseEvalRuns, type EvalRunSource } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { createApp, type AppOptions } from '../app';
 import type { Auth } from '../auth';
@@ -102,12 +102,19 @@ describe('the ops console’s read-only routes', () => {
   });
 
   it('reads the runs from the source it is handed, and says so when the source fails', async () => {
-    const reports = API_ROUTES.opsEvals.response.parse(
-      await (await ask('opsEvals', 'operator', { evalRuns: reportEvalRuns([]) })).json(),
+    const runs = API_ROUTES.opsEvals.response.parse(
+      await (
+        await ask('opsEvals', 'operator', {
+          evalRuns: langfuseEvalRuns(
+            { publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://langfuse.example.invalid' },
+            async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ data: [] }) }),
+          ),
+        })
+      ).json(),
     );
-    expect(reports.source).toBe('reports');
-    expect(reports.suites.map((s) => s.suite)).toContain('router');
-    expect(reports.suites.every((s) => s.lastRun === null)).toBe(true);
+    expect(runs.source).toBe('langfuse');
+    expect(runs.suites.map((s) => s.suite)).toContain('router');
+    expect(runs.suites.every((s) => s.lastRun === null)).toBe(true);
 
     const broken: EvalRunSource = {
       kind: 'langfuse',

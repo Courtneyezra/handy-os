@@ -106,6 +106,7 @@ export async function recordAgentDecision(
 }
 
 export interface DecisionReview {
+  operationId?: string;
   caseFileId: string;
   /** The `agent.decided` event being judged. */
   decisionEventId: string;
@@ -120,8 +121,22 @@ export interface DecisionReview {
 }
 
 /** Record a person's verdict on a decision. A second verdict on the same decision is a new event. */
-export function reviewAgentDecision(scope: BusinessScope, review: DecisionReview): Promise<RecordedEvent> {
-  return appendEvent(scope, {
+export async function reviewAgentDecision(
+  scope: BusinessScope,
+  review: DecisionReview,
+): Promise<RecordedEvent & { replayed: boolean }> {
+  const idempotencyKey = `agent.decision_reviewed:${review.decisionEventId}:${review.by}:${review.operationId ?? randomUUID()}`;
+  await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, review.caseFileId)))
+    .for('update');
+  const [existing] = await scope.tx
+    .select({ id: events.id, seq: events.seq, type: events.type, recordedAt: events.recordedAt })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (existing) return { ...existing, replayed: true };
+  const recorded = await appendEvent(scope, {
     type: 'agent.decision_reviewed',
     actor: review.by,
     subjectId: review.caseFileId,
@@ -131,13 +146,10 @@ export function reviewAgentDecision(scope: BusinessScope, review: DecisionReview
       ...(review.highSeverity ? { highSeverity: true } : {}),
       ...(review.tags?.length ? { tags: [...new Set(review.tags)].sort() } : {}),
     },
-    idempotencyKey: `agent.decision_reviewed:${review.decisionEventId}:${review.verdict}:${review.by}${
-      review.highSeverity || review.tags?.length
-        ? `:${review.highSeverity ? 'severe' : ''}:${[...new Set(review.tags ?? [])].sort().join('.')}`
-        : ''
-    }`,
+    idempotencyKey,
     ...(review.at ? { occurredAt: review.at } : {}),
   });
+  return { ...recorded, replayed: false };
 }
 
 /**
