@@ -162,7 +162,8 @@ export function leadAgentFor(
           .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
         const quote = await loadQuoteForJob(scope, jobId);
         const version = quote?.current ?? null;
-        const sent = version && version.status !== 'draft' ? await quoteLinkWasSent(scope, version.id) : false;
+        const sent =
+          version && version.status !== 'draft' ? await quoteLinkWasSent(scope, version.id) : false;
         const stage = job?.stage;
         const state =
           stage === 'accepted' || stage === 'scheduled'
@@ -176,7 +177,10 @@ export function leadAgentFor(
           ...leadCase,
           state,
           quote: quote
-            ? { ref: quote.quoteId, status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft' }
+            ? {
+                ref: quote.quoteId,
+                status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
+              }
             : leadCase.quote,
         };
       });
