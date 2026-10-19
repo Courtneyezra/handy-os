@@ -29,7 +29,7 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATES, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
+import { PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
