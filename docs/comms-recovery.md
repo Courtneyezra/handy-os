@@ -89,9 +89,9 @@ stale settlement or duplicate action. Nothing here substitutes for that integrat
 
 General-question/booking/quote-reader capability gaps and unsupported booking/approval language
 remain launch risks. This change does not expand those capabilities, prove model semantic support,
-or establish real provider delivery or field human completion. Operator messaging/takeover service
-seams exercised by the synthetic tests do not imply a new browser messaging/takeover flow. No
-staging data, paid models, live provider calls or production writes were used.
+or establish real provider delivery or field human completion. For the console's thread takeover
+controls, see [the web app guide](../apps/web/README.md). No staging data, paid models, live provider
+calls or production writes were used for the recovery checks.
 
 ## Delivery uncertainty and reconciliation
 
