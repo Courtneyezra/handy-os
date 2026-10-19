@@ -25,7 +25,15 @@
  * outcome to whoever it is given (`DeskDeps.modelHealth`).
  */
 import type { ModelCallRecord, RunFailure } from '@handy-os/desk';
-import type { CallContext, ModelClient, StructuredCall, StructuredResult } from './models/shape';
+import { cannotRunToolLoop } from './models/layer';
+import type {
+  AgentStepCall,
+  AgentStepResult,
+  CallContext,
+  ModelClient,
+  StructuredCall,
+  StructuredResult,
+} from './models/shape';
 
 /**
  * One model call that did not come back with an answer the desk could use, exactly as the run record
@@ -46,7 +54,7 @@ export type ModelFailure = RunFailure;
  * in `unusableTurns`, and recorded on the run (`RunRecord.failures`).
  */
 export function failsTheTurn(role: ModelCallRecord['role'], kind: 'provider' | 'output'): boolean {
-  return kind === 'provider' || role === 'router' || role === 'composer';
+  return kind === 'provider' || role === 'router' || role === 'composer' || role === 'lead';
 }
 
 /** One failed call on a turn: the failure as recorded, and the record the call itself returned. */
@@ -99,6 +107,22 @@ export class TurnModelWatch implements ModelClient {
         record: res.record,
       });
     } else this.answered++;
+    return res;
+  }
+
+  /** One round of the lead agent's tool loop, stamped and watched as every other call on the turn. */
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const context = call.context ?? this.context;
+    const stamped = context ? { ...call, context } : call;
+    const res = this.inner.step ? await this.inner.step(stamped) : cannotRunToolLoop(stamped);
+    if (context && res.record && res.record.caseId == null)
+      Object.assign(res.record, { caseId: context.caseId, turnId: context.turnId, runId: context.runId });
+    if (!res.refused && res.error)
+      this.failed.push({
+        failure: { role: call.role, model: call.model, error: res.error, kind: res.failure ?? 'output' },
+        record: res.record,
+      });
+    else this.answered++;
     return res;
   }
 

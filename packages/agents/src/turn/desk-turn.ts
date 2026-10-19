@@ -1,0 +1,230 @@
+/**
+ * The lead agent's turn on the desk (docs/handover/WORK-PACKAGES.md WP3: the turn loop extracted
+ * from the desk). The Desk runs its deterministic stops first, an opt-out, a person in control or
+ * holding the thread, the case router's escalation, then hands the turn here: the case is read off
+ * the conversation, the state's entry is read from `state_config`, the loop runs, and its effects
+ * are applied to the conversation, its decisions written to the decision log, and its one reply
+ * sent through the desk's one exit. What the desk does with the outcome (its run record, its
+ * health report) stays the Desk's.
+ */
+import { APPROVED_TEMPLATES, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
+import {
+  render,
+  setStage,
+  turnsAsRead,
+  windowOf,
+  type CaseFile,
+  type CaseFileDeps,
+  type HeldKind,
+  type Party,
+  type RenderedBubble,
+  type ReplyChannel,
+  type Turn,
+  type WindowState,
+} from '@handy-os/desk';
+import type { ModelClient } from '../models/shape';
+import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
+import { leadCaseOf, recordLeadBrief } from './desk-case';
+import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+
+/** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
+export interface LeadDeskDeps {
+  /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
+  config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
+  /** The services the tools read through, for this conversation. */
+  ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
+  /** Writes the turn's decisions to the decision log (`agent.decided`), with their rationale rows. */
+  recordDecisions?(
+    file: CaseFile,
+    turn: { turnId: string | null; runId: string; jobId: string | null; configVersion: number },
+    decisions: LeadDecision[],
+  ): Promise<void>;
+  /** In place of `LEAD_MODEL`. */
+  model?: string;
+  dailyReplyCap?: number;
+}
+
+/** What the desk lends the lead turn: its one exit, its holds and its clock. */
+export interface DeskHooks {
+  now: Date;
+  runId: string;
+  jobId: string | null;
+  client: ModelClient;
+  fileDeps: CaseFileDeps;
+  send(input: {
+    channel: ReplyChannel;
+    window: WindowState;
+    bubbles: RenderedBubble[];
+    key: string;
+    template: { id: string; variables: Record<string, string> } | null;
+  }): Promise<
+    | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
+    | { ok: false; reason: string }
+  >;
+  hold(kind: HeldKind, why: string, onTop?: boolean): void;
+  log(line: string): void;
+}
+
+export interface LeadDeskOutcome {
+  result: LeadTurnResult | null;
+  sent: { turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[]; window: WindowState } | null;
+  /** Something was held for a person on this turn. */
+  held: boolean;
+  note: string;
+}
+
+/** Escalations a person reads first: put on top of the desk. */
+const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
+
+/** A template's words with its variables filled, as the record keeps them. */
+function filled(templateId: string, variables: Record<string, string>): string {
+  const body = APPROVED_TEMPLATES[templateId]?.body ?? '';
+  return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[n] ?? '');
+}
+
+const briefWords = (leadCase: LeadCase, key: string): string | null => {
+  const value = leadCase.brief.fields[key]?.value;
+  return typeof value === 'string' && value.trim() ? value : null;
+};
+
+function applyEffect(
+  file: CaseFile,
+  party: Party,
+  effect: LeadEffect,
+  leadCase: LeadCase,
+  hooks: DeskHooks,
+): boolean {
+  const turnIdOf = (n: number) => turnsAsRead(file)[n - 1]?.id ?? null;
+  switch (effect.kind) {
+    case 'brief': {
+      const refused = recordLeadBrief(file, effect, leadCase.thread, turnIdOf, hooks.fileDeps);
+      for (const r of refused) hooks.log(`lead agent: a brief field was not kept (${r})`);
+      return false;
+    }
+    case 'transition': {
+      if (effect.autonomy === 'approve') {
+        hooks.hold(
+          'not_serviceable_proposed',
+          `the lead agent proposes closing this case as ${effect.to}; Ben approves it before the case closes`,
+        );
+        return true;
+      }
+      // The job and where it is, as the brief holds them, are the record's job and location.
+      file.job.type ??= briefWords(leadCase, 'job_type') ?? leadCase.brief.category;
+      file.job.location ??= briefWords(leadCase, 'postcode') ?? briefWords(leadCase, 'location');
+      // A first contact is scoped before it is ready: the stages walk forward one at a time.
+      if (file.stage === 'first_contact')
+        setStage(file, 'scoping', 'the lead agent is scoping in chat', hooks.fileDeps);
+      const moved = setStage(
+        file,
+        'ready',
+        'the lead agent moved the case on: the gate passed',
+        hooks.fileDeps,
+      );
+      if (!moved.ok) hooks.log(`lead agent: the case did not move to ready (${moved.reason})`);
+      return false;
+    }
+    case 'offer_call':
+      party.callOffered = true;
+      return false;
+    case 'record_response':
+      hooks.hold(
+        'quote_response',
+        `the customer said ${effect.response} in chat about ${effect.lineIds.length} line(s) of quote ${effect.quoteRef}; acceptance is on the quote page`,
+      );
+      return true;
+    case 'flag_human':
+      hooks.hold('lead_flag', `${effect.reason}: ${effect.note}`);
+      return true;
+    case 'escalate':
+      hooks.hold(
+        'lead_escalation',
+        `to ${effect.target}, ${effect.reason}: ${effect.note}`,
+        ON_TOP.has(effect.reason),
+      );
+      return true;
+    case 'reply':
+      return false;
+  }
+}
+
+/** Run the lead agent on one turn of the conversation. Never throws for the model: a failed turn is held. */
+export async function leadDeskTurn(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  trigger: LeadTrigger = 'inbound',
+): Promise<LeadDeskOutcome> {
+  const leadCase = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const config = await lead.config(leadCase.state);
+  if (!config) {
+    hooks.hold(
+      'lead_turn_failed',
+      `the state config has no entry for ${leadCase.state}; nothing was sent`,
+      true,
+    );
+    return { result: null, sent: null, held: true, note: `no state config for ${leadCase.state}` };
+  }
+  const result = await runLeadTurn({
+    leadCase,
+    config,
+    trigger,
+    ports: lead.ports(file, leadCase),
+    client: hooks.client,
+    context: { caseId: file.id, turnId: trigger === 'inbound' ? turn.id : null, runId: hooks.runId },
+    now: hooks.now,
+    ...(lead.model ? { model: lead.model } : {}),
+    ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
+  });
+  if (result.exit === 'error') {
+    hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
+    return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
+  }
+  let held = false;
+  for (const effect of result.effects) held = applyEffect(file, party, effect, leadCase, hooks) || held;
+  try {
+    await lead.recordDecisions?.(
+      file,
+      {
+        turnId: trigger === 'inbound' ? turn.id : null,
+        runId: hooks.runId,
+        jobId: hooks.jobId,
+        configVersion: config.version,
+      },
+      result.decisions,
+    );
+  } catch (error) {
+    hooks.log(
+      `lead agent: the decisions were not logged (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+  if (!result.reply)
+    return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
+
+  const channel: ReplyChannel =
+    turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
+  const window = windowOf(party, channel, hooks.now);
+  const template = result.reply.template
+    ? {
+        id: result.reply.template,
+        variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
+      }
+    : null;
+  const words = template ? filled(template.id, template.variables) : result.reply.text;
+  const rendered = template ? null : render(channel, words, { name: party.name });
+  const bubbles: RenderedBubble[] = rendered && rendered.ok ? rendered.bubbles : [{ text: words, gapMs: 0 }];
+  const sent = await hooks.send({
+    channel,
+    window,
+    bubbles,
+    key: `${turn.id}:lead${trigger === 'nudge' ? ':nudge' : ''}`,
+    template,
+  });
+  if (!sent.ok) {
+    hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
+    return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
+  }
+  return { result, sent: { ...sent, window }, held, note: `lead agent: ${result.rationale}` };
+}

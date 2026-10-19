@@ -311,7 +311,12 @@ export type HeldKind =
   | 'call_unread'
   | 'bridge_unreported'
   | 'call_slots_unread'
-  | 'booked_call_unrung';
+  | 'booked_call_unrung'
+  | 'lead_flag'
+  | 'lead_escalation'
+  | 'lead_turn_failed'
+  | 'not_serviceable_proposed'
+  | 'quote_response';
 
 /**
  * What would have answered each kind of held item (answer 165, the page's "The flag record"). A
@@ -416,6 +421,24 @@ export const MISSING_FOR: Record<HeldKind, Missing> = {
     kind: 'tool',
     name: 'the call bridge at the booked slot, which alone rings Ben at the time the customer picked',
   },
+  // The lead agent's own items (WP3): what it put on Ben's list without stopping the conversation.
+  lead_flag: {
+    kind: 'rule',
+    name: "PRD.md requirement 10: what the lead agent cannot answer goes on Ben's list",
+  },
+  lead_escalation: {
+    kind: 'rule',
+    name: "PRD.md requirement 2: complaints, legal, safety and pricing demands are Ben's",
+  },
+  lead_turn_failed: { kind: 'tool', name: "the lead agent's turn loop, which did not finish the turn" },
+  not_serviceable_proposed: {
+    kind: 'rule',
+    name: 'PRD.md section 8: closing a case as not serviceable is at approve level, so Ben approves it',
+  },
+  quote_response: {
+    kind: 'rule',
+    name: "PRD.md requirement 20: lines are accepted on the quote page, so a response in chat is Ben's to follow up",
+  },
 };
 
 /** What would have answered an item of this kind; `detail` names the row, tool or lane more exactly where the raise site knows it. */
@@ -495,6 +518,11 @@ export const CHASE_TOPIC_FOR: Record<HeldKind, string> = {
   bridge_unreported: 'a bridged call whose end was never reported',
   call_slots_unread: 'a pick-a-time message sent without the three call slots',
   booked_call_unrung: 'a call they booked for a slot that was not rung',
+  lead_flag: 'something the desk put on your list',
+  lead_escalation: 'a matter the desk handed to you',
+  lead_turn_failed: 'a turn the desk could not finish',
+  not_serviceable_proposed: 'a case the desk proposes closing as work we do not do',
+  quote_response: 'what a customer said in chat about their quote',
 };
 
 /** How a priced quote's held item opens when Ben priced it and the delivery did not go (quoting/deliver-quote.ts). */

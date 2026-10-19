@@ -1,0 +1,158 @@
+/**
+ * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
+ *
+ * The case file is the one state (PRD.md requirement 9): `leadCaseOf` reads a turn's `LeadCase` off
+ * it, and the brief the agent records goes back on it as facts with their source turn and
+ * confidence, written by `agent:lead`, so the next turn, the gate and a person all read the same
+ * record. Pure: the Desk applies the rest of a turn's effects (./../desk.ts `leadTurn`).
+ */
+import {
+  OFFICE_HOURS,
+  isWithinClock,
+  leadStateOf,
+  recordFact,
+  turnsAsRead,
+  windowOf,
+  customerVisibleFacts,
+  type CaseFile,
+  type CaseFileDeps,
+  type Party,
+  type ReplyChannel,
+  type Turn,
+} from '@handy-os/desk';
+import { questionsIn } from '../tools/lead/tools';
+import type {
+  BriefField,
+  LeadBrief,
+  LeadCase,
+  LeadChannel,
+  LeadMessage,
+  ThreadAuthor,
+} from '../tools/lead/types';
+
+/** Who wrote the brief: the lead agent, which is how its facts are told apart from a person's. */
+export const LEAD_FACT_BY = 'agent:lead';
+/** The confidence a fact a person or another reader wrote carries into the brief. */
+const RECORDED_CONFIDENCE = 0.9;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function authorOf(file: CaseFile, turn: Turn): ThreadAuthor {
+  if (turn.kind === 'call_transcript') return 'call';
+  const party = file.parties.find((p) => p.personId === turn.partyId);
+  if (turn.direction === 'inbound') return party?.role === 'contractor' ? 'handyman' : 'customer';
+  if (turn.approver?.startsWith('agent:')) return 'agent';
+  return party?.role === 'contractor' ? 'handyman' : 'ben';
+}
+
+/** The thread, numbered from 1, oldest first. */
+export function leadThreadOf(file: CaseFile): { messages: LeadMessage[]; byTurn: Map<string, number> } {
+  const byTurn = new Map<string, number>();
+  const messages = turnsAsRead(file).map((turn, i): LeadMessage => {
+    byTurn.set(turn.id, i + 1);
+    return {
+      n: i + 1,
+      from: authorOf(file, turn),
+      text: turn.body,
+      at: turn.at,
+      media: turn.media.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        description: m.description?.description ?? null,
+      })),
+    };
+  });
+  return { messages, byTurn };
+}
+
+/** The brief as the record holds it: the latest fact per key a customer may hear of, the agent's with its own confidence. */
+export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBrief {
+  const fields: Record<string, BriefField> = {};
+  let category: string | null = null;
+  for (const fact of customerVisibleFacts(file)) {
+    if (fact.key === 'category') {
+      category = fact.value;
+      continue;
+    }
+    const value = /^(?:true|false)$/.test(fact.value) ? fact.value === 'true' : fact.value;
+    const evidence = fact.source.kind === 'thread' ? (byTurn.get(fact.source.turnId) ?? null) : null;
+    fields[fact.key] = { value, confidence: fact.confidence ?? RECORDED_CONFIDENCE, evidence };
+  }
+  return { category, fields, questions: [] };
+}
+
+const channelOf = (turn: Turn): LeadChannel =>
+  turn.channel === 'whatsapp' || turn.channel === 'sms' || turn.channel === 'email' || turn.channel === 'call'
+    ? turn.channel
+    : 'form';
+
+/** The channels a message proves the case's own number on (PRD.md section 7, rule 5). */
+const PROVING: ReadonlySet<LeadChannel> = new Set<LeadChannel>(['whatsapp', 'sms', 'call']);
+
+export function leadCaseOf(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  opts: { now: Date; jobId: string | null; humanHoldsThread?: boolean },
+): LeadCase {
+  const { messages, byTurn } = leadThreadOf(file);
+  const channel = channelOf(turn);
+  const reply: ReplyChannel = channel === 'sms' || channel === 'email' ? channel : 'whatsapp';
+  const since = opts.now.getTime() - DAY_MS;
+  return {
+    caseId: file.id,
+    jobId: opts.jobId,
+    state: leadStateOf(file.stage),
+    thread: messages,
+    channel,
+    window: { open: windowOf(party, reply, opts.now).state === 'open' },
+    identity: { proven: PROVING.has(channel) },
+    workingHours: isWithinClock(opts.now, OFFICE_HOURS),
+    brief: leadBriefOf(file, byTurn),
+    questionsAsked: messages
+      .filter((m) => m.from === 'agent')
+      .reduce((n, m) => n + questionsIn(m.text).length, 0),
+    callOffered: party.callOffered || !!file.callOffer,
+    prefersText: party.prefersText,
+    spokeToPerson: party.alreadyRung || messages.some((m) => m.from === 'call'),
+    quote: file.job.quoteRef
+      ? {
+          ref: file.job.quoteRef,
+          status:
+            file.stage === 'quoted'
+              ? 'sent'
+              : file.stage === 'accepted' || file.stage === 'booked' || file.stage === 'done'
+                ? 'accepted'
+                : 'draft',
+        }
+      : null,
+    repliesToday: file.sends.filter((s) => Date.parse(s.at) >= since).length,
+    humanHoldsThread: opts.humanHoldsThread ?? false,
+  };
+}
+
+/** Write the agent's brief back on the record: one fact per field, with its source turn and confidence. */
+export function recordLeadBrief(
+  file: CaseFile,
+  brief: { category: string | null; fields: Record<string, BriefField> },
+  thread: LeadMessage[],
+  turnIdOf: (n: number) => string | null,
+  deps: CaseFileDeps,
+): string[] {
+  const refused: string[] = [];
+  const put = (key: string, value: string, evidence: number | null, confidence: number) => {
+    const turnId = evidence !== null ? turnIdOf(evidence) : null;
+    if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
+    const kept = recordFact(
+      file,
+      { key, value, source: { kind: 'thread', turnId }, by: LEAD_FACT_BY, confidence },
+      deps,
+    );
+    if (!kept.ok) refused.push(`${key}: ${kept.reason}`);
+    return 0;
+  };
+  for (const [key, field] of Object.entries(brief.fields))
+    put(key, String(field.value), field.evidence, field.confidence);
+  const lastCustomer = [...thread].reverse().find((m) => m.from === 'customer');
+  if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
+  return refused;
+}

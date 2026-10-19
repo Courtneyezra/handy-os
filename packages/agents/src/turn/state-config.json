@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "state": "chat_scoping",
+      "version": 2,
+      "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next, offer a call once they have described the job, and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote.",
+      "tools": [
+        "update_brief",
+        "analyse_media",
+        "offer_call",
+        "business_facts",
+        "send_message",
+        "transition",
+        "read_case_notes",
+        "propose_slots",
+        "flag_human",
+        "escalate"
+      ],
+      "toolBudget": 8,
+      "questionBudget": 5,
+      "nudges": [
+        { "afterMinutes": 240, "workingHoursOnly": true },
+        { "afterMinutes": 1440, "workingHoursOnly": true }
+      ]
+    },
+    {
+      "state": "ready",
+      "version": 1,
+      "instructions": "Scoping is done and the quote is being drafted and checked by the handyman. Keep anything new the customer tells you in the brief, answer business questions, and tell them the quote is on its way without promising when. If something new changes the job, record it; the gate may send the case back to scoping.",
+      "tools": [
+        "update_brief",
+        "analyse_media",
+        "business_facts",
+        "send_message",
+        "read_case_notes",
+        "propose_slots",
+        "flag_human",
+        "escalate"
+      ],
+      "toolBudget": 6,
+      "questionBudget": 5,
+      "nudges": []
+    },
+    {
+      "state": "quoted",
+      "version": 1,
+      "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, the total, the deposit, how to accept. Record what they say about lines with record_response and point them to their quote link to accept or decline each line and pay the deposit. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
+      "tools": [
+        "read_quote",
+        "record_response",
+        "analyse_media",
+        "business_facts",
+        "send_message",
+        "read_case_notes",
+        "propose_slots",
+        "flag_human",
+        "escalate"
+      ],
+      "toolBudget": 6,
+      "questionBudget": 5,
+      "nudges": [{ "afterMinutes": 1440, "workingHoursOnly": true }]
+    },
+    {
+      "state": "booked",
+      "version": 1,
+      "instructions": "The job is booked. Answer questions about the booking from read_quote and the diary only. A change of date is made on the date picker, never in chat; a problem goes to Ben.",
+      "tools": [
+        "read_quote",
+        "analyse_media",
+        "business_facts",
+        "send_message",
+        "read_case_notes",
+        "propose_slots",
+        "flag_human",
+        "escalate"
+      ],
+      "toolBudget": 6,
+      "questionBudget": 5,
+      "nudges": []
+    },
+    {
+      "state": "post_job",
+      "version": 1,
+      "instructions": "The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is acknowledged and flagged as new_job so it gets its own case.",
+      "tools": [
+        "analyse_media",
+        "business_facts",
+        "send_message",
+        "read_case_notes",
+        "flag_human",
+        "escalate"
+      ],
+      "toolBudget": 5,
+      "questionBudget": 5,
+      "nudges": []
+    },
+    {
+      "state": "not_serviceable",
+      "version": 1,
+      "instructions": "This case is work the business does not do. Be kind and brief; do not scope it. Anything new goes to Ben.",
+      "tools": ["business_facts", "send_message", "flag_human", "escalate"],
+      "toolBudget": 3,
+      "questionBudget": 0,
+      "nudges": []
+    }
+  ]
+}

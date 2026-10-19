@@ -231,6 +231,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
+import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 
 /** What a page to a person carries: the conversation and what failed, never the customer's words. */
 export interface DeskPage {
@@ -324,6 +325,12 @@ export interface DeskDeps extends CaseFileDeps {
    * the gate refuses an automated send to a held thread besides. Unset, no thread is ever held.
    */
   threadHold?: (file: CaseFile, partyId: string) => Promise<{ held: boolean; by: string | null }>;
+  /**
+   * The lead agent (docs/handover/WORK-PACKAGES.md WP3). Present, a customer's turn that passes the
+   * deterministic stops is the lead agent's turn loop (./turn/), and the router's lanes, the
+   * specialists and the composer do not run. Absent, the desk's own pipeline answers.
+   */
+  lead?: LeadDeskDeps;
   /** A trace collector for a journey being played; unset in production. */
   trace?: TraceCollector | null;
 }
@@ -981,6 +988,15 @@ export class Desk implements DeskLike {
         await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
       );
+    }
+
+    // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
+    if (this.deps.lead) {
+      if (turn.media.some((m) => !m.description))
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.leadTurn(file, turn, party, client, ctx, calls);
     }
 
     if (this.deps.reviewCustomerMedia) {
@@ -2788,6 +2804,65 @@ export class Desk implements DeskLike {
    * what is recorded as said. A send the gate refused goes under a fresh key the next time. Never
    * throws for a refusal: the reason comes back.
    */
+  /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
+  private async leadTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+  ): Promise<DeskResult> {
+    const outcome = await leadDeskTurn(file, turn, party, this.deps.lead!, {
+      now: this.now(),
+      runId: ctx.runId,
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+      client,
+      fileDeps: this.fileDeps(),
+      send: (input) =>
+        this.send(file, party, {
+          ...input,
+          runId: ctx.runId,
+          lines: [],
+          factIds: [],
+          kbIds: [],
+          calls,
+          answers: messagesOf(turn),
+        }),
+      hold: (kind, why, onTop) => {
+        this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
+      },
+      log: (line) => this.log(line),
+    });
+    calls.push(...(outcome.result?.calls ?? []));
+    const summary = outcome.result
+      ? `lead agent: ${outcome.result.toolCalls.map((c) => `${c.name}${c.refused ? ' (refused)' : ''}`).join(', ') || 'no tools'}`
+      : null;
+    if (!outcome.sent) {
+      const r = this.nothing(
+        file,
+        party.personId,
+        ctx.runId,
+        calls,
+        outcome.note,
+        outcome.held ? 'hold' : 'none',
+      );
+      return { ...r, summary };
+    }
+    return {
+      ...this.nothing(file, party.personId, ctx.runId, calls, outcome.note),
+      decision: 'send',
+      channel: outcome.sent.channel,
+      windowState: outcome.sent.window.state,
+      templateId: outcome.result?.reply?.template ?? null,
+      bubbles: outcome.sent.bubbles,
+      approver: DESK_APPROVER,
+      delivered: true,
+      landedTurnId: outcome.sent.turnId,
+      summary,
+    };
+  }
+
   private async send(
     file: CaseFile,
     party: Party,
@@ -2805,6 +2880,8 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      /** An approved template in place of free words, when the window is shut (the lead agent's). */
+      template?: { id: string; variables: Record<string, string> } | null;
     },
   ): Promise<
     | {
@@ -2856,6 +2933,8 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      /** An approved template in place of free words, when the window is shut (the lead agent's). */
+      template?: { id: string; variables: Record<string, string> } | null;
     },
   ): Promise<
     | {
@@ -2890,6 +2969,7 @@ export class Desk implements DeskLike {
         lines: input.lines,
         idempotencyKey: refusals ? `${key}:after-refusal-${refusals}` : key,
         runId: input.runId,
+        ...(input.template ? { template: input.template } : {}),
       });
     } catch (error) {
       return { ok: false, reason: `the gate could not be reached (${messageOf(error)})` };
@@ -2941,7 +3021,7 @@ export class Desk implements DeskLike {
       partyId: party.personId,
       channel: result.channel,
       windowState: input.window.state,
-      templateId: null,
+      templateId: input.template?.id ?? null,
       bubbles,
       factIds: input.factIds,
       kbIds: input.kbIds,
