@@ -544,6 +544,28 @@ describe('routeCase', () => {
     });
   });
 
+  it.each([
+    ['Two fence panels came down in the wind last night, need replacing. Bramcote.', 'urgent', 'none'],
+    ['Our fencing blew over in the storm, can you replace it?', 'urgent', 'none'],
+    ['Two fence panels came down in the wind last night', 'emergency', 'emergency'],
+    ['Two fence panels came down in the wind last night', 'none', 'none'],
+    ['The fence blew down onto the pavement last night', 'urgent', 'urgent'],
+    ['Fence is down and the dog keeps getting out', 'urgent', 'urgent'],
+    ['The fence is down and the house is not secure', 'urgent', 'urgent'],
+    ['Fence panels down and the tap is leaking, can you come today', 'urgent', 'urgent'],
+    ['The fence panels are down and the back door will not lock', 'none', 'urgent'],
+    ['The fence is leaning over the path and about to fall', 'none', 'emergency'],
+    ['The garden wall is damaged and leaning over the pavement, about to fall.', 'urgent', 'emergency'],
+  ] as const)(
+    'ordinary fence damage holds an urgent reading at none; danger keeps it: "%s" read %s',
+    async (text, read, urgency) => {
+      const client = new FakeModelClient({ router: () => reading({ urgency: read }) });
+      const r = await routeCase(input(text), client);
+      expect(r.urgency).toBe(urgency);
+      expect(r.escalations.includes('urgent')).toBe(urgency !== 'none');
+    },
+  );
+
   it('a confidence outside 0..1 is clamped, and entities keep only what the message named', async () => {
     const client = new FakeModelClient({
       router: () => reading({ confidence: 7, entities: { job: ' fence ', location: null, when: '' } }),

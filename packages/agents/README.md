@@ -150,6 +150,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Structural danger described as leaning over, about to fall or collapse, or going to come down
   raises both safety and emergency urgency in code; the outcome table covers a leaning wall,
   collapsing fence and falling chimney.
+  One rule lowers, by one step: an `urgent` reading of ordinary fence damage is held at `none` in
+  code (`ordinaryFenceDamage`; ruling 256 limits "cannot secure the home" to a door, lock or
+  window). Ordinary means the message names a fence and no danger, no road, path or vehicle, no
+  animal that can get out, no break-in and no other job that can be urgent on its own; an emergency
+  reading is never lowered and an urgency belt on the same words still raises. Proved by
+  [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
+  urgent reading at none".
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval

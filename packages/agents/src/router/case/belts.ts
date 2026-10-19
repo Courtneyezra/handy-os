@@ -6,6 +6,10 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
+ * One rule here lowers, and only one step: ordinary fence damage (`ordinaryFenceDamage`). Ruling 256
+ * limits "cannot secure the home" to a door, lock or window, so an urgent reading of a fence down,
+ * with no danger, no way blocked and no other job in the words, is held at none.
+ *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
@@ -82,6 +86,28 @@ export function caseBelts(text: string): CaseBelts {
 }
 
 const URGENCY_RANK: Record<UrgencyLevel, number> = { none: 0, urgent: 1, emergency: 2 };
+
+const FENCE = /\bfenc(?:e|es|ing)\b/i;
+
+/**
+ * Words that make a fence message more than ordinary damage: a structure giving way or near people,
+ * a way or a vehicle in its path, a hazard named, an animal that can get out, a break-in, or another
+ * job that can be urgent on its own (water, heating, gas, electrics, a door, lock or window). Any of
+ * them leaves the model's reading as it is.
+ */
+const NOT_ORDINARY_FENCE =
+  /\b(?:lean(?:s|ing)?|tilt(?:s|ing)?|about to|going to (?:fall|collapse|come down|go)|could (?:fall|collapse|come down)|might (?:fall|collapse|come down)|collaps\w*|unstable|wobbl\w*|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|car|cars|van|vehicle|entrance|access|trapped|danger\w*|unsafe|hazard\w*|risk|injur\w*|hurt|emergency|child(?:ren)?|kids?|people|pedestrians?|school|dogs?|pets?|horses?|livestock|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|tree|power|electric\w*|cables?|wir(?:e|es|ing)|water|leak\w*|flood\w*|heating|boiler|gas|locks?|locked|door|window|wall|roof|chimney|ceiling)\b/i;
+
+/**
+ * Ordinary fence damage, read in code: the fence words when the message names a fence and nothing in
+ * `NOT_ORDINARY_FENCE`; otherwise null. The router holds a model's `urgent` at `none` on it (ruling
+ * 256: a fence down is not a home that cannot be secured). It never lowers an emergency reading, and
+ * an urgency belt on the same words still raises.
+ */
+export function ordinaryFenceDamage(text: string): string | null {
+  const fence = FENCE.exec(text);
+  return fence && !NOT_ORDINARY_FENCE.test(text) ? fence[0] : null;
+}
 
 /** The higher of two urgencies. */
 export function higherUrgency(a: UrgencyLevel, b: UrgencyLevel): UrgencyLevel {
