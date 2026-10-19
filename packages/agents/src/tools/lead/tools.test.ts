@@ -169,7 +169,6 @@ describe('the guards', () => {
     'Thursday after nine',
     'Thursday before 9',
     'Thursday until five',
-    'Thursday with eleven people',
     'Thursday 9am',
     'Thursday nine to five',
     'Thursday 9–5',
@@ -194,6 +193,22 @@ describe('the guards', () => {
     );
     expect(sent.refused).toMatch(/diary did not give/);
     expect(ctx.state.reply).toBeNull();
+  });
+
+  it.each([
+    'We can fit your two shelves on Thursday.',
+    'We can fit your 2 shelves on Thursday.',
+    'We can fit about two shelves on Thursday.',
+    'We can fit around 2 shelves on Thursday.',
+    'Thursday with eleven people',
+    'We can fit the 3 metre shelf on Thursday.',
+    'We can come to NG9 2AB on Thursday.',
+  ])('allows quantities and postcodes beside an authorized day: %s', async (text) => {
+    const ctx = toolContext();
+    ctx.state.slots = [{ date: '2026-10-22', reason: null }];
+    const call = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(call.refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
   });
 
   it.each([

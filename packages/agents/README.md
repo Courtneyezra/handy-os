@@ -359,3 +359,7 @@ for N+1 trajectory matching.
 Free-text lead replies rejected by the renderer are held without delivery; template direct bubbles
 retain their existing path. The oversized-reply regression is in
 [desk-turn tests](src/turn/desk-turn.test.ts).
+
+The date guard checks numbers next to temporal markers rather than rejecting quantities merely
+because a reply also names a diary day. [Lead tool tests](src/tools/lead/tools.test.ts) cover shelves,
+measurements and postcodes alongside the existing unsupported-time cases.
