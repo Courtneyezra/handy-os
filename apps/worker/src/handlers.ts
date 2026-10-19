@@ -34,7 +34,7 @@ import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
-import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
+import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -93,6 +93,8 @@ export function queueHandlers({
         startDraftOfferChain(scope, work.payload, now, offerChain),
       ),
     // The handyman answered the draft's questions: the quote agent redrafts from the draft that stands.
+    'quote.refresh_flex': (work, now) =>
+      refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
     'quote.redraft': async (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       const result = await draftWithQuoteAgent(

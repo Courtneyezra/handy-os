@@ -58,6 +58,7 @@ export const QUEUE_REGISTRY = {
   /** A scoped draft is ready: start the existing matching and offer chain. */
   'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */
+  'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   'quote.redraft': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Tell the handyman a job has been offered to him. */
   'offer.notify': { payload: z.strictObject({ offerId: id }) },

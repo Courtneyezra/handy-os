@@ -7,13 +7,14 @@
  * the quote agent, the queue's offer chain and redraft, the price writer, the offer answer and the
  * quote link through the outbound gate.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { loadPrincipal } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -32,6 +33,7 @@ import { respondToOffer, vroomRouting, type VroomFetch } from '@handy-os/orchest
 import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
+  draftAgentQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
   quoteLinkWasSent,
@@ -485,5 +487,113 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(call.user).toContain('Both tasks are confirmed.');
       expect(call.user).toContain('Pipe replacement');
     }
+  });
+  it('regenerates an assignee’s Flex days through the worker routing tool once', async () => {
+    const selected = await addTestHandyman(t.db, business, {
+      skills: ['refresh-flex'],
+      days: [2, 4],
+      radiusMiles: 15,
+      now: NOW,
+    });
+    const assigned = await addTestHandyman(t.db, business, {
+      skills: ['refresh-flex'],
+      days: [1, 3],
+      radiusMiles: 15,
+      now: NOW,
+    });
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['refresh-flex'],
+      priced: false,
+      location: milesNorth(3),
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      const id = randomUUID();
+      await scope.tx
+        .insert(schema.assignments)
+        .values({ id, businessId: scope.businessId, jobId, contractorPartyId: assigned, role: 'lead' });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId: assigned, role: 'lead' },
+        idempotencyKey: `test:assignment:${id}`,
+        jobId,
+      });
+    });
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        pricedForPartyId: selected,
+        lines: [
+          {
+            lineKey: 'tap',
+            description: 'Repair the kitchen tap',
+            category: 'plumbing_minor',
+            minutes: 90,
+            materials: [],
+            assumptions: [],
+            confidence: 0.9,
+          },
+        ],
+        openQuestions: [],
+        explanation: 'Repair the tap.',
+        flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s route' }] },
+        attemptKey: `refresh:${jobId}`,
+      },
+      NOW,
+    );
+    const decision = await approveOrEditQuote(
+      t.db,
+      business,
+      { versionId: draft.versionId, byPartyId: assigned },
+      NOW,
+    );
+    const queued = await t.admin<{ id: string; payload: { versionId: string } }>(
+      "select id, payload from queue.jobs where business_id = $1 and type = 'quote.refresh_flex' and payload->>'versionId' = $2",
+      [business.businessId, decision.versionId],
+    );
+    expect(queued).toHaveLength(1);
+    const { vroom, asked } = inventedVroom();
+    const client = new FakeModelClient({});
+    const handler = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+      quoteAgent: { client, vroom },
+    })['quote.refresh_flex'];
+    const work: QueueWork<'quote.refresh_flex'> = {
+      id: queued[0]!.id,
+      businessId: business.businessId,
+      type: 'quote.refresh_flex',
+      payload: queued[0]!.payload,
+      attempt: 1,
+    };
+    expect(await handler(work, NOW)).toBe(true);
+    expect(await handler({ ...work, attempt: 2 }, NOW)).toBe(false);
+    expect(await handler({ ...work, payload: { versionId: draft.versionId } }, NOW)).toBe(false);
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, decision.versionId),
+    ))!;
+    expect(version.pricedFor).toBe(partyActor(assigned));
+    const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
+    expect(days.map((d) => d.date)).toEqual(['2026-11-09', '2026-11-11']);
+    expect(
+      days.every(
+        (d) =>
+          (d.source === 'vroom' && d.routeReason.includes('drive')) ||
+          (d.source === 'vroom' && d.routeReason.includes('base')),
+      ),
+    ).toBe(true);
+    expect(asked.length).toBeGreaterThanOrEqual(3);
+    expect(client.calls).toEqual([]);
+    const events = await t.admin<{ type: string }>(
+      "select type from events where business_id = $1 and subject_id = $2 and type = 'quote.flex_options_set'",
+      [business.businessId, decision.versionId],
+    );
+    expect(events).toHaveLength(1);
   });
 });

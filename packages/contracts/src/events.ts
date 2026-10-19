@@ -899,6 +899,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo }),
   },
+  'quote.flex_options_set': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
+  },
   /** One line's standing moved: approved with its version, or accepted or declined by the customer (WP5). */
   'quote.line_status_set': {
     subject: 'quote_lines',

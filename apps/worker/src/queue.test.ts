@@ -55,6 +55,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'call.ben_missed': note,
     'offer.start': note,
     'quote.redraft': note,
+    'quote.refresh_flex': note,
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,

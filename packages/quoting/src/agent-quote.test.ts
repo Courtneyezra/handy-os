@@ -26,6 +26,7 @@ import {
   decideHeldQuote,
   previewQuoteEdit,
   draftAgentQuote,
+  reissueQuote,
   QuoteEditRejectedError,
   recordQuoteClarification,
   StaleQuoteVersionError,
@@ -35,6 +36,7 @@ import { DEFAULT_FLEX_CONFIG, setQuotingSetting } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
 import { payOf } from './pay';
+import { recordQuoteOpened } from './quote-links';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -375,7 +377,12 @@ describe('the quote agent’s draft', () => {
       expect(preview.payPence).toBe(payOf(version, 0));
       const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
       expect(days.some((d) => d.date === '2026-11-05')).toBe(false);
-      expect(days).toContainEqual(expect.objectContaining({ date: '2026-11-06' }));
+      expect(days).toEqual([]);
+      const queued = await t.admin<{ payload: { versionId: string } }>(
+        "select payload from queue.jobs where business_id = $1 and type = 'quote.refresh_flex' and payload->>'versionId' = $2",
+        [seeded.first.businessId, version.id],
+      );
+      expect(queued).toEqual([{ payload: { versionId: version.id } }]);
     } finally {
       await withBusiness(t.db, seeded.first, (scope) =>
         setHandymanRateCard(scope, {
@@ -499,7 +506,12 @@ describe('the quote agent’s draft', () => {
         seeded.first,
         draftInput(jobId, {
           lines: [{ ...draftInput(jobId).lines[0]!, minutes: 240 }],
-          flexDays: { flex: [{ date: '2026-11-05', slot: 'am', routeReason: 'A free morning' }] },
+          flexDays: {
+            flex: [
+              { date: '2026-11-05', slot: 'am', routeReason: 'A free morning' },
+              { date: '2026-11-06', slot: 'full_day', routeReason: 'A nearby route' },
+            ],
+          },
         }),
         now,
       );
@@ -534,6 +546,56 @@ describe('the quote agent’s draft', () => {
           days,
         );
       }
+    }
+  });
+
+  it('carries agent metadata and tier prices through first reissue and renewal', async () => {
+    const jobId = await newJob(seeded.first);
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: seeded.first.parties.contractor,
+    });
+    let previous = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, draft.versionId),
+    ))!;
+    let opened = new Date('2026-11-04T10:00:00Z');
+    for (const kind of ['uplift', 'renewal']) {
+      await withBusiness(t.db, seeded.first, (scope) => recordQuoteOpened(scope, previous, opened));
+      const next = await reissueQuote(
+        t.db,
+        seeded.first,
+        { versionId: previous.id, by: TEST },
+        new Date(opened.getTime() + 49 * 3600000),
+      );
+      const version = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, next.versionId),
+      ))!;
+      expect(next.kind).toBe(kind);
+      expect(version).toMatchObject({
+        openQuestions: previous.openQuestions,
+        explanation: previous.explanation,
+        pricedFor: previous.pricedFor,
+      });
+      expect(version.diff).toMatchObject({
+        fromVersionNo: previous.versionNo,
+        toVersionNo: version.versionNo,
+        totalPence: { from: previous.totalPence, to: version.totalPence },
+        added: [],
+        removed: [],
+      });
+      const options = version.flexOptions as FlexOptions;
+      expect(options.baseTotalPence).toBe(version.totalPence);
+      expect(options.tiers.map((o) => o.days)).toEqual(
+        (previous.flexOptions as FlexOptions).tiers.map((o) => o.days),
+      );
+      expect(options.tiers.find((o) => o.tier === 'pick_a_day')!.totalPence).toBe(version.totalPence);
+      expect(options.tiers.find((o) => o.tier === 'flex')!.totalPence).toBe(
+        Math.round((version.totalPence * 0.9) / 100) * 100,
+      );
+      expect(version.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(version.totalPence);
+      previous = version;
+      opened = new Date(opened.getTime() + 50 * 3600000);
     }
   });
 
@@ -578,14 +640,47 @@ describe('the quote agent’s draft', () => {
     expect(await lineEvents(drafted.versionId)).toHaveLength(2);
   });
 
-  it('reprices his edit at the same rate card, refreshes the tiers’ days and carries a diff', async () => {
-    const jobId = await newJob(seeded.first);
-    const drafted = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
-    const decision = await approveOrEditQuote(t.db, seeded.first, {
-      versionId: drafted.versionId,
-      byPartyId: seeded.first.parties.contractor,
-      edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+  it('keeps route-ranked days and reasons when an edited duration still fits', async () => {
+    const now = new Date('2026-11-04T10:02:00Z');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const day of ['2026-11-10', '2026-11-12'])
+        await setTypedDay(
+          scope,
+          { partyId: seeded.first.parties.contractor, day, isAvailable: true, by: TEST },
+          now,
+        );
     });
+    const ranked = [
+      {
+        date: '2026-11-12',
+        slot: 'pm',
+        routeReason: 'Adds two minutes to the route',
+        source: 'vroom' as const,
+      },
+      {
+        date: '2026-11-10',
+        slot: 'am',
+        routeReason: 'Adds twenty minutes to the route',
+        source: 'vroom' as const,
+      },
+    ];
+    const jobId = await newJob(seeded.first);
+    const drafted = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { flexDays: { flex: ranked } }),
+      now,
+    );
+    const decision = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: drafted.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+      },
+      now,
+    );
     expect(decision.status).toBe('approved');
     const edited = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, decision.versionId),
@@ -596,7 +691,7 @@ describe('the quote agent’s draft', () => {
     expect(edited.diff).toMatchObject({ changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }] });
     const flex = edited.flexOptions as FlexOptions;
     expect(flex.baseTotalPence).toBe(8909);
-    expect(flex.tiers.find((o) => o.tier === 'flex')!.days).not.toEqual(DAYS.flex);
+    expect(flex.tiers.find((o) => o.tier === 'flex')!.days).toEqual(ranked);
     expect(edited.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
   });
 });

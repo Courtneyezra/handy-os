@@ -44,6 +44,7 @@ import {
 import {
   appendEvent,
   enqueueJob,
+  queueSchema,
   schema,
   withBusiness,
   type BusinessContext,
@@ -69,7 +70,7 @@ import {
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { closeCheckoutsOfVersion, noteReplacedPaidVersion } from '@handy-os/money';
-import { addDays, capacityOverDays, dayFits, SLOT_CAPACITY_MIN, ukDay } from '@handy-os/scheduling';
+import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -249,36 +250,106 @@ const diffableOf = (
   materials: line.materials.map((m) => ({ ref: materialRefOf(m), quantity: m.quantity })),
 });
 
-async function refreshedFlexDays(
+async function pendingFlexRefresh(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
+  const days = flexDaysOf(version.flexOptions);
+  if (!days || Object.values(days).some((list) => list?.length)) return false;
+  const [pending] = await scope.tx
+    .select({ id: queueSchema.queueJobs.id })
+    .from(queueSchema.queueJobs)
+    .where(
+      and(
+        eq(queueSchema.queueJobs.businessId, scope.businessId),
+        eq(queueSchema.queueJobs.dedupeKey, `quote.refresh_flex:${version.id}`),
+        eq(queueSchema.queueJobs.status, 'pending'),
+      ),
+    );
+  return !!pending;
+}
+
+async function fittingFlexDays(
   scope: BusinessScope,
+  days: FlexDays,
   party: string | null,
   minutes: number,
   now: Date,
 ): Promise<FlexDays> {
-  const config = await loadFlexConfig(scope);
-  const days: FlexDays = {};
-  for (const rule of config.tiers) {
-    days[rule.tier] = [];
-    if (!party?.startsWith('party:') || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.full_day) continue;
-    const capacity = await capacityOverDays(
-      scope,
-      {
-        contractorPartyId: party.slice(6),
-        from: addDays(ukDay(now), 1),
-        days: rule.horizonDays,
-      },
-      now,
-    );
-    days[rule.tier] = capacity
-      .filter((day) => day.offered && dayFits(day, minutes))
-      .slice(0, 3)
-      .map((day) => ({
-        date: day.day,
-        slot: minutes > SLOT_CAPACITY_MIN.am ? 'full_day' : day.freeMinutes.am >= minutes ? 'am' : 'pm',
-        routeReason: `${day.day}: room in the assigned handyman's diary`,
-      }));
+  const fitting: FlexDays = {};
+  for (const [tier, offered] of Object.entries(days)) {
+    const kept = [];
+    for (const day of offered ?? []) {
+      if (!party || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.full_day) continue;
+      const capacity = await dayCapacity(scope, { contractorPartyId: party.slice(6), day: day.date }, now);
+      if (!capacity.offered || !dayFits(capacity, minutes)) continue;
+      kept.push({
+        ...day,
+        ...(day.slot
+          ? {
+              slot:
+                minutes > SLOT_CAPACITY_MIN.am
+                  ? 'full_day'
+                  : day.slot === 'pm' && capacity.freeMinutes.pm >= minutes
+                    ? 'pm'
+                    : capacity.freeMinutes.am >= minutes
+                      ? 'am'
+                      : 'pm',
+            }
+          : {}),
+      });
+    }
+    fitting[tier as keyof FlexDays] = kept;
   }
-  return days;
+  return fitting;
+}
+
+export async function setQuoteFlexDays(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return withBusiness(db, context, async (scope) => {
+    await scope.tx
+      .select({ id: quoteVersions.id })
+      .from(quoteVersions)
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)))
+      .for('update');
+    const version = await loadQuoteVersion(scope, input.versionId);
+    if (
+      !version ||
+      !['draft', 'held', 'approved', 'offered'].includes(version.status) ||
+      version.pricedFor !== input.pricedFor ||
+      version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
+    )
+      return false;
+    const key = `quote.flex_options_set:${version.id}`;
+    const [seen] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+    if (seen) return false;
+    const { settings } = await loadPricingSettings(scope);
+    const days = await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
+    const options = flexOptionsFor(
+      await loadFlexConfig(scope),
+      { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
+      settings.depositPercent,
+      days,
+    );
+    await scope.tx
+      .update(quoteVersions)
+      .set({ flexOptions: options })
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+    await appendEvent(scope, {
+      type: 'quote.flex_options_set',
+      actor: QUOTE_AGENT,
+      subjectId: version.id,
+      payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+      idempotencyKey: key,
+      occurredAt: now,
+      jobId: version.jobId,
+    });
+    return true;
+  });
 }
 
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
@@ -308,16 +379,24 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     : null;
   const pricedFor = v.pricedFor !== undefined ? v.pricedFor : (base?.pricedFor ?? null);
   const minutes = v.lines.reduce((sum, line) => sum + line.facts.minutes + line.facts.allowanceMinutes, 0);
-  const needsDays =
-    base &&
-    (pricedFor !== base.pricedFor ||
-      minutes !== base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0));
+  const reassigned = base && pricedFor !== base.pricedFor;
+  const changedDuration =
+    base && minutes !== base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+  const inherited = flexDaysOf(base?.flexOptions);
   const flexDays =
     v.flexDays !== undefined
       ? v.flexDays
-      : needsDays && base.flexOptions
-        ? await refreshedFlexDays(scope, pricedFor, minutes, v.at ?? new Date())
-        : flexDaysOf(base?.flexOptions);
+      : reassigned
+        ? {}
+        : changedDuration && inherited
+          ? await fittingFlexDays(scope, inherited, pricedFor, minutes, v.at ?? new Date())
+          : inherited;
+  if (base?.flexOptions && pricedFor && (reassigned || (await pendingFlexRefresh(scope, base))))
+    await enqueueJob(scope, {
+      type: 'quote.refresh_flex',
+      payload: { versionId: v.id },
+      dedupeKey: `quote.refresh_flex:${v.id}`,
+    });
   const flexOptions = flexDays
     ? flexOptionsFor(await loadFlexConfig(scope), totals, settings.depositPercent, flexDays)
     : null;
@@ -2419,6 +2498,21 @@ export async function reissueQuote(
         reissue: { kind, fromVersionId: base.id, fromTotalPence: base.totalPence },
       },
       messaging: base.messaging,
+      openQuestions: base.openQuestions,
+      explanation: base.explanation,
+      pricedFor: base.pricedFor,
+      flexOptions: base.flexOptions
+        ? flexOptionsFor(
+            await loadFlexConfig(scope),
+            { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
+            settings.depositPercent,
+            flexDaysOf(base.flexOptions) ?? {},
+          )
+        : null,
+      diff: diffQuoteVersions(
+        { versionNo: base.versionNo, totalPence: base.totalPence, lines: base.lines.map(diffableOf) },
+        { versionNo, totalPence, lines: base.lines.map(diffableOf) },
+      ),
       reissueKind: kind,
     });
     await appendEvent(scope, {
@@ -2505,6 +2599,12 @@ export async function reissueQuote(
         });
       }
     }
+    if (base.flexOptions && base.pricedFor && (await pendingFlexRefresh(scope, base)))
+      await enqueueJob(scope, {
+        type: 'quote.refresh_flex',
+        payload: { versionId },
+        dedupeKey: `quote.refresh_flex:${versionId}`,
+      });
     return {
       quoteId: base.quoteId,
       versionId,

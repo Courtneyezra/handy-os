@@ -22,6 +22,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { matchJob, suggestSlots, type TravelTimeProvider, type VroomSolver } from '@handy-os/orchestration';
 import {
   draftAgentQuote,
+  setQuoteFlexDays,
   loadFlexConfig,
   loadQuoteVersion,
   materialsCatalogue,
@@ -265,4 +266,24 @@ export async function draftWithQuoteAgent(
   if (fields.length)
     await (deps.gate ?? NO_GATE).reopen({ jobId: input.jobId, versionId: drafted.versionId, fields });
   return { drafted, run, handymanPartyId: job.handyman };
+}
+
+export async function refreshQuoteFlex(
+  db: Database,
+  context: BusinessContext,
+  versionId: string,
+  deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'>,
+  now: Date,
+): Promise<boolean> {
+  const version = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, versionId));
+  if (!version?.pricedFor || !['draft', 'held', 'approved', 'offered'].includes(version.status)) return false;
+  const handyman = version.pricedFor.slice(6);
+  const job = await readJob(db, context, { jobId: version.jobId, handymanPartyId: handyman }, now);
+  const tools = quoteAgentTools(db, context, { jobId: version.jobId, ...job }, { ...deps, now });
+  const config = await withBusiness(db, context, loadFlexConfig);
+  const minutes = version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0);
+  const days: FlexDays = {};
+  for (const rule of config.tiers)
+    days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes)).days;
+  return setQuoteFlexDays(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);
 }

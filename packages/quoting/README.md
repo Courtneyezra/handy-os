@@ -174,10 +174,12 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
     the deposit on that total;
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 
-  When duration or assignee changes, the writer refreshes days through the scheduling resolver, with diary availability reasons replacing the old route claims, and reprices the tiers. A tier list without Pick a Day at full
+  Duration edits remove only inherited days that no longer fit according to the scheduling resolver; surviving days keep their route order and reasons. An assignee change clears the old days and queues `quote.refresh_flex`; the worker regenerates them through its existing `suggest_slots` tool and records `quote.flex_options_set` through the price writer. A tier list without Pick a Day at full
   price is refused. This is what the customer's date choice (WP7) reads. Proved by
   `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and the journey
   `draft-quote-flex-dates-reach-handyman`.
+
+First reissues and renewals retain the agent’s questions, explanation and pricing identity, recompute tier prices from the reissued total, and record the diff. Proved by `src/agent-quote.test.ts`; route preservation and capacity filtering are covered there too, and worker regeneration by `apps/worker/src/quote-agent-journeys.test.ts`.
 
 - **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
   `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
