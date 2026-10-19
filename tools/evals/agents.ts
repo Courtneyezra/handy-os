@@ -247,9 +247,7 @@ function metered<F>(agent: AgentUnderTest<F>, guard: SpendGuard): AgentUnderTest
 }
 
 const bindAgents: BindAgents = ({ guard, log, tools }) => {
-  log(
-    'tools/evals/agents.ts: router, gate and quote bound; other suites unbound',
-  );
+  log('tools/evals/agents.ts: router, gate and quote bound; other suites unbound');
   const layer = modelLayer();
   return {
     router: metered(

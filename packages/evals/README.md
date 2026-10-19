@@ -70,7 +70,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                                                          |
 | `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2) |
 | `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                            |
-| `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                       |
+| `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
@@ -121,10 +121,10 @@ operator, saw and when, and nothing else:
 | `handymanPay`                                 | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                              |
 | `payoutRun`                                   | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                       |
 | `deductionStatement`                          | the handyman has his payment and deduction statement for the last tax month in his app (`issued`), or not yet (`none`)                                                                |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `handymanSeesDraft`                         | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                               |
-| `dateOptions`                               | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                        |
-| `quoteVersion`, `quoteDiff`                 | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                |
+| -------------------------------------------   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------    |
+| `handymanSeesDraft`                           | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                  |
+| `dateOptions`                                 | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                           |
+| `quoteVersion`, `quoteDiff`                   | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                   |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
