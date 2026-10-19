@@ -10,8 +10,11 @@ import {
   ApiError,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
+  QuoteChoicePrice,
+  QuoteMessageUsSent,
   QuotePageView,
   type CustomerCompletionRequest,
+  type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
@@ -50,6 +53,10 @@ export interface QuoteClient {
   confirmCompletion?(request: CustomerCompletionRequest): Promise<QuotePageView>;
   holdDateChange?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<DateChangeHold>;
   confirmDateChange?(request: { changeId: string; acceptedFeePence: number }): Promise<QuotePageView>;
+  /** What the lines kept come to at a date tier. Holds nothing. */
+  price?(request: QuoteChoicePriceRequest): Promise<QuoteChoicePrice>;
+  /** Ask the business to message the customer on WhatsApp, from its own number. */
+  messageUs?(): Promise<QuoteMessageUsSent>;
 }
 
 export interface QuoteClientOptions {
@@ -111,5 +118,7 @@ export function createQuoteClient({
     declineExtraWork: (body) =>
       ask('declineExtraWork', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     concern: (body) => ask('concern', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    price: (body) => ask('price', QuoteChoicePrice, { method: 'POST', body: JSON.stringify(body) }),
+    messageUs: () => ask('messageUs', QuoteMessageUsSent, { method: 'POST' }),
   };
 }

@@ -30,12 +30,16 @@ const OPEN = QuotePageView.parse({
     bullets: ['Fixed price — no surprises', 'Photo report on completion'],
     lines: [
       {
+        key: 'fix_the_dripping_kitchen_tap',
+        answer: null,
         description: 'Fix the dripping kitchen tap',
         pricePence: 9300,
         includesMaterials: true,
         notIncluded: [],
       },
       {
+        key: 'put_up_three_shelves',
+        answer: null,
         description: 'Put up three shelves',
         pricePence: 11100,
         includesMaterials: false,
@@ -47,6 +51,9 @@ const OPEN = QuotePageView.parse({
     deposit: { duePence: 6900, balancePence: 13500 },
     payInFull: { duePence: 19788, discountPence: 612 },
     estimatedMinutes: 180,
+    explanation: null,
+    answerable: false,
+    dateTiers: [],
   },
   priceLockedUntil: '2026-10-08T10:00:00.000Z',
   canRefresh: false,
@@ -473,12 +480,16 @@ describe('the customer’s quote', () => {
         otherWorkChanged: true,
         lines: [
           {
+            key: 'fix_the_dripping_tap',
+            answer: null,
             description: 'Fix the dripping tap',
             pricePence: 9_000,
             includesMaterials: false,
             notIncluded: [],
           },
           {
+            key: 'board_over_the_hole',
+            answer: null,
             description: 'Board over the hole',
             pricePence: 12_000,
             includesMaterials: false,
@@ -516,12 +527,21 @@ describe('the customer’s quote', () => {
         otherWorkChanged: true,
         lines: [
           {
+            key: 'fix_the_dripping_tap',
+            answer: null,
             description: 'Fix the dripping tap',
             pricePence: 17_500,
             includesMaterials: false,
             notIncluded: [],
           },
-          { description: 'Tighten the hinge', pricePence: 1_000, includesMaterials: false, notIncluded: [] },
+          {
+            key: 'tighten_the_hinge',
+            answer: null,
+            description: 'Tighten the hinge',
+            pricePence: 1_000,
+            includesMaterials: false,
+            notIncluded: [],
+          },
         ],
         totalPence: 18_500,
       },
