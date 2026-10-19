@@ -257,6 +257,9 @@ export async function raiseException<K extends ExceptionKind>(
       ...(conversationId ? { conversationId } : {}),
       kind: input.kind,
       reason: input.reason,
+      ...(input.kind === 'escalation'
+        ? { escalations: (context as ExceptionContext<'escalation'>).escalations }
+        : {}),
       urgency,
       assignee,
     },

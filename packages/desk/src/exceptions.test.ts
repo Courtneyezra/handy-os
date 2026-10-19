@@ -236,6 +236,19 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
         context: { escalations: ['safety', 'complaint'], itemId },
       },
     ]);
+    const raised = await t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and subject_id = $2 and type = 'exception.raised'`,
+      [seeded.first.businessId, cards[0]!.id],
+    );
+    expect(raised).toEqual([
+      {
+        payload: expect.objectContaining({
+          kind: 'escalation',
+          reason: 'safety',
+          escalations: ['safety', 'complaint'],
+        }),
+      },
+    ]);
     // The desk releasing the hold closes the card.
     await hold([{ itemId, reason: 'router_escalation: complaint, safety' }]);
     expect(await keysOf()).not.toContain(`escalation:${itemId}`);

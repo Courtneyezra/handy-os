@@ -28,5 +28,7 @@ The conversation includes unresolved channel holds as well as case-file turns, d
 turn id and ordered by time. Proved by `threads.test.ts`: "includes held channel messages not yet
 in a case, once and in order".
 
-Complaint cards and escalations whose reason is `complaint` are excluded from exceptions per week.
+Complaint cards and escalations whose classification includes `complaint` are excluded from exceptions
+per week, including those with a higher-ranked primary reason. The raised event preserves the full
+escalation classification.
 Proved by `../views/ops-metrics.test.ts` through raw-event reconciliation and the closed-week story.

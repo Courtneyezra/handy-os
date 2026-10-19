@@ -10,6 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { raiseEscalation } from '@handy-os/desk';
 import { receiveMessage } from '@handy-os/comms';
 import {
   agentActor,
@@ -273,6 +274,16 @@ beforeAll(async () => {
   await exception(seeded.first, 'complaint', '2026-10-09T10:00:00Z');
   await exception(seeded.first, 'escalation', '2026-10-09T11:00:00Z', 'complaint');
   await exception(seeded.first, 'escalation', '2026-10-09T12:00:00Z', 'urgent');
+  for (const [index, primary] of (['safety', 'urgent', 'legal'] as const).entries())
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseEscalation(scope, {
+        jobId: seeded.first.jobId,
+        subjectId: randomUUID(),
+        escalations: [primary, 'complaint'],
+        by: systemActor('test'),
+        at: new Date(`2026-10-09T${13 + index}:00:00Z`),
+      }),
+    );
   // The other business, the same week: none of it is the first business's.
   await story(seeded.second, '+447700900941', {
     inbound: '2026-10-06T08:00:00Z',
@@ -432,7 +443,11 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
       (x) =>
         inWeek(x.occurred_at) &&
         x.payload.kind !== 'complaint' &&
-        !(x.payload.kind === 'escalation' && x.payload.reason === 'complaint'),
+        !(
+          x.payload.kind === 'escalation' &&
+          (x.payload.reason === 'complaint' ||
+            (x.payload.escalations as string[] | undefined)?.includes('complaint'))
+        ),
     ).length,
   };
 }
