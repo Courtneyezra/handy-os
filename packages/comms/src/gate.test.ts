@@ -646,6 +646,57 @@ describe('the sender registry: who may send what', () => {
       ).outcome,
     ).toBe('sent');
   });
+
+  it('while a person holds the thread the agent is muted at the gate, and released it answers again (non-negotiable 7)', async () => {
+    const customer = await whatsappCustomer(seeded.second);
+    const person = partyActor(seeded.second.parties.operator);
+    const conversation = await withBusiness(t.db, seeded.second, (scope) =>
+      conversationOf(scope, customer.partyId),
+    );
+    // As @handy-os/desk `takeThread` writes it: the flag and its event in one transaction.
+    const hold = (held: boolean) =>
+      withBusiness(t.db, seeded.second, async (scope) => {
+        await scope.tx
+          .update(schema.conversations)
+          .set({ humanHoldsThread: held, threadHeldBy: held ? person : null })
+          .where(eq(schema.conversations.id, conversation!.conversationId));
+        await appendEvent(scope, {
+          type: held ? 'human.took_thread' : 'human.released_thread',
+          actor: person,
+          subjectId: conversation!.conversationId,
+          payload: {},
+          idempotencyKey: `thread:${randomUUID()}`,
+        });
+      });
+    await hold(true);
+    expect(
+      (await withBusiness(t.db, seeded.second, (scope) => conversationOf(scope, customer.partyId)))
+        ?.humanHoldsThread,
+    ).toBe(true);
+    for (const [sender, approver] of [
+      ['agent.desk', agentActor('desk')],
+      ['system.notification', systemActor('notification')],
+    ] as const)
+      expectRefused(
+        await send(reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),
+        'person_in_control',
+      );
+    expect((await send(reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe('sent');
+
+    await hold(false);
+    expect(
+      (
+        await send(
+          reply(customer.partyId, {
+            sender: 'agent.desk',
+            approver: agentActor('desk'),
+            runId: 'run-released',
+          }),
+          seeded.second,
+        )
+      ).outcome,
+    ).toBe('sent');
+  });
 });
 
 describe('the opt-out ledger at the gate', () => {

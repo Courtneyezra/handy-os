@@ -388,6 +388,15 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     return refuse('person_in_control', 'a person has taken this customer over; nothing automated is sent', {
       purpose,
     });
+  // A person holds the thread (non-negotiable 7): the agent is muted until they release it.
+  if (conversation?.humanHoldsThread && entry.kind !== 'person')
+    return refuse(
+      'person_in_control',
+      'a person holds this thread; nothing automated is sent until they release it',
+      {
+        purpose,
+      },
+    );
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
   // A handyman holds the contact on his own jobs only: a follow-up about another case still goes

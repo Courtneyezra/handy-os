@@ -318,6 +318,12 @@ export interface DeskDeps extends CaseFileDeps {
   detectOptOut?: (body: string) => { keyword: string } | null;
   /** Handed every customer turn's verdict on the models. */
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
+  /**
+   * Whether a person holds this customer's thread (@handy-os/desk `takeThread`; PRD.md section 7,
+   * non-negotiable 7). Held, no model is called and nothing is composed or sent until it is released;
+   * the gate refuses an automated send to a held thread besides. Unset, no thread is ever held.
+   */
+  threadHold?: (file: CaseFile, partyId: string) => Promise<{ held: boolean; by: string | null }>;
   /** A trace collector for a journey being played; unset in production. */
   trace?: TraceCollector | null;
 }
@@ -654,6 +660,15 @@ export class Desk implements DeskLike {
   private async clockPassOnce(file: CaseFile): Promise<DeskResult> {
     const party = file.parties[0];
     if (!party) throw new Error(`conversation ${file.id} has no party`);
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held)
+      return this.nothing(
+        file,
+        party.personId,
+        `run_${randomUUID()}`,
+        [],
+        `clock pass: ${threadHeldNote(hold.by)}`,
+      );
     const waitingNote = (file.waits ?? []).some((w) => w.partyId === party.personId)
       ? 'a customer turn is waiting out its quiet window; the desk never chases, so it answers once quiet'
       : 'no customer turn, nothing to reply to; the desk never chases the customer';
@@ -935,6 +950,16 @@ export class Desk implements DeskLike {
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
       return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
+    }
+    // A person holds the thread: the agent is muted. The turn is on the file for them to read, its
+    // photos described, and nothing is composed, held or sent until they release it.
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) {
+      if (turn.media.length)
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.nothing(file, party.personId, runId, calls, threadHeldNote(hold.by));
     }
 
     // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
@@ -3479,6 +3504,11 @@ function controlOn(file: CaseFile): NonNullable<Party['control']> | null {
 
 function controlRefusal(control: NonNullable<Party['control']>): string {
   return `${control.approver} is in control of this customer since ${control.since} (${control.reason}); nothing automated goes to them until a person switches it back`;
+}
+
+/** Why a turn on a held thread went unanswered. */
+export function threadHeldNote(by: string | null): string {
+  return `${by ?? 'a person'} holds the thread; the agent is muted and nothing automated goes to the customer until it is released`;
 }
 
 /** Where a stop arrived, as the hold says it. */

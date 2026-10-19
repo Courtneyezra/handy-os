@@ -14,7 +14,13 @@ import {
   type BridgeDeps,
   type CustomerMediaDeps,
 } from '@handy-os/comms';
-import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type EnquiryLocation } from '@handy-os/desk';
+import {
+  loadCaseFile,
+  raiseQuoteReview,
+  threadHoldOfParty,
+  DEFAULT_FIXED_LINES,
+  type EnquiryLocation,
+} from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
@@ -113,6 +119,11 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
     quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
+    threadHold: async (_file, partyId) =>
+      (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
+        held: false,
+        by: null,
+      },
     detectOptOut: (body) => {
       const match = detectOptOut(body);
       return match ? { keyword: match.keyword } : null;

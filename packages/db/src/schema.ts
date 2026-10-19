@@ -774,6 +774,15 @@ export const conversations = pgTable(
     /** Per channel: the messaging window, what is switched on. */
     channelState: jsonb('channel_state').notNull().default({}),
     control: text('control', { enum: CONVERSATION_CONTROLS }).notNull().default('desk'),
+    /**
+     * A person has taken the thread (PRD.md section 7, non-negotiable 7): the lead agent is muted and
+     * the gate sends nothing automated to this customer until they release it. Written only by
+     * `takeThread` and `releaseThread` in @handy-os/desk, with `human.took_thread` or
+     * `human.released_thread`.
+     */
+    humanHoldsThread: boolean('human_holds_thread').notNull().default(false),
+    /** Who holds it, `party:<uuid>`; set exactly while the thread is held. */
+    threadHeldBy: text('thread_held_by'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -782,6 +791,8 @@ export const conversations = pgTable(
     within('conversations_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     index('conversations_party_idx').on(t.businessId, t.partyId),
     oneOf('conversations_control_check', t.control, CONVERSATION_CONTROLS),
+    isActor('conversations_thread_held_by_check', t.threadHeldBy),
+    check('conversations_thread_hold_check', sql`${t.humanHoldsThread} = (${t.threadHeldBy} IS NOT NULL)`),
   ],
 );
 

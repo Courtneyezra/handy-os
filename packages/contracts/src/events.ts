@@ -439,6 +439,22 @@ export const EVENT_REGISTRY = {
   },
   /** The conversation was tied to the job it is about. */
   'conversation.job_linked': { subject: 'conversations', version: 1, payload: z.strictObject({ jobId: id }) },
+  /**
+   * A person took the thread (PRD.md section 7, non-negotiable 7): the lead agent is muted and nothing
+   * automated reaches the customer until it is released. The actor is the person; the case it was
+   * taken from, when it was taken from one.
+   */
+  'human.took_thread': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ caseFileId: id.optional() }),
+  },
+  /** The person released the thread: the lead agent answers the customer's next turn again. */
+  'human.released_thread': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ caseFileId: id.optional() }),
+  },
   'turn.recorded': {
     subject: 'turns',
     version: 2,
