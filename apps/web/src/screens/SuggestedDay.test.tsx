@@ -97,6 +97,32 @@ describe('the suggested day', () => {
     },
   );
 
+  it('marks a stop the customer is holding, and one they have booked (PRD 19)', async () => {
+    const [offer, accepted] = populated.stops;
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanDay', {
+          ...populated,
+          stops: [
+            {
+              ...offer!,
+              state: 'accepted' as const,
+              offerId: null,
+              expiresAt: null,
+              booking: 'held' as const,
+            },
+            { ...accepted!, booking: 'confirmed' as const },
+          ],
+        }),
+      },
+      at: '/day',
+    });
+    expect(await screen.findByText('Held')).toBeInTheDocument();
+    expect(screen.getByText('Booked')).toBeInTheDocument();
+    expect(screen.queryByText('Accepted')).not.toBeInTheDocument();
+  });
+
   it('shows the day, his pay against the aim, and the drive between jobs', async () => {
     renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();

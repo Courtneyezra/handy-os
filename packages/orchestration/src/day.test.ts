@@ -336,6 +336,8 @@ describe('his suggested day', () => {
     const day = await inFirst((scope) => suggestedDay(scope, partyId, NOW));
     expect(day.day).toBe('2026-10-08');
     expect(day.stops.map((stop) => stop.jobId)).toEqual([booked]);
+    // His diary says it is booked, not merely accepted (PRD requirement 19).
+    expect(day.stops.map((stop) => stop.booking)).toEqual(['confirmed']);
     expect(day.workMinutes).toBe(180);
 
     // Thursday has an hour of the morning and the afternoon left: a four-hour job still fits beside it.

@@ -1373,6 +1373,11 @@ export const SuggestedDayStop = z.object({
   /** The drive from the previous job. The first job is 0: the run from home is not part of the day. */
   driveMinutesBefore: minutes,
   payPence: z.number().int().nonnegative(),
+  /**
+   * The customer's booking for it on this day (PRD requirement 19): `held` while they pay the
+   * deposit, `confirmed` once paid. Absent or null when nothing is booked.
+   */
+  booking: z.enum(['held', 'confirmed']).nullable().optional(),
 });
 export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
 

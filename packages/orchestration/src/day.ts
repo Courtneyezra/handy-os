@@ -81,6 +81,8 @@ interface OpenJob extends JobFacts {
   bookedDays: string[];
   /** The part of each booked day it holds: a half, or the whole `day`. Null when it is not booked. */
   bookedHalf: 'am' | 'pm' | 'day' | null;
+  /** Held while the customer pays, confirmed once paid; null when it is not booked. */
+  bookingStatus?: 'held' | 'confirmed' | null;
 }
 
 interface PackedDay {
@@ -405,7 +407,7 @@ async function loadOpenWork(
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
     const booked = await scope.tx
-      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot })
+      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot, status: bookings.status })
       .from(bookings)
       .where(
         and(
@@ -424,6 +426,7 @@ async function loadOpenWork(
       if (!job) continue;
       job.bookedDays = row.days;
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
+      job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
     }
   }
   for (const job of byJob.values()) {
@@ -725,6 +728,7 @@ export async function suggestedDay(
         durationMinutes: stop.durationMinutes,
         driveMinutesBefore: stop.driveMinutesBefore,
         payPence: stop.payPence,
+        booking: job.bookingStatus ?? null,
       },
     ];
   });
