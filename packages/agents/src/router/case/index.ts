@@ -8,7 +8,8 @@
  *   2. read         Haiku 5.5 names the intent, the case, the urgency, its confidence and the
  *                   entities (`./reading.ts`)
  *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
- *                   only ever raise the reading (`./belts.ts`)
+ *                   raise the reading; an urgent reading of ordinary fence damage is held at none
+ *                   (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
  *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
  *                   any reply beyond an acknowledgement (`./escalate.ts`)
@@ -28,12 +29,12 @@ import type { ModelCallRecord } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase } from './attach';
-import { caseBelts, higherUrgency, type CaseBelts } from './belts';
+import { caseBelts, higherUrgency, ordinaryFenceDamage, type CaseBelts } from './belts';
 import { escalationsOf } from './escalate';
 import { readCase, type CaseReading, type CaseRouterInput } from './reading';
 
 export { attachCase, RECENCY_WINDOW_MS, type AttachInput, type Attached } from './attach';
-export { caseBelts, higherUrgency, type CaseBelts } from './belts';
+export { caseBelts, higherUrgency, ordinaryFenceDamage, type CaseBelts } from './belts';
 export { escalationsOf, type EscalationInput } from './escalate';
 export {
   CASE_ROUTER_SYSTEM,
@@ -150,9 +151,12 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
-  const urgency = customer
-    ? higherUrgency(reading?.urgency ?? 'none', belts.urgency?.level ?? 'none')
-    : (reading?.urgency ?? 'none');
+  // Lower only positively identified fence-only requests; preserve emergency and merge belts after.
+  const readUrgency =
+    reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location)
+      ? 'none'
+      : (reading?.urgency ?? 'none');
+  const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
   const confidence = reading?.confidence ?? 0;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
   const beltDecided = customer && (raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal);

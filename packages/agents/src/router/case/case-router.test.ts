@@ -3,6 +3,7 @@
  * fire on; the escalation rule; the confidence floor; and a reading that fails. Scripted models only.
  */
 import { describe, expect, it } from 'vitest';
+import type { UrgencyLevel } from '@handy-os/contracts';
 import { FakeModelClient } from '../../models/clients';
 import { attachCase, caseBelts, escalationsOf, routeCase, type CaseRouterInput, type OpenCase } from '.';
 
@@ -543,6 +544,56 @@ describe('routeCase', () => {
       escalations: ['complaint', 'urgent'],
     });
   });
+
+  it.each<[string, UrgencyLevel, UrgencyLevel, (string | null)?]>([
+    [
+      'Two fence panels came down in the wind last night, need replacing. Bramcote.',
+      'urgent',
+      'none',
+      'Bramcote',
+    ],
+    ['Our fencing blew over in the storm, can you replace it?', 'urgent', 'none'],
+    ['Two fence panels came down in the wind last night', 'emergency', 'emergency'],
+    ['Two fence panels came down in the wind last night', 'none', 'none'],
+    ["Please replace the fence panels. Both external doors won't shut", 'urgent', 'urgent'],
+    ['The fallen fence is obstructing the steps; we cannot get out', 'urgent', 'urgent'],
+    ['The fence is broken. Smoke!', 'urgent', 'urgent'],
+    ['The fence is broken. Sparking', 'urgent', 'urgent'],
+    ['The fence is broken. Smoke!', 'urgent', 'urgent', 'Smoke'],
+    ['The fence is broken. Sparking', 'urgent', 'urgent', 'Sparking'],
+    ['The fence is broken. Help!', 'urgent', 'urgent', 'Help'],
+    ['The fence is broken. Fire!', 'urgent', 'urgent', 'Fire'],
+    ['The fence is broken. Flames!', 'urgent', 'urgent', 'Flames'],
+    ['The fence is broken. Burning!', 'urgent', 'urgent', 'Burning'],
+    ['The fence is broken. Bramcote.', 'urgent', 'urgent'],
+    ['The fence is broken. Bramcote.', 'urgent', 'urgent', 'Nottingham'],
+    ['The fence is broken. Bramcote.', 'urgent', 'none', ' bramcote '],
+    ['The fence is broken. NG9.', 'urgent', 'none'],
+    ['The fence is broken. ng9 1aa.', 'urgent', 'none'],
+    ['Please replace the fence panels. Something else has happened', 'urgent', 'urgent'],
+    ['The fence is damaged and we need help getting out', 'urgent', 'urgent'],
+    ['The fence is damaged, we need help getting out', 'urgent', 'urgent'],
+    ['The fence is damaged we need help getting out', 'urgent', 'urgent'],
+    ['Hi! The fence is broken. NG9 1AA. Thanks!', 'urgent', 'none'],
+    ['The fence blew down onto the pavement last night', 'urgent', 'urgent'],
+    ['Fence is down and the dog keeps getting out', 'urgent', 'urgent'],
+    ['The fence is down and the house is not secure', 'urgent', 'urgent'],
+    ['Fence panels down and the tap is leaking, can you come today', 'urgent', 'urgent'],
+    ['The fence panels are down and the back door will not lock', 'none', 'urgent'],
+    ['The fence is leaning over the path and about to fall', 'none', 'emergency'],
+    ['The garden wall is damaged and leaning over the pavement, about to fall.', 'urgent', 'emergency'],
+  ])(
+    'ordinary fence damage holds an urgent reading at none; danger keeps it: "%s" read %s',
+    async (text, read, urgency, location) => {
+      const client = new FakeModelClient({
+        router: () =>
+          reading({ urgency: read, entities: { job: null, location: location ?? null, when: null } }),
+      });
+      const r = await routeCase(input(text), client);
+      expect(r.urgency).toBe(urgency);
+      expect(r.escalations.includes('urgent')).toBe(urgency !== 'none');
+    },
+  );
 
   it('a confidence outside 0..1 is clamped, and entities keep only what the message named', async () => {
     const client = new FakeModelClient({
