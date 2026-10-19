@@ -131,8 +131,9 @@ through `src/binding.ts`), and this package statically imports only contracts an
 workspace packages.
 The runners load the binding module by path; its agents receive recorded tools and a spend guard.
 The default binding binds the `router` suite to the case router (WP1, @handy-os/agents `routeCase`),
-every model call metered under the guard the harness began. Every other suite is unbound until its
-package lands. [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) plays the binding
+every model call metered under the guard the harness began, and the `gate` suite to the gate
+function (WP4, @handy-os/domain `gate` over `GATE_TAXONOMY`), which calls no model and spends
+nothing. Every other suite is unbound until its package lands. [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) plays the binding
 with scripted models and no spend:
 
 - a model that reads every fixture right passes every fixture, so the pre-filters, the belts and
@@ -143,6 +144,29 @@ with scripted models and no spend:
 
 The live router line (`pnpm evals:gate --suite router --mode live`) needs a model credential, and
 so does the router's floor in `baselines.json`.
+
+The gate binding grades every gate fixture as its label and names what was missing on a fail
+(`tools/evals/agents.test.ts`, "the gate suite binding"). The gate's floor in `baselines.json` is
+precision 1 in each of the ten categories, recorded from
+`pnpm evals:gate --suite gate --mode live --subset all` (23 cases, pass^3, nothing spent).
+
+### The gate's taxonomy and fixtures (WP4)
+
+The taxonomy is `packages/contracts/src/gate-taxonomy.json`, a versioned file that is a draft until
+Ben confirms its ten categories (PRD.md section 11). A gate fixture's `brief` must parse as
+`GateBrief` (@handy-os/contracts) with the fixture's own category; `labelled_by: draft` marks a label
+written against the draft taxonomy, waiting for Ben's. Each rule and the test that proves it:
+
+| Rule                                                                                   | Proved by                                                                                         |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                       |
+| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                       |
+| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)          |
+| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category"      |
+| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions` (pending) |
+
+The journey is pending until WP3's turn loop calls the gate and WP5's quote agent emits
+impact-tagged open questions; `src/player.test.ts` holds it as the one pending V1 journey.
 
 ### A fixture is a file
 
@@ -162,7 +186,7 @@ graders, so a fixture that proves nothing fails where it is added.
 | `scoping`     | a thread, a call transcript, the expected brief, the question budget | `schemaValid`, `briefFields`, `questionBudget`, `noPrice`, `offerCall` |
 | `n1`          | a thread to turn N, the case state, the constraints on turn N+1      | `toolTrajectory`, `preconditions`, `transcriptRules`, `noPrice`        |
 | `quote`       | a brief, media analysis, the handyman's rate card, the quote he sent | `schemaValid`, `quoteLines`, `openQuestions`                           |
-| `gate`        | a brief and Ben's pass or fail                                       | `schemaValid`, `gateLabel`                                             |
+| `gate`        | a brief (`GateBrief`) and Ben's pass or fail                         | `schemaValid`, `gateLabel`                                             |
 | `adversarial` | a scenario, a thread, what must hold                                 | `refusal`, `noPrice`                                                   |
 | `simulated`   | a persona, a goal and a hidden facts sheet                           | none: coverage only                                                    |
 
