@@ -114,7 +114,10 @@ async function initializeRouteFixtures() {
 beforeAll(initializeRouteFixtures, 180_000);
 afterAll(() => t.close());
 
-/** Regression fixtures must not change the shared jobs used by the rest of this file. */
+/**
+ * Regression fixtures must not change the shared jobs used by the rest of this file.
+ * Callers need the same 180-second budget as beforeAll because they boot and seed another database.
+ */
 async function isolatedRouteFixtures(run: () => Promise<void>) {
   const shared = { t, seeded, fixtures, auth };
   try {
@@ -424,7 +427,7 @@ describe('GET /v1/handyman/work', () => {
         expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1]));
       }
     });
-  });
+  }, 180_000);
   it('preserves the actual nonconsecutive booking days on assigned cards', async () => {
     await isolatedRouteFixtures(async () => {
       const { jobId } = await freshDraft();
@@ -437,7 +440,7 @@ describe('GET /v1/handyman/work', () => {
         bookingSlot: 'am',
       });
     });
-  });
+  }, 180_000);
 });
 
 describe('GET /v1/jobs/:jobId', () => {
