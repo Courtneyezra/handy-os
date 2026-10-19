@@ -312,7 +312,6 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
-  /** Persist the price exception before telling the customer Ben has it. */
   reviewScopeChange?: (
     file: CaseFile,
     turn: Turn,
@@ -320,6 +319,7 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<void>;
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
+  /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (

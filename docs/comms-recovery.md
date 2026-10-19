@@ -281,6 +281,15 @@ the existing held-item record; older open material reviews remain blocked.
 Historical approval status/prices are not revoked. Actionable current reads are
 withheld until explicit reconciliation.
 
+Intake checks raw scope evidence against the job's authoritative quote before Desk
+handling or any handled-input receipt, including a successful date-picker reply.
+A fresh case without `quoteRef` and an omitted model amendment hint do not bypass
+this check. The review retains source/job/version references and the current
+approver; ambiguous multi-job withdrawal retains the instruction to clarify which
+job or work was meant. `scopeReviewTurnId` prevents Desk from recording the same
+review again. The direct, fresh-case and combined date/substrate regressions in
+`tools/v1/scope-review-currentness.test.ts` cover this boundary.
+
 The existing named-owner `resolveCommunicationRecovery` path releases that exact
 item with the owner's disposition and saves the case file. The owner comparison
 recognizes both stored party-ID and `party:<id>` representations of the same
