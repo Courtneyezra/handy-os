@@ -15,8 +15,8 @@
  *   call.voice                    the text-to-speech voice for the notice and the whisper.
  *   call.pool_numbers             the pool of UK mobile numbers (E.164 list) a masked call or a
  *                                 handyman's text goes from (TECHNICAL-DECISIONS 10). Empty until
- *                                 configured: Ben's calls then show the business number, and a
- *                                 handyman's free-text SMS is refused (PRD 11: pool size is open).
+ *                                 configured: Ben's calls and all handyman SMS are refused
+ *                                 (including quick replies) (PRD 11: pool size is open).
  *   call.callback_target_minutes  how soon, in working minutes, Ben's call to a new lead is due.
  *                                 Default 15 (PRD requirement 5).
  *   call.keyterms                 the trade words the speech-to-text engine is told to listen for.

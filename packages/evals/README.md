@@ -59,7 +59,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                                                               |
 | `handyman_approve`     | The handyman approves the draft, or edits a line's minutes                                                                                                                                                                                                                    |
 | `ben_decide`           | The operator approves or declines a quote the handyman's edit held                                                                                                                                                                                                            |
-| `handyman_message`     | The handyman writes to the customer. The message leaves through the business number                                                                                                                                                                                           |
+| `handyman_message`     | The handyman writes to the customer; SMS uses the masked pool path described in [comms](../comms/README.md)                                                                                                                                                                                           |
 | `handyman_progress`    | The handyman marks the visit: `on_my_way`, `arrived`, `photo` or `complete`                                                                                                                                                                                                   |
 | `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                                                            |
 | `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                                                            |
@@ -276,7 +276,7 @@ the command, accounting and retained-results contract.
 
 All phase 1 journeys run with scripted model responses, fake channel, voice,
 payment and object providers, and an embedded database. Signed scoping expectations were visibly revised for roadmap step 7 on 9 October 2026; the manifest records that decision and the changed files.
-The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
+The worker tests cover the offer chain, quote guardrails, complaints, haggling, masked handyman
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
 Ben's sign-off on the property, and an invoice delivered after STOP.
