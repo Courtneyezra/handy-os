@@ -124,7 +124,6 @@ export async function hasPendingQuoteInput(
     return (
       relevant &&
       !records.some((record) => {
-        if (record.conversationId !== input.conversationId) return false;
         const file = upgradeCaseFile(record.record as unknown as CaseFile);
         const turn = file.turns.find((turn) => turn.id === input.id);
         return !!turn && (!!turn.handledBy || coveredByReply(file, turn));

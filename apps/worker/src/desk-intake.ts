@@ -61,6 +61,10 @@ import {
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   appendTurn,
+  approverFor,
+  holdItem,
+  loadCaseFile,
+  restrictedScopeReview,
   canonical,
   coveredByReply,
   createCaseFile,
@@ -85,6 +89,7 @@ import {
   type TurnMedia,
   type TurnWait,
 } from '@handy-os/desk';
+import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { type OpenCase } from '@handy-os/agents';
@@ -337,15 +342,19 @@ export async function handleInboundTurn(
       });
     }
     if (route && !prepared.classification?.escalations.length && read?.decision !== 'send') {
-      for (const id of turnIds) {
-        const turn = file.turns.find((t) => t.id === id);
-        if (turn) turn.handledBy = `routed:${route.to}`;
-      }
-      file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
       const runId = read?.runId;
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
+        if (held.jobId)
+          for (const id of turnIds) {
+            const [row] = await scope.tx
+              .select()
+              .from(turns)
+              .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
+            if (row) await settleHandoff(scope, row, held.jobId, `routed:${route.to}`, now(), held);
+          }
+        file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
       });
       if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
@@ -569,6 +578,11 @@ async function prepare(
     if (standing && !standing.file.turns.some((t) => t.id === row.id)) {
       land(standing.file, from.partyId, row, []);
       await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
+    }
+    const jobId = row.jobId ?? (live.length === 1 ? live[0]!.jobId : null);
+    if (jobId) {
+      await attributeTurnToJob(scope, { turnId: row.id, jobId, by: DESK_INTAKE });
+      await settleHandoff(scope, row, jobId, 'call', now);
     }
     return skipped('call');
   }
@@ -845,6 +859,65 @@ async function formFieldsOf(scope: BusinessScope, first: TurnRow, partyId: strin
   ];
 }
 
+async function settleHandoff(
+  scope: BusinessScope,
+  row: TurnRow,
+  jobId: string,
+  handledBy: string,
+  now: Date,
+  held?: StoredCaseFile,
+): Promise<void> {
+  const save = !held;
+  if (!held) {
+    const [record] = await scope.tx
+      .select({ id: schema.caseFiles.id })
+      .from(schema.caseFiles)
+      .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, jobId)))
+      .orderBy(desc(schema.caseFiles.updatedAt))
+      .limit(1);
+    if (!record) return;
+    held = (await loadCaseFile(scope, record.id))!;
+  }
+  const file = held.file;
+  if (!file.turns.some((turn) => turn.id === row.id)) land(file, held.partyId, row, []);
+  const turn = file.turns.find((turn) => turn.id === row.id)!;
+  const evidence =
+    restrictedScopeReview(turnWords(row)) ??
+    (file.job.quoteRef
+      ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, file.job.quoteRef))
+      : null);
+  if (evidence && file.job.quoteRef && file.scopeReviewTurnId !== row.id) {
+    const versions = await reviewQuoteScope(scope, {
+      jobId,
+      turnId: row.id,
+      by: DESK_INTAKE,
+      pendingOnly: evidence !== 'explicit',
+    });
+    const control = await conversationControl(scope, row.conversationId);
+    const heldItem = holdItem(
+      file,
+      {
+        asked: turnWords(row),
+        reason: `scope_changed:${row.id}: review the source against the current work before deciding`,
+        approver:
+          control.control === 'human' ? { kind: 'human', id: control.by ?? 'ben' } : approverFor(file, null),
+        missing: { kind: 'row', name: 'the current scope and quote version' },
+        turnId: row.id,
+      },
+      { now: () => now },
+    );
+    if (heldItem.ok)
+      heldItem.value.scopeReview = {
+        jobId,
+        sourceTurnId: row.id,
+        versionIds: versions.map((version) => version.id),
+      };
+    file.scopeReviewTurnId = row.id;
+  }
+  turn.handledBy = handledBy;
+  if (save) await saveCaseFile(scope, held, { by: DESK_INTAKE, now });
+}
+
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({ stage: jobs.stage })
@@ -936,6 +1009,7 @@ async function routeOrHold(
     if (!named) return null;
     if (live.length === 1 && standing?.jobId === named.jobId) return null;
     if (await pickerFirst(scope, row.body, named.jobId, standing)) return null;
+    await settleHandoff(scope, row, named.jobId, `routed:${named.contractorPartyId}`, now);
     return {
       outcome: 'routed',
       caseFileId: null,
@@ -967,6 +1041,7 @@ async function routeOrHold(
   if (standing?.jobId === only.jobId) return null;
   await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
   if (await pickerFirst(scope, row.body, only.jobId, standing)) return null;
+  await settleHandoff(scope, row, only.jobId, `routed:${only.contractorPartyId}`, now);
   return {
     outcome: 'routed',
     caseFileId: null,

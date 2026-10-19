@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { workDeskQueue } from '@handy-os/worker';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl, linkConversationJob } from '@handy-os/comms';
@@ -729,3 +730,141 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
     ),
   ).toHaveLength(mode === 'blocked' ? 1 : 0);
 });
+
+it.each(['Thanks', 'The wall is tiled, not plaster'])(
+  'booked direct handoff records coverage and preserves material fences: %s',
+  async (words) => {
+    const business = seeded.first;
+    const now = () => NOW;
+    const providers = createFakeProviders();
+    const payments = createFakePaymentProvider({ now });
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const quoted = await seedQuoteFixture(t.db, business, { handyman });
+    const routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => 'synthetic-secret',
+      publicBaseUrl: 'https://api.example.invalid',
+      webBaseUrl: 'https://web.example.invalid',
+      now,
+    });
+    const checkout = await routes(
+      new Request(
+        `https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', quoted.token)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+        },
+      ),
+    );
+    expect(checkout.status).toBe(200);
+    const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+    payments.settlePayment(reference, NOW);
+    const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
+    const paid = await routes(
+      new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: signed.rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
+      }),
+    );
+    expect(await paid.json()).toEqual({ ok: true, outcome: 'booked' });
+    const stored = await withBusiness(t.db, business, async (scope) => {
+      const base = (await loadCaseFile(scope, business.caseFileId))!;
+      const file = structuredClone(base.file);
+      file.id = randomUUID();
+      file.stage = 'booked';
+      file.job.quoteRef = quoted.quoteId;
+      for (const turn of file.turns) turn.handledBy = 'synthetic-history';
+      await linkConversationJob(scope, {
+        conversationId: business.conversationId,
+        jobId: quoted.jobId,
+        by: partyActor(business.parties.operator),
+      });
+      return createCaseFile(scope, {
+        file,
+        conversationId: business.conversationId,
+        jobId: quoted.jobId,
+        partyId: business.parties.customer,
+        by: partyActor(business.parties.operator),
+      });
+    });
+    const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(
+        t.db,
+        business,
+        { jobId: quoted.jobId, byPartyId: handyman, step },
+        { providers, now },
+      );
+    const inbound = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: words,
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+    const models = vi.fn(() => {
+      throw new Error('handoff must not call a model');
+    });
+    const result = await workDeskQueue(t.db, business, {
+      providers,
+      now,
+      quietMs: 0,
+      desk: { client: new FakeModelClient({ router: models }) },
+    });
+    expect(
+      result.turns.find(
+        (entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId),
+      )?.outcome,
+    ).toMatchObject({ outcome: 'routed', caseFileId: null, contractorPartyId: handyman });
+    const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, stored.file.id)))!;
+    expect(after.jobId).toBe(quoted.jobId);
+    expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
+      body: words,
+      handledBy: `routed:${handyman}`,
+    });
+    const view = await routes(
+      new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.view.replace(':token', quoted.token)}`),
+    );
+    expect(view.status).toBe(200);
+    const page = (await view.json()) as { quote: unknown };
+    const current = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, quoted.jobId));
+    const extra = () =>
+      proposeExtraWork(
+        t.db,
+        business,
+        {
+          jobId: quoted.jobId,
+          byPartyId: handyman,
+          line: { title: 'Fit another shelf', category: 'general_fixing', minutes: 20 },
+        },
+        { providers, now, quoteLinkUrl: (token) => `https://web.example.invalid/quote/${token}` },
+      );
+    if (words === 'Thanks') {
+      expect(page.quote).not.toBeNull();
+      expect(current?.current).toEqual(history);
+      expect(after.file.held.filter((item) => item.reason.startsWith('scope_changed:'))).toEqual([]);
+      expect((await extra()).status).toBe('proposed');
+    } else {
+      expect(page.quote).not.toBeNull();
+      expect(current?.current).toBeNull();
+      expect(after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)).toMatchObject(
+        { asked: words, scopeReview: { jobId: quoted.jobId, versionIds: [quoted.versionId] } },
+      );
+      await expect(extra()).rejects.toThrow('quote_not_approved');
+    }
+    expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId))).toEqual(
+      history,
+    );
+    expect(models).not.toHaveBeenCalled();
+  },
+);
