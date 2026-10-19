@@ -20,6 +20,7 @@ itself is `src/quote-choice.ts`. Where the answers and tiers are kept, and what 
 | Pick a Day is the quote's own price. Flex and Relax are priced by `QuoteChoices.charge`, never on the page.                                                                                                                     | `src/quote-choice.test.ts`; journey `customer-picks-flex-and-hold-confirms` (`tierDiscount`) |
 | Pick a Day holds the day and part the customer picked.                                                                                                                                                                          | `src/quote-choice.test.ts`                                                                   |
 | Flex holds the first of the customer's days, up to the tier's number, in the route's order, that the diary can take. A day the tier does not offer is refused (`tier_unavailable`).                                             | `src/quote-choice.test.ts`                                                                   |
+| Whether the days keep to the tier is one pure check, `checkFlexChoice` (`@handy-os/domain`): one offered day for Pick a Day, up to the tier's number for Flex, none for Relax, all within the tier's horizon.                   | `packages/domain/src/flex-choice.test.ts`; `src/quote-choice.test.ts`                        |
 | Relax takes no day: the route's best day in the window is held, then any other day in it.                                                                                                                                       | `src/quote-choice.test.ts`                                                                   |
 | The choice is a soft hold while the customer pays; the deposit confirms it.                                                                                                                                                     | journey `customer-picks-flex-and-hold-confirms` (`held`, then `booked`)                      |
 | `POST /price` reads what a choice comes to, holding nothing.                                                                                                                                                                    | `src/quote-choice.test.ts`                                                                   |
@@ -33,7 +34,7 @@ two of three lines, picks Flex, holds the date and pays the deposit").
 
 WP5 owns these records:
 
-- each line's standing (`quote_lines.status`, written by `decideQuoteLines`);
+- each line's standing (the `quote_lines.status` schema, and the handyman's approval of each line);
 - the date tiers' config (`flex-tiers.json`, `quoting.flex_tiers`);
 - the tiers on a version (`quote_versions.flex_options`);
 - the explanation (`quote_versions.explanation`);
@@ -49,6 +50,12 @@ keeps to WP5's contract:
 - the three tiers are WP5's;
 - the discount is on the whole price of the lines kept, rounded to the pound.
 
-Once WP5 merges, an adapter over its records replaces `currentQuoteChoices`. That adapter needs a
-price-writer function that prices the lines kept at a tier, and a variant of `decideQuoteLines` that
-runs in the caller's transaction.
+The customer's side of those records is WP7's: `checkFlexChoice` (above), and `decideQuoteLines`,
+the customer's answer to each line. `decideQuoteLines` writes a quote row, so it belongs in the one
+price writer (`packages/quoting/src/price-writer.ts`), on WP5's line status. It lands with the
+adapter.
+
+Once WP5 merges, an adapter over its records replaces `currentQuoteChoices`. The adapter needs:
+
+- `decideQuoteLines`, in the checkout's own transaction, so the answers and the hold commit together;
+- a price-writer function that prices the lines kept at a tier.

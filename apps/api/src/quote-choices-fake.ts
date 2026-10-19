@@ -1,7 +1,7 @@
 /**
  * A stand-in for the quote's own records of the customer's choices, for tests and the browser lane
- * only, until WP5's are on main: line answers kept in memory, answered once, as WP5's
- * `decideQuoteLines` keeps them in `quote_lines.status`; and the date tiers of WP5's
+ * only, until WP5's are on main: line answers kept in memory, answered once, as WP7's
+ * `decideQuoteLines` will keep them in WP5's `quote_lines.status`; and the date tiers of WP5's
  * `flex-tiers.json`, priced as its `flexTierPrices` prices them (the discount on the whole price,
  * rounded to the pound; Pick a Day at the quote's own price). It is never wired into production.
  */
