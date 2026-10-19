@@ -128,6 +128,11 @@ export interface FactAnswer {
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   /** Approved answers from the facts file on a topic. */
+  escalate?(input: {
+    target: EscalationTarget;
+    reason: EscalationReason;
+    note: string;
+  }): Promise<{ ok: true } | { ok: false; reason: string }>;
   facts(topic: string): Promise<FactAnswer[]> | FactAnswer[];
   /** A description of a photo or video on the thread. */
   analyseMedia?(

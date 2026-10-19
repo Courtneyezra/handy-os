@@ -466,6 +466,36 @@ describe('the guards', () => {
     ).toMatch(/next working morning/);
   });
 
+  it.each(['ben', 'handyman'] as const)(
+    'reports %s escalation success only after dispatch',
+    async (target) => {
+      const calls: string[] = [];
+      const ctx = toolContext(leadCase({ quote: { ref: 'q1', status: 'sent' } }), {
+        ports: {
+          facts: () => [],
+          escalate: async (input) => {
+            calls.push(input.target);
+            return { ok: false, reason: 'dispatch failed' };
+          },
+        },
+      });
+      const input = {
+        target,
+        reason: target === 'ben' ? 'complaint' : 'quote_clarification',
+        note: 'Please clarify the work.',
+      };
+      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBe('dispatch failed');
+      expect(ctx.effects).toEqual([]);
+      ctx.ports.escalate = async (input) => {
+        calls.push(input.target);
+        return { ok: true };
+      };
+      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBeUndefined();
+      expect(calls).toEqual([target, target]);
+      expect(ctx.effects).toEqual([{ kind: 'escalate', ...input }]);
+    },
+  );
+
   it('sends a quote question to the handyman, everything else to Ben', async () => {
     expect(
       (
@@ -477,7 +507,7 @@ describe('the guards', () => {
         )
       ).refused,
     ).toMatch(/only a question about the quote/);
-    const ctx = toolContext();
+    const ctx = toolContext(leadCase(), { ports: { facts: () => [], escalate: async () => ({ ok: true }) } });
     expect(
       (await runLeadTool('escalate', { target: 'ben', reason: 'complaint', note: 'unhappy' }, ALL, ctx))
         .refused,

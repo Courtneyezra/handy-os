@@ -552,16 +552,20 @@ const escalate: LeadToolDef<{
     reason: z.enum(ESCALATION_REASONS),
     note: z.string(),
   }),
-  run(args, ctx) {
+  async run(args, ctx) {
     if (args.target === 'handyman' && args.reason !== 'quote_clarification')
       return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
-    if (args.target === 'ben' && args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
       return refuse('there is no quote to clarify');
+    if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
+    const note = args.note.trim().slice(0, 300);
+    const dispatched = await ctx.ports.escalate({ ...args, note });
+    if (!dispatched.ok) return refuse(dispatched.reason);
     ctx.effects.push({
       kind: 'escalate',
       target: args.target,
       reason: args.reason,
-      note: args.note.trim().slice(0, 300),
+      note,
     });
     return ok({
       escalated: args.target,

@@ -45,6 +45,11 @@ export interface LeadDeskDeps {
    * Ben is asked to draft it, so a ready case never waits on nobody.
    */
   onReady?(file: CaseFile, leadCase: LeadCase): Promise<void>;
+  escalateHandyman?(
+    file: CaseFile,
+    turn: Turn,
+    jobId: string | null,
+  ): Promise<{ ok: true } | { ok: false; reason: string }>;
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
@@ -173,12 +178,7 @@ function applyEffect(
       hooks.hold('lead_flag', `${effect.reason}: ${effect.note}`);
       return true;
     case 'escalate':
-      hooks.hold(
-        'lead_escalation',
-        `to ${effect.target}, ${effect.reason}: ${effect.note}`,
-        ON_TOP.has(effect.reason),
-      );
-      return true;
+      return effect.target === 'ben';
     case 'reply':
       return false;
   }
@@ -251,7 +251,17 @@ export async function leadDeskTurn(
     leadCase,
     config,
     trigger,
-    ports: lead.ports(file, leadCase),
+    ports: {
+      ...lead.ports(file, leadCase),
+      escalate: async ({ target, reason, note }) => {
+        if (target === 'handyman')
+          return lead.escalateHandyman
+            ? lead.escalateHandyman(file, turn, leadCase.jobId)
+            : { ok: false, reason: 'handyman dispatch is not configured' };
+        hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
+        return { ok: true };
+      },
+    },
     client: hooks.client,
     context: { caseId: file.id, turnId: trigger === 'inbound' ? turn.id : null, runId: hooks.runId },
     now: hooks.now,

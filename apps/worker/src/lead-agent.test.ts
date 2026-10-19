@@ -18,7 +18,7 @@ import {
   type LeadCase,
 } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { conversationOf, receiveMessage } from '@handy-os/comms';
+import { conversationOf, receiveMessage, readHandymanThread } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -141,6 +141,28 @@ describe('the lead agent in the worker', () => {
       ['turn.replied', 'lead', 'auto'],
     ]);
     expect(log.every((d) => d.rationale === 'Asked the one open question.')).toBe(true);
+  });
+
+  it('routes a clarification through the assigned handyman job thread', async () => {
+    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!held) throw new Error('missing seed case');
+    const turn = held.file.turns.find((message) => message.direction === 'inbound')!;
+    expect(turn).toBeDefined();
+    const lead = leadAgentFor(t.db, business, now);
+    const before = held.file.held.length;
+    expect(await lead.escalateHandyman!(held.file, turn, null)).toMatchObject({ ok: false });
+    expect(await lead.escalateHandyman!(held.file, turn, business.jobId)).toEqual({ ok: true });
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, {
+        jobId: business.jobId,
+        partyId: business.parties.contractor,
+        desk: false,
+        now: now(),
+      }),
+    );
+    expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
+    expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
+    expect(held.file.held).toHaveLength(before);
   });
 
   it('reads stored case notes only for a proven contact', async () => {

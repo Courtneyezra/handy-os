@@ -115,6 +115,36 @@ describe('the lead agent on the desk', () => {
     expect(door.models.calls).toHaveLength(calls);
   });
 
+  it('dispatches a quote clarification to the handyman without a Ben hold', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const }));
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'escalate',
+              input: {
+                target: 'handyman',
+                reason: 'quote_clarification',
+                note: 'Does the quote include disposal?',
+              },
+            },
+            { name: 'send_message', input: { text: 'I have passed your question on.', template: null } },
+          ],
+        },
+        final(),
+      ],
+      { enrich: (_file, c) => ({ ...c, quote: { ref: 'q1', status: 'sent' } }), escalateHandyman: dispatch },
+    );
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Does the quote include disposal?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(file.held).toEqual([]);
+  });
+
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {
     const { door } = leadDoor([
       {

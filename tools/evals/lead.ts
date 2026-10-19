@@ -91,6 +91,7 @@ export function leadCaseOf(thread: LeadMessage[], state: string, setup: Partial<
 /** The tools' reads, answered from the recorded tools. */
 export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = {}): LeadPorts {
   return {
+    escalate: async () => ({ ok: true }),
     facts: (topic) =>
       tools.businessFacts.facts.filter((f) => f.key === topic).map((f) => ({ key: f.key, answer: f.answer })),
     analyseMedia: async (mediaId) => {
