@@ -1,0 +1,73 @@
+{
+  "id": "third-expiry-reaches-ben",
+  "title": "Three offers run out unanswered, and the job goes to Ben although a fourth handyman fits",
+  "kind": "regression",
+  "fixture": "offer-sequence",
+  "persona": {
+    "name": "Jamie Ashdown",
+    "about": "An invented homeowner in Nottingham whose priced job four handymen could do.",
+    "style": "Does not write in this journey."
+  },
+  "note": "PRD requirement 15 and section 2: after three expiries the job goes to Ben. Four handymen fit; the first three let their offers run out one after another, and the third expiry hands the job to Ben instead of a fourth offer.",
+  "stages": [
+    {
+      "id": "three-expiries",
+      "title": "Three offers lapse, then Ben has it",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "first-asked",
+              "title": "The nearest handyman is asked first",
+              "offersMade": 1,
+              "offerOpen": true,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 31 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "second-asked",
+              "title": "The first offer runs out and the next handyman is asked",
+              "offersMade": 2,
+              "offerOpen": true,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 31 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "third-asked",
+              "title": "The second offer runs out and a third handyman is asked",
+              "offersMade": 3,
+              "offerOpen": true,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 31 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-has-it",
+              "title": "The third expiry puts the job on Ben's list and tells him, and no fourth handyman is asked",
+              "offersMade": 3,
+              "offerOpen": false,
+              "handymanHolds": false,
+              "forBen": true,
+              "benNotified": "job_unassigned"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

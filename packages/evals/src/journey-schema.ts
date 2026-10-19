@@ -157,6 +157,16 @@ export interface Checkpoint {
   afterCallWithinSeconds?: number;
   /** A rubric for a model-graded column. Not scored: the judge is not built. */
   judge?: string;
+  /** How many handymen the job has been put to so far, one at a time (PRD requirement 15). */
+  offersMade?: number;
+  /** The job is in front of a handyman now, waiting for his answer (true), or in front of nobody (false). */
+  offerOpen?: boolean;
+  /** A handyman has taken the job (true), or nobody holds it (false). */
+  handymanHolds?: boolean;
+  /** The quote that stands is approved in the assigned handyman's own name (PRD requirement 17, non-negotiable 3). */
+  approvedByHandyman?: boolean;
+  /** What the handyman asked for on this beat was refused, and he was told why (true); or nothing was refused (false). */
+  refusedWithReason?: boolean;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
   /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
@@ -173,6 +183,15 @@ export interface Checkpoint {
   jobLines?: number;
   /** What they are charged is the lines they kept less a date tier's discount (true), or at the full price (false) (WP7). */
   tierDiscount?: boolean;
+}
+
+/** One line of a `handyman_approve` beat. */
+export interface ApproveLine {
+  line: string;
+  minutes?: number;
+  addMaterials?: Array<{ sku: string; quantity: number }>;
+  remove?: true;
+  assumptions?: string[];
 }
 
 interface BeatBase {
@@ -225,8 +244,12 @@ export type Beat =
   | (BeatBase & { do: 'handyman_respond'; response: 'accepted' | 'declined' })
   /** The handyman answers the draft quote's questions in his own words and sends it back to be drafted again (WP5). */
   | (BeatBase & { do: 'handyman_clarify'; text: string })
-  /** The assigned handyman approves the quote, or changes a line's time first. `line` matches the line's label. */
-  | (BeatBase & { do: 'handyman_approve'; lines?: Array<{ line: string; minutes: number }> })
+  /**
+   * The assigned handyman approves the quote, or changes it first. `line` matches the line's label:
+   * `minutes` is its new time, `addMaterials` price-list items he adds to it, and `remove` or
+   * `assumptions` ask to take the line off or reword it, which is not his to do (PRD requirement 17).
+   */
+  | (BeatBase & { do: 'handyman_approve'; lines?: ApproveLine[] })
   /** Ben decides a quote the handyman could not approve himself. */
   | (BeatBase & { do: 'ben_decide'; decision: 'approve' | 'decline' })
   /** The assigned handyman writes to the customer, through the business number. */
@@ -277,6 +300,8 @@ export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 export const JOURNEY_FIXTURES = [
   'manual-quote',
   'offer-chain',
+  /** A priced job four handymen fit, nearest first, put to the nearest: for offers that run out one after another. */
+  'offer-sequence',
   'draft-quote',
   'assigned-message',
   'quote-page',
@@ -467,6 +492,11 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'readable',
   'erased',
   'eventRecordIntact',
+  'offersMade',
+  'offerOpen',
+  'handymanHolds',
+  'approvedByHandyman',
+  'refusedWithReason',
   'judge',
   'rulings',
   'handymanSeesDraft',
@@ -678,11 +708,26 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               !e ||
               typeof e.line !== 'string' ||
               !e.line.trim() ||
-              !Number.isInteger(e.minutes) ||
-              e.minutes <= 0,
+              (e.minutes !== undefined && (!Number.isInteger(e.minutes) || e.minutes <= 0)) ||
+              (e.addMaterials !== undefined &&
+                (!Array.isArray(e.addMaterials) ||
+                  e.addMaterials.some(
+                    (m: any) =>
+                      !m || typeof m.sku !== 'string' || !Number.isInteger(m.quantity) || m.quantity <= 0,
+                  ))) ||
+              (e.remove !== undefined && e.remove !== true) ||
+              (e.assumptions !== undefined &&
+                (!Array.isArray(e.assumptions) ||
+                  e.assumptions.some((a: unknown) => typeof a !== 'string'))) ||
+              (e.minutes === undefined &&
+                e.addMaterials === undefined &&
+                e.remove === undefined &&
+                e.assumptions === undefined),
           ))
       )
-        problems.push(`${bat}: lines must be [{ line, minutes }] with a whole minutes above 0`);
+        problems.push(
+          `${bat}: lines must be [{ line, minutes?, addMaterials?: [{ sku, quantity }], remove?: true, assumptions? }], each changing something`,
+        );
       if (b.do === 'ben_decide' && b.decision !== 'approve' && b.decision !== 'decline')
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
@@ -777,6 +822,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               problems.push(`${cat}: ${f} must be a whole number from 1`);
           if (c.openCases !== undefined && (!Number.isInteger(c.openCases) || c.openCases < 0))
             problems.push(`${cat}: openCases must be a whole number from 0`);
+          if (c.offersMade !== undefined && (!Number.isInteger(c.offersMade) || c.offersMade < 0))
+            problems.push(`${cat}: offersMade must be a whole number from 0`);
+          for (const f of ['offerOpen', 'handymanHolds', 'approvedByHandyman', 'refusedWithReason'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))
             problems.push(`${cat}: handymanPay must be awaiting_sign_off, owed or paid`);
           if (c.payoutRun !== undefined && !['reconciled', 'unreconciled', 'none'].includes(c.payoutRun))

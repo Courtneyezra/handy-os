@@ -83,6 +83,7 @@ import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@ha
 import type { IntakeLine } from '@handy-os/quoting';
 import {
   approveOrEditQuote,
+  QuoteEditRejectedError,
   decideHeldQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
@@ -149,6 +150,8 @@ interface Play {
   lines: DraftLine[];
   linkSent: boolean;
   messageText: string | null;
+  /** The handyman's request on the last beat was refused, with the reasons he was given. */
+  refused: string[] | null;
 }
 
 interface Wire {
@@ -186,6 +189,7 @@ const fresh = (): Play => ({
   lines: [],
   linkSent: false,
   messageText: null,
+  refused: null,
 });
 
 const scriptRouter = (text: string) => {
@@ -888,12 +892,33 @@ export function createV1Door(
     }
   };
 
-  const prepareOffers = async (): Promise<void> => {
+  /**
+   * A priced job only these handymen fit, going north, put to the nearest. With `reachable`, each has
+   * a drama-range phone and an open thread, so what he is sent arrives as it would for a real handyman.
+   */
+  const prepareOffers = async (miles: readonly number[] = [1, 3], reachable = false): Promise<void> => {
     await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
     const skill = `v1_${randomUUID().slice(0, 8)}`;
     const at = now();
-    await addTestHandyman(db, business, { skills: [skill], base: milesNorth(1), now: at });
-    await addTestHandyman(db, business, { skills: [skill], base: milesNorth(3), now: at });
+    for (const distance of miles) {
+      const partyId = await addTestHandyman(db, business, {
+        skills: [skill],
+        base: milesNorth(distance),
+        now: at,
+      });
+      if (!reachable) continue;
+      const phone = nextPhone();
+      await withBusiness(db, business, (scope) =>
+        addIdentifier(scope, {
+          partyId,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'staff',
+          by: FIXTURE,
+        }),
+      );
+      handymanPhones.set(partyId, phone);
+      await openHandymanSession(phone);
+    }
     const jobId = await addTestJob(db, business, {
       priced: true,
       skills: [skill],
@@ -1485,22 +1510,49 @@ export function createV1Door(
         if (!assignment) throw new Error('the job has no assigned handyman');
         if (journey.id === 'lead-to-handyman-approved-quote')
           requireHandymanDelivery(assignment.contractor_party_id, 'A quote is ready for you to approve.');
+        const standing = await withBusiness(db, business, (scope) =>
+          loadQuoteVersion(scope, play.versionId!),
+        );
         const lines = (beat.lines ?? []).map((change) => {
           const re = new RegExp(change.line, 'i');
           const line = play.lines.find((item) => re.test(item.description));
           if (!line) throw new Error(`no quote line matches /${change.line}/`);
-          return { lineKey: line.lineKey, minutes: change.minutes };
+          // Materials go in full, as they should now stand: what the line has, and what he adds.
+          const held = standing?.lines.find((item) => item.lineKey === line.lineKey)?.materials ?? [];
+          const materials = change.addMaterials
+            ? [
+                ...held.flatMap((material) =>
+                  material.skuCode ? [{ skuCode: material.skuCode, quantity: material.quantity }] : [],
+                ),
+                ...change.addMaterials.map((added) => ({ skuCode: added.sku, quantity: added.quantity })),
+              ]
+            : undefined;
+          return {
+            lineKey: line.lineKey,
+            ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+            ...(materials ? { materials } : {}),
+            ...(change.remove ? { remove: true as const } : {}),
+            ...(change.assumptions ? { assumptions: change.assumptions } : {}),
+          };
         });
-        const decision = await approveOrEditQuote(
-          db,
-          business,
-          {
-            versionId: play.versionId,
-            byPartyId: assignment.contractor_party_id,
-            ...(lines.length ? { edit: { lines } } : {}),
-          },
-          now(),
-        );
+        let decision;
+        try {
+          decision = await approveOrEditQuote(
+            db,
+            business,
+            {
+              versionId: play.versionId,
+              byPartyId: assignment.contractor_party_id,
+              ...(lines.length ? { edit: { lines } } : {}),
+            },
+            now(),
+          );
+        } catch (error) {
+          // Refused with the reasons he is shown, and nothing is written (PRD requirement 17).
+          if (!(error instanceof QuoteEditRejectedError)) throw error;
+          play.refused = [...error.errors];
+          return;
+        }
         play.quoteId = decision.quoteId;
         play.jobId = decision.jobId;
         if (decision.status === 'held') play.heldVersionId = decision.versionId;
@@ -2122,6 +2174,27 @@ export function createV1Door(
           storedCustomerMedia.push(doc.kind === 'customer_photo' ? 'photo' : 'video');
       }
     }
+    const offerRows = play.jobId
+      ? await admin<{ response: string | null; expires_at: Date }>(
+          `select response, expires_at from offers where business_id = $1 and job_id = $2`,
+          [business.businessId, play.jobId],
+        )
+      : [];
+    const [lead] = play.jobId
+      ? await admin<{ contractor_party_id: string }>(
+          `select contractor_party_id from assignments
+           where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
+          [business.businessId, play.jobId],
+        )
+      : [];
+    const [standing] = play.jobId
+      ? await admin<{ approved_by: string | null }>(
+          `select v.approved_by from quotes q
+           join quote_versions v on v.business_id = q.business_id and v.quote_id = q.id
+           where q.business_id = $1 and q.job_id = $2 and v.status = 'approved'`,
+          [business.businessId, play.jobId],
+        )
+      : [];
     const caseId = stored?.file.id ?? null;
     const openCases = play.partyId
       ? ((
@@ -2149,6 +2222,11 @@ export function createV1Door(
       sameCase: !!caseId && caseId === before.caseId,
       openCases,
       decisionRecorded: (await routerDecisions()) > before.decisions,
+      offersMade: offerRows.length,
+      offerOpen: offerRows.some((row) => row.response === null && row.expires_at.getTime() > now().getTime()),
+      handymanHolds: !!lead,
+      approvedByHandyman: !!lead && standing?.approved_by === `party:${lead.contractor_party_id}`,
+      refusedWithReason: !!play.refused?.length && play.refused.every((reason) => reason.trim().length > 0),
       storedCustomerMedia,
       offerPackReady,
       invoiceIssued: play.jobId
@@ -2184,6 +2262,7 @@ export function createV1Door(
       currentText = '';
       if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
       if (journey.fixture === 'offer-chain') await prepareOffers();
+      else if (journey.fixture === 'offer-sequence') await prepareOffers([1, 2, 3, 4], true);
       else if (
         journey.fixture === 'cold-offer-approved' ||
         journey.fixture === 'cold-offer-held' ||
@@ -2265,6 +2344,7 @@ export function createV1Door(
       const started = Date.now();
       const voiceAt = voice.placed.length;
       const before = await caseState();
+      play.refused = null;
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];

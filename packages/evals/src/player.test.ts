@@ -284,6 +284,9 @@ describe('the V1 journeys', () => {
         'scoping-stalled-to-ben',
         'scoping-to-gate-pass',
         'ben-takes-thread-agent-muted',
+        'sequential-offers-with-expiry',
+        'third-expiry-reaches-ben',
+        'handyman-edits-times-and-materials-only',
       ].sort(),
     );
     expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([]);
