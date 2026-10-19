@@ -87,6 +87,7 @@ describe('the quote agent', () => {
       'suggest_slots',
       'suggest_slots',
     ]);
+    expect(run.toolCalls[4]!.args).toMatchObject({ tier: 'pick_a_day', minutes: 90 });
     expect(client.calls).toHaveLength(1);
     expect(client.calls[0]!.model).toBe('claude-sonnet-5-5');
     expect(client.calls[0]!.user).not.toMatch(/£|pence|5500|4500/);
@@ -169,7 +170,8 @@ describe('the quote agent', () => {
     );
     expect(run.draft).toBeNull();
     expect(run.error).toBe('offline');
-    expect(run.toolCalls).toHaveLength(7);
+    // The days are read for a draft's time, so a failed call reads none.
+    expect(run.toolCalls).toHaveLength(4);
     const broken = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null },
       { ...tools(), rate_card: async () => Promise.reject(new Error('no rate card')) },

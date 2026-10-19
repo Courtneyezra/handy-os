@@ -2,7 +2,7 @@
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
  * scoped job's quote for the handyman to approve. Its tools are read first, in the closed vocabulary
  * (`AGENT_TOOLS`): `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt` and
- * `suggest_slots`. Then one call on `QUOTE_MODEL` returns the lines with their time, materials and
+ * `suggest_slots` (after the call, for the draft's time on site). One call on `QUOTE_MODEL` returns the lines with their time, materials and
  * per-line confidence, the open questions with their impact, and a plain-English explanation.
  *
  * What the model never decides, because code does:
@@ -81,6 +81,8 @@ export interface SuggestedDay {
   date: string;
   slot?: string;
   routeReason: string;
+  /** Whether the routing sidecar or the estimate measured the drive. */
+  source?: 'vroom' | 'estimate';
 }
 
 export interface SlotSuggestion {
@@ -97,7 +99,13 @@ export interface QuoteAgentTools {
   materials_catalogue(category: string | null): Promise<CatalogueItem[]>;
   similar_past_quotes(category: string | null): Promise<PastQuote[]>;
   prior_attempt(): Promise<PriorAttempt | null>;
-  suggest_slots(handyman: string, address: string | null, tier: FlexTier): Promise<SlotSuggestion>;
+  /** The days this handyman can do the job in a tier, for the draft's time on site. */
+  suggest_slots(
+    handyman: string,
+    address: string | null,
+    tier: FlexTier,
+    minutes: number,
+  ): Promise<SlotSuggestion>;
 }
 
 // ---------------------------------------------------------------- what it is asked and answers
@@ -352,15 +360,6 @@ export async function runQuoteAgent(
     );
     const past = await call('similar_past_quotes', { category }, () => tools.similar_past_quotes(category));
     const prior = await call('prior_attempt', {}, () => tools.prior_attempt());
-    const flexDates: QuoteAgentDraft['flexDates'] = {};
-    for (const tier of input.tiers ?? FLEX_TIERS) {
-      const slots = await call(
-        'suggest_slots',
-        { handyman: input.handyman, address: input.address, tier },
-        () => tools.suggest_slots(input.handyman, input.address, tier),
-      );
-      flexDates[tier] = slots.days.map((d) => ({ ...d }));
-    }
 
     const res = await client.structured({
       role: 'specialist',
@@ -380,8 +379,20 @@ export async function runQuoteAgent(
       };
     if (!res.output.lines.length)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
+    const settled = settleDraft(res.output, catalogue, prior);
+    // The days come after the time is known: each tier's days for the whole job's time on site.
+    const minutes = settled.lines.reduce((sum, line) => sum + line.minutes, 0);
+    const flexDates: QuoteAgentDraft['flexDates'] = {};
+    for (const tier of input.tiers ?? FLEX_TIERS) {
+      const slots = await call(
+        'suggest_slots',
+        { handyman: input.handyman, address: input.address, tier, minutes },
+        () => tools.suggest_slots(input.handyman, input.address, tier, minutes),
+      );
+      flexDates[tier] = slots.days.map((d) => ({ ...d }));
+    }
     return {
-      draft: { ...settleDraft(res.output, catalogue, prior), flexDates, rateCard, catalogue },
+      draft: { ...settled, flexDates, rateCard, catalogue },
       toolCalls,
       record: res.record,
     };

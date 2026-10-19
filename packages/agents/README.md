@@ -3,23 +3,23 @@
 Everything that calls a model, and the turn loop that puts it to work. It imports the other
 packages' services and never a table.
 
-| Here                                                | What it is                                                                                                                                                                            |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                                                             |
-| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby                                   |
-| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                                                         |
-| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                                                             |
-| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                                                                 |
-| `src/router/case/`                                  | The case router (WP1): pre-filters, the Haiku 5.5 reading, the belts, case attachment and the escalation rule; see [the case router](#the-case-router-wp1)                            |
-| `src/router/`                                       | The lane router: reads a turn into an intent, at most two lanes and its exceptions; one file per safety net (R1 to R13) under `nets/`, with the deterministic belts under the reading |
-| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                                                   |
-| `src/quoting-specialist.ts`, `src/job-coverage.ts`  | The Quoting lane: the intake's quote lines with no figure, and the belt that keeps every job the customer described on one                                                            |
-| `src/estimator-runner.ts`                           | The adapters that hand the desk's model client to the quoting package's estimator and engine. Nothing in it prices                                                                    |
-| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                                                             |
-| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                                                    |
-| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                      |
-| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                      |
-| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                    |
+| Here                                                | What it is                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                                                                                                                                                    |
+| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby                                                                                                                          |
+| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                                                                                                                                                |
+| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                                                                                                                                                    |
+| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                                                                                                                                                        |
+| `src/router/case/`                                  | The case router (WP1): pre-filters, the Haiku 5.5 reading, the belts, case attachment and the escalation rule; see [the case router](#the-case-router-wp1)                                                                                                                   |
+| `src/router/`                                       | The lane router: reads a turn into an intent, at most two lanes and its exceptions; one file per safety net (R1 to R13) under `nets/`, with the deterministic belts under the reading                                                                                        |
+| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                                                                                                                                          |
+| `src/quoting/`, `src/job-coverage.ts`               | The Quoting lane: the intake's quote lines with no figure (`intake.ts`, re-exported by `src/quoting-specialist.ts`), the one "is that everything?" (`job-list.ts`), the quote agent (`quote-agent.ts`, WP5), and the belt that keeps every job the customer described on one |
+| `src/estimator-runner.ts`                           | The adapters that hand the desk's model client to the quoting package's estimator and engine. Nothing in it prices                                                                                                                                                           |
+| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                                                                                                                                                    |
+| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                                                                                                                                           |
+| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
+| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
+| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
 
 ## What runs, and what does not yet
 
@@ -51,6 +51,37 @@ its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 [scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
 held, and so is a question about a quote that has already gone out. The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
+
+## The quote agent (WP5)
+
+`runQuoteAgent` (`src/quoting/quote-agent.ts`) drafts a scoped job's quote in one structured call on
+`QUOTE_MODEL` (Sonnet 5.5, TECHNICAL-DECISIONS.md decision 6). The tools come from the closed
+vocabulary:
+
+- `rate_card`, `materials_catalogue`, `similar_past_quotes` and `prior_attempt` are read before the
+  call.
+- `suggest_slots` is read after it, for each date tier, for the draft's time on site.
+
+The worker answers the tools from the services (`apps/worker/src/quote-agent-lane.ts`), and the eval
+binding answers them from `recorded-tools/`. The rules are held in code:
+
+- **The model is shown no money and writes none.** The catalogue is shown by name and unit, and past
+  quotes by time and materials. The price is the rate card's arithmetic, written by the price writer
+  in `@handy-os/quoting`. Proved by `src/quoting/quote-agent.test.ts`.
+- **It never invents a catalogue item.** A ref that is not in the catalogue is taken off its line
+  and becomes an open question, and so does a material the model says no item matches. The quote
+  suite's "zero invented catalogue items" therefore rests on code. Proved by
+  `src/quoting/quote-agent.test.ts` and `tools/evals/agents.test.ts`.
+- **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
+  came. Proved by `src/quoting/quote-agent.test.ts` and the journey
+  `draft-quote-flex-dates-reach-handyman`.
+- **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
+  against the first. Proved by `src/quoting/quote-agent.test.ts` and the journey
+  `handyman-clarifies-and-redraft`.
+- **High-impact open questions name the brief field they settle.** `gateReopeningFields` hands
+  those fields to WP4's gate through the worker's `GateReopener` seam.
+
+The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
 ## No model is called by a check
 
