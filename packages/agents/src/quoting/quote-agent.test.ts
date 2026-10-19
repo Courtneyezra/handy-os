@@ -73,6 +73,26 @@ const ANSWER: QuoteAgentOutput = {
 };
 
 describe('the quote agent', () => {
+  it('settles an unrecognised model category to other, while a valid intake category wins', async () => {
+    for (const intakeLines of [
+      [],
+      [{ lineKey: 'intake-1', title: 'Patch wall', category: 'plastering' }],
+    ]) {
+      const run = await runQuoteAgent(
+        { brief: {}, handyman: 'party:h', address: null, intakeLines },
+        tools(),
+        new FakeModelClient({
+          specialist: () => ({
+            ...ANSWER,
+            lines: [{ ...ANSWER.lines[0]!, line_key: 'intake-1', category: 'plaster_repair' }],
+          }),
+        }),
+      );
+      expect(run.error).toBeUndefined();
+      expect(run.draft!.lines[0]!.category).toBe(intakeLines.length ? 'plastering' : 'other');
+    }
+  });
+
   it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const run = await runQuoteAgent(
