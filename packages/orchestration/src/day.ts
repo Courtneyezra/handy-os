@@ -136,7 +136,7 @@ export function ukWallToUtc(day: string, minuteOfDay: number): Date {
   return new Date(guess);
 }
 
-const minuteOf = (time: string): number => {
+export const minuteOf = (time: string): number => {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 };
@@ -689,10 +689,10 @@ export async function workOnDays(
   diary: readonly DayCapacity[],
   now: Date,
   options: Pick<DayOptions, 'provider' | 'deadline'> & { except?: string } = {},
-): Promise<Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[] }>> {
+): Promise<Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[]; order: string[] }>> {
   const settings = await readDayPlanSettings(scope);
   const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence, options.except);
-  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[] }>();
+  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[]; order: string[] }>();
   if (!work.length) return byDay;
   const drive = await driveMinutes(scope, placesOf(work), {
     provider: options.provider,
@@ -703,6 +703,7 @@ export async function workOnDays(
     byDay.set(packed.day, {
       used: packed.used,
       stops: packed.jobs.map(toStop),
+      order: packed.plan.stops.map((stop) => stop.id),
       jobs: packed.jobs.map((job) => ({
         jobId: job.jobId,
         postcode: job.postcode,

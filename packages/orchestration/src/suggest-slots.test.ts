@@ -16,6 +16,7 @@ import { confirmBooking, holdSlot, type SlotType } from '@handy-os/scheduling';
 import invented from './fixtures/vroom-solution.json' with { type: 'json' };
 import { suggestSlots, type SuggestSlotsInput } from './suggest-slots';
 import { addTestHandyman, addTestJob, milesNorth } from './testing';
+import type { TravelTimeProvider } from './travel';
 import { vroomRouting, type VroomFetch, type VroomProblem } from './vroom';
 
 let t: TestDatabase;
@@ -171,6 +172,88 @@ describe('suggested days for a tier', () => {
     );
     expect(fellBack.source).toBe('estimate');
     expect(fellBack.days).toEqual(estimated.days);
+  });
+
+  it('scores feasible visit orders and sends booking and candidate half windows to VROOM', async () => {
+    const matrix = [
+      [0, 10, 14, 14],
+      [10, 0, 10, 10],
+      [14, 10, 0, 20],
+      [14, 10, 20, 0],
+    ];
+    const provider: TravelTimeProvider = {
+      source: 'estimate',
+      legs: async (points) =>
+        points.map((from) =>
+          points.map((to) => {
+            const row = [0, 1, 2, 3].findIndex(
+              (n) => Math.abs(milesNorth(n).latitude - from.latitude) < 0.000001,
+            );
+            const column = [0, 1, 2, 3].findIndex(
+              (n) => Math.abs(milesNorth(n).latitude - to.latitude) < 0.000001,
+            );
+            return { minutes: matrix[row]![column]!, metres: 100 };
+          }),
+        ),
+    };
+    for (const bookedSlot of ['am', 'pm'] as const) {
+      const partyId = await addTestHandyman(t.db, seeded.first, {
+        skills: ['carpentry'],
+        days: [2],
+        base: milesNorth(0),
+        now: NOW,
+      });
+      await leadJob(partyId, { minutes: 180, north: 1 }, '2026-11-10', bookedSlot);
+      await leadJob(partyId, { minutes: 60, north: 2 }, '2026-11-10', null);
+      const request = {
+        ...input(partyId, 'flex'),
+        place: { ...milesNorth(3) },
+        windowDays: 1,
+        jobMinutes: 60,
+      };
+      for (const tier of ['pick_a_day', 'flex', 'relax'] as const) {
+        const result = await inFirst((scope) => suggestSlots(scope, { ...request, tier }, NOW, { provider }));
+        expect(result.days).toHaveLength(1);
+        expect(result.days[0]).toMatchObject({
+          slot: bookedSlot === 'am' ? 'pm' : 'am',
+          addedDriveMinutes: 20,
+        });
+        expect(result.days[0]!.routeReason).toContain("adds about 20 minutes' drive");
+      }
+      const asked: VroomProblem[] = [];
+      const vroom = vroomRouting('http://127.0.0.1:3000', async (_url, init) => {
+        asked.push(JSON.parse(init.body) as VroomProblem);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            code: 0,
+            routes: [
+              { vehicle: 0, cost: 34 * 60, duration: 34 * 60, steps: [] },
+              { vehicle: 1, cost: 54 * 60, duration: 54 * 60, steps: [] },
+            ],
+            unassigned: [],
+          }),
+        };
+      });
+      const routed = await inFirst((scope) => suggestSlots(scope, request, NOW, { provider, vroom }));
+      expect(routed.source).toBe('vroom');
+      expect(routed.days[0]!.addedDriveMinutes).toBe(20);
+      expect(asked).toHaveLength(1);
+      const problem = asked[0]!;
+      const bookedWindow = bookedSlot === 'am' ? [[9 * 3600, 10 * 3600]] : [[14 * 3600, 15 * 3600]];
+      for (const id of [1, 1001])
+        expect(problem.jobs.find((job) => job.id === id)!.time_windows).toEqual(bookedWindow);
+      const selectedWindow = bookedSlot === 'am' ? [[14 * 3600, 17 * 3600]] : [[9 * 3600, 12 * 3600]];
+      expect(problem.jobs.find((job) => job.id === 1000)!.time_windows).toEqual(selectedWindow);
+      for (const id of [2, 1002])
+        expect(problem.jobs.find((job) => job.id === id)!.time_windows).toEqual([[9 * 3600, 17 * 3600]]);
+      const a = problem.jobs.find((job) => job.id === 1)!.location_index;
+      const b = problem.jobs.find((job) => job.id === 2)!.location_index;
+      const base = problem.vehicles[0]!.start_index;
+      const travel = problem.matrices.car.durations;
+      expect((travel[base]![a]! + travel[a]![b]! + travel[b]![base]!) / 60).toBe(34);
+    }
   });
 
   it('checks both half-day placements beside a booking and unbooked lead work', async () => {

@@ -8,7 +8,7 @@
  * The order comes from the routing sidecar (`./vroom.ts`) when one is configured: one problem for
  * the whole window, two routes a day, his day as it stands and his day with this job in it, and the
  * difference is the drive the job adds. Without a sidecar, or when it fails, the same difference is
- * estimated here by the cheapest insertion into a nearest-first tour of the day. Either way the
+ * measured along the existing planner’s feasible visit orders. Either way the
  * drive times come from the travel provider (the self-hosted OSRM table, else the local estimate).
  *
  * Pick a Day lists the days in date order, for the customer to choose; Flex and Relax put the days
@@ -25,11 +25,12 @@ import {
   capacityOverDays,
   dayFits,
   SLOT_CAPACITY_MIN,
+  SLOT_TIMES,
   ukDay,
   type DayCapacity,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { shapeOf, workOnDays, type DayWorkJob } from './day';
+import { minuteOf, shapeOf, workOnDays, type DayWorkJob } from './day';
 import { readDayPlanSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 import type { VroomJob, VroomProblem, VroomSolver, VroomVehicle } from './vroom';
@@ -91,6 +92,7 @@ interface Candidate {
   jobs: DayWorkJob[];
   used: number;
   stops: DayStop[];
+  order: string[];
 }
 
 /**
@@ -140,40 +142,19 @@ function reasonFor(day: string, jobs: readonly DayWorkJob[], added: number, from
 /** Minutes from row to column over the places, with an unknown drive counted at a fixed figure. */
 type Drive = (from: string, to: string) => number;
 
-/** A nearest-first tour of the day's jobs from his base (or from the first job, with no base). */
-function tourOf(drive: Drive, ids: readonly string[], base: string | null): string[] {
-  const left = [...ids];
-  const tour: string[] = base ? [base] : [];
-  if (!base && left.length) tour.push(left.shift()!);
-  while (left.length) {
-    const from = tour[tour.length - 1]!;
-    let best = 0;
-    for (let i = 1; i < left.length; i++) if (drive(from, left[i]!) < drive(from, left[best]!)) best = i;
-    tour.push(left.splice(best, 1)[0]!);
-  }
-  if (base) tour.push(base);
-  return tour;
+function plannedDrive(drive: Drive, order: readonly string[], base: string | null): number {
+  if (!order.length) return 0;
+  const route = base ? [base, ...order, base] : order;
+  return route.slice(1).reduce((total, id, index) => total + drive(route[index]!, id), 0);
 }
 
-/** The least drive this job adds to the day: its cheapest place in the day's tour. */
-function estimateAdded(drive: Drive, ids: readonly string[], base: string | null): number {
-  const tour = tourOf(drive, ids, base);
-  if (tour.length === 0) return 0;
-  if (tour.length === 1) return drive(tour[0]!, NEW);
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i + 1 < tour.length; i++) {
-    const a = tour[i]!;
-    const b = tour[i + 1]!;
-    best = Math.min(best, drive(a, NEW) + drive(NEW, b) - drive(a, b));
-  }
-  // With no base the tour is open: the job may also go first or last.
-  if (!base) best = Math.min(best, drive(NEW, tour[0]!), drive(tour[tour.length - 1]!, NEW));
-  return Math.max(0, Math.round(best));
+function timeWindows(slot: SuggestedSlot['slot'], service: number): Array<[number, number]> {
+  return [[minuteOf(SLOT_TIMES[slot].start) * 60, minuteOf(SLOT_TIMES[slot].end) * 60 - service]];
 }
 
 /** One problem for the whole window: two routes a day (see `vroomIds`). */
 export function windowProblem(
-  candidates: readonly Candidate[],
+  candidates: readonly (Candidate & { slot: SuggestedSlot['slot'] })[],
   index: ReadonlyMap<string, number>,
   matrix: number[][],
   jobMinutes: number,
@@ -190,6 +171,14 @@ export function windowProblem(
           location_index: index.get(job.jobId)!,
           service: job.durationMinutes * 60,
           skills: [vehicle],
+          time_windows: timeWindows(
+            candidate.stops.find((stop) => stop.id === job.jobId)?.half === 'am'
+              ? 'am'
+              : candidate.stops.find((stop) => stop.id === job.jobId)?.half === 'pm'
+                ? 'pm'
+                : 'full_day',
+            job.durationMinutes * 60,
+          ),
         }),
       );
     }
@@ -198,6 +187,7 @@ export function windowProblem(
       location_index: index.get(NEW)!,
       service: jobMinutes * 60,
       skills: [vroomIds.withJob(i)],
+      time_windows: timeWindows(candidate.slot, jobMinutes * 60),
     });
   });
   return { vehicles, jobs, matrices: { car: { durations: matrix } } };
@@ -243,7 +233,9 @@ export async function suggestSlots(
     const used = onDay?.used ?? 0;
     if (!capacity.offered || !dayFits(capacity, minutes)) return [];
     if (used + minutes > capacity.freeMinutes.am + capacity.freeMinutes.pm) return [];
-    return [{ capacity, jobs: onDay?.jobs ?? [], used, stops: onDay?.stops ?? [] }];
+    return [
+      { capacity, jobs: onDay?.jobs ?? [], used, stops: onDay?.stops ?? [], order: onDay?.order ?? [] },
+    ];
   });
   if (!candidates.length) return empty;
 
@@ -281,17 +273,19 @@ export async function suggestSlots(
         settings,
         shapeOf(candidate.capacity, now),
       );
-      if (score.fits) return [{ ...candidate, slot }];
+      if (score.fits) return [{ ...candidate, slot, insertedOrder: score.plan.stops.map((stop) => stop.id) }];
     }
     return [];
   });
   if (!feasible.length) return empty;
 
-  let added = feasible.map((c) =>
-    estimateAdded(
-      drive,
-      c.jobs.map((job) => job.jobId),
-      base ? BASE : null,
+  let added = feasible.map((candidate) =>
+    Math.max(
+      0,
+      Math.round(
+        plannedDrive(drive, candidate.insertedOrder, base ? BASE : null) -
+          plannedDrive(drive, candidate.order, base ? BASE : null),
+      ),
     ),
   );
   let source: SuggestedSlots['source'] = 'estimate';

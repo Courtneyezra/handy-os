@@ -24,6 +24,7 @@ export interface VroomVehicle {
 
 /** A visit: where in the matrix it is, and how long it takes on site, in seconds. */
 export interface VroomJob {
+  time_windows?: Array<[number, number]>;
   id: number;
   location_index: number;
   service: number;
