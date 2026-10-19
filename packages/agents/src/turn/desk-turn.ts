@@ -329,7 +329,11 @@ export async function leadDeskTurn(
     : null;
   const words = template ? filled(template.id, template.variables) : result.reply.text;
   const rendered = template ? null : render(channel, words, { name: party.name });
-  const bubbles: RenderedBubble[] = rendered && rendered.ok ? rendered.bubbles : [{ text: words, gapMs: 0 }];
+  if (rendered && !rendered.ok) {
+    hooks.hold('reply_not_rendered', `the lead reply could not be rendered (${rendered.reason})`);
+    return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
+  }
+  const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
   const sent = await hooks.send({
     channel,
     window,

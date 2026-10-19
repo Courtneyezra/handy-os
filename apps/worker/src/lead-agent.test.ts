@@ -18,7 +18,7 @@ import {
   type LeadCase,
 } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { conversationOf, receiveMessage, readHandymanThread } from '@handy-os/comms';
+import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -632,6 +632,25 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       repliesToday: 0,
       humanHoldsThread: false,
     };
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      const [job] = await scope.tx
+        .select()
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'quoted' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: systemActor('test'),
+        subjectId: seeded.jobId,
+        payload: { from: job!.stage, to: 'quoted' },
+        idempotencyKey: 'test:quote-question-stage',
+        jobId: seeded.jobId,
+      });
+      expect(await leadOwnsQuote(scope, seeded.jobId)).toBe(false);
+    });
     const ports = leadAgentFor(isolated.db, seeded, now).ports(held.file, c);
     expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
     const approved = await approveOrEditQuote(isolated.db, seeded, {
@@ -650,6 +669,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
         now: now(),
       }),
     ).toBe(true);
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
     const sent = await ports.readQuote!(seeded.quoteId);
     expect(sent).not.toBeNull();
     const ctx: LeadToolContext = {
@@ -678,6 +698,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     });
     const draft = await withBusiness(isolated.db, seeded, (scope) => loadQuoteForJob(scope, seeded.jobId));
     expect(draft?.current?.status).toBe('draft');
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();

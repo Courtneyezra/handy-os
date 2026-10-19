@@ -68,7 +68,7 @@ import {
   type PartyIdentifier,
 } from '@handy-os/identity';
 import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
@@ -1625,7 +1625,7 @@ async function fallbackPlan(
 }
 
 export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const [version] = await scope.tx
+  const versions = await scope.tx
     .select({ id: schema.quoteVersions.id, stage: jobs.stage })
     .from(jobs)
     .innerJoin(
@@ -1643,15 +1643,21 @@ export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promis
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobs.id, jobId),
-        eq(schema.quoteVersions.status, 'approved'),
+        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
+        isNotNull(schema.quoteVersions.approvedAt),
+        isNotNull(schema.quoteVersions.approvedBy),
       ),
     )
-    .limit(1);
-  if (!version || !['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(version.stage)) return false;
-  const statuses = await sendStatuses(scope, [
-    `quote.link:${version.id}`,
-    `quote.link:${version.id}:template`,
-    `quote.link:${version.id}:email`,
-  ]);
-  return statuses.some((s) => s === 'sent' || s === 'delivered');
+    .orderBy(desc(schema.quoteVersions.versionNo));
+  if (!versions[0] || !['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(versions[0].stage))
+    return false;
+  for (const version of versions) {
+    const statuses = await sendStatuses(scope, [
+      `quote.link:${version.id}`,
+      `quote.link:${version.id}:template`,
+      `quote.link:${version.id}:email`,
+    ]);
+    if (statuses.some((s) => s === 'sent' || s === 'delivered')) return true;
+  }
+  return false;
 }

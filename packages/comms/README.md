@@ -96,3 +96,8 @@ The [gate tests](src/gate.test.ts) prove that takeover committed during the SMS 
 blocks the direct send or fallback for agents, notifications and quotes. Every provider attempt
 re-checks ownership in a short transaction, released before provider IO. The same tests prove that
 a desk human reply taking over a handyman-controlled thread records the shared hold and can be released.
+
+Lead quote ownership follows approval and confirmed delivery even when a draft supersedes the sent
+version. Inbound routing and outbound authorization use the same `leadOwnsQuote` predicate. The
+mid-turn replacement regression in [worker lead tests](../../apps/worker/src/lead-agent.test.ts)
+checks ownership alongside the customer-facing approved figures.

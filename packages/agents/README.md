@@ -355,3 +355,7 @@ while preserving their detail as notes. The [tool tests](src/tools/lead/tools.te
 [persistence tests](src/turn/desk-case.test.ts) cover these boundaries; the
 [eval binding tests](../../tools/evals/lead.test.ts) prove object-shaped fields retain their names
 for N+1 trajectory matching.
+
+Free-text lead replies rejected by the renderer are held without delivery; template direct bubbles
+retain their existing path. The oversized-reply regression is in
+[desk-turn tests](src/turn/desk-turn.test.ts).

@@ -547,3 +547,20 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((h) => /proposes closing this case as not_serviceable/.test(h.reason))).toBe(true);
   });
 });
+
+it('holds oversized free text instead of sending a renderer-rejected bubble', async () => {
+  const text = Array(4)
+    .fill(
+      'We have recorded the details of the work you described and will use that information to help the handyman understand the work involved at your property.',
+    )
+    .join(' ');
+  const { door } = leadDoor([
+    { tools: [{ name: 'send_message', input: { text, template: null } }] },
+    final(),
+  ]);
+  const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Please help with my tap' });
+  expect(result.delivered).toBe(false);
+  expect(result.decision).toBe('hold');
+  expect(door.gate.sent).toHaveLength(0);
+  expect(file.held.some((item) => item.reason.includes('could not be rendered (ceiling)'))).toBe(true);
+});
