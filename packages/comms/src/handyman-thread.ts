@@ -33,7 +33,7 @@ import {
   checkPersonMessage,
   landPersonMessage,
   open,
-  openCaseFileOf,
+  caseFileOfJob,
   partyOf,
   saveCaseFile,
   type CaseFile,
@@ -470,8 +470,8 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job) return { kind: 'absent' };
   const assignee = await liveAssigneeOf(scope, job.id);
-  const stored = await openCaseFileOf(scope, job.customerPartyId);
-  const openFile = stored && (!stored.jobId || stored.jobId === job.id) ? stored.file : null;
+  const stored = await caseFileOfJob(scope, job.id);
+  const openFile = stored?.file ?? null;
   return {
     kind: 'job',
     jobId: job.id,
@@ -567,8 +567,8 @@ async function landSent(
   now: Date,
 ): Promise<void> {
   const attempt = async (): Promise<void> => {
-    const held = await openCaseFileOf(scope, ready.customerPartyId);
-    if (!held || (held.jobId && held.jobId !== jobId)) return;
+    const held = await caseFileOfJob(scope, jobId);
+    if (!held) return;
     const channel: ReplyChannel =
       sent.channel === 'whatsapp' || sent.channel === 'sms' || sent.channel === 'email'
         ? sent.channel

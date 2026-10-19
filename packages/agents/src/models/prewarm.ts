@@ -10,7 +10,7 @@
 import type { ZodType } from 'zod';
 import { COMPOSER_SYSTEM, composerOutputSchema } from '../composer';
 import { QUOTING_INTAKE_SYSTEM, intakeOutputSchema } from '../quoting-specialist';
-import { ROUTER_SYSTEM, routerOutputSchema } from '../router';
+import { CASE_ROUTER_SYSTEM, ROUTER_SYSTEM, caseReadingSchema, routerOutputSchema } from '../router';
 import {
   SCOPING_KB_PICK_SYSTEM,
   SCOPING_SYSTEM,
@@ -39,6 +39,14 @@ export const STABLE_PROMPTS: readonly StablePrompt[] = [
     effort: 'low',
     schema: routerOutputSchema,
     system: ROUTER_SYSTEM,
+  },
+  {
+    role: 'router',
+    name: 'case_router',
+    model: ROUTER_MODEL,
+    effort: 'low',
+    schema: caseReadingSchema,
+    system: CASE_ROUTER_SYSTEM,
   },
   {
     role: 'specialist',

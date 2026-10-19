@@ -1,3 +1,4 @@
+import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { withoutDashPunctuation } from '@handy-os/desk';
 /**
@@ -22,10 +23,8 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  *      message. Outside it the send is refused, on every channel: a shut window never becomes the
  *      same free text by SMS (ruling 34). An approved template may go at any time.
  *
- * Then the channel. An explicit channel is obeyed. A UK landline never attempts WhatsApp: it goes
- * by SMS. A WhatsApp send the provider refuses because the recipient is not on WhatsApp is retried
- * as SMS with the same words; any other refusal, a shut window or our own misconfigured sender
- * among them, is not, unless the sender's registry row says any failure goes by SMS (the invoice).
+ * An explicit channel is obeyed. The SMS copy, evidence requirements and sender exceptions are
+ * documented in packages/comms/README.md; sms-policy.ts owns the approved-copy registry.
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
@@ -115,11 +114,9 @@ export function whatsappFailureOf(code: number | null): WhatsAppFailure {
 }
 
 /**
- * Whether a failed WhatsApp may be carried by SMS instead: when the recipient is not on WhatsApp, or
- * for any failure when the sender's row says so.
+ * Recipient rejection permits fallback; callers separately apply sender exceptions and SMS policy.
  */
-const fallsBackToSms = (failure: WhatsAppFailure, entry: SenderEntry): boolean =>
-  failure === 'not_on_whatsapp' || entry.smsWhenWhatsAppFails === true;
+const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_on_whatsapp';
 
 /** An agent run's id as a send names it: a letter or digit, then up to 127 of those or `._:-`. */
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -224,6 +221,22 @@ export interface GateDeps {
   now?: () => Date;
 }
 
+async function hasInboundSms(scope: BusinessScope, identifierId: string): Promise<boolean> {
+  const [inbound] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.partyIdentifierId, identifierId),
+        eq(turns.direction, 'inbound'),
+        eq(turns.channel, 'sms'),
+      ),
+    )
+    .limit(1);
+  return !!inbound;
+}
+
 /** Everything the wire needs, decided and recorded. */
 interface Plan {
   businessId: string;
@@ -236,13 +249,12 @@ interface Plan {
   subject: string | null;
   template: TemplateRef | null;
   postCallFollowup: boolean;
+  smsFallbackAllowed: boolean;
   /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
   entry: SenderEntry;
   /** The sender key, so a notice to a handyman is not raised as a customer message that failed. */
   sender: string;
   from: { whatsapp?: string; sms?: string; email?: string };
-  /** Why WhatsApp is not being tried at all, when it was asked for. */
-  whatsappFailure?: WhatsAppFailure;
   emailThread: EmailThread | null;
   jobId: string | null;
   /** What a card is about when the message did not arrive and there is no job yet. */
@@ -460,8 +472,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     );
 
   const from: Plan['from'] = {};
-  let channel: MessageChannel = requested;
-  let whatsappFailure: WhatsAppFailure | undefined;
+  const channel: MessageChannel = requested;
   let subject: string | null = null;
   if (requested === 'email') {
     const own = await senderIdentityFor(scope, 'email');
@@ -470,11 +481,6 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     from.email = `${own.label.replace(/[<>"\r\n]/g, '').trim()} <${own.address}>`;
     subject = message.subject?.trim() || replySubject(conversation?.emailThread?.subject) || own.label;
   } else {
-    if (requested === 'whatsapp' && isUkNonMobile(target.value)) {
-      // We know the answer, so we do not pay to ask: a UK landline cannot have WhatsApp.
-      channel = 'sms';
-      whatsappFailure = 'uk_landline';
-    }
     const sms = await senderIdentityFor(scope, 'sms');
     if (sms) from.sms = sms.address;
     if (channel === 'sms' && !sms)
@@ -508,6 +514,38 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       }
     }
   }
+
+  const smsApproved = await approvedSms(scope, body, message.sender);
+  const [inboundSms] =
+    channel === 'sms' &&
+    message.sender === 'system.inbound_holding' &&
+    conversation &&
+    message.idempotencyKey === `inbound_holding:${conversation.conversationId}:sms`
+      ? await scope.tx
+          .select({ id: turns.id })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.businessId, scope.businessId),
+              eq(turns.conversationId, conversation.conversationId),
+              eq(turns.partyIdentifierId, target.identifierId),
+              eq(turns.direction, 'inbound'),
+              eq(turns.channel, 'sms'),
+            ),
+          )
+          .limit(1)
+      : [];
+  if (
+    channel === 'sms' &&
+    message.sender !== 'contractor.message' &&
+    (!smsApproved ||
+      (!systemSms(message.sender) && !inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
+  )
+    return refuse(
+      'not_permitted',
+      'SMS requires approved copy from its registered sender; desk sends also need inbound holding or WhatsApp rejection evidence',
+      { channel, purpose },
+    );
 
   if (
     !template &&
@@ -585,10 +623,12 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       subject,
       template,
       postCallFollowup,
+      smsFallbackAllowed:
+        message.sender === 'contractor.message' ||
+        (smsApproved && (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
       from,
-      ...(whatsappFailure ? { whatsappFailure } : {}),
       emailThread: opened.emailThread,
       jobId,
       conversationId: opened.conversationId,
@@ -870,7 +910,6 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
     return {
       attempts: [tried],
       sent: sentBy(tried),
-      ...(plan.whatsappFailure ? { whatsappFailure: plan.whatsappFailure } : {}),
     };
   }
   const whatsapp = await attempt('whatsapp', () =>
@@ -887,8 +926,9 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   if (
     whatsapp.unknown ||
     plan.postCallFollowup ||
-    !fallsBackToSms(whatsappFailure, plan.entry) ||
-    !plan.from.sms
+    (!plan.entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure)) ||
+    !plan.from.sms ||
+    !plan.smsFallbackAllowed
   )
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
@@ -1420,7 +1460,12 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (recorded.postCallFollowup || !entry || !fallsBackToSms(whatsappFailure, entry)) return null;
+  if (
+    recorded.postCallFollowup ||
+    !entry ||
+    (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))
+  )
+    return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -1429,7 +1474,14 @@ async function fallbackPlan(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
     );
   const sms = await senderIdentityFor(scope, 'sms');
-  if (!to || !sms) return null;
+  if (
+    !to ||
+    !sms ||
+    (sender !== 'contractor.message' && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
+    (!systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
+    (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
+  )
+    return null;
   // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.
   if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
   if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
@@ -1444,6 +1496,7 @@ async function fallbackPlan(
     subject: null,
     template: null,
     postCallFollowup: false,
+    smsFallbackAllowed: true,
     entry,
     sender: sender ?? '',
     from: { sms: sms.address },

@@ -6,6 +6,7 @@ import {
   loadCallSettings,
   placeBenCall,
   sendMessage,
+  storedCallFile,
   type BridgeDeps,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
@@ -16,7 +17,6 @@ import {
   CaseFileConflictError,
   landPersonMessage,
   loadCaseFile,
-  openCaseFileOf,
   raiseException,
   recordBenMissed,
   saveCaseFile,
@@ -85,7 +85,7 @@ export function callFirst(
         const result = await placeBenCall(
           db,
           context,
-          { conversationId: stored.conversationId, runId: key },
+          { conversationId: stored.conversationId, runId: key, jobId: stored.jobId },
           { ...bridge, now },
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
@@ -94,7 +94,7 @@ export function callFirst(
         read(async (scope) => {
           const stored = await loadCaseFile(scope, file.id);
           if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
-          return bookCallback(scope, stored.conversationId, slot, now());
+          return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId);
         }),
     },
   };
@@ -126,7 +126,7 @@ export async function benMissed(
     const rung = await placeBenCall(
       db,
       context,
-      { conversationId: row.conversationId, runId: retry },
+      { conversationId: row.conversationId, runId: retry, jobId: row.jobId },
       { ...bridge, now },
     );
     if (rung.ok) return;
@@ -136,7 +136,7 @@ export async function benMissed(
   const partyId = row.customerPartyId;
   const at = now();
   const emergencyAdvice = await withBusiness(db, context, async (scope) => {
-    const held = await openCaseFileOf(scope, partyId);
+    const held = await storedCallFile(scope, row);
     if (held?.conversationId !== conversationId) return null;
     const attempts = retry
       ? []
@@ -172,7 +172,7 @@ export async function benMissed(
         sender: 'system.call_bridge',
         approver: BRIDGE,
         toPartyId: partyId,
-        channel: 'sms',
+        channel: 'whatsapp',
         body,
         idempotencyKey: `call.ben_missed:${key}`,
         ...(row.jobId ? { jobId: row.jobId } : {}),
@@ -182,7 +182,7 @@ export async function benMissed(
     if (sent.outcome === 'sent') {
       const land = () =>
         withBusiness(db, context, async (scope) => {
-          const held = await openCaseFileOf(scope, partyId);
+          const held = await storedCallFile(scope, row);
           if (!held || held.conversationId !== conversationId) return;
           if (held.file.turns.some((t) => t.id === sent.turnId)) return;
           const landed = landPersonMessage(
@@ -190,8 +190,8 @@ export async function benMissed(
               file: held.file,
               partyId,
               approver: BRIDGE,
-              channel: 'sms',
-              window: { state: 'open', reason: 'sms has no window', opensUntil: null },
+              channel: 'whatsapp',
+              window: { state: 'open', reason: 'WhatsApp follow-up accepted by gate', opensUntil: null },
               bubbles: [{ text: body, gapMs: 0 }],
               turnId: sent.turnId,
               sendId: `call.ben_missed:${key}`,
@@ -239,7 +239,7 @@ export async function ringCallback(
     const rung = await placeBenCall(
       db,
       context,
-      { conversationId: due.conversationId, runId: `callback:${exceptionId}` },
+      { conversationId: due.conversationId, jobId: due.jobId, runId: `callback:${exceptionId}` },
       { ...bridge, now },
     );
     if (rung.ok) return;

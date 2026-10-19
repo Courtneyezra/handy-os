@@ -122,6 +122,14 @@ export interface Checkpoint {
   forBen?: boolean;
   /** The handyman's words were kept on the job. */
   recordedOnJob?: boolean;
+  /** A new case was opened for them on this beat (WP1: a fresh enquiry opens a case). */
+  caseOpened?: boolean;
+  /** What they sent on this beat went on the case they already had open, not a new one (WP1). */
+  sameCase?: boolean;
+  /** How many cases they have open after the beat. */
+  openCases?: number;
+  /** Where their message belongs is on the business's record, with how sure that reading was (PRD.md requirement 1). */
+  decisionRecorded?: boolean;
   /** What Ben can still read of the customer's personal records, in the database or the file store. */
   readable?: PersonalRecord[];
   /** What is gone for good: in no row and no stored file. */
@@ -369,6 +377,10 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'benNotifiedCount',
   'forBen',
   'recordedOnJob',
+  'caseOpened',
+  'sameCase',
+  'openCases',
+  'decisionRecorded',
   'readable',
   'erased',
   'eventRecordIntact',
@@ -609,8 +621,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
                 c[f].some((r: unknown) => !(PERSONAL_RECORDS as readonly unknown[]).includes(r)))
             )
               problems.push(`${cat}: ${f} must name records from ${PERSONAL_RECORDS.join(', ')}`);
-          if (c.eventRecordIntact !== undefined && typeof c.eventRecordIntact !== 'boolean')
-            problems.push(`${cat}: eventRecordIntact must be true or false`);
+          for (const f of ['eventRecordIntact', 'caseOpened', 'sameCase', 'decisionRecorded'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
+          if (c.openCases !== undefined && (!Number.isInteger(c.openCases) || c.openCases < 0))
+            problems.push(`${cat}: openCases must be a whole number from 0`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))
             problems.push(`${cat}: handymanPay must be awaiting_sign_off, owed or paid`);
           if (c.payoutRun !== undefined && !['reconciled', 'unreconciled', 'none'].includes(c.payoutRun))

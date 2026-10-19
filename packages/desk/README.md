@@ -83,3 +83,8 @@ are under `.invalid` (`src/testing.ts` has the drama customer).
 
 For payout exception behavior and its regression evidence, see
 [the money guide](../money/README.md#the-rules).
+
+Router decisions made before case selection are `router.decided` events on the inbound turn.
+Their rationale uses the same erasable `decision_rationales` store as case decisions; erasure follows
+either reference (`packages/compliance/src/erasure.test.ts`). Case decision logs also include router
+decisions for turns attributed to that case's job (`apps/worker/src/case-routing.test.ts`).

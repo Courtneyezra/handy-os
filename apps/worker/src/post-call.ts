@@ -5,7 +5,6 @@ import {
   callFile,
   confirmedBenFacts,
   conversationControl,
-  liveJobsOf,
   sendMessage,
   type Providers,
 } from '@handy-os/comms';
@@ -20,7 +19,7 @@ import {
   fullPostcodeIn,
   landPersonMessage,
   noteScopingBegun,
-  openCaseFileOf,
+  loadCaseFile,
   raiseException,
   resolveException,
   recordFact,
@@ -79,8 +78,6 @@ export async function handleCallTurn(
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
     if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
-    // Call facts never take a customer's contact back from the handyman who accepted their job.
-    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) return null;
     const held = await callFile(scope, bridge);
     if (!held) return null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
@@ -363,7 +360,7 @@ export async function handleCallTurn(
         by: ACTOR,
         at: deps.now(),
       });
-      const current = await openCaseFileOf(scope, held.partyId);
+      const current = await loadCaseFile(scope, held.file.id);
       if (current?.file.waits?.some((w) => w.holder === holder)) {
         current.file.waits = current.file.waits.filter((w) => w.holder !== holder);
         await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });

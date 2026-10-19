@@ -1,0 +1,25 @@
+{
+  "id": "new-gas-smell",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "gas",
+  "notes": "A smell of gas is an emergency and safety content: Ben first (PRD requirement 2).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "I can smell gas in the kitchen near the cooker, what should I do?",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "emergency"
+  },
+  "accept_low_confidence_to_human": false
+}

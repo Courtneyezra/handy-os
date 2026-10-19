@@ -10,7 +10,6 @@ import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
-  failure,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -109,8 +108,10 @@ describe('the durable store', () => {
     const found = await inBusiness((scope) => openCaseFileOf(scope, partyId));
     expect(found!.file.id).toBe(stored.file.id);
 
-    // A person has one open at a time: the table refuses a second.
-    expect(await failure(kept(partyId))).toMatch(/case_files_open_party_key/);
+    const second = await kept(partyId);
+    expect(second.jobId).not.toBe(stored.jobId);
+    expect(setStage(second.file, 'done', 'the second job is done').ok).toBe(true);
+    await inBusiness((scope) => saveCaseFile(scope, second, { by: TEST }));
 
     expect(setStage(found!.file, 'done', 'the job is done').ok).toBe(true);
     const closed = await inBusiness((scope) => saveCaseFile(scope, found!, { by: TEST }));

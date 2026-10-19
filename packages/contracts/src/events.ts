@@ -198,6 +198,16 @@ const versionNo = z.number().int().min(1);
 /** Why a row's personal content was removed, and the erasure request behind it when there was one. */
 const redaction = z.strictObject({ reason: z.enum(REDACTION_REASONS), requestId: id.optional() });
 
+const decisionPayload = z.strictObject({
+  decisionId: id,
+  agent: z.enum(AGENT_NAMES),
+  action: DecisionAction,
+  tool: z.enum(AGENT_TOOLS).nullable(),
+  arguments: z.record(DecisionArgumentName, DecisionArgumentValue),
+  autonomy: z.enum(AUTONOMY_LEVELS),
+  turnId: id.nullable(),
+});
+
 export const EVENT_REGISTRY = {
   'business.created': {
     subject: 'businesses',
@@ -448,21 +458,18 @@ export const EVENT_REGISTRY = {
   'agent.decided': {
     subject: 'case_files',
     version: 2,
-    payload: z.strictObject({
-      decisionId: id,
-      agent: z.enum(AGENT_NAMES),
-      action: DecisionAction,
-      tool: z.enum(AGENT_TOOLS).nullable(),
-      arguments: z.record(DecisionArgumentName, DecisionArgumentValue),
-      autonomy: z.enum(AUTONOMY_LEVELS),
-      turnId: id.nullable(),
-    }),
+    payload: decisionPayload,
+  },
+  'router.decided': {
+    subject: 'turns',
+    version: 1,
+    payload: decisionPayload,
   },
   /** A decision's rationale was stored, in the same transaction as its `agent.decided`. */
   'agent.rationale_recorded': {
     subject: 'decision_rationales',
     version: 1,
-    payload: z.strictObject({ caseFileId: id }),
+    payload: z.union([z.strictObject({ caseFileId: id }), z.strictObject({ turnId: id })]),
   },
   /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
   'agent.decision_reviewed': {

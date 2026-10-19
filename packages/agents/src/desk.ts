@@ -2,7 +2,7 @@
  * The desk: one pipeline per customer turn, with one exit.
  *
  *   route        the router names the intent and at most two lanes, with its deterministic belts
- *                under the reading (./router.ts).
+ *                under the reading (./router/).
  *   stop         an opt-out, a person in control, a turn that is not a customer's, or a reading
  *                that failed and named something only a person should read: nothing is composed.
  *   fixed lines  a complaint, a refund, a trust doubt, gas or asbestos get the business's own line,
@@ -184,6 +184,7 @@ import {
   type WindowState,
 } from '@handy-os/desk';
 import { MOVE_TO_WHATSAPP_SUBJECT, channelFixedLines } from './channel-lines';
+import type { RouterEscalation } from '@handy-os/contracts';
 import {
   WAIT_ACK_LINE,
   WAIT_UNACKNOWLEDGED,
@@ -351,6 +352,8 @@ interface RunContext {
   jobId: string | null;
   /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
   pickerOnly: boolean;
+  /** Why the case router sent the message to Ben first (`TurnOptions.escalation`); empty when it did not. */
+  escalation: readonly RouterEscalation[];
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -774,6 +777,7 @@ export class Desk implements DeskLike {
       offerAnswerLine: null,
       jobId: opts.jobId ?? null,
       pickerOnly: opts.pickerOnly ?? false,
+      escalation: opts.escalation ?? [],
     };
     let result: DeskResult;
     try {
@@ -939,6 +943,19 @@ export class Desk implements DeskLike {
     if (optedOut) {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
+    }
+
+    if (ctx.escalation.length) {
+      const why = ctx.escalation.join(', ');
+      this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
+        this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
+      );
     }
 
     if (this.deps.reviewCustomerMedia) {
@@ -3326,7 +3343,13 @@ export class Desk implements DeskLike {
     });
     const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
     if (!sent.ok) {
-      const why = `the ${line.kind === 'quote_progress' ? 'price status' : 'call offer'} line did not go alone (${sent.reason})`;
+      const what =
+        line.kind === 'quote_progress'
+          ? 'price status'
+          : line.kind === 'escalation_ack'
+            ? 'acknowledgement'
+            : 'call offer';
+      const why = `the ${what} line did not go alone (${sent.reason})`;
       this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
       return {
         ...held,

@@ -32,6 +32,30 @@ attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console'
 
 Model calls belong inside steps (decision 4); no workflow of this package calls a model yet.
 
+## The case router at the intake (WP1)
+
+`src/case-routing.ts`, called by `src/desk-intake.ts` for each inbound turn the queue hands over
+(docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 4):
+
+- **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
+  skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
+  numbers are the intake's `not_a_customer`, as before.
+- **SMS and email.** Intake raises Ben’s `inbound_sms_email` card and calls `sendHoldingReply`.
+  The [comms guide](../../packages/comms/README.md) owns holding-copy and outbound-channel policy.
+- **Routing.** A WhatsApp burst or a web form is read by the case router (@handy-os/agents
+  `routeCase`). It reads against the cases the person had open before it arrived. The decision is
+  recorded first on the inbound turn, as `router.decided` (agent `router`, the intent, urgency, confidence, attachment and
+  escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
+
+`startWorker` switches routing and the holding reply on (`caseRouter`, `holdingReply` on
+`workDeskQueue`), and so does the V1 door. Proved by `src/case-routing.test.ts`, which covers the
+pre-filter, the holding reply on SMS and on an email thread, the decision record, an escalation's
+acknowledgement and hold, the confidence floor setting, and a failed reading. Also by the V1
+journeys
+[fresh-enquiry-attaches-and-opens-a-case](../../packages/evals/v1/fresh-enquiry-attaches-and-opens-a-case.json),
+[urgent-enquiry-to-ben-first](../../packages/evals/v1/urgent-enquiry-to-ben-first.json) and
+[web-form-lead](../../packages/evals/v1/web-form-lead.json), played by `src/v1-journeys.test.ts`.
+
 ## Telemetry
 
 Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/desk-queue.ts`), so
@@ -56,3 +80,26 @@ model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
 `pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
 disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
 service, credential or network is needed.
+
+The router records one decision and erasable rationale before selecting a case, asking which job,
+or stopping a non-customer message; a retry reuses it. Escalated ambiguous messages get only the
+acknowledgement and Ben's card. A clarification selects the case for both the answer and the held
+message and media. Proved by `src/case-routing.test.ts`.
+
+The V1 scripted router uses the open cases in its emitted input: follow-ups attach, explicit new
+work opens a case, and several cases require content or a clarification
+(`src/v1-case-routing.test.ts`). Ambiguous-hold retries replay their recorded question or
+acknowledgement with one send key for the whole burst, including retries after a send completed
+(`src/case-routing.test.ts`).
+
+Scheduled outbound callbacks retain the job of the case that booked them, including their reminder
+and confirmed call facts, even if another enquiry changes the conversation’s current job. Proved by
+`src/call-first.test.ts` (tap callback followed by a separate fence enquiry).
+
+Post-call processing uses the shared call-file eligibility check: a handyman on a separate job does
+not block the selected enquiry’s transcript from seeding scoping. Proved by
+`src/call-first.test.ts` (tap callback beside a scheduled fence job).
+
+Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
+customer’s open window, and record the delivered channel on the case. Proved by
+`src/call-first.test.ts` (retry and emergency missed-call advice cases).

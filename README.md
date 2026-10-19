@@ -153,7 +153,7 @@ later rebook or recommend us.
 
 Along the way, other journeys shape the same thread:
 
-- `web-form-lead`: the form is answered on WhatsApp, otherwise SMS, and the postcode on the form is not asked again.
+- `web-form-lead`: see the [web-form behavior](#web-form--not-drawn).
 - `call-first` and `emergency-any-hour`: see the [call and emergency behavior](#notification-and-message-tone).
 - `goes-quiet-then-returns`: if she says she will come back later, one acknowledgement and no chase.
   When she returns, nothing is asked twice.
@@ -261,11 +261,12 @@ changes the layout, it is named too.
 
 ### Customer pages
 
-She is on her phone. The thread is WhatsApp or SMS. The page is one link she already trusts.
+She is on her phone. The scoping thread is on WhatsApp. The page is one link she already trusts.
 
 #### S1 — Scoping thread
 
-[Prototype](docs/design/v1-screens.html#S1). The same rules cover SMS, and the continuation of a web-form or email lead.
+[Prototype](docs/design/v1-screens.html#S1). Web-form leads continue here once WhatsApp is available.
+For SMS and email holding replies and handoff to Ben, see the [channel policy](packages/comms/README.md).
 
 - **Purpose.** Take the enquiry from the first message to a quote link, without her leaving the thread.
 - **Who.** The homeowner. Ben's 8am brief is a different thread ([S15](docs/design/v1-screens.html#S15)).
@@ -314,13 +315,16 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Shown.** A short form for the work. The postcode is collected here so the thread does not ask for
   it again (`web-form-lead`, ruling 175). The reply does not read her number back until she has
   written on a channel that is hers (ruling 176).
-- **Actions.** Submit. The success view tells her the reply is coming on WhatsApp, otherwise by text.
+- **Actions.** Submit. The success view acknowledges the enquiry. The desk continues on WhatsApp;
+  a lead without proven WhatsApp history is held for Ben when the reply cannot pass the
+  [outbound channel policy](packages/comms/README.md).
 - **Empty.** The form before she has typed.
 - **Loading.** Submitting.
 - **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
 - **Expired.** No expiry. A half-finished form can be abandoned.
 - **Waiting.** The success view, until the first reply lands in the thread (then S1).
-- **Rules.** 250 (WhatsApp, else SMS), 257, 175, 202, 176. Journey: `web-form-lead`.
+- **Rules.** PRD requirement 4 overrides ruling 250’s SMS conversation path; 257, 175, 202, 176.
+  Journey: `web-form-lead`.
 - **Chosen variant.** None drawn. Design the form to match the customer brand and to hand straight into S1.
 
 #### S2 — Quote page
@@ -941,7 +945,7 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A new WhatsApp or SMS job enquiry can get a short, optional call offer after basic what and
+- A new WhatsApp job enquiry can get a short, optional call offer after basic what and
   where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
@@ -1076,7 +1080,7 @@ whole catalogue is expected to pass.
 | Journey                       | What it locks for the design                                               |
 | ----------------------------- | -------------------------------------------------------------------------- |
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
-| `web-form-lead`               | The form continues on WhatsApp, else SMS                                   |
+| `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                              |
 | `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |

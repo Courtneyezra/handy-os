@@ -6,6 +6,7 @@ describe('the cache pre-warm', () => {
   it('names every stable prompt on the model it runs on, each long enough to cache', () => {
     expect(STABLE_PROMPTS.map((p) => p.name)).toEqual([
       'router',
+      'case_router',
       'scoping',
       'knowledge',
       'quoting intake',
@@ -30,6 +31,7 @@ describe('the cache pre-warm', () => {
     expect(calls.mock.calls.map(([c]) => c.schema)).toEqual(STABLE_PROMPTS.map((p) => p.schema));
     expect(outcomes.map((o) => [o.name, o.error])).toEqual([
       ['router', 'offline'],
+      ['case_router', 'offline'],
       ['scoping', 'offline'],
       ['knowledge', '529 overloaded'],
       ['quoting intake', 'offline'],

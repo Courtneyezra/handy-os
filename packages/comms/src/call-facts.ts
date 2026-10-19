@@ -8,7 +8,9 @@ import {
   createCaseFile,
   factFor,
   open,
-  openCaseFileOf,
+  openCaseFilesOf,
+  loadCaseFile,
+  caseFileOfJob,
   openEnquiryJob,
   recordFact,
   saveCaseFile,
@@ -23,6 +25,33 @@ const ACTOR = systemActor('call_bridge');
 type Bridge = typeof schema.bridgeCalls.$inferSelect;
 export const benCallFactKey = (bridgeId: string) => `call_record:${bridgeId}`;
 
+export async function storedCallFile(
+  scope: BusinessScope,
+  bridge: Pick<Bridge, 'id' | 'customerPartyId' | 'jobId' | 'turnId'>,
+): Promise<StoredCaseFile | null> {
+  if (!bridge.customerPartyId) return null;
+  if (bridge.jobId) {
+    const held = await caseFileOfJob(scope, bridge.jobId);
+    return held?.partyId === bridge.customerPartyId ? held : null;
+  }
+  const matches = await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(
+      and(
+        eq(schema.caseFiles.businessId, scope.businessId),
+        eq(schema.caseFiles.partyId, bridge.customerPartyId),
+        or(
+          bridge.turnId
+            ? sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record}->'turns') as t where t->>'id' = ${bridge.turnId})`
+            : undefined,
+          sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record}->'callOffer'->'history') as h where h->>'detail' = ${`bridge ${bridge.id}`})`,
+        ),
+      ),
+    );
+  return matches.length === 1 ? loadCaseFile(scope, matches[0]!.id) : null;
+}
+
 export async function callFile(
   scope: BusinessScope,
   bridge: Bridge,
@@ -32,9 +61,16 @@ export async function callFile(
   if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) return null;
   const customerPartyId = bridge.customerPartyId;
   const conversationId = bridge.conversationId;
-  if ((await liveJobsOf(scope, customerPartyId)).length) return null;
-  let held = await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
+  if ((await liveJobsOf(scope, customerPartyId)).some((job) => !bridge.jobId || job.jobId === bridge.jobId))
+    return null;
+  let held = await storedCallFile(scope, bridge);
   const bridgeJobId = await unendedJob(scope, bridge.jobId);
+  if (bridge.jobId && !bridgeJobId) return null;
+  if (!held && !bridge.jobId) {
+    await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
+    const candidates = await openCaseFilesOf(scope, customerPartyId, true);
+    held = candidates.length === 1 ? candidates[0]! : null;
+  }
   if (held && held.conversationId !== conversationId) return null;
   if (!bridge.turnId) {
     const addresses = await addressesOfParty(scope, customerPartyId);
@@ -127,6 +163,8 @@ export async function callFile(
       by: ACTOR,
     });
   }
+  if (held.jobId)
+    await attributeTurnToJob(scope, { turnId: turn.id, jobId: held.jobId, by: ACTOR, selected: true });
   const landed = held.file.turns.find((t) => t.id === turn.id);
   if (landed) {
     landed.body = turn.body;
@@ -214,8 +252,13 @@ export async function readBenCalls(scope: BusinessScope) {
     if (bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) continue;
     const principal = await loadPrincipal(scope, bridge.customerPartyId);
     if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) continue;
-    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) continue;
-    const held = await openCaseFileOf(scope, bridge.customerPartyId);
+    if (
+      (await liveJobsOf(scope, bridge.customerPartyId)).some(
+        (job) => !bridge.jobId || job.jobId === bridge.jobId,
+      )
+    )
+      continue;
+    const held = await storedCallFile(scope, bridge);
     if (held && held.conversationId !== bridge.conversationId) continue;
     const [party] = await scope.tx
       .select({ name: schema.parties.displayName })

@@ -20,9 +20,9 @@
  * customer; a machine, a fax, or no reading is a miss and the customer is not rung. On an inbound
  * call the assignee hears where the job is and presses 1 to accept; anything else, his voicemail
  * included, is a miss and the call goes on to the office handset. Once the call has moved past him,
- * he is not held busy by it. The missed-call text is one SMS through `sendMessage`, and a
- * do-not-contact stops the call and the text. A customer who does not answer a call the handyman
- * placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
+ * he is not held busy by it. An inbound missed call without a selected job uses the approved WhatsApp
+ * template; other missed-call texts use approved SMS copy through `sendMessage`. A do-not-contact
+ * stops the call and the text. A customer who does not answer a call the handyman placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
  * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
  * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
  * cannot be texted. The whisper never includes a phone number.
@@ -800,7 +800,7 @@ async function dialPrepared(
 export async function placeBenCall(
   db: Database,
   context: BusinessContext,
-  input: { conversationId: string; runId: string },
+  input: { conversationId: string; runId: string; jobId?: string | null },
   deps: BridgeDeps,
 ): Promise<PlaceCallResult> {
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
@@ -828,13 +828,27 @@ export async function placeBenCall(
       .from(conversations)
       .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
     if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
+    if (jobId) {
+      const [job] = await scope.tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.businessId, scope.businessId),
+            eq(jobs.id, jobId),
+            eq(jobs.customerPartyId, conversation.partyId),
+          ),
+        );
+      if (!job) return { ok: false as const, reason: 'not_found' as const };
+    }
     const customerPhone = await phoneOf(scope, conversation.partyId);
     if (!customerPhone || customerPhone === line.number)
       return { ok: false as const, reason: 'no_customer_phone' as const };
     if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
       return { ok: false as const, reason: 'do_not_contact' as const };
     await lockBridgeContact(scope, {
-      jobId: conversation.jobId,
+      jobId,
       customerPartyId: conversation.partyId,
       conversationId: conversation.id,
     });
@@ -844,7 +858,7 @@ export async function placeBenCall(
       businessId: scope.businessId,
       conversationId: conversation.id,
       customerPartyId: conversation.partyId,
-      jobId: conversation.jobId,
+      jobId,
       direction: 'outbound',
       status: 'ringing_assignee',
       runId,
@@ -1385,6 +1399,7 @@ async function ensureMissedText(
       send: true as const,
       partyId: row.customerPartyId,
       jobId: row.jobId,
+      direction: row.direction,
       body: row.direction === 'outbound' ? settings.customerMissedText : settings.missedCallText,
     };
   });
@@ -1397,8 +1412,9 @@ async function ensureMissedText(
       sender: 'system.call_bridge',
       approver: BRIDGE,
       toPartyId: cue.partyId,
-      channel: 'sms',
+      channel: cue.direction === 'inbound' && !cue.jobId ? 'whatsapp' : 'sms',
       body: cue.body,
+      ...(cue.direction === 'inbound' && !cue.jobId ? { template: { id: 'missed_call_ack' } } : {}),
       idempotencyKey: `call.missed_text:${bridgeId}`,
       ...(cue.jobId ? { jobId: cue.jobId } : {}),
     },

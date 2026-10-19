@@ -18,8 +18,8 @@ import {
 } from '@handy-os/db/testing';
 import { sendMessage } from './gate';
 import { inboundDocumentIds, inboundUnopened } from './inbound-media';
+import { parseMailbox } from './prefilter';
 import {
-  parseMailbox,
   readCallRecording,
   receiveEmail,
   receiveForm,
@@ -480,6 +480,14 @@ describe('an inbound email', () => {
       outcome: 'ignored',
       reason: 'automated_sender',
     });
+    expect(await take(email({ headers: { 'X-Failed-Recipients': 'someone@example.invalid' } }))).toEqual({
+      outcome: 'ignored',
+      reason: 'bounce',
+    });
+    expect(await take(email({ subject: 'Automatic reply: your enquiry' }))).toEqual({
+      outcome: 'ignored',
+      reason: 'auto_reply',
+    });
     expect(await count('turns', seeded.first)).toBe(before);
   });
 
@@ -637,6 +645,20 @@ describe('the web form', () => {
       [seeded.first.businessId, seeded.first.customerEmail],
     );
     expect(held).toEqual({ party_id: seeded.first.parties.customer });
+  });
+
+  it("a bot's form never becomes a turn, and nothing is recorded (the router's pre-filter)", async () => {
+    const before = await count('events', seeded.first);
+    expect(await submit(form({ honeypot: 'https://example.invalid' }))).toEqual({
+      outcome: 'ignored',
+      reason: 'form_bot_honeypot',
+    });
+    expect(await submit(form({ elapsedMs: 400 }))).toEqual({
+      outcome: 'ignored',
+      reason: 'form_bot_too_fast',
+    });
+    expect(await count('events', seeded.first)).toBe(before);
+    expect(await submit(form({ elapsedMs: 45_000, honeypot: '' }))).toMatchObject({ outcome: 'recorded' });
   });
 
   it('refuses a business that does not exist', async () => {

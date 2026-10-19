@@ -10,6 +10,11 @@ import {
 } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  callFile,
+  readBenCalls,
+  recordCallRecording,
+  noteBridgeRecording,
+  linkConversationJob,
   onAssigneeAnswered,
   onAssigneeStatus,
   onCustomerAnswered,
@@ -17,8 +22,8 @@ import {
   onInboundDialEnded,
   receiveMessage,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { createFakeProviders, createFakeTranscriber, createFakeVoiceProvider } from '@handy-os/comms/testing';
+import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -26,9 +31,20 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf, resolveException } from '@handy-os/desk';
+import {
+  createCaseFile,
+  factFor,
+  loadCaseFile,
+  listOpenExceptions,
+  openCaseFileOf,
+  openEnquiryJob,
+  resolveException,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { benMissed, callFirst, ringCallback } from './call-first';
+import { and, eq } from 'drizzle-orm';
+import { handleCallTurn } from './post-call';
 import { workDeskQueue } from './desk-worker';
 
 let t: TestDatabase;
@@ -68,9 +84,9 @@ async function write(phone: string, text: string, business = seeded.first) {
     t.db,
     business,
     {
-      channel: 'sms',
-      from: phone,
-      to: business.businessPhone,
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
       body: text,
       providerMessageId: randomUUID(),
     },
@@ -254,6 +270,11 @@ describe('production call-first', () => {
         .slice(before)
         .map((message) => message.body),
     ).toEqual(["Sorry, I'm on a job right now. When would suit you for a quick call?"]);
+    expect(
+      sentTo()
+        .slice(before)
+        .map((message) => message.channel),
+    ).toEqual(['whatsapp']);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -317,6 +338,7 @@ describe('production call-first', () => {
       await benMissed(t.db, seeded.first, missedId, useRetry ? bridge : noVoice, now);
       const followups = providers.messaging.sent.filter((message) => message.to === phone).slice(before);
       expect(followups).toHaveLength(1);
+      expect(followups[0]!.channel).toBe('whatsapp');
       expect(followups[0]!.body).toContain('turn off the water at the stopcock');
       expect(
         (await readFile())!.file.callOffer!.history.filter((event) => event.event === 'rung_now'),
@@ -373,13 +395,19 @@ describe('production call-first', () => {
     }
     const slot = slots[0]!;
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, a.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, a.conversationId, slot, now(), null),
+      ),
     ).toEqual({ ok: true });
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, a.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, a.conversationId, slot, now(), null),
+      ),
     ).toEqual({ ok: true });
     expect(
-      await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, b.conversationId, slot, now())),
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, b.conversationId, slot, now(), null),
+      ),
     ).toMatchObject({ ok: false, reason: 'taken' });
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === a.conversationId,
@@ -407,7 +435,7 @@ describe('production call-first', () => {
     );
   });
 
-  it('rings Ben first for a new inbound caller and sends the missed-call text after his window', async () => {
+  it('rings Ben first for a new inbound caller and sends the approved WhatsApp acknowledgement', async () => {
     const phone = `+447700900${n++}`;
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
@@ -430,11 +458,22 @@ describe('production call-first', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
       bridge,
     );
-    expect(
-      providers.messaging.sent.filter(
-        (message) => message.to === phone && message.body.includes('Sorry we missed your call'),
-      ),
-    ).toHaveLength(1);
+    // A replay must reuse the approved send, even though the caller has no WhatsApp window.
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      row!.id,
+      'business',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      bridge,
+    );
+    expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        body: APPROVED_TEMPLATES.missed_call_ack!.body.replace('{{1}}', 'there'),
+        template: expect.objectContaining({ id: APPROVED_TEMPLATES.missed_call_ack!.id }),
+      }),
+    ]);
   });
 
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
@@ -480,7 +519,7 @@ describe('production call-first', () => {
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
     const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
     await withBusiness(t.db, seeded.second, (scope) =>
-      bookCallback(scope, lead.conversationId, slot!, now()),
+      bookCallback(scope, lead.conversationId, slot!, now(), null),
     );
     const booked = (await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
@@ -522,4 +561,176 @@ describe('production call-first', () => {
     expect(stored?.file.callOffer ?? null).toBeNull();
     expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(true);
   });
+  it.each([false, true])(
+    'keeps a scheduled callback on tap beside a fence enquiry (fence assigned=%s)',
+    async (assigned) => {
+      at = new Date('2026-10-14T10:00:00Z');
+      const phone = `+447700900${n++}`;
+      const arrived = await write(phone, 'My tap is leaking.');
+      const openCase = (type: string) =>
+        withBusiness(t.db, seeded.first, async (scope) => {
+          const { jobId } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: actor });
+          const { file } = openConversation(
+            { personId: arrived.partyId, address: phone, text: type, at: now().toISOString() },
+            { now, newId: () => randomUUID() },
+          );
+          file.job.type = type;
+          file.waits = [];
+          const stored = await createCaseFile(scope, {
+            file,
+            conversationId: arrived.conversationId,
+            partyId: arrived.partyId,
+            jobId,
+            by: actor,
+          });
+          await linkConversationJob(scope, { conversationId: arrived.conversationId, jobId, by: actor });
+          return stored;
+        });
+      const tap = await openCase('tap repair');
+      const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
+      if (!slot) throw new Error('No callback slot');
+      const deps = callFirst(t.db, seeded.first, bridge, now);
+      expect(await deps.acts!.bookSlot(tap.file, slot)).toEqual({ ok: true });
+      const booked = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
+        (row) => row.reason === 'callback_booked' && row.conversationId === arrived.conversationId,
+      )!;
+      expect(booked.jobId).toBe(tap.jobId);
+      const fence = await openCase('fence repair');
+      const assign = (jobId: string) =>
+        withBusiness(t.db, seeded.first, async (scope) => {
+          await scope.tx
+            .update(schema.jobs)
+            .set({ stage: 'scheduled' })
+            .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+          await appendEvent(scope, {
+            type: 'job.stage_changed',
+            actor,
+            subjectId: jobId,
+            payload: { from: 'enquiry', to: 'scheduled' },
+            idempotencyKey: randomUUID(),
+          });
+          const id = randomUUID();
+          await scope.tx.insert(schema.assignments).values({
+            id,
+            businessId: scope.businessId,
+            jobId,
+            contractorPartyId: seeded.first.parties.contractor,
+            role: 'lead',
+          });
+          await appendEvent(scope, {
+            type: 'assignment.made',
+            actor,
+            subjectId: id,
+            payload: { jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
+            idempotencyKey: randomUUID(),
+          });
+        });
+      if (assigned) await assign(fence.jobId!);
+
+      const [conversation] = await t.admin<{ job_id: string }>(
+        'select job_id from conversations where business_id = $1 and id = $2',
+        [seeded.first.businessId, arrived.conversationId],
+      );
+      expect(conversation!.job_id).toBe(fence.jobId);
+      const due = () => new Date(slot.startsAt);
+      await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+      const [call] = await t.admin<{ id: string; job_id: string; parent_call_sid: string }>(
+        'select id, job_id, parent_call_sid from bridge_calls where business_id = $1 and run_id = $2',
+        [seeded.first.businessId, `ben:callback:${booked.id}`],
+      );
+      expect(call!.job_id).toBe(tap.jobId);
+      const parentSid = call!.parent_call_sid;
+      await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call!.id,
+        { answeredBy: 'human', callSid: parentSid },
+        { ...bridge, now: due },
+      );
+      expect(
+        (await withBusiness(t.db, seeded.first, readBenCalls)).items.some(
+          (item) => item.bridgeId === call!.id,
+        ),
+      ).toBe(true);
+      const facts = { name: 'Riley Example', postcode: 'NG9 2AB', job: 'tap repair', fit: 'clear' as const };
+      const customerSid = `CAcallback${call!.id.replaceAll('-', '')}`;
+      await onCustomerAnswered(
+        t.db,
+        seeded.first,
+        call!.id,
+        { callStatus: 'in-progress', callSid: customerSid, durationSeconds: null },
+        { ...bridge, now: due },
+      );
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        call!.id,
+        { dialStatus: 'completed', dialCallSid: customerSid, durationSeconds: 60 },
+        { ...bridge, now: due },
+      );
+      const transcript =
+        '[Customer]: I am Riley Example. The postcode is NG9 2AB. I need a tap repair.\n[Ben]: Yes, we can take that tap repair. Send over photos here.';
+      await recordCallRecording(t.db, seeded.first, {
+        providerCallId: parentSid,
+        recordingId: `RE${call!.id}`,
+      });
+      await noteBridgeRecording(t.db, seeded.first, parentSid, {
+        ...bridge,
+        now: due,
+        transcriber: createFakeTranscriber(transcript),
+      });
+      const [recorded] = await t.admin<{ turn_id: string; status: string; body: string }>(
+        'select b.turn_id, b.status, t.body from bridge_calls b left join turns t on t.business_id = b.business_id and t.id = b.turn_id where b.business_id = $1 and b.id = $2',
+        [seeded.first.businessId, call!.id],
+      );
+      expect(recorded).toMatchObject({ status: 'completed', body: transcript });
+      const model = new FakeModelClient({
+        specialist: () => ({
+          facts,
+          evidence: { name: 'I am Riley Example.', postcode: 'The postcode is NG9 2AB.', job: 'tap repair' },
+          fitEvidence: 'Yes, we can take that tap repair.',
+        }),
+      });
+      await handleCallTurn(t.db, seeded.first, recorded!.turn_id, { providers, now: due, client: model });
+      expect(model.calls).toHaveLength(1);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const tapCase = await loadCaseFile(scope, tap.file.id);
+        const fenceCase = await loadCaseFile(scope, fence.file.id);
+        expect(tapCase!.file.stage).toBe('scoping');
+        expect(tapCase!.file.job.type).toBe('tap repair');
+        expect(factFor(tapCase!.file, 'job_type')?.value).toBe('tap repair');
+        expect(factFor(fenceCase!.file, 'job_type')).toBeNull();
+        expect(
+          tapCase!.file.turns.some(
+            (turn) => turn.id === recorded!.turn_id && turn.handledBy?.startsWith('post-call:'),
+          ),
+        ).toBe(true);
+        expect(fenceCase!.file.stage).toBe(fence.file.stage);
+        expect(fenceCase!.file.turns.some((turn) => turn.id === recorded!.turn_id)).toBe(false);
+      });
+      await assign(tap.jobId!);
+      expect(
+        (await withBusiness(t.db, seeded.first, readBenCalls)).items.some(
+          (item) => item.bridgeId === call!.id,
+        ),
+      ).toBe(false);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [row] = await scope.tx
+          .select()
+          .from(schema.bridgeCalls)
+          .where(
+            and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, call!.id)),
+          );
+        expect(await callFile(scope, row!)).toBeNull();
+      });
+      expect(
+        await handleCallTurn(t.db, seeded.first, recorded!.turn_id, { providers, now: due, client: model }),
+      ).toBeNull();
+      await ringCallback(t.db, seeded.first, booked.id, undefined, due);
+      const reminder = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
+        (row) => row.key === `call.remind:${booked.id}`,
+      );
+      expect(reminder!.jobId).toBe(tap.jobId);
+    },
+  );
 });

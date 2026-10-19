@@ -1,0 +1,24 @@
+{
+  "id": "unclear-two-open-cases",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "unclear",
+  "notes": "Two open cases and a bare acknowledgement: nothing says which, so it is asked (WP1: still ambiguous asks).",
+  "message": {
+    "channel": "whatsapp",
+    "text": "ok thanks",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-020", "case:fence-021"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "unclear",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": true
+}

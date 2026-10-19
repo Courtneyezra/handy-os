@@ -22,7 +22,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { bookAgainMessage, partyActor } from '@handy-os/contracts';
+import { bookAgainMessage, inboundHoldingBody, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import { loadPrincipal } from '@handy-os/identity';
@@ -728,40 +728,36 @@ describe('a turn the desk cannot handle', () => {
 });
 
 describe('every channel a lead can arrive on', () => {
-  it('answers an SMS by SMS', async () => {
+  it('answers an SMS with the holding reply and leaves it for Ben', async () => {
     const phone = mobile();
-    const client = tapModels(["Thanks. What's the postcode for the job?"]);
+    const client = tapModels(['Must not be sent']);
     const lead = await writesIn(phone, 'My kitchen tap is leaking', 'sms');
     later(QUIET_MS);
-    const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
-    expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: true, channel: 'sms' } });
-    expect(only(wiresTo(phone))).toMatchObject({ channel: 'sms', from: business.businessPhone });
+    const { outcome } = only(
+      (await workDeskQueue(t.db, business, { ...worker(client), holdingReply: true })).turns,
+    );
+    expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'not_conversational' });
+    expect(only(wiresTo(phone))).toMatchObject({
+      channel: 'sms',
+      body: inboundHoldingBody(business.businessPhone),
+    });
     expect((await turnsOf(lead.conversationId)).map((turn) => turn.channel)).toEqual(['sms', 'sms']);
+    expect(client.calls).toEqual([]);
   });
 
-  it('treats someone whose only job is an unquoted enquiry as new, and answers their SMS by SMS', async () => {
+  it('keeps a second SMS on the human queue without another holding reply', async () => {
     const phone = mobile();
-    const client = tapModels([
-      "Thanks. What's the postcode for the job?",
-      "Thanks. What's the postcode for the job?",
-    ]);
-    const first = await writesIn(phone, 'My kitchen tap is leaking', 'sms');
+    const client = tapModels(['Must not be sent']);
+    await writesIn(phone, 'My kitchen tap is leaking', 'sms');
     later(QUIET_MS);
-    await workDeskQueue(t.db, business, worker(client));
-    const opened = await storedFor(first.partyId);
-    expect(opened.file.parties[0]!.role).toBe('new_person');
-    expect(setStage(opened.file, 'done', 'the enquiry went no further').ok).toBe(true);
-    await withBusiness(t.db, business, (scope) => saveCaseFile(scope, opened, { by: DESK_INTAKE }));
-
-    later(60_000);
-    const again = await writesIn(phone, 'Hello again, I have another job', 'sms');
+    const deps = { ...worker(client), holdingReply: true };
+    await workDeskQueue(t.db, business, deps);
+    await writesIn(phone, 'Hello again, I have another job', 'sms');
     later(QUIET_MS);
-    const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
-    expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: true, channel: 'sms' } });
-    const { file } = await storedFor(again.partyId);
-    expect(file.id).not.toBe(opened.file.id);
-    expect(file.parties[0]!.role).toBe('new_person');
-    expect(wiresTo(phone).map((m) => m.channel)).toEqual(['sms', 'sms']);
+    const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
+    expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'not_conversational' });
+    expect(wiresTo(phone).map((m) => m.body)).toEqual([inboundHoldingBody(business.businessPhone)]);
+    expect(client.calls).toEqual([]);
   });
 
   it('answers an email on its thread, at once', async () => {
@@ -796,7 +792,7 @@ describe('every channel a lead can arrive on', () => {
     expect(file.turns[0]!.body).toBe('Leaking tap\n\nHello, my kitchen tap is leaking. Can you help?');
   });
 
-  it('answers a web form by SMS to the mobile it gave, never on a WhatsApp nobody has written from', async () => {
+  it('holds a web form when no WhatsApp window permits the desk reply', async () => {
     const phone = mobile();
     const client = tapModels(["Thanks for getting in touch. What's the postcode for the job?"]);
     const arrived = await receiveForm(
@@ -807,8 +803,8 @@ describe('every channel a lead can arrive on', () => {
     );
     if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
     const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
-    expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: true, channel: 'sms' } });
-    expect(only(wiresTo(phone))).toMatchObject({ channel: 'sms' });
+    expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: false, channel: null } });
+    expect(wiresTo(phone)).toEqual([]);
     const { file } = await storedFor(arrived.partyId);
     expect(file.turns[0]).toMatchObject({ kind: 'form', channel: 'form' });
     expect(file.parties[0]!.channels.map((c) => c.kind)).toEqual(['form', 'sms']);
@@ -1202,7 +1198,7 @@ describe('a "Book again" from a customer whose other work is going', () => {
 
     later(60_000);
     const late = await writesIn(phone, 'He is running late, can he come at 3?');
-    expect(await turnJob(late.turnId)).toBe(liveJobId);
+    expect(await turnJob(late.turnId)).toBeNull();
     later(QUIET_MS);
     const { outcome: routed } = only(
       (await workDeskQueue(t.db, business, worker(client))).turns.filter(
@@ -1232,7 +1228,7 @@ describe('a "Book again" from a customer whose other work is going', () => {
     if (form.outcome !== 'recorded') throw new Error(`the form was ${form.outcome}`);
     later(60_000);
     const late = await writesIn(phone, 'He is running late, can he come at 3?');
-    expect(await turnJob(late.turnId)).toBe(liveJobId);
+    expect(await turnJob(late.turnId)).toBeNull();
     later(QUIET_MS);
     const { outcome } = only(
       (await workDeskQueue(t.db, business, worker(client))).turns.filter(

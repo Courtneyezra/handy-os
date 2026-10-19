@@ -18,6 +18,7 @@ export * from './production-env';
 export * from './public-error';
 export * from './queue';
 export * from './roles';
+export * from './router';
 export * from './send-lines';
 export * from './vocabulary';
 export * from './approved-templates';

@@ -279,9 +279,9 @@ describe('the production worker composition', () => {
       t.db,
       seeded.first,
       {
-        channel: 'sms',
-        from: phone,
-        to: seeded.first.businessPhone,
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
         body: 'Are you a real person?',
         providerMessageId: randomUUID(),
       },
@@ -300,7 +300,9 @@ describe('the production worker composition', () => {
       now: () => new Date(at.getTime() + 10_000),
       desk: { client },
     });
-    const sent = requests.filter((r) => r.url.endsWith('/Messages.json') && r.body.get('To') === phone);
+    const sent = requests.filter(
+      (r) => r.url.endsWith('/Messages.json') && r.body.get('To') === `whatsapp:${phone}`,
+    );
     expect(sent.map((r) => r.body.get('Body'))).toEqual([
       expect.stringMatching(/^Want a quick call with Ben\? He can ring now if that suits\.$/),
     ]);
@@ -323,7 +325,9 @@ describe('the production worker composition', () => {
     );
     if (lead.outcome !== 'recorded') throw new Error(lead.outcome);
     const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, at));
-    await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, lead.conversationId, slot!, at));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      bookCallback(scope, lead.conversationId, slot!, at, null),
+    );
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
     )!;

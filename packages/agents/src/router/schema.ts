@@ -1,0 +1,33 @@
+/** The lane router's structured output: what the model is asked to return for one turn. */
+import { z } from 'zod';
+import { CONTINUITIES, EXCEPTIONS, INTENTS, PARTIES, STAGES, TURN_KINDS } from '@handy-os/desk';
+
+/**
+ * The installed Anthropic SDK's zod helper sends each enum to the model only as a description, so the model
+ * sometimes writes an exception name where an intent belongs. Such a reading fails to parse and takes the
+ * fallback route; what happens then is `Route.fallbackNamed`: the failed reading's own output is asked what
+ * it named, and where it named an exception nothing in code re-read, the desk sends nothing, holds the turn
+ * on top of Ben's card and pages him (desk.ts) rather than answering it as an ordinary enquiry. Constraining
+ * the enum at the schema is its own go-live gate and would make this reading rarer, not absent: a reading
+ * fails for other reasons too, and the hold stands for all of them.
+ */
+export const routerOutputSchema = z.object({
+  continuity: z.enum(CONTINUITIES),
+  /** The conversation's intent after this turn; null when the turn cannot be classified. */
+  intent: z.enum(INTENTS).nullable(),
+  /** Every subject the turn asks about, primary first, each with the customer's own words for it. */
+  asks: z.array(z.object({ intent: z.enum(INTENTS), words: z.string() })).max(6),
+  proposedStage: z.enum(STAGES),
+  party: z.enum(PARTIES),
+  exception: z.enum(EXCEPTIONS).nullable(),
+  turnKind: z.enum(TURN_KINDS),
+  /**
+   * The company the person names as their own, when they name one (the page's `§escalation` "Where
+   * a company name comes from": "the customer saying it in the conversation, recorded as a fact on
+   * the Person by Scoping or the router"). It is read for the soft flag alone (desk/keep-an-eye.ts,
+   * answer 159) and changes nothing about the route or the reply. Optional, so a reading that
+   * leaves it out still parses and routes.
+   */
+  companyName: z.string().nullable().optional(),
+});
+export type RawRouterOutput = z.infer<typeof routerOutputSchema>;

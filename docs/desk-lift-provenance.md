@@ -117,7 +117,7 @@ customer was copied.
 | `packages/desk/src/render.test.ts`           | a sentence quoted from that customer's thread                         | customer's words    | an invented sentence                         |
 | `packages/desk/src/guards.test.ts`           | a quote reference that could not be shown to be invented              | customer identifier | an invented reference                        |
 | `packages/desk/src/case-file.test.ts`        | a postcode that could not be shown to be invented                     | address             | a fixture postcode                           |
-| `packages/agents/src/router.ts` (prompt)     | a company name in an example, which could not be shown to be invented | organisation name   | "Example Joinery Ltd"                        |
+| `packages/agents/src/router/prompt.ts`       | a company name in an example, which could not be shown to be invented | organisation name   | "Example Joinery Ltd"                        |
 | `packages/agents/src/intent-routing.test.ts` | the same company name                                                 | organisation name   | "Example Joinery"                            |
 | six test files                               | email addresses under real top-level domains (`.co`, `.org`, `.com`)  | email address       | addresses under `.invalid`                   |
 | every test file                              | drama-range numbers keyed by their national digits                    | none (already test) | the same numbers, in the E.164 key form here |

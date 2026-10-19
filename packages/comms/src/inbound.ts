@@ -58,8 +58,8 @@ import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
-import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
+import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
@@ -192,15 +192,9 @@ interface NewInboundTurn {
 /** Write the turn on the person's conversation, with its documents and its event. */
 async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
-  // One live job: the turn and its photos are about that job. More than one: neither is guessed.
-  // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
-  const live = await liveJobsOf(scope, turn.from.partyId);
-  // A completed-job repeat button starts new work at the desk, even if another visit is live.
-  const repeatRequest = repeatJobIdOf(turn) !== null;
-  const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, unopened, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: repeatRequest || live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
+    jobId: null,
     media: turn.media ?? [],
   });
   const turnId = randomUUID();
@@ -217,7 +211,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     media: [...documentIds, ...unopened],
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
-    jobId,
+    jobId: null,
     occurredAt: turn.at,
   });
   await appendEvent(scope, {
@@ -228,14 +222,12 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
       conversationId: conversation.conversationId,
       direction: 'inbound',
       channel: turn.channel,
-      ...(jobId ? { jobId } : {}),
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
     occurredAt: turn.at,
     partyId: turn.from.partyId,
     channel: turn.channel,
-    ...(jobId ? { jobId } : {}),
   });
   return {
     turnId,
@@ -345,32 +337,6 @@ const header = (email: ReceivedEmail, name: string): string | null => {
     if (k.toLowerCase() === want) return v.replace(/\r?\n[ \t]+/g, ' ');
   return null;
 };
-
-/** `Karen Doyle <karen@example.invalid>` as its name and its address. */
-export function parseMailbox(raw: string): { name: string | null; address: string | null } {
-  const angled = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(raw);
-  const address = parseEmail(angled ? angled[2] : raw);
-  const name = angled?.[1]?.trim() || null;
-  return { name: name && !name.includes('=?') ? name : null, address };
-}
-
-const AUTOMATED_SENDER = /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster)$/i;
-const IGNORED_PRECEDENCE = new Set(['bulk', 'list', 'junk']);
-
-/**
- * Why a received email must not become a customer's turn, or null when it may. The reason is a fixed
- * label, never a value from the email. Ported from handyservices-app `resend-inbound.ts`.
- */
-export function ignoredReason(email: ReceivedEmail): string | null {
-  const autoSubmitted = (header(email, 'auto-submitted') ?? '').split(';')[0]!.trim().toLowerCase();
-  if (autoSubmitted && autoSubmitted !== 'no') return 'auto_submitted';
-  const precedence = (header(email, 'precedence') ?? '').trim().toLowerCase();
-  if (IGNORED_PRECEDENCE.has(precedence)) return `precedence_${precedence}`;
-  const { address } = parseMailbox(header(email, 'from') ?? email.from);
-  if (!address) return null;
-  const local = address.split('@')[0]!.split('+')[0]!;
-  return AUTOMATED_SENDER.test(local) ? 'automated_sender' : null;
-}
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
 function emailText(email: ReceivedEmail): string {
@@ -498,6 +464,9 @@ export interface FormEnquiry {
   /** The job, in the customer's words. */
   message: string;
   postcode?: string | null;
+  /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
+  honeypot?: string | null;
+  elapsedMs?: number | null;
 }
 
 /**
@@ -513,6 +482,9 @@ export async function receiveForm(
   deps: InboundDeps = {},
 ): Promise<InboundOutcome> {
   const at = clock(deps);
+  // A bot's form never becomes a turn, and the route answers it as it answers a person's (prefilter.ts).
+  const bot = formBotReason(form);
+  if (bot) return { outcome: 'ignored', reason: `form_bot_${bot}` };
   const phone = form.phone?.trim() ? parsePhone(form.phone) : null;
   if (form.phone?.trim() && !phone) return { outcome: 'refused', reason: 'unparseable_phone' };
   const email = form.email?.trim() ? parseEmail(form.email) : null;

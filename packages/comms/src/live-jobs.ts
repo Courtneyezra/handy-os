@@ -2,7 +2,7 @@ import { inboundDocumentIds } from './inbound-media';
 /**
  * Which job a customer's message is about, and when her desk file opens and closes.
  *
- * One desk file is open per customer. It opens with a new enquiry, and it closes when that job is
+ * One desk file is open per job; a customer may have several enquiries. It opens with a new enquiry, and it closes when that job is
  * done, closed, or cancelled ({@link openFileOfUnendedJob}). Her next message then opens another
  * file and another enquiry. The close is applied here, the next time a message of hers is taken in:
  * the job's stage changes in the lane that owns it, and this is the one place that reads that stage
@@ -24,7 +24,7 @@ import { inboundDocumentIds } from './inbound-media';
  */
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
+import { closeFile, openCaseFilesOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
 import { and, asc, eq, exists, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { conversationOf } from './conversations';
 
@@ -96,12 +96,18 @@ export async function openFileOfUnendedJob(
   partyId: string,
   about: { by: Actor; now: Date },
 ): Promise<StoredCaseFile | null> {
-  const stored = await openCaseFileOf(scope, partyId);
-  if (!stored?.jobId || (await unendedJob(scope, stored.jobId))) return stored;
-  const closed = closeFile(stored.file, 'done', { why: 'the job ended' }, { now: () => about.now });
-  if (!closed.ok) throw new Error(`the desk file of an ended job could not be closed: ${closed.reason}`);
-  await saveCaseFile(scope, stored, about);
-  return null;
+  const files = await openCaseFilesOf(scope, partyId, true);
+  let first: StoredCaseFile | null = null;
+  for (const stored of files) {
+    if (!stored.jobId || (await unendedJob(scope, stored.jobId))) {
+      first ??= stored;
+      continue;
+    }
+    const closed = closeFile(stored.file, 'done', { why: 'the job ended' }, { now: () => about.now });
+    if (!closed.ok) throw new Error(`the desk file of an ended job could not be closed: ${closed.reason}`);
+    await saveCaseFile(scope, stored, about);
+  }
+  return first;
 }
 
 /**
@@ -163,13 +169,19 @@ export async function liveJobsOf(
  */
 export async function attributeTurnToJob(
   scope: BusinessScope,
-  input: { turnId: string; jobId: string; by: Actor },
+  input: { turnId: string; jobId: string; by: Actor; selected?: boolean },
 ): Promise<void> {
   const [row] = await scope.tx
     .select({ jobId: turns.jobId, media: turns.media })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
-  if (!row || (await unendedJob(scope, row.jobId)) || !(await unendedJob(scope, input.jobId))) return;
+  if (
+    !row ||
+    row.jobId === input.jobId ||
+    (!input.selected && (await unendedJob(scope, row.jobId))) ||
+    !(await unendedJob(scope, input.jobId))
+  )
+    return;
   const documentIds = inboundDocumentIds(row.media);
   const moved = documentIds.length
     ? await scope.tx
@@ -342,6 +354,29 @@ export async function readHeldTurn(
       photos: inboundDocumentIds(row.media).length,
     })),
   };
+}
+
+export async function unresolvedJobHolds(scope: BusinessScope, conversationId: string, channel: Channel) {
+  const rows = await scope.tx
+    .select({ turnId: events.subjectId, payload: events.payload })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.held_for_job'),
+        eq(turns.conversationId, conversationId),
+        eq(turns.channel, channel),
+        isNull(turns.jobId),
+      ),
+    )
+    .orderBy(sql`${events.seq} desc`);
+  const held = [];
+  for (const row of rows) {
+    const item = await readHeldTurn(scope, row.turnId);
+    if (item) held.push({ ...item, turnIds: (row.payload as { turnIds: string[] }).turnIds });
+  }
+  return held;
 }
 
 export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';

@@ -3,9 +3,9 @@
  * business scope like every other row.
  *
  * It is not the in-process `CaseFileStore` (store.ts): a read here is a query, so every call takes
- * the transaction it runs in and answers a promise. The rules are the same ones. A person has one
+ * the transaction it runs in and answers a promise. The rules are the same ones. A job has one
  * open conversation at a time, which the table itself holds to (its unique index on the open row
- * of a party), and a conversation is changed in place by whoever holds it and then saved whole.
+ * of a job), and a conversation is changed in place by whoever holds it and then saved whole.
  *
  * A save names the revision it read. Where the row has moved on since, the save is refused
  * (`CaseFileConflictError`) and nothing is written: whoever lost reads the conversation again and
@@ -81,6 +81,37 @@ export async function openCaseFileOf(scope: BusinessScope, partyId: string): Pro
   return row ? stored(row) : null;
 }
 
+export async function openCaseFilesOf(
+  scope: BusinessScope,
+  partyId: string,
+  includeBooked = false,
+): Promise<StoredCaseFile[]> {
+  const rows = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        eq(caseFiles.partyId, partyId),
+        includeBooked
+          ? or(eq(caseFiles.isOpen, true), eq(caseFiles.stage, 'booked'))
+          : eq(caseFiles.isOpen, true),
+      ),
+    )
+    .orderBy(desc(caseFiles.openedAt));
+  return rows.map(stored);
+}
+
+export async function caseFileOfJob(scope: BusinessScope, jobId: string): Promise<StoredCaseFile | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
+    .orderBy(desc(caseFiles.isOpen), desc(caseFiles.openedAt), desc(caseFiles.createdAt))
+    .limit(1);
+  return row ? stored(row) : null;
+}
+
 export interface NewCaseFile {
   /** The conversation as `open` made it. Its id is the row's, so it is a uuid. */
   file: CaseFile;
@@ -90,7 +121,7 @@ export interface NewCaseFile {
   by: Actor;
 }
 
-/** Keep a conversation that has just been opened. Refused by the database when the person already has an open one. */
+/** Keep a conversation that has just been opened. Refused by the database when the job already has an open one. */
 export async function createCaseFile(scope: BusinessScope, opened: NewCaseFile): Promise<StoredCaseFile> {
   const { file } = opened;
   if (!isUuid(file.id)) throw new TypeError('a stored conversation is a row: its id must be a uuid');

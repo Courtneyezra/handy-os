@@ -1,0 +1,677 @@
+/**
+ * The case router at the worker's intake (WP1), wired as the production worker wires it: the
+ * pre-filter, SMS and email as non-conversational channels, the decision recorded with its
+ * confidence, and an escalation that gets an acknowledgement alone with Ben's card behind it.
+ *
+ * The embedded test Postgres with its two seeded businesses, the fake providers and scripted models:
+ * no key is read and nothing is spent. Everyone here is invented, on Ofcom's drama numbers and
+ * `.invalid` addresses.
+ */
+import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  KNOWN_SUPPLIERS_SETTING,
+  receiveEmail,
+  receiveMessage,
+  unresolvedJobHolds,
+  sendMessage,
+} from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  openCaseFilesOf,
+  readDecisionLog,
+  recordAgentDecision,
+  loadCaseFile,
+  DEFAULT_FIXED_LINES,
+} from '@handy-os/desk';
+import { handleInboundTurn } from './desk-intake';
+import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+const clock = new Date('2026-10-06T12:00:00Z').getTime();
+const now = () => new Date(clock);
+let serial = 700;
+const mobile = () => `+447700900${serial++}`;
+
+const reading = (over: Record<string, unknown> = {}) => ({
+  intent: 'new_enquiry',
+  case_id: null,
+  urgency: 'none',
+  confidence: 0.9,
+  entities: { job: null, location: null, when: null },
+  ...over,
+});
+
+/** Scripted models: the case router's reading by its prompt, the lane router's otherwise. */
+const models = (caseReading: () => unknown = () => reading()) =>
+  new FakeModelClient({
+    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading() : routerReading()),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'kitchen cupboard hinge' }],
+        answeredSubjects: ['job'],
+      }),
+    composer: () => composerWrites("Thanks, I can help with that. What's the postcode for the job?"),
+  });
+
+const worker = (client: FakeModelClient): DeskWorkerDeps => ({
+  providers,
+  now,
+  quietMs: 0,
+  desk: { client },
+  caseRouter: true,
+  holdingReply: true,
+});
+
+async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
+  const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel,
+      from: `${prefix}${from}`,
+      to: `${prefix}${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  return arrived;
+}
+
+async function setting(key: string, value: unknown) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.settings).values({
+      id,
+      businessId: scope.businessId,
+      key,
+      kind: 'value',
+      value,
+      changedBy: systemActor('test'),
+    });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      subjectId: id,
+      actor: systemActor('test'),
+      payload: { key },
+      idempotencyKey: `test:${id}`,
+    });
+  });
+}
+
+const sentTo = (to: string) => providers.messaging.sent.filter((m) => m.to === to);
+const decisionsOn = async (caseFileId: string) =>
+  (await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId)))
+    .filter((entry) => entry.agent === 'router')
+    .map((entry) => ({ payload: { agent: entry.agent, action: entry.action, arguments: entry.args } }));
+
+const routingOf = (turnId: string) =>
+  t.admin<{ payload: { arguments: Record<string, unknown> }; rationale: string }>(
+    `select e.payload, r.rationale from events e join decision_rationales r on r.business_id = e.business_id and r.id = (e.payload->>'decisionId')::uuid
+   where e.subject_id = $1 and e.type = 'router.decided'`,
+    [turnId],
+  );
+
+describe('the pre-filter at the intake', () => {
+  it('a system SMS reaches no model, no desk and no reply', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Your verification code is 482913. Do not share it.', 'sms');
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns).toEqual([
+      { turnId: arrived.turnId, outcome: { outcome: 'skipped', reason: 'prefiltered' } },
+    ]);
+    expect(client.calls).toEqual([]);
+    expect(sentTo(phone)).toEqual([]);
+    expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId))).toBeNull();
+  });
+
+  it('a number on the known-suppliers list reaches nothing, whatever it says', async () => {
+    const phone = mobile();
+    await setting(KNOWN_SUPPLIERS_SETTING, [phone]);
+    const client = models();
+    const arrived = await writesIn(phone, 'Morning, new autumn catalogue is out, want one dropping off?');
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns).toEqual([
+      { turnId: arrived.turnId, outcome: { outcome: 'skipped', reason: 'prefiltered' } },
+    ]);
+    expect(client.calls).toEqual([]);
+    expect(sentTo(phone)).toEqual([]);
+  });
+});
+
+describe('SMS and email are not conversational', () => {
+  it('an SMS gets the one holding reply pointing to WhatsApp, lands on Ben’s queue, and a second gets nothing more', async () => {
+    const phone = mobile();
+    const client = models();
+    const first = await writesIn(phone, 'Hi, can you fix a cupboard hinge?', 'sms');
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns).toEqual([
+      { turnId: first.turnId, outcome: { outcome: 'skipped', reason: 'not_conversational' } },
+    ]);
+    expect(client.calls).toEqual([]);
+    const [reply, ...more] = sentTo(phone);
+    expect(more).toEqual([]);
+    expect(reply).toMatchObject({ channel: 'sms' });
+    expect(reply!.body).toBe(
+      `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; a member of the team will be in touch`,
+    );
+    const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    const card = open.find(
+      (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
+    );
+    expect(card).toMatchObject({ kind: 'held', reason: 'inbound_sms_email' });
+
+    await writesIn(phone, 'Are you there?', 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone)).toHaveLength(1);
+    const still = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      still.filter(
+        (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('an email gets the holding reply on its thread and lands on Ben’s queue', async () => {
+    const address = `lead-${randomUUID().slice(0, 8)}@example.invalid`;
+    const emailId = `em_${randomUUID()}`;
+    providers.email.inbox.set(emailId, {
+      id: emailId,
+      from: `Test Lead <${address}>`,
+      to: [business.businessEmail],
+      subject: 'Cupboard hinge',
+      text: 'Hello, can you fix a cupboard hinge?',
+      html: null,
+      headers: {},
+      messageId: `<${emailId}@mail.example.invalid>`,
+      attachments: [],
+    });
+    const arrived = await receiveEmail(t.db, business, { emailId }, { email: providers.email, now });
+    if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
+    const client = models();
+    await workDeskQueue(t.db, business, worker(client));
+    expect(client.calls).toEqual([]);
+    const sent = providers.email.sent.filter((m) => m.to === address);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toMatch(/we handle enquiries on WhatsApp at/);
+    expect(sent[0]!.inReplyTo).toBe(`<${emailId}@mail.example.invalid>`);
+    const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(open.some((item) => item.conversationId === arrived.conversationId)).toBe(true);
+  });
+});
+
+describe('routing a message to a case', () => {
+  it("records where the message belongs, with its confidence, before the desk answers; ids and words of the business's only", async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'The hinge on my kitchen cupboard has snapped, can you fix it?');
+    await workDeskQueue(t.db, business, worker(client));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    const [decision, ...more] = await decisionsOn(stored.file.id);
+    expect(more).toEqual([]);
+    expect(decision!.payload).toMatchObject({
+      agent: 'router',
+      action: 'route.new_enquiry',
+      arguments: {
+        intent: 'new_enquiry',
+        urgency: 'none',
+        confidence: 0.9,
+        attachment: 'new',
+        toHuman: false,
+        escalated: false,
+      },
+    });
+    expect(JSON.stringify(decision!.payload)).not.toMatch(/hinge|cupboard/);
+    // The case router read first, the lane router after it.
+    expect(
+      client.calls.filter((c) => c.role === 'router').map((c) => c.system === CASE_ROUTER_SYSTEM),
+    ).toEqual([true, false]);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+  });
+
+  it("an escalated message gets the acknowledgement alone, and Ben's card, before any other reply", async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      "Thanks, I've got your message and I'm looking at it now.",
+    ]);
+    expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: urgent']);
+    const [decision] = await decisionsOn(stored.file.id);
+    expect(decision!.payload.arguments).toMatchObject({
+      urgency: 'urgent',
+      escalated: true,
+      escalations: 'urgent',
+    });
+  });
+
+  it("a reading below the business's confidence floor goes to Ben; the floor is the business's setting", async () => {
+    const client = models(() => reading({ confidence: 0.75 }));
+    const unsure = await writesIn(mobile(), 'need a man for a thing');
+    await workDeskQueue(t.db, business, worker(client));
+    const held = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, unsure.partyId)))!;
+    expect(held.file.held.map((item) => item.reason)).toEqual([]);
+    await setting(ROUTER_LOW_CONFIDENCE_SETTING, 0.8);
+    const below = await writesIn(mobile(), 'need a man for a thing');
+    await workDeskQueue(t.db, business, worker(client));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, below.partyId)))!;
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+  });
+
+  it('a failed reading is no confidence: the message goes to Ben with the acknowledgement alone', async () => {
+    const client = models(() => ({ error: 'overloaded' }));
+    const phone = mobile();
+    const arrived = await writesIn(phone, 'Can you fix a gate?');
+    await workDeskQueue(t.db, business, worker(client));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      "Thanks, I've got your message and I'm looking at it now.",
+    ]);
+  });
+});
+
+describe('case attachment controls intake', () => {
+  it('opens a fence enquiry beside a tap enquiry without landing the fence on the tap', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my leaking tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    const before = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+    const fence = await writesIn(phone, 'I also need a separate new fence job');
+    await workDeskQueue(t.db, business, worker(models()));
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, tap.partyId));
+    expect(files).toHaveLength(2);
+    expect(
+      files.find((f) => f.file.id === before.file.id)!.file.turns.some((t) => t.id === fence.turnId),
+    ).toBe(false);
+    const selected = files.find((f) => f.file.turns.some((t) => t.id === fence.turnId))!;
+    expect(selected.jobId).not.toBe(before.jobId);
+    const [turn] = await t.admin<{ job_id: string }>('select job_id from turns where id = $1', [
+      fence.turnId,
+    ]);
+    expect(turn!.job_id).toBe(selected.jobId);
+  });
+
+  it('asks which job for an ambiguous message and lands it on neither case', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    const question = await writesIn(phone, 'Can you update me please?');
+    const client = models(() => reading({ intent: 'unclear' }));
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toBe('Which job is this about?');
+    expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId));
+    expect(files).toHaveLength(2);
+    expect(files.some((f) => f.file.turns.some((t) => t.id === question.turnId))).toBe(false);
+  });
+
+  it('acknowledges a complaint beside new work without scoping or composing', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ intent: 'complaint' }));
+    await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
+    ]);
+    expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+  });
+});
+
+async function scheduledCustomer(phone: string) {
+  const first = await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  const held = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, first.partyId)))!;
+  await withBusiness(t.db, business, async (scope) => {
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, held.jobId!)));
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'scheduled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, held.jobId!)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      subjectId: held.jobId!,
+      actor: systemActor('test'),
+      payload: { from: job!.stage, to: 'scheduled' },
+      idempotencyKey: randomUUID(),
+    });
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId: held.jobId!,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      subjectId: id,
+      actor: systemActor('test'),
+      payload: { jobId: held.jobId!, contractorPartyId: business.parties.contractor, role: 'lead' },
+      idempotencyKey: randomUUID(),
+    });
+  });
+  return held;
+}
+
+it.each([
+  'I want to complain about the visit. This is urgent.',
+  'Can we change the date of my booking? I want to complain and this is urgent.',
+])('escalates before live-job or picker routing: %s', async (body) => {
+  const phone = mobile();
+  const held = await scheduledCustomer(phone);
+  const count = sentTo(phone).length;
+  const client = models(() => reading({ intent: 'booked_job', case_id: `case:${held.jobId}` }));
+  const arrived = await writesIn(phone, body);
+  const pass = await workDeskQueue(t.db, business, worker(client));
+  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome.outcome).toBe('handled');
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual([DEFAULT_FIXED_LINES.complaint]);
+  expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+  expect(
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
+      (e) => e.kind === 'held' && e.reason === 'communication_unresolved_hold' && e.jobId === held.jobId,
+    ),
+  ).toBe(true);
+});
+
+it('holds SMS on a live job before routing to its handyman', async () => {
+  const phone = mobile();
+  const held = await scheduledCustomer(phone);
+  const count = sentTo(phone).length;
+  const client = models();
+  const arrived = await writesIn(phone, 'Please tell the handyman I am at home', 'sms');
+  const pass = await workDeskQueue(t.db, business, worker(client));
+  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome).toEqual({
+    outcome: 'skipped',
+    reason: 'not_conversational',
+  });
+  expect(client.calls).toEqual([]);
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual([
+    `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; a member of the team will be in touch`,
+  ]);
+  expect(
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
+      (e) => e.reason === 'inbound_sms_email' && e.conversationId === held.conversationId,
+    ),
+  ).toBe(true);
+});
+
+it('acknowledges an ambiguous complaint without asking which job', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  const count = sentTo(phone).length;
+  const turn = await writesIn(phone, 'I want to complain about the visit');
+  const client = models(() => reading({ intent: 'complaint' }));
+  await workDeskQueue(t.db, business, worker(client));
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual(["Thanks, I've got your message and I'm looking at it now."]);
+  const [decision] = await routingOf(turn.turnId);
+  expect(decision!.payload.arguments).toMatchObject({
+    attachment: 'ambiguous',
+    intent: 'complaint',
+    confidence: 0.9,
+    ask: false,
+  });
+  expect(decision!.rationale).toContain('to Ben first');
+  expect(
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
+      (e) => e.reason === 'router_escalation' && e.conversationId === turn.conversationId,
+    ),
+  ).toBe(true);
+  expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
+});
+
+it('records a none decision and its rationale even when no case is selected', async () => {
+  const turn = await writesIn(mobile(), 'We supply trade stock, would you like our catalogue?');
+  await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+  const decisions = await routingOf(turn.turnId);
+  expect(decisions).toHaveLength(1);
+  expect(decisions[0]!.payload.arguments).toMatchObject({
+    attachment: 'none',
+    confidence: 0.9,
+    intent: 'supplier_or_spam',
+  });
+  expect(decisions[0]!.rationale).toContain('none case');
+});
+
+it('reuses the recorded classification and rationale when a prepared burst is retried', async () => {
+  const phone = mobile();
+  const turn = await writesIn(phone, 'I want to complain about the visit');
+  const client = models(() => reading({ intent: 'complaint' }));
+  await expect(
+    handleInboundTurn(t.db, business, turn.turnId, {
+      desk: {
+        handleTurn: async () => {
+          throw new Error('desk unavailable');
+        },
+        clockPass: async () => {
+          throw new Error('desk unavailable');
+        },
+      },
+      now,
+      quietMs: 0,
+      caseRouter: { client },
+    }),
+  ).rejects.toThrow('the desk could not handle the burst');
+  await workDeskQueue(t.db, business, worker(client));
+  expect(client.calls.filter((c) => c.system === CASE_ROUTER_SYSTEM)).toHaveLength(1);
+  expect(await routingOf(turn.turnId)).toHaveLength(1);
+  expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.complaint]);
+});
+
+it('lands the original held message and photo on the case selected by the clarification', async () => {
+  const phone = mobile();
+  const tap = await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  const target = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  const original = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: 'The replacement has broken',
+      media: [{ contentType: 'image/jpeg', ref: 'scripted/replacement.jpg' }],
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (original.outcome !== 'recorded') throw new Error(original.outcome);
+  await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
+  expect(sentTo(phone).at(-1)?.body).toBe('Which job is this about?');
+  const answer = await writesIn(phone, 'The tap job');
+  await workDeskQueue(
+    t.db,
+    business,
+    worker(models(() => reading({ intent: 'quote_followup', case_id: `case:${target.jobId}` }))),
+  );
+  const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
+  expect(
+    after.file.turns.filter((t) => t.id === original.turnId || t.id === answer.turnId).map((t) => t.id),
+  ).toEqual([original.turnId, answer.turnId]);
+  expect(after.file.turns.find((t) => t.id === original.turnId)!.media).toHaveLength(1);
+  const rows = await t.admin<{ job_id: string }>('select job_id from turns where id = any($1)', [
+    [original.turnId, answer.turnId],
+  ]);
+  expect(rows.map((r) => r.job_id)).toEqual([target.jobId, target.jobId]);
+  const [photo] = await t.admin<{ job_id: string }>('select job_id from documents where party_id = $1', [
+    tap.partyId,
+  ]);
+  expect(photo!.job_id).toBe(target.jobId);
+  expect(
+    await withBusiness(t.db, business, (scope) =>
+      unresolvedJobHolds(scope, original.conversationId, 'whatsapp'),
+    ),
+  ).toEqual([]);
+});
+
+it('reuses a prior case-linked router decision without writing the idempotency key again', async () => {
+  const phone = mobile();
+  const first = await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  const held = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, first.partyId)))!;
+  const answer = await writesIn(phone, 'The tap job');
+  await withBusiness(t.db, business, (scope) =>
+    recordAgentDecision(scope, {
+      caseFileId: held.file.id,
+      turnId: answer.turnId,
+      agent: 'router',
+      action: 'route.quote_followup',
+      arguments: {
+        intent: 'quote_followup',
+        confidence: 0.9,
+        urgency: 'none',
+        attachment: 'only_open',
+        toHuman: false,
+        escalated: false,
+      },
+      rationale: 'The only open case takes this follow-up.',
+      autonomy: 'auto',
+      idempotencyKey: `router:${answer.turnId}`,
+    }),
+  );
+  const client = models();
+  const pass = await workDeskQueue(t.db, business, worker(client));
+  expect(pass.turns.find((t) => t.turnId === answer.turnId)?.outcome).toMatchObject({
+    outcome: 'handled',
+    caseFileId: held.file.id,
+  });
+  expect(client.calls.filter((c) => c.system === CASE_ROUTER_SYSTEM)).toEqual([]);
+  expect(
+    await t.admin('select id from events where idempotency_key = $1', [
+      `agent.decided:router:${answer.turnId}`,
+    ]),
+  ).toHaveLength(1);
+  expect(await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId))).toHaveLength(
+    1,
+  );
+});
+
+it.each([
+  ['question', 'before_send'],
+  ['question', 'after_send'],
+  ['acknowledgement', 'before_send'],
+  ['acknowledgement', 'after_send'],
+] as const)('replays a held burst’s %s after a crash %s with one idempotent send', async (kind, crash) => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  const count = sentTo(phone).length;
+  const first = await writesIn(
+    phone,
+    kind === 'question' ? 'The replacement has broken' : 'I want to complain about the visit',
+  );
+  const last = await writesIn(phone, 'Can you update me?');
+  const client = models(() => reading({ intent: kind === 'question' ? 'unclear' : 'complaint' }));
+  let failed = false;
+  const deps = {
+    desk: {
+      handleTurn: async () => {
+        throw new Error('an ambiguous burst must not reach the desk');
+      },
+      clockPass: async () => {
+        throw new Error('an ambiguous burst must not reach the desk');
+      },
+    },
+    now,
+    quietMs: 0,
+    caseRouter: { client },
+    routerReply: async (partyId: string, turnId: string, replyKind: 'question' | 'acknowledgement') => {
+      expect(turnId).toBe(last.turnId);
+      expect(replyKind).toBe(kind);
+      if (!failed && crash === 'before_send') {
+        failed = true;
+        throw new Error('worker stopped');
+      }
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'system.case_router',
+          approver: systemActor('case_router'),
+          toPartyId: partyId,
+          channel: 'whatsapp',
+          body: replyKind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack,
+          idempotencyKey: `case_${replyKind}:${turnId}`,
+        },
+        { providers, now },
+      );
+      if (!failed && crash === 'after_send') {
+        failed = true;
+        throw new Error('worker stopped');
+      }
+    },
+  };
+  await expect(handleInboundTurn(t.db, business, first.turnId, deps)).rejects.toThrow('worker stopped');
+  const replay = await handleInboundTurn(t.db, business, last.turnId, deps);
+  expect(replay).toMatchObject({ outcome: 'held_for_job', turnIds: [first.turnId, last.turnId] });
+  expect(await handleInboundTurn(t.db, business, first.turnId, deps)).toEqual(replay);
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual([kind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack]);
+  expect(client.calls.filter((call) => call.system === CASE_ROUTER_SYSTEM)).toHaveLength(1);
+  expect(await routingOf(last.turnId)).toHaveLength(1);
+  expect(
+    await t.admin('select id from events where type = $1 and subject_id = $2', [
+      'turn.held_for_job',
+      first.turnId,
+    ]),
+  ).toHaveLength(1);
+  await workDeskQueue(t.db, business, worker(client));
+  expect(sentTo(phone)).toHaveLength(count + 1);
+});

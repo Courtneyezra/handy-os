@@ -25,15 +25,12 @@ import type {
 } from '@handy-os/contracts';
 import { DecisionRationale } from '@handy-os/contracts';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
 const { decisionRationales, events } = schema;
 
-export interface AgentDecision {
-  /** The case the agent was working. */
-  caseFileId: string;
+export type AgentDecision = {
   jobId?: string | null;
-  turnId?: string | null;
   runId?: string | null;
   agent: AgentName;
   /** What it decided to do: `send_message`, `offer_call`, `transition.scoping`. */
@@ -51,7 +48,9 @@ export interface AgentDecision {
    * over twice (a retried turn) is recorded once.
    */
   idempotencyKey: string;
-}
+} & (
+  { caseFileId: string; turnId?: string | null } | { caseFileId?: never; turnId: string; agent: 'router' }
+);
 
 /**
  * Record one agent decision on the case: the event, and the rationale's row it names. The actor is
@@ -66,12 +65,13 @@ export async function recordAgentDecision(
     throw new InvalidEventError(
       `agent.decided: ${rationale.error.issues[0]?.message ?? 'the rationale does not fit'}`,
     );
+  if (!decision.caseFileId && !decision.turnId) throw new TypeError('a decision needs a case or turn');
   const decisionId = randomUUID();
   // The event before the row: a retried decision is refused here, before the row is written.
   const decided = await appendEvent(scope, {
-    type: 'agent.decided',
+    type: decision.caseFileId ? 'agent.decided' : 'router.decided',
     actor: `agent:${decision.agent}`,
-    subjectId: decision.caseFileId,
+    subjectId: decision.caseFileId ?? decision.turnId!,
     payload: {
       decisionId,
       agent: decision.agent,
@@ -89,14 +89,15 @@ export async function recordAgentDecision(
   await scope.tx.insert(decisionRationales).values({
     id: decisionId,
     businessId: scope.businessId,
-    caseFileId: decision.caseFileId,
+    caseFileId: decision.caseFileId ?? null,
+    turnId: decision.caseFileId ? null : decision.turnId!,
     rationale: rationale.data,
   });
   await appendEvent(scope, {
     type: 'agent.rationale_recorded',
     actor: `agent:${decision.agent}`,
     subjectId: decisionId,
-    payload: { caseFileId: decision.caseFileId },
+    payload: decision.caseFileId ? { caseFileId: decision.caseFileId } : { turnId: decision.turnId! },
     idempotencyKey: `agent.rationale_recorded:${decisionId}`,
     ...(decision.at ? { occurredAt: decision.at } : {}),
   });
@@ -159,13 +160,36 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.subjectTable, 'case_files'),
-        eq(events.subjectId, caseFileId),
-        inArray(events.type, ['agent.decided', 'agent.decision_reviewed']),
+        or(
+          and(
+            eq(events.subjectTable, 'case_files'),
+            eq(events.subjectId, caseFileId),
+            inArray(events.type, ['agent.decided', 'agent.decision_reviewed']),
+          ),
+          and(
+            eq(events.type, 'router.decided'),
+            inArray(
+              events.subjectId,
+              scope.tx
+                .select({ id: schema.turns.id })
+                .from(schema.turns)
+                .innerJoin(
+                  schema.caseFiles,
+                  and(
+                    eq(schema.caseFiles.businessId, schema.turns.businessId),
+                    eq(schema.caseFiles.jobId, schema.turns.jobId),
+                  ),
+                )
+                .where(
+                  and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseFileId)),
+                ),
+            ),
+          ),
+        ),
       ),
     )
     .orderBy(asc(events.seq));
-  const decided = rows.filter((row) => row.type === 'agent.decided');
+  const decided = rows.filter((row) => row.type === 'agent.decided' || row.type === 'router.decided');
   const decisionIds = decided.map((row) => (row.payload as EventPayload<'agent.decided'>).decisionId);
   const rationales = decisionIds.length
     ? await scope.tx

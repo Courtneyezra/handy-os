@@ -1,0 +1,604 @@
+/**
+ * The case router (WP1): attachment by contact, recency and content; the belts and what they never
+ * fire on; the escalation rule; the confidence floor; and a reading that fails. Scripted models only.
+ */
+import { describe, expect, it } from 'vitest';
+import { FakeModelClient } from '../../models/clients';
+import { attachCase, caseBelts, escalationsOf, routeCase, type CaseRouterInput, type OpenCase } from '.';
+
+const AT = new Date('2026-10-18T10:00:00Z');
+const HOUR = 3_600_000;
+
+const open = (ref: string, label: string, stage = 'enquiry', hoursAgo: number | null = null): OpenCase => ({
+  ref,
+  label,
+  stage,
+  lastActivityAt: hoursAgo === null ? null : new Date(AT.getTime() - hoursAgo * HOUR),
+});
+
+const input = (text: string, over: Partial<CaseRouterInput> = {}): CaseRouterInput => ({
+  channel: 'whatsapp',
+  text,
+  mediaCount: 0,
+  contact: { known: true, kind: 'customer' },
+  openCases: [],
+  at: AT,
+  ...over,
+});
+
+const reading = (over: Record<string, unknown> = {}) => ({
+  intent: 'new_enquiry',
+  case_id: null,
+  urgency: 'none',
+  confidence: 0.9,
+  entities: { job: null, location: null, when: null },
+  ...over,
+});
+
+describe('case attachment: contact plus recency plus content', () => {
+  const tap = open('case:tap', 'kitchen tap', 'quoted', 200);
+  const fence = open('case:fence', 'fence panels', 'booked', 300);
+
+  it('no open case opens one; a handyman, a recruit, a supplier or spam has no case at all', () => {
+    expect(attachCase({ intent: 'booked_job', readCaseId: null, text: 'hi', openCases: [], at: AT })).toEqual(
+      {
+        caseId: null,
+        attachment: 'new',
+      },
+    );
+    for (const intent of ['handyman_ops', 'recruitment', 'supplier_or_spam'] as const)
+      expect(attachCase({ intent, readCaseId: null, text: 'x', openCases: [tap], at: AT })).toEqual({
+        caseId: null,
+        attachment: 'none',
+      });
+  });
+
+  it('one open case attaches', () => {
+    expect(attachCase({ intent: 'unclear', readCaseId: null, text: 'ok', openCases: [tap], at: AT })).toEqual(
+      {
+        caseId: 'case:tap',
+        attachment: 'only_open',
+      },
+    );
+  });
+
+  it('a new job from a known sender opens a new case, unless the reading named an open one', () => {
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        text: 'different job',
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({ caseId: null, attachment: 'new' });
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: 'case:tap',
+        text: 'and the tap',
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
+  });
+
+  it('several open cases: the one the reading named, never a case that is not the sender’s', () => {
+    expect(
+      attachCase({
+        intent: 'booked_job',
+        readCaseId: 'case:fence',
+        text: 'x',
+        openCases: [tap, fence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:fence', attachment: 'by_content' });
+    expect(
+      attachCase({
+        intent: 'post_job',
+        readCaseId: 'case:someone-else',
+        text: 'x',
+        openCases: [tap, fence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: null, attachment: 'ambiguous' });
+  });
+
+  it('several open cases: the job the words name, then the case the intent fits by stage', () => {
+    expect(
+      attachCase({
+        intent: 'quote_followup',
+        readCaseId: null,
+        text: 'About the fence, can I move it?',
+        openCases: [tap, fence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:fence', attachment: 'by_content' });
+    expect(
+      attachCase({
+        intent: 'booked_job',
+        readCaseId: null,
+        text: 'what time tomorrow?',
+        openCases: [tap, fence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:fence', attachment: 'by_content' });
+  });
+
+  it('several open cases and nothing in the words: the only one with a recent message, else ask', () => {
+    const recentTap = open('case:tap', 'kitchen tap', 'enquiry', 2);
+    const oldFence = open('case:fence', 'fence panels', 'enquiry', 200);
+    expect(
+      attachCase({
+        intent: 'unclear',
+        readCaseId: null,
+        text: 'ok thanks',
+        openCases: [recentTap, oldFence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:tap', attachment: 'by_recency' });
+    const recentFence = open('case:fence', 'fence panels', 'enquiry', 3);
+    expect(
+      attachCase({
+        intent: 'unclear',
+        readCaseId: null,
+        text: 'ok thanks',
+        openCases: [recentTap, recentFence],
+        at: AT,
+      }),
+    ).toEqual({ caseId: null, attachment: 'ambiguous' });
+  });
+});
+
+describe('the belts', () => {
+  it.each([
+    ['No heating since last night', false, false, false, 'urgent'],
+    ["I don't know why the socket is sparking", false, true, false, 'emergency'],
+    ['There is no gas smell although the socket is sparking', false, true, false, 'emergency'],
+    ['We had an electrician here today because the socket is sparking', false, true, false, 'emergency'],
+    ['I am not going to sue you', false, false, true, null],
+    ['I am not making a complaint', true, false, false, null],
+    ["we're not going to take this to court", false, false, true, null],
+    [
+      'There is no gas smell although there is a gas smell in the kitchen now',
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ['I am not making a complaint although your man was rude', true, false, false, null],
+    ['I am not going to sue you although I hold you liable for the damage', false, false, true, null],
+    [
+      'We had no heating last year because the boiler stopped last year; I have no heating now',
+      false,
+      true,
+      false,
+      'urgent',
+    ],
+    ['The socket is sparking although there is no gas smell', false, true, false, 'emergency'],
+    [
+      'We had a gas smell last year because of the cooker; water is pouring out now',
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ['I am not going to complain although I want a refund', true, false, false, null],
+    ['I am not going to request a refund', true, false, false, null],
+    ["I'm not saying the socket is sparking", false, true, false, 'emergency'],
+    ["I'm not saying water is pouring through the ceiling", false, false, false, 'emergency'],
+    ["I'm not saying there is no heating", false, false, false, 'urgent'],
+    ['The stopcock will not turn', false, false, false, 'urgent'],
+    ['Your man did not turn up', true, false, false, null],
+    ['No heating because the gas boiler has stopped', false, true, false, 'urgent'],
+    [
+      "It's pouring with rain; can you quote to repair my kitchen cupboard next week?",
+      false,
+      false,
+      false,
+      null,
+    ],
+    ['The bathroom flooded last year and the skirting needs replacing', false, false, false, null],
+    ['Hi, this is Sue', false, false, false, null],
+    ['Are you insured if something gets damaged?', false, false, false, null],
+    ['What liability cover do you have?', false, false, false, null],
+    ['Can you fit a carbon monoxide detector?', false, false, false, null],
+    ['The wall collapsed last year; can you replace the skirting?', false, false, false, null],
+    ['We had no heating last winter; can you paint the radiator now?', false, false, false, 'urgent'],
+    ['I have a cowboy themed bedroom; can you put up shelves?', false, false, false, null],
+    ['The old cupboard is shoddy; can you replace it?', false, false, false, null],
+    ['My neighbour was rude; can you put up a taller fence?', false, false, false, null],
+    ['I am not happy with the colour of my old cupboard', false, false, false, null],
+    ['The storm left debris everywhere; can you repair the fence?', false, false, false, null],
+    ['I was locked out last year; can you fit a key safe?', false, false, false, null],
+    ['There are no heating issues; I just need a shelf fitted', false, false, false, null],
+    ['We work at a solicitors office and need a shelf fitted', false, false, false, null],
+    ['The new wallpaper has sparks coming from a cartoon rocket', false, false, false, null],
+    ['Water is pouring out under the sink', false, false, false, 'emergency'],
+    ['The kitchen is flooding', false, false, false, 'emergency'],
+    ['Water is gushing from the pipe', false, false, false, 'emergency'],
+    ["I'll sue you", false, false, true, null],
+    ['I am suing your company', false, false, true, null],
+    ['I hold you liable for the damage', false, false, true, null],
+    ['Your company is liable for this damage', false, false, true, null],
+    ['WATER POURING THROUGH THE KITCHEN CEILING please help', false, false, false, 'emergency'],
+    ['I can smell gas in the kitchen', false, true, false, 'emergency'],
+    ['The socket is sparking', false, true, false, 'emergency'],
+    ["I'm locked out, the latch has jammed", false, false, false, 'urgent'],
+    ['No heating since this morning', false, false, false, 'urgent'],
+    ["Water leaking under the sink and I can't get the stopcock to turn", false, false, false, 'urgent'],
+    ['There are exposed wires hanging out of the wall', false, true, false, 'urgent'],
+    ["Back door won't lock since the storm", false, false, false, 'urgent'],
+    ['My back gate is hanging off its hinges and I would like it fixed asap', false, false, false, null],
+    ["I can't get in touch with my landlord, can you quote for the fence?", false, false, false, null],
+    ['Can you patch a hole in my ceiling where the old light was?', false, false, false, null],
+    [
+      'Hi, my kitchen tap has started dripping constantly, can you quote to fix it?',
+      false,
+      false,
+      false,
+      null,
+    ],
+    ['Is it urgent? No, whenever suits', false, false, false, null],
+    ['This is unacceptable. He left plaster dust all over the carpet', true, false, false, null],
+    ['Nobody turned up today. I took the day off work for this.', true, false, false, null],
+    ["Your man was rude to my mother and I'm not happy about it", true, false, false, null],
+    ['I want a refund, the shelf fell down overnight', true, false, false, null],
+    ['I want to make a complaint about the fitter', true, false, false, null],
+    ['The silicone round the bath has gone black and is peeling, can you redo it', false, false, false, null],
+    ['The tap you fixed on Monday has started dripping again', false, false, false, null],
+    ['Two fence panels came down in the wind last night, need replacing', false, false, false, null],
+    ['Can you do it any cheaper? £180 is more than I expected', false, false, false, null],
+    ['All done, thanks, Dan was great. Can you send the invoice?', false, false, false, null],
+    ['He showed up on time and did a great job; can you send the invoice?', false, false, false, null],
+    ['I took the afternoon off to meet your fitter; what time is he coming?', false, false, false, null],
+    ['He showed up on time.', false, false, false, null],
+    ['He never showed up.', true, false, false, null],
+    ['He turned up on time.', false, false, false, null],
+    ['He never turned up.', true, false, false, null],
+    ['She showed up on time.', false, false, false, null],
+    ['She never showed up.', true, false, false, null],
+    ['She turned up on time.', false, false, false, null],
+    ['She never turned up.', true, false, false, null],
+    ['They showed up on time.', false, false, false, null],
+    ['They never showed up.', true, false, false, null],
+    ['They turned up on time.', false, false, false, null],
+    ['They never turned up.', true, false, false, null],
+    ['Your man showed up on time.', false, false, false, null],
+    ['Your man never showed up.', true, false, false, null],
+    ['Your man turned up on time.', false, false, false, null],
+    ['Your man never turned up.', true, false, false, null],
+    ['Your guy showed up on time.', false, false, false, null],
+    ['Your guy never showed up.', true, false, false, null],
+    ['Your guy turned up on time.', false, false, false, null],
+    ['Your guy never turned up.', true, false, false, null],
+    ['Your lad showed up on time.', false, false, false, null],
+    ['Your lad never showed up.', true, false, false, null],
+    ['Your lad turned up on time.', false, false, false, null],
+    ['Your lad never turned up.', true, false, false, null],
+    ['Your fitter showed up on time.', false, false, false, null],
+    ['Your fitter never showed up.', true, false, false, null],
+    ['Your fitter turned up on time.', false, false, false, null],
+    ['Your fitter never turned up.', true, false, false, null],
+    ['Your handyman showed up on time.', false, false, false, null],
+    ['Your handyman never showed up.', true, false, false, null],
+    ['Your handyman turned up on time.', false, false, false, null],
+    ['Your handyman never turned up.', true, false, false, null],
+    ['Your engineer showed up on time.', false, false, false, null],
+    ['Your engineer never showed up.', true, false, false, null],
+    ['Your engineer turned up on time.', false, false, false, null],
+    ['Your engineer never turned up.', true, false, false, null],
+    ['Your worker showed up on time.', false, false, false, null],
+    ['Your worker never showed up.', true, false, false, null],
+    ['Your worker turned up on time.', false, false, false, null],
+    ['Your worker never turned up.', true, false, false, null],
+    ['Nobody showed up.', true, false, false, null],
+    ['Nobody turned up.', true, false, false, null],
+    ['No one showed up.', true, false, false, null],
+    ['No one turned up.', true, false, false, null],
+    ['No-one showed up.', true, false, false, null],
+    ['No-one turned up.', true, false, false, null],
+    ["They didn't show up.", true, false, false, null],
+    ["They didn't turn up.", true, false, false, null],
+    ['They did not show up.', true, false, false, null],
+    ['They did not turn up.', true, false, false, null],
+    ['They never show up.', true, false, false, null],
+    ['They never turn up.', true, false, false, null],
+    ['I took the day off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took the day off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a day off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a day off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took the morning off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took the morning off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a morning off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a morning off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    [
+      'Nobody turned up today. I took the afternoon off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a afternoon off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a afternoon off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ["I'll be taking this to the small claims court", true, false, true, null],
+    ['My solicitor says the deposit should come back', false, false, true, null],
+    ['Can you look at the gas boiler?', false, true, false, null],
+    ['Can you put up three shelves?', false, false, false, null],
+    ["I've instructed my solicitor to pursue a claim against you about the quote.", false, false, true, null],
+    ['Our lawyer is acting against your company over the quote', false, false, true, null],
+    ['I am bringing a claim against you about the quote', false, false, true, null],
+    ['I will take legal action against your company', false, false, true, null],
+    ['You must accept liability for this damage', false, false, true, null],
+    ['These are my statutory rights', false, false, true, null],
+    ['I am requesting a chargeback', true, false, true, null],
+    [
+      'We had water pouring through the ceiling last year; can you repaint it?',
+      false,
+      false,
+      false,
+      'emergency',
+    ],
+    ['Water is pouring through the kitchen ceiling', false, false, false, 'emergency'],
+    ['Your man was rude', true, false, false, null],
+    ['Your man was rude last year', true, false, false, null],
+    ['We had a rude fitter last year', false, false, false, null],
+    ['He used to be rude', false, false, false, null],
+    ['Previously your man was rude', true, false, false, null],
+    ['Back in 2020 your man was rude', true, false, false, null],
+    ['If it ever happens that your man is rude, who should I call?', true, false, false, null],
+    ['What happens if your man is rude?', true, false, false, null],
+    ['There is a gas smell', false, true, false, 'emergency'],
+    ['There was a gas smell last year', false, true, false, 'emergency'],
+    ['We had a gas smell', false, true, false, 'emergency'],
+    ['There used to be a gas smell', false, true, false, 'emergency'],
+    ['Previously there was a gas smell', false, true, false, 'emergency'],
+    ['Back in 2020 there was a gas smell', false, true, false, 'emergency'],
+    ['If it ever smells of gas, who should I call?', false, true, false, 'emergency'],
+    ['In case there is a gas smell, who should I call?', false, true, false, 'emergency'],
+    ['What happens if there is a gas smell?', false, true, false, 'emergency'],
+    ['I held you liable last year', false, false, false, null],
+    ['Previously I would sue you', false, false, true, null],
+    ['Back in 2020 I threatened to sue you', false, false, true, null],
+    ['If it ever happens that I sue you, how would you respond?', false, false, true, null],
+    ['In case I sue you, what is your address?', false, false, true, null],
+    ['What happens if I sue you?', false, false, true, null],
+    ['We had no heating', false, false, false, 'urgent'],
+    ['I used to have no heating', false, false, false, 'urgent'],
+    ['Previously we had no heating', false, false, false, 'urgent'],
+    ['Back in 2020 we had no heating', false, false, false, 'urgent'],
+    ['If it ever happens that we have no heating, who should I call?', false, false, false, 'urgent'],
+    ['In case we have no heating, who should I call?', false, false, false, 'urgent'],
+    ['What happens if we have no heating?', false, false, false, 'urgent'],
+    ['We had water pouring through the kitchen ceiling', false, false, false, 'emergency'],
+    ['Water used to be pouring through the kitchen ceiling', false, false, false, null],
+    ['Previously water was pouring through the kitchen ceiling', false, false, false, null],
+    ['Back in 2020 water was pouring through the kitchen ceiling', false, false, false, null],
+    [
+      'If it ever happens that water is pouring through the ceiling, who should I call?',
+      false,
+      false,
+      false,
+      'emergency',
+    ],
+    [
+      'In case water is pouring through the kitchen ceiling, who should I call?',
+      false,
+      false,
+      false,
+      'emergency',
+    ],
+    ['What happens if water is pouring through the kitchen ceiling?', false, false, false, 'emergency'],
+    ['My solicitor is not acting against you', false, false, false, null],
+    ["There's no gas smell", false, true, false, 'emergency'],
+    ['I cannot smell gas', false, true, false, 'emergency'],
+    ['Your man was not rude', false, false, false, null],
+    ['I will not sue you', false, false, true, null],
+    ['Water pouring through the ceiling is not happening', false, false, false, 'emergency'],
+    ["There's no gas smell, but water is pouring through the ceiling", false, true, false, 'emergency'],
+    [
+      'We had water pouring through the ceiling last year; the socket is sparking now',
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ['I will not sue you, but I hold you liable for the damage', false, false, true, null],
+  ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {
+    const belts = caseBelts(text);
+    expect({
+      complaint: belts.complaint !== null,
+      safety: belts.safety !== null,
+      legal: belts.legal !== null,
+      urgency: belts.urgency?.level ?? null,
+    }).toEqual({ complaint, safety, legal, urgency });
+    const routed = await routeCase(input(text), new FakeModelClient({ router: () => reading() }));
+    expect(routed.escalations).toEqual([
+      ...(complaint ? ['complaint'] : []),
+      ...(safety ? ['safety'] : []),
+      ...(legal ? ['legal'] : []),
+      ...(urgency ? ['urgent'] : []),
+    ]);
+  });
+});
+
+describe('the escalation rule', () => {
+  const none = { complaint: null, safety: null, legal: null, urgency: null };
+  it('low confidence, a complaint, safety, legal and urgency go to Ben, in that order; an ordinary enquiry does not', () => {
+    expect(
+      escalationsOf({
+        intent: 'complaint',
+        urgency: 'urgent',
+        toHuman: true,
+        belts: { ...none, safety: 'gas', legal: 'solicitor' },
+      }),
+    ).toEqual(['low_confidence', 'complaint', 'safety', 'legal', 'urgent']);
+    expect(escalationsOf({ intent: 'new_enquiry', urgency: 'none', toHuman: false, belts: none })).toEqual(
+      [],
+    );
+  });
+});
+
+describe('routeCase', () => {
+  it('a known handyman never reaches the model', async () => {
+    const client = new FakeModelClient({ router: () => reading() });
+    const r = await routeCase(
+      input('Running late to job 3', { contact: { known: true, kind: 'handyman' } }),
+      client,
+    );
+    expect(client.calls).toEqual([]);
+    expect(r).toMatchObject({
+      intent: 'handyman_ops',
+      prefiltered: { reason: 'known_handyman' },
+      escalations: [],
+    });
+  });
+
+  it('reads with Haiku 5.5 at low effort, shown the open cases by reference and never a tool', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'booked_job', case_id: 'case:fence' }),
+    });
+    const r = await routeCase(
+      input('About the fence on Thursday', {
+        openCases: [open('case:tap', 'tap'), open('case:fence', 'fence', 'booked')],
+      }),
+      client,
+    );
+    expect(client.calls).toHaveLength(1);
+    expect(client.calls[0]).toMatchObject({ role: 'router', model: 'claude-haiku-5-5', effort: 'low' });
+    expect(client.calls[0]!.tools).toBeUndefined();
+    expect(client.calls[0]!.user).toContain('case:fence: fence, booked');
+    expect(r).toMatchObject({
+      intent: 'booked_job',
+      caseId: 'case:fence',
+      attachment: 'by_content',
+      escalations: [],
+    });
+  });
+
+  it('below the confidence floor goes to a person; the floor is the business’s to set', async () => {
+    const client = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
+    expect(await routeCase(input('need a man'), client)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence'],
+    });
+    expect(await routeCase(input('need a man'), client, { lowConfidence: 0.5 })).toMatchObject({
+      toHuman: false,
+      escalations: [],
+    });
+  });
+
+  it('a belt decides in code whatever the confidence: the complaint and the urgency stand on the words', async () => {
+    const client = new FakeModelClient({ router: () => reading({ confidence: 0.3 }) });
+    const r = await routeCase(
+      input('Nobody turned up today and now water is pouring through the ceiling', {
+        openCases: [open('case:roof', 'roof leak', 'booked')],
+      }),
+      client,
+    );
+    expect(r).toMatchObject({
+      intent: 'complaint',
+      urgency: 'emergency',
+      toHuman: false,
+      caseId: 'case:roof',
+      escalations: ['complaint', 'urgent'],
+    });
+  });
+
+  it('a confidence outside 0..1 is clamped, and entities keep only what the message named', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ confidence: 7, entities: { job: ' fence ', location: null, when: '' } }),
+    });
+    expect(await routeCase(input('fence please'), client)).toMatchObject({
+      confidence: 1,
+      entities: { job: 'fence' },
+    });
+  });
+
+  it('several open cases and nothing says which: the sender is asked', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.8 }) });
+    const r = await routeCase(
+      input('ok', { openCases: [open('case:a', 'tap'), open('case:b', 'fence')] }),
+      client,
+    );
+    expect(r).toMatchObject({ caseId: null, attachment: 'ambiguous', ask: true });
+  });
+});
+
+it.each([
+  ['I want to complain about the visit', 'complaint'],
+  ['I can smell gas', 'unclear'],
+  ["I'm locked out", 'unclear'],
+  ['I will take this to small claims court', 'unclear'],
+])('never asks which job for an escalated ambiguous message: %s', async (text, intent) => {
+  const client = new FakeModelClient({ router: () => reading({ intent }) });
+  const route = await routeCase(
+    input(text, { openCases: [open('case:a', 'tap', 'enquiry', 1), open('case:b', 'fence', 'enquiry', 1)] }),
+    client,
+  );
+  expect(route.attachment).toBe('ambiguous');
+  expect(route.escalations.length).toBeGreaterThan(0);
+  expect(route.ask).toBe(false);
+});
+
+it('keeps a positive attendance invoice request on its post-job route without escalation', async () => {
+  const client = new FakeModelClient({
+    router: () => reading({ intent: 'post_job', case_id: 'case:completed' }),
+  });
+  const route = await routeCase(
+    input('He showed up on time and did a great job; can you send the invoice?', {
+      openCases: [open('case:completed', 'tap repair', 'done', 1)],
+    }),
+    client,
+  );
+  expect(route.intent).toBe('post_job');
+  expect(route.caseId).toBe('case:completed');
+  expect(route.belts.complaint).toBeNull();
+  expect(route.escalations).toEqual([]);
+});
+
+it('keeps a time-off attendance question on its booked-job route without escalation', async () => {
+  const client = new FakeModelClient({
+    router: () => reading({ intent: 'booked_job', case_id: 'case:booked' }),
+  });
+  const route = await routeCase(
+    input('I took the afternoon off to meet your fitter; what time is he coming?', {
+      openCases: [open('case:booked', 'tap repair', 'booked', 1)],
+    }),
+    client,
+  );
+  expect(route.intent).toBe('booked_job');
+  expect(route.caseId).toBe('case:booked');
+  expect(route.belts.complaint).toBeNull();
+  expect(route.escalations).toEqual([]);
+});

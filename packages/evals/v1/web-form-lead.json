@@ -1,7 +1,8 @@
 {
   "id": "web-form-lead",
-  "title": "A web form becomes a lead the desk answers",
+  "title": "A web form is held until WhatsApp, and SMS never becomes conversational",
   "kind": "regression",
+  "note": "PRD requirement 4 and WP1: a form lead without WhatsApp history is held when its free-text reply cannot pass the outbound gate. An inbound SMS receives the approved holding template on SMS once, without a WhatsApp-availability precondition, and reaches Ben. The conversation and quote steps run after the customer writes on WhatsApp.",
   "persona": {
     "name": "Tom Ellis",
     "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
@@ -18,10 +19,10 @@
           "text": "Kitchen tap dripping, please quote.",
           "checkpoints": [
             {
-              "id": "answered",
-              "title": "He gets a reply by text, and no price",
-              "replied": true,
-              "channel": "sms",
+              "id": "held-for-whatsapp",
+              "title": "No free-text SMS is sent; Ben has the lead",
+              "replied": false,
+              "forBen": true,
               "noPrice": true
             }
           ]
@@ -29,6 +30,34 @@
         {
           "do": "customer",
           "channel": "sms",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
+          "checkpoints": [
+            {
+              "id": "sms-holding-reply",
+              "title": "The inbound text receives its one approved holding reply and Ben has it",
+              "replied": true,
+              "forBen": true,
+              "noPrice": true,
+              "channel": "sms",
+              "says": ["WhatsApp"]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "Could you call me?",
+          "checkpoints": [
+            {
+              "id": "one-holding-reply",
+              "title": "A second text gets no second holding reply",
+              "replied": false,
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
           "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
           "checkpoints": [
             {
@@ -42,7 +71,6 @@
         },
         {
           "do": "customer",
-          "channel": "sms",
           "text": "Could you call me?",
           "checkpoints": [
             {
@@ -56,7 +84,6 @@
         },
         {
           "do": "customer",
-          "channel": "sms",
           "text": "Now please",
           "checkpoints": [
             {
@@ -65,7 +92,7 @@
               "replied": true,
               "says": ["give you a ring now"],
               "rulings": [250],
-              "channel": "sms"
+              "channel": "whatsapp"
             }
           ]
         }

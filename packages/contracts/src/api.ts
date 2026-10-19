@@ -1147,6 +1147,10 @@ export const FormEnquiryRequest = z.strictObject({
   email: z.string().max(254).optional(),
   message: z.string().trim().min(1).max(4000),
   postcode: z.string().max(12).optional(),
+  /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
+  honeypot: z.string().max(200).optional(),
+  /** How long the form was open before it was sent, in milliseconds, as the page measured it. */
+  elapsedMs: z.number().int().min(0).optional(),
 });
 export type FormEnquiryRequest = z.infer<typeof FormEnquiryRequest>;
 

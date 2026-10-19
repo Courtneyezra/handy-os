@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import {
   FakeModelClient,
   boundedScope,
@@ -182,6 +183,29 @@ const scriptRouter = (text: string) => {
   return routerReading();
 };
 
+/** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
+const scriptCaseReading = (text: string, user: string) => {
+  const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
+    (match) => match[1]!,
+  );
+  const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
+  return {
+    intent: /not happy|peeling|sealant/i.test(text)
+      ? 'complaint'
+      : /move the booking|reschedule/i.test(text)
+        ? 'booked_job'
+        : /discount|cheaper|best you can|for less/i.test(text)
+          ? 'quote_followup'
+          : cases.length && !newWork
+            ? 'unclear'
+            : 'new_enquiry',
+    case_id: cases.length === 1 && !newWork ? cases[0]! : null,
+    urgency: 'none',
+    confidence: 0.9,
+    entities: { job: null, location: null, when: null },
+  };
+};
+
 const scriptComposer = (text: string): string => {
   if (/a few jobs to quote/.test(text)) return 'What jobs need doing?';
   if (/metal support bar.*partially snapped/.test(text))
@@ -234,7 +258,10 @@ export function createV1Door(
   let phones = 820;
   let play = fresh();
   const client = new FakeModelClient({
-    router: () => scriptRouter(currentText),
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM
+        ? scriptCaseReading(currentText, call.user)
+        : scriptRouter(currentText),
     specialist: (call) => {
       if (call.system.includes('completed call with Ben'))
         return {
@@ -483,6 +510,9 @@ export function createV1Door(
           },
         },
         locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
+        // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
+        caseRouter: true,
+        holdingReply: true,
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
@@ -1342,12 +1372,32 @@ export function createV1Door(
     return [...messaging, ...email];
   };
 
+  /** The router's decisions on the record, each with its confidence (PRD.md requirement 1). */
+  const routerDecisions = async (): Promise<number> =>
+    (
+      await admin<{ n: number }>(
+        `select count(*)::int as n from events
+         where business_id = $1 and type in ('agent.decided', 'router.decided') and payload->>'agent' = 'router'
+           and jsonb_typeof(payload->'arguments'->'confidence') = 'number'`,
+        [business.businessId],
+      )
+    )[0]?.n ?? 0;
+
+  /** The customer's open case, and how many routing decisions were on the record, before a beat. */
+  const caseState = async (): Promise<{ caseId: string | null; decisions: number }> => ({
+    caseId: play.partyId
+      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ?? null)
+      : null,
+    decisions: await routerDecisions(),
+  });
+
   const observe = async (
     journey: Journey,
     started: number,
     sentAt: number,
     emailAt: number,
     noticeAt: number,
+    before: { caseId: string | null; decisions: number },
   ): Promise<BeatObservation> => {
     const digits = play.phone.replaceAll(/\D/g, '');
     const mine = digits
@@ -1508,7 +1558,20 @@ export function createV1Door(
           storedCustomerMedia.push(doc.kind === 'customer_photo' ? 'photo' : 'video');
       }
     }
+    const caseId = stored?.file.id ?? null;
+    const openCases = play.partyId
+      ? ((
+          await admin<{ n: number }>(
+            `select count(*)::int as n from case_files where business_id = $1 and party_id = $2 and is_open`,
+            [business.businessId, play.partyId],
+          )
+        )[0]?.n ?? 0)
+      : 0;
     return {
+      caseOpened: !!caseId && caseId !== before.caseId,
+      sameCase: !!caseId && caseId === before.caseId,
+      openCases,
+      decisionRecorded: (await routerDecisions()) > before.decisions,
       storedCustomerMedia,
       offerPackReady,
       invoiceIssued: play.jobId
@@ -1615,13 +1678,14 @@ export function createV1Door(
       const noticeAt = notifier.notices.length;
       const started = Date.now();
       const voiceAt = voice.placed.length;
+      const before = await caseState();
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
           throw new Error('the accepted call offer did not ring Ben from the business number');
       }
-      return observe(journey, started, sentAt, emailAt, noticeAt);
+      return observe(journey, started, sentAt, emailAt, noticeAt, before);
     },
   };
 }

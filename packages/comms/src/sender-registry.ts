@@ -34,13 +34,10 @@ export interface SenderEntry {
   kind: SenderKind;
   /** Passes a do-not-contact. The captain's ruling 214 names the invoice alone. */
   passesDoNotContact?: true;
+  /** Balance notices retain SMS delivery after any definite WhatsApp failure. */
+  smsWhenWhatsAppFails?: true;
   /** Cutover collection never contacts a customer with any live opt-out. */
   respectsEveryOptOut?: true;
-  /**
-   * A WhatsApp that fails, for any reason and whenever the provider says so, goes by SMS with the
-   * same words. Every other sender falls back only when the recipient is not on WhatsApp.
-   */
-  smsWhenWhatsAppFails?: true;
 }
 
 export const SENDER_REGISTRY = {
@@ -87,10 +84,10 @@ export const SENDER_REGISTRY = {
   'system.invoice': {
     what: 'the balance invoice for work the customer contracted',
     actor: { is: 'system', name: 'invoice' },
+    smsWhenWhatsAppFails: true,
     purpose: 'service_reply',
     kind: 'transactional',
     passesDoNotContact: true,
-    smsWhenWhatsAppFails: true,
   },
   /**
    * One of the three balance reminders. A do-not-contact bars it (ruling 214(b)); a plain STOP does
@@ -99,9 +96,9 @@ export const SENDER_REGISTRY = {
   'system.invoice_reminder': {
     what: 'a reminder that the balance of an invoice is still outstanding',
     actor: { is: 'system', name: 'invoice_reminder' },
+    smsWhenWhatsAppFails: true,
     purpose: 'service_reply',
     kind: 'operational',
-    smsWhenWhatsAppFails: true,
   },
   'system.opening_invoice': {
     what: 'payment links and reminders for opening invoices imported at cutover',
@@ -109,7 +106,6 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
     respectsEveryOptOut: true,
-    smsWhenWhatsAppFails: true,
   },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',
@@ -120,6 +116,19 @@ export const SENDER_REGISTRY = {
   'system.call_bridge': {
     what: 'missed-call texts and the approved acknowledgement after a completed Ben call fits',
     actor: { is: 'system', name: 'call_bridge' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
+  /** SMS and email are not conversational channels in the first release (PRD.md requirement 4; WP1). */
+  'system.case_router': {
+    what: 'ask which open case a message belongs to',
+    actor: { is: 'system', name: 'case_router' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
+  'system.inbound_holding': {
+    what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
+    actor: { is: 'system', name: 'inbound_holding' },
     purpose: 'service_reply',
     kind: 'operational',
   },

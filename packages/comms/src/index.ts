@@ -60,6 +60,7 @@ export {
   readHeldTurn,
   repeatJobIdOf,
   routeHeldTurn,
+  unresolvedJobHolds,
   turnWords,
   whichJobHolds,
   type RouteHeldTurnResult,
@@ -93,8 +94,6 @@ export {
   type SendResult,
 } from './gate';
 export {
-  ignoredReason,
-  parseMailbox,
   receiveEmail,
   receiveForm,
   receiveMessage,
@@ -191,3 +190,19 @@ export {
   type CustomerMediaProvider,
 } from './inbound-media';
 export * from './call-facts';
+export {
+  contactPrefilter,
+  formBotReason,
+  FORM_MAX_LINKS,
+  FORM_MIN_FILL_MS,
+  ignoredReason,
+  KNOWN_SUPPLIERS_SETTING,
+  knownSupplierAddresses,
+  parseMailbox,
+  prefilter,
+  systemSmsReason,
+  type FormBotSignals,
+  type Prefiltered,
+  type PrefilterInput,
+} from './prefilter';
+export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-holding';

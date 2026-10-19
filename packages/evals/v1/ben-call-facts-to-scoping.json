@@ -2,6 +2,7 @@
   "id": "ben-call-facts-to-scoping",
   "title": "Ben gets the call facts, the customer gets the approved follow-up, and the next message continues",
   "kind": "regression",
+  "note": "The customer's next message is on WhatsApp, where the approved follow-up opened the window: SMS is not a conversational channel (PRD.md requirement 4; WP1 revised the earlier SMS beat to WhatsApp).",
   "persona": {
     "name": "Alex Taylor",
     "about": "An invented homeowner ringing about a leaking kitchen tap.",
@@ -31,7 +32,6 @@
         },
         {
           "do": "customer",
-          "channel": "sms",
           "text": "It drips when closed.",
           "checkpoints": [
             {

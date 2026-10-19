@@ -3,22 +3,23 @@
 Everything that calls a model, and the turn loop that puts it to work. It imports the other
 packages' services and never a table.
 
-| Here                                                | What it is                                                                                                                                          |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                           |
-| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby |
-| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                       |
-| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                           |
-| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                               |
-| `src/router.ts`                                     | Reads a turn into an intent, at most two lanes and its exceptions, with the deterministic belts under the reading                                   |
-| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                 |
-| `src/quoting-specialist.ts`, `src/job-coverage.ts`  | The Quoting lane: the intake's quote lines with no figure, and the belt that keeps every job the customer described on one                          |
-| `src/estimator-runner.ts`                           | The adapters that hand the desk's model client to the quoting package's estimator and engine. Nothing in it prices                                  |
-| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                           |
-| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                  |
-| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                    |
-| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                    |
-| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                  |
+| Here                                                | What it is                                                                                                                                                                            |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                                                             |
+| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby                                   |
+| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                                                         |
+| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                                                             |
+| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                                                                 |
+| `src/router/case/`                                  | The case router (WP1): pre-filters, the Haiku 5.5 reading, the belts, case attachment and the escalation rule; see [the case router](#the-case-router-wp1)                            |
+| `src/router/`                                       | The lane router: reads a turn into an intent, at most two lanes and its exceptions; one file per safety net (R1 to R13) under `nets/`, with the deterministic belts under the reading |
+| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                                                   |
+| `src/quoting-specialist.ts`, `src/job-coverage.ts`  | The Quoting lane: the intake's quote lines with no figure, and the belt that keeps every job the customer described on one                                                            |
+| `src/estimator-runner.ts`                           | The adapters that hand the desk's model client to the quoting package's estimator and engine. Nothing in it prices                                                                    |
+| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                                                             |
+| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                                                    |
+| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                      |
+| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                      |
+| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                    |
 
 ## What runs, and what does not yet
 
@@ -81,6 +82,66 @@ credentials. These deterministic checks do not claim live model-quality validati
 
 Most of this package was lifted from `handyservices-app`: see
 [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## The case router (WP1)
+
+`src/router/case/` puts one inbound message on a case before the desk reads it
+(docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 3). The lane router in
+`src/router/` then reads the turn inside the conversation the case router chose, one file per safety
+net under `src/router/nets/`. Each rule below names the test or journey that proves it.
+
+- **The reading.** Haiku 5.5 (`ROUTER_MODEL`) at low effort, through the model layer, with the GA
+  structured output `{intent, case_id, urgency, confidence, entities}` over `ROUTER_INTENTS` and
+  `URGENCY_LEVELS` in @handy-os/contracts. It sees no tool. A confidence outside 0..1 is clamped in
+  code, because the GA grammar carries no numeric bounds. Proved by
+  [`case-router.test.ts`](src/router/case/case-router.test.ts) and the GA contract check in
+  [`structured-output.test.ts`](src/models/structured-output.test.ts). Its prompt is pre-warmed with
+  the others ([`prewarm.test.ts`](src/models/prewarm.test.ts)).
+- **Pre-filters before the model.** A known handyman's, supplier's or staff member's number and a
+  system SMS never reach the model (@handy-os/comms `prefilter`). Proved by
+  [`prefilter.test.ts`](../comms/src/prefilter.test.ts) and by the router suite binding
+  ([`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts): every such fixture is routed
+  with no model call).
+- **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
+  message's own words (`belts.ts`). A belt only ever raises the reading: `complaint` over another
+  customer intent, the urgency to its own level. So recall on complaints and urgent jobs rests on
+  code. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
+  ordinary jobs a belt must not fire on (weather, the name Sue, insurance liability questions and
+  positive attendance). The same outcome table covers contextual legal threats, including an
+  instructed solicitor acting against the business, and accepted over-escalations. The binding test
+  also plays a model that misses every complaint and urgency, and every regression case labelled
+  `complaint` or `urgency != none` still passes.
+
+  **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
+  and a card on Ben's desk. Precision per intent is tracked by the live router eval
+  (`pnpm evals:gate --suite router --mode live`, and nightly).
+
+- **Attachment.** By contact, recency and content (`attach.ts`):
+  - a handyman's, recruit's or supplier's message, or spam, has no case;
+  - no open case opens one, and a new job from a known sender opens one;
+  - one open case attaches;
+  - several are decided by the case the reading named, then the job the words name, then the stage
+    the intent fits, then the only recent one;
+  - still ambiguous, the sender is asked.
+
+  Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
+  [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
+
+- **Escalation.** Low confidence, a complaint, safety or legal content, and urgency go to Ben's
+  queue before any reply beyond an acknowledgement (`escalate.ts`). A failed reading counts as no
+  confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
+  desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
+  reviewed `complaint` line; other escalated turns get `escalation_ack`. Both put a
+  `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
+  can answer. The complaint wording is also proved by the V1 `complaint` journey.
+
+  Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
+  [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the
+  journey [urgent-enquiry-to-ben-first](../evals/v1/urgent-enquiry-to-ben-first.json).
+
+- **Not proved here:** the router suite's live line (no regression per intent, and recall 100% on
+  the live model's readings). It needs `pnpm evals:gate --suite router --mode live` with a model
+  credential, under the spend guard.
 
 ## V1 scoping judgement (roadmap step 7, 9 October 2026)
 

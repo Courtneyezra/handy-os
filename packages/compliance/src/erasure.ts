@@ -368,18 +368,28 @@ async function completeRequest(
         ),
       ),
   );
-  const rationales = theirCases.length
+  const allTheirTurns = turnsOf
     ? await tx
-        .select({ id: decisionRationales.id })
-        .from(decisionRationales)
-        .where(
-          and(
-            eq(decisionRationales.businessId, businessId),
-            isNull(decisionRationales.redactedAt),
-            inArray(decisionRationales.caseFileId, theirCases),
-          ),
-        )
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(eq(turns.businessId, businessId), turnsOf))
     : [];
+  const rationales =
+    theirCases.length || allTheirTurns.length
+      ? await tx
+          .select({ id: decisionRationales.id })
+          .from(decisionRationales)
+          .where(
+            and(
+              eq(decisionRationales.businessId, businessId),
+              isNull(decisionRationales.redactedAt),
+              or(
+                theirCases.length ? inArray(decisionRationales.caseFileId, theirCases) : undefined,
+                allTheirTurns.length ? inArray(decisionRationales.turnId, ids(allTheirTurns)) : undefined,
+              ),
+            ),
+          )
+      : [];
   await count('decision_rationales', ids(rationales), (id) => redactDecisionRationale(scope, id, how));
 
   await count('documents', ids(subject.files), (id) => markDocumentErased(scope, id, how));

@@ -292,6 +292,7 @@ export type HeldKind =
   | 'gas_line_not_sent'
   | 'opt_out'
   | 'router_failed'
+  | 'router_escalation'
   | 'composer_failed'
   | 'guards_refused'
   | 'reply_not_rendered'
@@ -357,6 +358,10 @@ export const MISSING_FOR: Record<HeldKind, Missing> = {
   router_failed: {
     kind: 'rule',
     name: 'answer 170: the desk could not read the turn - its fallback route failed too, or the failed reading named an exception nothing in code re-read (answer 212) - so the turn holds silently with a page',
+  },
+  router_escalation: {
+    kind: 'rule',
+    name: "PRD requirement 2: low confidence, a complaint, safety or legal content and urgency are Ben's before any reply beyond an acknowledgement",
   },
   composer_failed: { kind: 'rule', name: 'answer 170: a composer failure holds silently' },
   guards_refused: { kind: 'rule', name: 'answer 185: a refused reply is a flagged item' },
@@ -470,6 +475,7 @@ export const CHASE_TOPIC_FOR: Record<HeldKind, string> = {
   gas_line_not_sent: 'a gas item they were never told about',
   opt_out: 'a customer who may have asked us to stop',
   router_failed: 'a turn the desk could not read',
+  router_escalation: 'a message the router sent to you first',
   composer_failed: 'a turn the desk could not answer',
   guards_refused: 'a reply the guards refused',
   reply_not_rendered: 'a reply that stayed too long to send',

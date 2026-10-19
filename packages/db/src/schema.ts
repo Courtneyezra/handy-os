@@ -875,9 +875,8 @@ export const caseFiles = pgTable(
     ),
     within('case_files_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     within('case_files_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
-    // A person has one open record at a time: two turns arriving at once open one, not two.
-    uniqueIndex('case_files_open_party_key')
-      .on(t.businessId, t.partyId)
+    uniqueIndex('case_files_open_job_key')
+      .on(t.businessId, t.jobId)
       .where(sql`${t.isOpen}`),
     index('case_files_conversation_idx').on(t.businessId, t.conversationId),
     oneOf('case_files_retention_class_check', t.retentionClass, RETENTION_CLASSES),
@@ -2497,7 +2496,8 @@ export const decisionRationales = pgTable(
     id: id(),
     businessId: businessId(),
     /** The case the decision was about, the same as its event's subject. */
-    caseFileId: uuid('case_file_id').notNull(),
+    caseFileId: uuid('case_file_id'),
+    turnId: uuid('turn_id'),
     /** One line. Empty once redacted. */
     rationale: text('rationale').notNull(),
     /** Set when the words were removed under erasure. */
@@ -2511,6 +2511,9 @@ export const decisionRationales = pgTable(
       [t.businessId, t.caseFileId],
       [caseFiles.businessId, caseFiles.id],
     ),
+    within('decision_rationales_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    check('decision_rationales_subject_check', sql`(${t.caseFileId} is null) <> (${t.turnId} is null)`),
+    index('decision_rationales_turn_idx').on(t.businessId, t.turnId),
     index('decision_rationales_case_file_idx').on(t.businessId, t.caseFileId),
     check(
       'decision_rationales_rationale_check',

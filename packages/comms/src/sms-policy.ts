@@ -1,0 +1,128 @@
+import { APPROVED_TEMPLATES, inboundHoldingBody } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, desc, eq } from 'drizzle-orm';
+import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
+import type { SenderKey } from './sender-registry';
+import { senderIdentityFor } from './sender-identities';
+
+const fixedSms = (sender: SenderKey, pattern: RegExp) => ({
+  sender,
+  matches: (body: string) => pattern.test(body),
+});
+
+/** Fixed system copy, with slots only where the existing notice supplies job data. */
+export const APPROVED_SMS_TEMPLATES = {
+  inbound_holding: {
+    sender: 'system.inbound_holding',
+    matches: (body: string, address?: string) => !!address && inboundHoldingBody(address) === body,
+  },
+  booking_confirmation: fixedSms(
+    'system.notification',
+    /^You're booked with .+ on .+\. We'll message you when he sets off\.$/,
+  ),
+  on_the_way: fixedSms('system.notification', /^.+ is on the way\.$/),
+  arrived: fixedSms('system.notification', /^.+ has arrived\.$/),
+  finished: fixedSms('system.notification', /^.+ has finished the work\.$/),
+  extra_work_link: fixedSms(
+    'system.notification',
+    /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\. Accept or decline it here: https?:\/\/\S+$/,
+  ),
+  extra_work_approved: fixedSms('system.notification', /^.+ will do the extra work \(.+\)\.$/),
+  booking_changed: fixedSms('system.notification', /^Your booking with .+ is now .+\.$/),
+  extra_work_declined: fixedSms(
+    'system.notification',
+    /^The extra work was not added\. Your booking with .+ still stands\.$/,
+  ),
+  balance_invoice: fixedSms(
+    'system.invoice',
+    /^Your invoice .+ is ready\. £[\d,.]+ has been paid and £[\d,.]+ is due by .+\. The VAT inside the balance is £[\d,.]+\.(?:\n\nPay here: https?:\/\/\S+)?(?:\n\nYour invoice: https?:\/\/\S+)?$/,
+  ),
+  balance_reminder: fixedSms(
+    'system.invoice_reminder',
+    /^(?:Friendly reminder|Due today|Overdue)(?:\. Final notice)?\. Invoice .+: £[\d,.]+ is still outstanding, due by .+\.(?:\n\nPay here: https?:\/\/\S+)?$/,
+  ),
+  paid_invoice: fixedSms(
+    'system.invoice',
+    /^Your invoice .+ for £[\d,.]+ is paid\. Thank you\.(?:\n\nYour invoice: https?:\/\/\S+)?$/,
+  ),
+  missed_call: {
+    sender: 'system.call_bridge',
+    matches: (body: string) => [DEFAULT_MISSED_CALL_TEXT, DEFAULT_CUSTOMER_MISSED_TEXT].includes(body),
+  },
+  missed_call_ack: {
+    sender: 'system.call_bridge',
+    matches: (body: string) => {
+      const [before, after] = APPROVED_TEMPLATES.missed_call_ack!.body.split('{{1}}');
+      return (
+        body.startsWith(before!) && body.endsWith(after!) && body.length > before!.length + after!.length
+      );
+    },
+  },
+} as const;
+
+export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+  const own = await senderIdentityFor(scope, 'whatsapp');
+  return (
+    (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
+    Object.values(APPROVED_SMS_TEMPLATES).some(
+      (template) =>
+        template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),
+    )
+  );
+}
+
+/** These existing system notices and the WP1 contractor exception retain their delivery path. */
+export function systemSms(sender: SenderKey): boolean {
+  return (
+    sender === 'contractor.message' ||
+    Object.values(APPROVED_SMS_TEMPLATES).some(
+      (template) => template.sender !== 'system.inbound_holding' && template.sender === sender,
+    )
+  );
+}
+
+export async function notOnWhatsApp(
+  scope: BusinessScope,
+  identifierId: string,
+  rejectedTurnId?: string,
+): Promise<boolean> {
+  const rows = await scope.tx
+    .select({
+      payload: schema.events.payload,
+      type: schema.events.type,
+      subjectId: schema.events.subjectId,
+      seq: schema.events.seq,
+    })
+    .from(schema.events)
+    .innerJoin(
+      schema.turns,
+      and(
+        eq(schema.turns.businessId, schema.events.businessId),
+        eq(schema.turns.id, schema.events.subjectId),
+      ),
+    )
+    .where(
+      and(eq(schema.events.businessId, scope.businessId), eq(schema.turns.partyIdentifierId, identifierId)),
+    )
+    .orderBy(desc(schema.events.seq));
+  const positive = rows.find((row) => {
+    const payload = row.payload as Record<string, unknown>;
+    return (
+      (row.type === 'turn.recorded' && payload.direction === 'inbound' && payload.channel === 'whatsapp') ||
+      (row.type === 'turn.delivered' && payload.channel === 'whatsapp')
+    );
+  });
+  const rejected = rejectedTurnId
+    ? [rejectedTurnId]
+    : rows
+        .filter(
+          (row) =>
+            row.type === 'turn.send_failed' &&
+            (row.payload as Record<string, unknown>).whatsappFailure === 'not_on_whatsapp',
+        )
+        .map((row) => row.subjectId);
+  return rejected.some((id) => {
+    const sent = rows.find((row) => row.subjectId === id && row.type === 'turn.recorded');
+    return !!sent && (!positive || sent.seq > positive.seq);
+  });
+}
