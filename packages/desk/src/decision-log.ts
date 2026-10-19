@@ -24,7 +24,7 @@ import type {
   EventPayload,
   ReviewTag,
 } from '@handy-os/contracts';
-import { DecisionRationale } from '@handy-os/contracts';
+import { DecisionRationale, isEventType } from '@handy-os/contracts';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
@@ -135,7 +135,10 @@ export async function reviewAgentDecision(
     .select({ id: events.id, seq: events.seq, type: events.type, recordedAt: events.recordedAt })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
-  if (existing) return { ...existing, replayed: true };
+  if (existing) {
+    if (!isEventType(existing.type)) throw new InvalidEventError(`Unknown event type: ${existing.type}`);
+    return { ...existing, type: existing.type, replayed: true };
+  }
   const recorded = await appendEvent(scope, {
     type: 'agent.decision_reviewed',
     actor: review.by,

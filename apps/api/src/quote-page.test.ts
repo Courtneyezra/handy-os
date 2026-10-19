@@ -1857,6 +1857,7 @@ describe('a concern about a paid job, and the trust line', () => {
     completed = true;
     const refundRoutes = createQuotePageRoutes({
       db: t.db,
+      documents,
       payments: provider,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,

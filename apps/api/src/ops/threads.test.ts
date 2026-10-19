@@ -81,7 +81,7 @@ const ask = (key: ApiRouteKey, params: Record<string, string>, as = 'operator') 
 
 describe('taking and releasing a thread', () => {
   it('includes held channel messages not yet in a case, once and in order', async () => {
-    const arrivals = [];
+    const arrivals: Extract<Awaited<ReturnType<typeof receiveMessage>>, { outcome: 'recorded' }>[] = [];
     for (const [index, channel] of (['whatsapp', 'sms'] as const).entries()) {
       const result = await receiveMessage(
         t.db,
