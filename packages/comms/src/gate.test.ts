@@ -881,16 +881,14 @@ describe('which channel a message leaves by', () => {
     const jobId = await withBusiness(t.db, seeded.first, async (scope) => {
       const { jobId } = await openEnquiryJob(scope, { customerPartyId: customer.partyId, by: TEST });
       const id = randomUUID();
-      await scope.tx
-        .insert(schema.assignments)
-        .values({
-          id,
-          businessId: scope.businessId,
-          jobId,
-          contractorPartyId: seeded.first.parties.contractor,
-          role: 'lead',
-          assignedAt: NOW,
-        });
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: seeded.first.parties.contractor,
+        role: 'lead',
+        assignedAt: NOW,
+      });
       await appendEvent(scope, {
         type: 'assignment.made',
         subjectId: id,
