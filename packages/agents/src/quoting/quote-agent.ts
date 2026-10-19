@@ -226,6 +226,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
+  `category: choose exactly one of ${JSON.stringify(JOB_CATEGORIES)} for every line. The brief and past quotes may use a different task taxonomy: do not copy those category names. For example, tap_replacement is plumbing_minor, plaster_repair is plastering, and fence_repair is fencing; a separate repaint line is painting. Use other only when no listed category fits.`,
   'Reply with the JSON object only.',
 ].join('\n');
 

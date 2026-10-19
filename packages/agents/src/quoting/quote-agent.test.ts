@@ -4,6 +4,7 @@
  * the Flex dates are the slot tool's days, and a redraft keeps the prior attempt's line keys.
  */
 import { describe, expect, it } from 'vitest';
+import { JOB_CATEGORIES } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import {
   gateReopeningFields,
@@ -94,6 +95,16 @@ describe('the quote agent', () => {
     expect(client.calls[0]!.model).toBe('claude-sonnet-5-5');
     expect(client.calls[0]!.user).not.toMatch(/£|pence|5500|4500/);
     expect(client.calls[0]!.system).toMatch(/never set a price/);
+    // The emitted model prompt is an intentional interface: the SDK's structured-output
+    // helper may relax enum constraints, so the model must also see the closed vocabulary.
+    const categoryInstruction = client.calls[0]!.system.split('\n').find((line) =>
+      line.startsWith('category:'),
+    )!;
+    const categories = categoryInstruction.slice(
+      categoryInstruction.indexOf('['),
+      categoryInstruction.indexOf(']') + 1,
+    );
+    expect(JSON.parse(categories)).toEqual(JOB_CATEGORIES);
 
     const draft = run.draft!;
     // The invented item is off the line and is an open question; the draft carries none.
