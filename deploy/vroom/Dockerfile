@@ -30,7 +30,7 @@ RUN apt-get update \
 COPY --from=build /src/vroom/bin/vroom /usr/local/bin/vroom
 WORKDIR /vroom-express
 RUN git clone --branch "${VROOM_EXPRESS_RELEASE}" --depth 1 https://github.com/VROOM-Project/vroom-express.git . \
-  && npm ci --omit=dev \
+  && npm ci --omit=dev --ignore-scripts \
   && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 COPY deploy/vroom/config.yml /vroom-express/config.yml
 RUN useradd --uid 10002 --create-home vroom && chown -R vroom /vroom-express

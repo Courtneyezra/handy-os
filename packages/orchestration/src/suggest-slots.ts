@@ -19,17 +19,19 @@
  */
 import type { FlexTier } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { postcodeDistrict } from '@handy-os/domain';
+import { insertionScore, postcodeDistrict, type DayStop } from '@handy-os/domain';
 import {
   addDays,
   capacityOverDays,
   dayFits,
   SLOT_CAPACITY_MIN,
+  SLOT_TIMES,
   ukDay,
   type DayCapacity,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { workOnDays, type DayWorkJob } from './day';
+import { minuteOf, shapeOf, workOnDays, type DayWorkJob } from './day';
+import { readDayPlanSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 import type { VroomJob, VroomProblem, VroomSolver, VroomVehicle } from './vroom';
 
@@ -89,6 +91,7 @@ interface Candidate {
   capacity: DayCapacity;
   jobs: DayWorkJob[];
   used: number;
+  stops: DayStop[];
 }
 
 /**
@@ -103,11 +106,6 @@ export const vroomIds = {
   existing: (vehicle: number, k: number) => vehicle * IDS_PER_VEHICLE + k + 1,
   newJob: (day: number) => (2 * day + 1) * IDS_PER_VEHICLE,
 };
-
-function slotFor(capacity: DayCapacity, minutes: number): SuggestedSlot['slot'] {
-  if (minutes > SLOT_CAPACITY_MIN.am) return 'full_day';
-  return capacity.freeMinutes.am >= minutes ? 'am' : 'pm';
-}
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -246,7 +244,7 @@ export async function suggestSlots(
     const used = onDay?.used ?? 0;
     if (!capacity.offered || !dayFits(capacity, minutes)) return [];
     if (used + minutes > capacity.freeMinutes.am + capacity.freeMinutes.pm) return [];
-    return [{ capacity, jobs: onDay?.jobs ?? [], used }];
+    return [{ capacity, jobs: onDay?.jobs ?? [], used, stops: onDay?.stops ?? [] }];
   });
   if (!candidates.length) return empty;
 
@@ -265,7 +263,33 @@ export async function suggestSlots(
   const table = await driveMinutes(scope, places, { provider: options.provider, persist: false, deadline });
   const drive: Drive = (a, b) => table.minutes(a, b) ?? UNKNOWN_DRIVE_MINUTES;
 
-  let added = candidates.map((c) =>
+  const settings = await readDayPlanSettings(scope);
+  const feasible = candidates.flatMap((candidate) => {
+    const score = insertionScore(
+      candidate.stops,
+      {
+        id: NEW,
+        district: input.place.postcode ? postcodeDistrict(input.place.postcode) : null,
+        durationMinutes: minutes,
+        payPence: 0,
+        kept: false,
+      },
+      table,
+      settings,
+      shapeOf(candidate.capacity, now),
+    );
+    if (!score.fits) return [];
+    const placed = score.plan.stops.find((stop) => stop.id === NEW);
+    if (!placed) return [];
+    const pmStart = minuteOf(SLOT_TIMES.pm.start);
+    const amEnd = minuteOf(SLOT_TIMES.am.end);
+    const slot: SuggestedSlot['slot'] =
+      placed.endMinute <= amEnd ? 'am' : placed.startMinute >= pmStart ? 'pm' : 'full_day';
+    return [{ ...candidate, slot }];
+  });
+  if (!feasible.length) return empty;
+
+  let added = feasible.map((c) =>
     estimateAdded(
       drive,
       c.jobs.map((job) => job.jobId),
@@ -277,12 +301,12 @@ export async function suggestSlots(
     const index = new Map(places.map((place, i) => [place.id, i]));
     const matrix = places.map((a) => places.map((b) => drive(a.id, b.id) * 60));
     const solved = await options.vroom
-      .solve(windowProblem(candidates, index, matrix, minutes), deadline)
+      .solve(windowProblem(feasible, index, matrix, minutes), deadline)
       .catch(() => null);
     if (solved) {
       const routeOf = new Map(solved.routes.map((route) => [route.vehicle, route.duration]));
       const unassigned = new Set(solved.unassigned.map((item) => item.id));
-      const fromVroom = candidates.map((_, i) => {
+      const fromVroom = feasible.map((_, i) => {
         if (unassigned.has(vroomIds.newJob(i))) return null;
         const withJob = routeOf.get(vroomIds.withJob(i));
         if (withJob === undefined) return null;
@@ -297,9 +321,9 @@ export async function suggestSlots(
   }
 
   const fromBase = base ? drive(BASE, NEW) : null;
-  const days: SuggestedSlot[] = candidates.map((c, i) => ({
+  const days: SuggestedSlot[] = feasible.map((c, i) => ({
     date: c.capacity.day,
-    slot: slotFor(c.capacity, minutes),
+    slot: c.slot,
     freeMinutes: c.capacity.freeMinutes.am + c.capacity.freeMinutes.pm - c.used,
     addedDriveMinutes: added[i]!,
     jobsThatDay: c.jobs.length,

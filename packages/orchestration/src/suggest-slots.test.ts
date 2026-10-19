@@ -32,11 +32,11 @@ const FIXTURE = systemActor('test');
 
 const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 
-async function bookedLead(
+async function leadJob(
   partyId: string,
   job: { minutes: number; postcode?: string; north: number },
   day: string,
-  slot: SlotType,
+  slot: SlotType | null,
 ): Promise<string> {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
@@ -66,12 +66,14 @@ async function bookedLead(
       jobId,
       partyId,
     });
-    const held = await holdSlot(
-      scope,
-      { jobId, contractorPartyId: partyId, day, slot, minutes: job.minutes, by: FIXTURE },
-      NOW,
-    );
-    await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, NOW);
+    if (slot) {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: partyId, day, slot, minutes: job.minutes, by: FIXTURE },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, NOW);
+    }
   });
   return jobId;
 }
@@ -88,9 +90,9 @@ async function hisWeek(): Promise<string> {
     radiusMiles: 15,
     now: NOW,
   });
-  await bookedLead(partyId, { minutes: 60, north: 4 }, '2026-11-10', 'am');
-  await bookedLead(partyId, { minutes: 480, north: 2 }, '2026-11-11', 'full_day');
-  await bookedLead(partyId, { minutes: 60, north: 0.3, postcode: 'NG9 2AB' }, '2026-11-13', 'am');
+  await leadJob(partyId, { minutes: 60, north: 4 }, '2026-11-10', 'am');
+  await leadJob(partyId, { minutes: 480, north: 2 }, '2026-11-11', 'full_day');
+  await leadJob(partyId, { minutes: 60, north: 0.3, postcode: 'NG9 2AB' }, '2026-11-13', 'am');
   return partyId;
 }
 
@@ -135,7 +137,7 @@ describe('suggested days for a tier', () => {
     expect(flex.days.map((day) => day.date)).not.toContain('2026-11-11');
     expect(flex.days.map((day) => day.date)).not.toContain('2026-11-14');
     expect(flex.days[0]).toMatchObject({
-      slot: 'am',
+      slot: 'pm',
       jobsThatDay: 1,
       routeReason: "Fri 13 Nov: 1 job already nearby in NG9, adds about 2 minutes' drive",
     });
@@ -168,6 +170,79 @@ describe('suggested days for a tier', () => {
     );
     expect(fellBack.source).toBe('estimate');
     expect(fellBack.days).toEqual(estimated.days);
+  });
+
+  it('checks both half-day placements beside a booking and unbooked lead work', async () => {
+    for (const bookedSlot of ['am', 'pm'] as const) {
+      const partyId = await addTestHandyman(t.db, seeded.first, {
+        skills: ['carpentry'],
+        days: [2],
+        base: milesNorth(0.2),
+        now: NOW,
+      });
+      await leadJob(partyId, { minutes: 60, north: 0.2 }, '2026-11-10', bookedSlot);
+      await leadJob(partyId, { minutes: 180, north: 0.2 }, '2026-11-10', null);
+      for (const tier of ['pick_a_day', 'flex', 'relax'] as const) {
+        const { vroom, asked } = inventedVroom();
+        const crowded = await inFirst((scope) =>
+          suggestSlots(
+            scope,
+            {
+              ...input(partyId, tier),
+              place: { ...milesNorth(0.2) },
+              windowDays: 1,
+              jobMinutes: 210,
+            },
+            NOW,
+            { vroom },
+          ),
+        );
+        expect(crowded.days).toEqual([]);
+        expect(asked).toEqual([]);
+        const fits = await inFirst((scope) =>
+          suggestSlots(
+            scope,
+            {
+              ...input(partyId, tier),
+              place: { ...milesNorth(0.2) },
+              windowDays: 1,
+              jobMinutes: 60,
+            },
+            NOW,
+          ),
+        );
+        expect(fits.days).toHaveLength(1);
+        expect(fits.days[0]).toMatchObject({
+          date: '2026-11-10',
+          slot: bookedSlot === 'am' ? 'pm' : 'am',
+          jobsThatDay: 2,
+        });
+      }
+    }
+  });
+
+  it('derives a full-day slot when the inserted job spans both halves', async () => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      days: [2],
+      base: milesNorth(0.2),
+      now: NOW,
+    });
+    await leadJob(partyId, { minutes: 180, north: 0.2 }, '2026-11-10', null);
+    const result = await inFirst((scope) =>
+      suggestSlots(
+        scope,
+        {
+          ...input(partyId, 'flex'),
+          place: { ...milesNorth(0.2) },
+          windowDays: 1,
+          jobMinutes: 270,
+        },
+        NOW,
+      ),
+    );
+    expect(result.days).toHaveLength(1);
+    expect(result.days[0]).toMatchObject({ slot: 'full_day', jobsThatDay: 1 });
   });
 
   it('suggests nothing for a job longer than a working day, or a window with no room', async () => {

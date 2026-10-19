@@ -136,7 +136,7 @@ export function ukWallToUtc(day: string, minuteOfDay: number): Date {
   return new Date(guess);
 }
 
-const minuteOf = (time: string): number => {
+export const minuteOf = (time: string): number => {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 };
@@ -145,7 +145,7 @@ const minuteOf = (time: string): number => {
  * The day as the resolver reads it: each half cut to his working window, and whether it is free.
  * Today starts no earlier than now.
  */
-function shapeOf(day: DayCapacity, now: Date): DayShape {
+export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
   const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
   const open = Math.max(earliest, minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start));
@@ -689,10 +689,10 @@ export async function workOnDays(
   diary: readonly DayCapacity[],
   now: Date,
   options: Pick<DayOptions, 'provider' | 'deadline'> & { except?: string } = {},
-): Promise<Map<string, { jobs: DayWorkJob[]; used: number }>> {
+): Promise<Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[] }>> {
   const settings = await readDayPlanSettings(scope);
   const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence, options.except);
-  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number }>();
+  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[] }>();
   if (!work.length) return byDay;
   const drive = await driveMinutes(scope, placesOf(work), {
     provider: options.provider,
@@ -702,6 +702,7 @@ export async function workOnDays(
   for (const packed of pack(work, diary, drive, settings, now))
     byDay.set(packed.day, {
       used: packed.used,
+      stops: packed.jobs.map(toStop),
       jobs: packed.jobs.map((job) => ({
         jobId: job.jobId,
         postcode: job.postcode,
