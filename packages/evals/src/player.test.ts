@@ -279,6 +279,8 @@ describe('the V1 journeys', () => {
         'scoping-one-useful-question',
         'scoping-bed-and-tap-next-question',
         'scoping-stalled-to-ben',
+        'scoping-to-gate-pass',
+        'ben-takes-thread-agent-muted',
       ].sort(),
     );
     // The one journey not played yet waits for the lanes that wire it (WP3's turn loop, WP5's quote agent).

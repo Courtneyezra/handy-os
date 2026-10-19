@@ -169,9 +169,9 @@ below names the test or journey that proves it.
   answered from `read_quote`, to a proven contact, with only the quote's own figures. Proved by the
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
-  [`tools.test.ts`](src/tools/lead/tools.test.ts). The journey `customer-asks-about-a-sent-quote` is
-  pending: after a handyman accepts, the existing intake hands the business thread to him, so the
-  question does not reach the lead agent until WP2 and WP6 settle who holds the thread.
+  [`tools.test.ts`](src/tools/lead/tools.test.ts). A journey for it is not yet playable: after a handyman accepts, the existing intake
+  hands the business thread to him, so the question does not reach the lead agent until WP2 and WP6
+  settle who holds the thread.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it.

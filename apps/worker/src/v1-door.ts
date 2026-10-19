@@ -258,22 +258,11 @@ const scriptComposer = (text: string): string => {
   return "Thanks. What's the postcode for the job?";
 };
 
-/**
- * The journeys the lead agent answers (WP3): from the first message, or once the quote is out, the
- * desk's own pipeline having scoped and quoted the job as that journey's first half was written for.
- */
 /** The journeys whose lead is matched and offered on the door's own clock (`prepareLeadOffer`). */
-const LEAD_OFFER_JOURNEYS = [
-  'lead-to-handyman-approved-quote',
-  'fresh-enquiry-job-pack',
-  'customer-asks-about-a-sent-quote',
-];
+const LEAD_OFFER_JOURNEYS = ['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'];
 
-const LEAD_FROM: Record<string, 'first_message' | 'quote_sent'> = {
-  'scoping-to-gate-pass': 'first_message',
-  'customer-asks-about-a-sent-quote': 'quote_sent',
-  'ben-takes-thread-agent-muted': 'first_message',
-};
+/** The journeys the lead agent answers (WP3), from the customer's first message. */
+const LEAD_JOURNEYS: ReadonlySet<string> = new Set(['scoping-to-gate-pass', 'ben-takes-thread-agent-muted']);
 
 type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
 const leadFinal: LeadStep = {
@@ -293,25 +282,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
   const opening = messages[0]?.role === 'user' ? messages[0].text : '';
   const n = (opening.match(/^\d+\. /gm) ?? []).length;
-  if (last?.role === 'tool_results') {
-    const quote = last.results
-      .map((r) => {
-        try {
-          return JSON.parse(r.content) as { lines?: { label: string; pence: number }[] };
-        } catch {
-          return null;
-        }
-      })
-      .find((q) => q?.lines);
-    if (quote?.lines && messages.length === 3) {
-      const line = quote.lines[1] ?? quote.lines[0]!;
-      return {
-        tools: [leadSend(`That line is ${line.label}, at £${(line.pence / 100).toFixed(2)} on your quote.`)],
-      };
-    }
-    return leadFinal;
-  }
-  if (/second line/i.test(text)) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  if (last?.role === 'tool_results') return leadFinal;
   if (/single-lever mixer/i.test(text))
     return {
       tools: [
@@ -364,7 +335,7 @@ export function createV1Door(
     },
   };
   let currentText = '';
-  /** The lead agent answers this beat's customer turns (`LEAD_FROM`). */
+  /** The lead agent answers this beat's customer turns (`LEAD_JOURNEYS`). */
   let leadOn = false;
   let benReplies = 0;
   let phones = 820;
@@ -2016,8 +1987,7 @@ export function createV1Door(
       const started = Date.now();
       const voiceAt = voice.placed.length;
       const before = await caseState();
-      const from = LEAD_FROM[journey.id];
-      leadOn = from === 'first_message' || (from === 'quote_sent' && play.linkSent);
+      leadOn = LEAD_JOURNEYS.has(journey.id);
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];
