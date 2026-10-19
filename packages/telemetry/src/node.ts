@@ -2,8 +2,9 @@
  * The OpenTelemetry Node SDK for the two processes: auto-instrumentation, and OTLP/HTTP exporters for
  * traces (Railway's receiver) and for logs and metrics (Grafana Cloud or Axiom), every destination
  * read from the standard `OTEL_EXPORTER_OTLP_*` variables, so the receiver is configuration and never
- * code (TECHNICAL-DECISIONS.md, 20). With no endpoint configured nothing is started and nothing
- * leaves the process; the tests run that way.
+ * code (TECHNICAL-DECISIONS.md, 20). The same spans also go to Langfuse when its three variables are
+ * set (`./langfuse.ts`). With neither configured nothing is started and nothing leaves the process;
+ * the tests run that way.
  *
  * Loaded through `./preload.ts` (`node --import dist/telemetry.js dist/worker.js`), so the
  * instrumentation hook is in place before the process's own modules load.
@@ -17,8 +18,16 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import { SimpleLogRecordProcessor, type LogRecordExporter } from '@opentelemetry/sdk-logs';
 import { PeriodicExportingMetricReader, type PushMetricExporter } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { SimpleSpanProcessor, type SpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import {
+  BatchSpanProcessor,
+  SimpleSpanProcessor,
+  type ReadableSpan,
+  type SpanExporter,
+  type SpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import { langfuseConfig, langfuseSpanProcessor, type LangfuseConfig } from './langfuse';
+import { redactCredentialPath } from './redact';
 import { markTracingInstalled, markTracingUninstalled } from './spans';
 
 export type Signal = 'traces' | 'logs' | 'metrics';
@@ -62,8 +71,14 @@ export interface TelemetryOptions {
   serviceVersion?: string;
   environment?: string;
   env?: NodeJS.ProcessEnv;
-  /** Exporters handed in instead of the OTLP ones; the tests use in-memory ones. */
-  exporters?: { traces?: SpanExporter; logs?: LogRecordExporter; metrics?: PushMetricExporter };
+  /** Exporters handed in instead of the OTLP ones and Langfuse's; the tests use in-memory ones. */
+  exporters?: {
+    traces?: SpanExporter;
+    logs?: LogRecordExporter;
+    metrics?: PushMetricExporter;
+    /** Langfuse's spans, exported only when the `LANGFUSE_*` variables are set. */
+    langfuse?: SpanExporter;
+  };
   /** Auto-instrument the process and detect its resource (host, process, container). On by default; off in tests. */
   instrument?: boolean;
   metricsIntervalMs?: number;
@@ -71,14 +86,9 @@ export interface TelemetryOptions {
 
 export interface Telemetry {
   endpoints: TelemetryEndpoints;
+  /** Whether the spans also go to Langfuse. */
+  langfuse: boolean;
   shutdown(): Promise<void>;
-}
-
-function redactCredentialPath(value: string): string {
-  return value.replace(
-    /((?:\/public\/v1\/quotes|\/q)\/)[^/?#\s]+|((?:\/public\/v1\/invoices)\/)[^/?#\s]+?(?=\.pdf(?:[/?#\s]|$))/g,
-    (_match, quote: string | undefined, invoice: string | undefined) => `${quote ?? invoice}:token`,
-  );
 }
 
 function credentialSafeExporter(exporter: SpanExporter): SpanExporter {
@@ -101,6 +111,29 @@ function credentialSafeExporter(exporter: SpanExporter): SpanExporter {
     shutdown: () => exporter.shutdown(),
     ...(exporter.forceFlush ? { forceFlush: () => exporter.forceFlush!() } : {}),
   };
+}
+
+/** The OTLP exporter's processor, and Langfuse's beside it: the same spans to both. */
+function spanProcessors(
+  options: TelemetryOptions,
+  traces: SpanExporter | null,
+  langfuse: LangfuseConfig | null,
+): SpanProcessor[] {
+  const out: SpanProcessor[] = [];
+  // An exporter handed in exports each span as it ends, so a test reads it at once; the OTLP one is batched.
+  if (options.exporters?.traces)
+    out.push(new SimpleSpanProcessor(credentialSafeExporter(options.exporters.traces)));
+  else if (traces) out.push(new BatchSpanProcessor(credentialSafeExporter(traces)));
+  if (langfuse)
+    out.push(
+      langfuseSpanProcessor({
+        config: langfuse,
+        environment: options.environment,
+        release: options.serviceVersion,
+        exporter: options.exporters?.langfuse,
+      }),
+    );
+  return out;
 }
 
 let started: Telemetry | null = null;
@@ -128,7 +161,9 @@ export function startTelemetry(options: TelemetryOptions): Telemetry | null {
     (endpoints.metrics
       ? new OTLPMetricExporter({ url: endpoints.metrics, headers: telemetryHeaders(env, 'metrics') })
       : null);
-  if (!traces && !logs && !metrics) return null;
+  const langfuse: LangfuseConfig | null = langfuseConfig(env);
+  if (!traces && !logs && !metrics && !langfuse) return null;
+  const processors = spanProcessors(options, traces, langfuse);
   if (env.OTEL_LOG_LEVEL) diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.WARN);
   const sdk = new NodeSDK({
     autoDetectResources: options.instrument !== false,
@@ -137,12 +172,7 @@ export function startTelemetry(options: TelemetryOptions): Telemetry | null {
       ...(options.serviceVersion ? { [ATTR_SERVICE_VERSION]: options.serviceVersion } : {}),
       ...(options.environment ? { 'deployment.environment.name': options.environment } : {}),
     }),
-    // An exporter handed in exports each span as it ends, so a test reads it at once; the OTLP one is batched.
-    ...(options.exporters?.traces
-      ? { spanProcessors: [new SimpleSpanProcessor(credentialSafeExporter(options.exporters.traces))] }
-      : traces
-        ? { traceExporter: credentialSafeExporter(traces) }
-        : {}),
+    ...(processors.length ? { spanProcessors: processors } : {}),
     ...(logs ? { logRecordProcessors: [new SimpleLogRecordProcessor({ exporter: logs })] } : {}),
     ...(metrics
       ? {
@@ -169,6 +199,7 @@ export function startTelemetry(options: TelemetryOptions): Telemetry | null {
   markTracingInstalled();
   started = {
     endpoints,
+    langfuse: langfuse !== null,
     shutdown: async () => {
       started = null;
       markTracingUninstalled();
@@ -182,3 +213,5 @@ export function startTelemetry(options: TelemetryOptions): Telemetry | null {
 export async function shutdownTelemetry(): Promise<void> {
   await started?.shutdown();
 }
+
+export { langfuseConfig, type LangfuseConfig } from './langfuse';

@@ -108,7 +108,7 @@ when deploying workflow changes.
 
 Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload.
 Configure destinations and credentials using [the telemetry guide](../packages/telemetry/README.md#destinations),
-which also owns the exported-data and URL-redaction contract. Without an endpoint, nothing is exported.
+which also owns the exported-data and URL-redaction contract.
 
 Prompt-cache pre-warm is an explicitly authorized production deploy call outside `beginGuard`;
 for its opt-in configuration and test/CI exclusion, see

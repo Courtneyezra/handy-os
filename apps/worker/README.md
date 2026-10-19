@@ -60,8 +60,8 @@ journeys
 
 Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/desk-queue.ts`), so
 each span of a turn carries the business and the inbound event; a model call's span carries its
-token and cache counts (`@handy-os/agents` `models/traced.ts`). Nothing leaves the process until an
-OTLP destination is configured; see [the telemetry guide](../../packages/telemetry/README.md).
+token and cache counts (`@handy-os/agents` `models/traced.ts`). Export destinations and configuration
+are owned by [the telemetry guide](../../packages/telemetry/README.md#destinations).
 
 ## The prompt cache
 

@@ -7,6 +7,7 @@
  */
 export {
   ATTR_BUSINESS_ID,
+  ATTR_CASE_ID,
   ATTR_ERROR,
   ATTR_EVENT_ID,
   ATTR_FLAG,

@@ -43,7 +43,7 @@ let t: TestDatabase;
 
 beforeAll(async () => {
   t = await createTestDatabase();
-}, 30_000);
+});
 afterAll(() => t?.close());
 
 describe('health and channel mounting', () => {
