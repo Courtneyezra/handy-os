@@ -869,6 +869,28 @@ export class Desk implements DeskLike {
         `turn: ${turn.kind} on ${turn.channel}`,
         async (s) => {
           const r = await this.withOfferAnswer(file, turn, ctx, await this.runTurn(file, turn, client, ctx));
+          if (this.deps.lead && turn.direction === 'inbound' && ctx.decisionStep === 0) {
+            await this.recordLeadDecisions(
+              ctx,
+              file,
+              {
+                turnId: turn.id,
+                runId: ctx.runId,
+                jobId: ctx.jobId ?? file.contactJobId ?? null,
+                configVersion: 0,
+              },
+              [
+                {
+                  action: 'turn.deterministic',
+                  tool: null,
+                  arguments: {},
+                  autonomy: 'auto',
+                  rationale: r.note ?? r.summary ?? `deterministic desk exit: ${r.decision}`,
+                  step: 1,
+                },
+              ],
+            );
+          }
           s.set({
             output: {
               decision: r.decision,

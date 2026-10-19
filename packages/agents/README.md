@@ -156,7 +156,8 @@ below names the test or journey that proves it.
 - **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
   turn's one-line rationale in its erasable row, its autonomy level from `LEAD_AUTONOMY_AT_LAUNCH`
   and `LEAD_TRANSITION_AUTONOMY`, and arguments as ids and counts only. Proved by
-  [`loop.test.ts`](src/turn/loop.test.ts) and
+  [`loop.test.ts`](src/turn/loop.test.ts), deterministic terminal exits in
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), and
   [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
   `@handy-os/domain`, including every required field and its confidence threshold. The transition tool also requires

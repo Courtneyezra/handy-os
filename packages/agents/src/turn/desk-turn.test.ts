@@ -63,6 +63,50 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it.each([
+    ['new opt-out', /asked us to stop/],
+    ['human control', /in control of this customer/],
+    ['thread hold', /holds the thread/],
+    ['existing opt-out', /opt-out hold stands/],
+    ['router escalation', /to Ben first: complaint/],
+  ] as const)('records exactly one terminal decision for %s', async (exit, rationale) => {
+    let held = exit !== 'existing opt-out';
+    const { door, decisions } = leadDoor([], {}, () => held, {
+      detectOptOut: (body) => (body === 'STOP' ? { keyword: 'STOP' } : null),
+    });
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: exit === 'existing opt-out' ? 'STOP' : 'Hello',
+    });
+    held = exit === 'thread hold';
+    if (exit === 'human control') {
+      first.file.parties[0]!.control = {
+        approver: 'party:00000000-0000-4000-8000-000000000001',
+        reason: 'ringing them',
+        since: '2026-10-20T10:00:00Z',
+      };
+    }
+    decisions.length = 0;
+    const incoming = {
+      ...first.turn,
+      id: 'terminal-inbound',
+      body: exit === 'new opt-out' ? 'STOP' : 'Hello again',
+    };
+    const result = await door.desk.handleTurn(first.file, incoming, {
+      escalation: exit === 'router escalation' ? ['complaint'] : [],
+    });
+    expect(decisions.flat()).toEqual([
+      expect.objectContaining({
+        action: 'turn.deterministic',
+        autonomy: 'auto',
+        rationale: expect.stringMatching(rationale),
+        step: 1,
+      }),
+    ]);
+    expect(result.note).toMatch(rationale);
+    expect(door.models.calls).toHaveLength(0);
+  });
+
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
     const sent = vi.fn(async () => {});
     const { door, decisions } = leadDoor(
