@@ -30,7 +30,24 @@ What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that f
 attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,
 `GET /v1/desk/queue/dead`, proved by `src/queue.test.ts` and `apps/api/src/dead-letters.test.ts`.
 
-Model calls belong inside steps (decision 4); no workflow of this package calls a model yet.
+Model calls belong inside steps (decision 4).
+
+### The lead agent's nudge schedule (WP3)
+
+`src/dbos/lead-nudges.ts` is `lead.nudges`: after the lead agent sends a message that waits on the
+customer, the schedule of the case's state runs as one workflow per case and agent message
+(`lead.nudges:<businessId>:<caseFileId>:<fromTurnId>`, `reject` reuse policy; a second start for
+the same message returns the schedule already started). Each nudge waits in `DBOS.recv` with a
+deadline counted from the message, then from the nudge before, in plain minutes or, when the nudge
+is working hours only, in office hours (`workingHoursDelayMs`, the desk's `OFFICE_HOURS`; bank
+holidays are not known to it). A stop (`cancel`, with `reply`, `closed` or `held`) ends the
+schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
+Production does not register it yet: the lead turn `due` calls is not built.
+
+Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
+each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
+resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
+the working-hours count across a weekend and the October clock change.
 
 ## The case router at the intake (WP1)
 

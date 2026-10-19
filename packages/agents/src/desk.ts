@@ -114,6 +114,7 @@ import {
   priceBeforeCall,
   opensWithWaitAck,
   optOutItem,
+  isClosed,
   partFor,
   partHeldBy,
   partyOf,
@@ -232,6 +233,7 @@ import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
+import type { LeadTrigger } from './tools/lead/types';
 
 /** What a page to a person carries: the conversation and what failed, never the customer's words. */
 export interface DeskPage {
@@ -2804,6 +2806,37 @@ export class Desk implements DeskLike {
    * what is recorded as said. A send the gate refused goes under a fresh key the next time. Never
    * throws for a refusal: the reason comes back.
    */
+  /**
+   * A nudge falling due with no reply (WP3): the lead agent's turn with trigger `nudge`, under the
+   * same stops as a customer's turn. Without the lead agent, or with the conversation closed, held by
+   * a person or stopped, nothing goes.
+   */
+  async nudge(file: CaseFile): Promise<DeskResult> {
+    const runId = `run_${randomUUID()}`;
+    const party = file.parties[0];
+    const turn = file.turns.at(-1);
+    if (!party || !turn) throw new Error(`conversation ${file.id} has no party or no turn`);
+    const quiet = (note: string) => this.nothing(file, party.personId, runId, [], `nudge: ${note}`);
+    if (!this.deps.lead) return quiet('the lead agent is not running');
+    if (isClosed(file.stage)) return quiet('the conversation is closed');
+    if (controlOn(file) || optOutItem(file))
+      return quiet('a person has the customer, or they asked us to stop');
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) return quiet(threadHeldNote(hold.by));
+    const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
+    const ctx: RunContext = {
+      runId,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: null,
+      offerAnswerLine: null,
+      jobId: file.contactJobId ?? null,
+      pickerOnly: false,
+      escalation: [],
+    };
+    return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge');
+  }
+
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
   private async leadTurn(
     file: CaseFile,
@@ -2812,28 +2845,36 @@ export class Desk implements DeskLike {
     client: ModelClient,
     ctx: RunContext,
     calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
   ): Promise<DeskResult> {
-    const outcome = await leadDeskTurn(file, turn, party, this.deps.lead!, {
-      now: this.now(),
-      runId: ctx.runId,
-      jobId: ctx.jobId ?? file.contactJobId ?? null,
-      client,
-      fileDeps: this.fileDeps(),
-      send: (input) =>
-        this.send(file, party, {
-          ...input,
-          runId: ctx.runId,
-          lines: [],
-          factIds: [],
-          kbIds: [],
-          calls,
-          answers: messagesOf(turn),
-        }),
-      hold: (kind, why, onTop) => {
-        this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
+    const outcome = await leadDeskTurn(
+      file,
+      turn,
+      party,
+      this.deps.lead!,
+      {
+        now: this.now(),
+        runId: ctx.runId,
+        jobId: ctx.jobId ?? file.contactJobId ?? null,
+        client,
+        fileDeps: this.fileDeps(),
+        send: (input) =>
+          this.send(file, party, {
+            ...input,
+            runId: ctx.runId,
+            lines: [],
+            factIds: [],
+            kbIds: [],
+            calls,
+            answers: messagesOf(turn),
+          }),
+        hold: (kind, why, onTop) => {
+          this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
+        },
+        log: (line) => this.log(line),
       },
-      log: (line) => this.log(line),
-    });
+      trigger,
+    );
     calls.push(...(outcome.result?.calls ?? []));
     const summary = outcome.result
       ? `lead agent: ${outcome.result.toolCalls.map((c) => `${c.name}${c.refused ? ' (refused)' : ''}`).join(', ') || 'no tools'}`

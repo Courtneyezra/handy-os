@@ -39,6 +39,18 @@ export interface LeadDeskDeps {
     turn: { turnId: string | null; runId: string; jobId: string | null; configVersion: number },
     decisions: LeadDecision[],
   ): Promise<void>;
+  /**
+   * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
+   * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
+   * turn answers. Absent, nothing nudges.
+   */
+  nudges?: {
+    sent(
+      file: CaseFile,
+      from: { turnId: string; sentAt: string; nudges: StateConfigEntry['nudges'] },
+    ): Promise<void>;
+    replied(file: CaseFile): Promise<void>;
+  };
   /** In place of `LEAD_MODEL`. */
   model?: string;
   dailyReplyCap?: number;
@@ -72,6 +84,8 @@ export interface LeadDeskOutcome {
   held: boolean;
   note: string;
 }
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Escalations a person reads first: put on top of the desk. */
 const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
@@ -157,6 +171,12 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
+  if (trigger === 'inbound')
+    await lead.nudges
+      ?.replied(file)
+      .catch((error: unknown) =>
+        hooks.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
+      );
   const leadCase = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
   const config = await lead.config(leadCase.state);
   if (!config) {
@@ -226,5 +246,12 @@ export async function leadDeskTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
+  // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
+  if (trigger === 'inbound' && config.nudges.length)
+    await lead.nudges
+      ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: config.nudges })
+      .catch((error: unknown) =>
+        hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+      );
   return { result, sent: { ...sent, window }, held, note: `lead agent: ${result.rationale}` };
 }
