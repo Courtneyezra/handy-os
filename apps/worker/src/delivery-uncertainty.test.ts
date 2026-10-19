@@ -99,6 +99,21 @@ function loseSettlement(accepted: () => boolean) {
   return { db, lost: () => lost };
 }
 
+/** Pause settlement after transport releases its ownership transaction. */
+function beforeSettlement(wait: () => Promise<void>) {
+  return new Proxy(t.db, {
+    get(target, key) {
+      if (key === 'transaction')
+        return async (...args: Parameters<Database['transaction']>) => {
+          await wait();
+          return target.transaction(...args);
+        };
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 const cards = (conversationId: string, business = businesses.first) =>
   withBusiness(t.db, business, async (scope) =>
     (await listOpenExceptions(scope)).filter((card) => card.conversationId === conversationId),
@@ -379,15 +394,22 @@ it('ages a pending SMS from its own attempt and accepts a later actual receipt w
   const resumed = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const accept = providers.messaging.sendSms.bind(providers.messaging);
-  providers.messaging.sendSms = async (wire) => {
+  let transported = false;
+  const db = beforeSettlement(async () => {
+    if (!transported) return;
+    transported = false;
     entered();
     await resumed;
-    return accept(wire);
+  });
+  const accept = providers.messaging.sendSms.bind(providers.messaging);
+  providers.messaging.sendSms = async (wire) => {
+    const result = await accept(wire);
+    transported = true;
+    return result;
   };
   const later = new Date(T0.getTime() + 24 * 60 * 60 * 1000);
   const fallback = deliveryReported(
-    t.db,
+    db,
     businesses.first,
     {
       deliveryId: original.deliveryId!,
@@ -439,6 +461,13 @@ it.each([
   const smsBlocked = new Promise<void>((resolve) => {
     releaseSms = resolve;
   });
+  let transported = false;
+  const db = beforeSettlement(async () => {
+    if (!transported) return;
+    transported = false;
+    smsEntered();
+    await smsBlocked;
+  });
   let turnId!: string;
   let originalId!: string;
   const acceptWhatsApp = providers.messaging.sendWhatsApp.bind(providers.messaging);
@@ -454,8 +483,7 @@ it.each([
   };
   providers.messaging.sendSms = async (wire) => {
     const accepted = await acceptSms(wire);
-    smsEntered();
-    await smsBlocked;
+    transported = true;
     if (smsState === 'unknown') throw new Error('synthetic SMS response lost');
     return accepted;
   };
@@ -473,7 +501,7 @@ it.each([
     { providers, now: () => T0 },
   );
   const fallback = deliveryReported(
-    t.db,
+    db,
     businesses.first,
     {
       deliveryId: originalId,
@@ -552,31 +580,35 @@ it.each(['whatsapp', 'sms', 'email', 'fallback'] as const)(
         ),
       ).toMatchObject({ outcome: 'accepted', turnId });
     };
+    let callback: Promise<void> | undefined;
+    const db = beforeSettlement(async () => {
+      await callback;
+    });
     const sms = providers.messaging.sendSms.bind(providers.messaging);
     const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
     const email = providers.email.sendEmail.bind(providers.email);
     providers.messaging.sendSms = async (wire) => {
       const accepted = await sms(wire);
-      await reportAcceptance(wire.turnId!, accepted.id);
+      callback = reportAcceptance(wire.turnId!, accepted.id);
       return accepted;
     };
     providers.messaging.sendWhatsApp = async (wire) => {
       const accepted = await whatsapp(wire);
-      if (path !== 'fallback') await reportAcceptance(wire.turnId!, accepted.id);
+      if (path !== 'fallback') callback = reportAcceptance(wire.turnId!, accepted.id);
       return accepted;
     };
     providers.email.sendEmail = async (wire) => {
       const accepted = await email(wire);
-      await reportAcceptance(wire.turnId!, accepted.id);
+      callback = reportAcceptance(wire.turnId!, accepted.id);
       return accepted;
     };
-    const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+    const sent = await sendMessage(db, businesses.first, message, { providers, now: () => T0 });
     expect(sent.outcome).toBe('sent');
     if (path === 'fallback') {
       if (sent.outcome !== 'sent') throw new Error('missing WhatsApp acceptance');
       expect(
         await deliveryReported(
-          t.db,
+          db,
           businesses.first,
           {
             deliveryId: sent.deliveryId!,

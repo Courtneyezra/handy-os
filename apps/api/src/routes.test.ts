@@ -698,102 +698,104 @@ describe('GET /v1/desk/exceptions', () => {
 
 describe('Ben’s call to a new lead on the desk (WP2)', () => {
   it('shows the call task with its enquiry reference, contact and opening message', async () => {
-    const [conversation] = await t.admin<{ id: string }>(
-      'select id from conversations where business_id = $1 limit 1',
-      [seeded.first.businessId],
-    );
-    const [firstTurn] = await t.admin<{ id: string; body: string }>(
-      'select id, body from turns where business_id = $1 and conversation_id = $2 limit 1',
-      [seeded.first.businessId, conversation!.id],
-    );
-    expect(firstTurn).toBeDefined();
-    const secondTurnId = randomUUID();
-    const documentId = randomUUID();
-    const storageKey = `tests/call-task/${documentId}`;
-    await files.put(storageKey, new Uint8Array([1, 2, 3]), 'image/jpeg');
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const [original] = await scope.tx
-        .select()
-        .from(schema.turns)
-        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, firstTurn!.id)));
-      await scope.tx.insert(schema.documents).values({
-        id: documentId,
-        businessId: scope.businessId,
-        kind: 'customer_photo',
-        storageKey,
-        durability: 'stored',
-        retentionClass: 'conversation',
+    await isolatedRouteFixtures(async () => {
+      const [conversation] = await t.admin<{ id: string }>(
+        'select id from conversations where business_id = $1 limit 1',
+        [seeded.first.businessId],
+      );
+      const [firstTurn] = await t.admin<{ id: string; body: string }>(
+        'select id, body from turns where business_id = $1 and conversation_id = $2 limit 1',
+        [seeded.first.businessId, conversation!.id],
+      );
+      expect(firstTurn).toBeDefined();
+      const secondTurnId = randomUUID();
+      const documentId = randomUUID();
+      const storageKey = `tests/call-task/${documentId}`;
+      await files.put(storageKey, new Uint8Array([1, 2, 3]), 'image/jpeg');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [original] = await scope.tx
+          .select()
+          .from(schema.turns)
+          .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, firstTurn!.id)));
+        await scope.tx.insert(schema.documents).values({
+          id: documentId,
+          businessId: scope.businessId,
+          kind: 'customer_photo',
+          storageKey,
+          durability: 'stored',
+          retentionClass: 'conversation',
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          subjectId: documentId,
+          actor: systemActor('test'),
+          payload: { kind: 'customer_photo' },
+          idempotencyKey: `test:${documentId}`,
+        });
+        await scope.tx.insert(schema.turns).values({
+          ...original!,
+          id: secondTurnId,
+          direction: 'inbound',
+          body: 'Here is the door photo.',
+          media: [documentId],
+          deliveryId: null,
+          occurredAt: new Date(original!.occurredAt.getTime() + 1000),
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          subjectId: secondTurnId,
+          actor: systemActor('test'),
+          payload: { conversationId: conversation!.id, direction: 'inbound', channel: original!.channel },
+          idempotencyKey: `test:${secondTurnId}`,
+        });
       });
-      await appendEvent(scope, {
-        type: 'document.recorded',
-        subjectId: documentId,
-        actor: systemActor('test'),
-        payload: { kind: 'customer_photo' },
-        idempotencyKey: `test:${documentId}`,
-      });
-      await scope.tx.insert(schema.turns).values({
-        ...original!,
-        id: secondTurnId,
-        direction: 'inbound',
-        body: 'Here is the door photo.',
-        media: [documentId],
-        deliveryId: null,
-        occurredAt: new Date(original!.occurredAt.getTime() + 1000),
-      });
-      await appendEvent(scope, {
-        type: 'turn.recorded',
-        subjectId: secondTurnId,
-        actor: systemActor('test'),
-        payload: { conversationId: conversation!.id, direction: 'inbound', channel: original!.channel },
-        idempotencyKey: `test:${secondTurnId}`,
-      });
-    });
-    const key = `call_task:${conversation!.id}`;
-    await withBusiness(t.db, seeded.first, (scope) =>
-      raiseException(scope, {
-        kind: 'held',
-        reason: 'call_task',
-        key,
-        conversationId: conversation!.id,
-        jobId: null,
-        urgency: 85,
-        context: {
+      const key = `call_task:${conversation!.id}`;
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseException(scope, {
+          kind: 'held',
+          reason: 'call_task',
+          key,
+          conversationId: conversation!.id,
+          jobId: null,
+          urgency: 85,
+          context: {
+            callTask: {
+              firstTurnId: firstTurn!.id,
+              turnIds: [firstTurn!.id, secondTurnId],
+              dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
+              outOfHours: false,
+              mediaCount: 1,
+              formFields: ['name', 'phone', 'message'],
+            },
+          },
+          by: systemActor('test'),
+          at: NOW,
+        }),
+      );
+      try {
+        const { items } = await read('deskExceptions', { as: 'operator' });
+        const task = items.find((item) => item.kind === 'held' && item.reason === 'call_task');
+        expect(task).toMatchObject({
+          kind: 'held',
+          reason: 'call_task',
           callTask: {
-            firstTurnId: firstTurn!.id,
-            turnIds: [firstTurn!.id, secondTurnId],
+            conversationId: conversation!.id,
+            message: `${firstTurn!.body}\n\nHere is the door photo.`,
+            media: [{ documentId, url: expect.any(String) }],
+            contact: expect.any(Array),
+            ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
             dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
             outOfHours: false,
             mediaCount: 1,
             formFields: ['name', 'phone', 'message'],
           },
-        },
-        by: systemActor('test'),
-        at: NOW,
-      }),
-    );
-    try {
-      const { items } = await read('deskExceptions', { as: 'operator' });
-      const task = items.find((item) => item.kind === 'held' && item.reason === 'call_task');
-      expect(task).toMatchObject({
-        kind: 'held',
-        reason: 'call_task',
-        callTask: {
-          conversationId: conversation!.id,
-          message: `${firstTurn!.body}\n\nHere is the door photo.`,
-          media: [{ documentId, url: expect.any(String) }],
-          contact: expect.any(Array),
-          ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
-          dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
-          outOfHours: false,
-          mediaCount: 1,
-          formFields: ['name', 'phone', 'message'],
-        },
-      });
-    } finally {
-      await withBusiness(t.db, seeded.first, (scope) =>
-        resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
-      );
-    }
+        });
+      } finally {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
+        );
+      }
+    });
   });
 });
 

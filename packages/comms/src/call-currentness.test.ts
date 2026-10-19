@@ -9,6 +9,7 @@ import {
 } from '@handy-os/db/testing';
 import { systemActor } from '@handy-os/contracts';
 import { placeAssignedCall, placeBenCall, benBusy, onAssigneeStatus } from './call-bridge';
+import { setTestSetting } from './test-settings';
 import { createFakeVoiceProvider } from './providers/voice-fakes';
 
 let t: TestDatabase;
@@ -16,6 +17,7 @@ let seeded: SeededBusinesses;
 beforeEach(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900996']);
   await withBusiness(t.db, seeded.first, async (scope) => {
     const id = randomUUID();
     await scope.tx.insert(schema.settings).values({
