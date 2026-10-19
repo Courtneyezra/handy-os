@@ -327,15 +327,8 @@ async function writeQuoteFlexDays(
       version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
     )
       return false;
-    if (retainInherited) {
-      const [latest] = await scope.tx
-        .select({ versionNo: max(quoteVersions.versionNo) })
-        .from(quoteVersions)
-        .where(
-          and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, version.quoteId)),
-        );
-      if (latest?.versionNo !== version.versionNo) return false;
-    }
+    if (retainInherited && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
+      return false;
     const key = retainInherited ? `quote.flex_refresh:${version.id}` : `quote.flex_options_set:${version.id}`;
     const [seen] = await scope.tx
       .select({ id: events.id })
@@ -348,17 +341,14 @@ async function writeQuoteFlexDays(
     if (retainInherited)
       for (const [tier, offered] of Object.entries(inherited)) {
         const available = input.days[tier as keyof FlexDays] ?? [];
-        filtered[tier as keyof FlexDays] = (offered ?? []).filter((day) =>
-          available.some((candidate) => candidate.date === day.date),
-        );
+        filtered[tier as keyof FlexDays] = (offered ?? []).flatMap((day) => {
+          const verified = available.find((candidate) => candidate.date === day.date);
+          return verified ? [{ ...day, slot: verified.slot }] : [];
+        });
       }
-    const days = await fittingFlexDays(
-      scope,
-      retainInherited ? filtered : input.days,
-      input.pricedFor,
-      input.minutes,
-      now,
-    );
+    const days = retainInherited
+      ? filtered
+      : await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
     const options = flexOptionsFor(
       await loadFlexConfig(scope),
       { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
@@ -2205,6 +2195,12 @@ export async function decideHeldQuote(
       idempotencyKey: `quote.version_approved:${held.id}`,
       jobId: held.jobId,
     });
+    if (held.flexOptions && held.pricedFor)
+      await enqueueJob(scope, {
+        type: 'quote.flex_refresh',
+        payload: { versionId: held.id },
+        dedupeKey: `quote.flex_refresh:${held.id}:approved`,
+      });
     await markLinesApproved(scope, held.id, by, held.jobId);
     await resolveException(scope, {
       key: exceptionKey.outsideGuardrails(held.id),
@@ -2305,6 +2301,12 @@ export async function acceptOfferedWithin(
     .update(quoteVersions)
     .set({ status: 'approved' })
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  if (version.flexOptions && version.pricedFor)
+    await enqueueJob(scope, {
+      type: 'quote.flex_refresh',
+      payload: { versionId: version.id },
+      dedupeKey: `quote.flex_refresh:${version.id}:approved`,
+    });
   await appendEvent(scope, {
     type: 'quote.version_approved',
     actor: by,

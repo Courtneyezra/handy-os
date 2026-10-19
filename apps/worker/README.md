@@ -150,4 +150,4 @@ customer's new missed-call enquiry raises one arrival-timed callback task. These
 proved by `src/call-case-routing.test.ts`.
 Capturing a real VROOM response from invented inputs remains a follow-up.
 
-Duration edits and both quote reissues enqueue `quote.flex_refresh`; the worker filters inherited days through the routing tools, preserving surviving order and reasons. Proved by `src/quote-agent-journeys.test.ts`.
+Duration edits and both quote reissues enqueue `quote.flex_refresh`; the worker filters inherited days through the routing tools, checking every feasible day and preserving surviving order and reasons with planner-verified slots. Proved by `src/quote-agent-journeys.test.ts`.

@@ -490,6 +490,148 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(call.user).toContain('Pipe replacement');
     }
   });
+  const refreshFixture = async (days: number[], inherited: FlexOptions['tiers'][number]['days']) => {
+    const handyman = await addTestHandyman(t.db, business, { skills: ['retain-flex'], days, now: NOW });
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: ['retain-flex'],
+      minutes: 60,
+      postcode: 'NG9 1AA',
+      location: milesNorth(1),
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: handyman,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId: handyman, role: 'lead' },
+        idempotencyKey: `test:assignment:${id}`,
+        jobId,
+      });
+    });
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        pricedForPartyId: handyman,
+        lines: [
+          {
+            lineKey: 'tap',
+            description: 'Repair tap',
+            category: 'plumbing_minor',
+            minutes: 60,
+            materials: [],
+            assumptions: [],
+            confidence: 0.9,
+          },
+        ],
+        openQuestions: [],
+        explanation: 'Repair tap',
+        flexDays: { flex: inherited },
+        attemptKey: `retain:${jobId}`,
+      },
+      NOW,
+    );
+    return {
+      handyman,
+      async refresh() {
+        const edited = await approveOrEditQuote(
+          t.db,
+          business,
+          {
+            versionId: draft.versionId,
+            byPartyId: handyman,
+            edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
+          },
+          NOW,
+        );
+        const handler = queueHandlers({
+          db: t.db,
+          notifier: createFakeNotifier(),
+          payments: createFakePaymentProvider(),
+        })['quote.flex_refresh'];
+        expect(
+          await handler(
+            {
+              id: randomUUID(),
+              businessId: business.businessId,
+              type: 'quote.flex_refresh',
+              payload: { versionId: edited.versionId },
+              attempt: 1,
+            },
+            NOW,
+          ),
+        ).toBe(true);
+        const version = (await withBusiness(t.db, business, (scope) =>
+          loadQuoteVersion(scope, edited.versionId),
+        ))!;
+        return (version.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!.days;
+      },
+    };
+  };
+
+  it('retains feasible inherited days beyond the first three ranked suggestions', async () => {
+    const inherited = [
+      { date: '2026-11-10', slot: 'am', routeReason: 'Keep Tuesday first' },
+      { date: '2026-11-09', slot: 'am', routeReason: 'Keep Monday second' },
+    ];
+    const fixture = await refreshFixture([1, 2, 3, 4, 5], inherited);
+    expect(await fixture.refresh()).toEqual(inherited);
+  });
+
+  it('keeps the planner-verified half when an inherited morning becomes occupied', async () => {
+    const inherited = [{ date: '2026-11-05', slot: 'am', routeReason: 'Keep the inherited reason' }];
+    const fixture = await refreshFixture([4, 5], inherited);
+    const bookedJob = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: ['retain-flex'],
+      minutes: 60,
+      postcode: 'NG9 1AA',
+      location: milesNorth(1),
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId: bookedJob,
+        contractorPartyId: fixture.handyman,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId: bookedJob, contractorPartyId: fixture.handyman, role: 'lead' },
+        idempotencyKey: `test:assignment:${id}`,
+        jobId: bookedJob,
+      });
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: bookedJob,
+          contractorPartyId: fixture.handyman,
+          day: '2026-11-05',
+          slot: 'am',
+          minutes: 60,
+          by: systemActor('test'),
+        },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: systemActor('test') }, NOW);
+    });
+    expect(await fixture.refresh()).toEqual([{ ...inherited[0], slot: 'pm' }]);
+  });
+
   it('filters inherited Flex days against packed work after a duration edit', async () => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['packed-flex'],

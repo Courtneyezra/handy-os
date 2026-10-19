@@ -27,6 +27,7 @@ import {
   previewQuoteEdit,
   draftAgentQuote,
   reissueQuote,
+  retainQuoteFlexDays,
   QuoteEditRejectedError,
   recordQuoteClarification,
   StaleQuoteVersionError,
@@ -542,6 +543,11 @@ describe('the quote agent’s draft', () => {
           loadQuoteVersion(scope, accepted.versionId),
         ))!;
         expect(approved.status).toBe('approved');
+        const standingRefresh = await t.admin<{ payload: { versionId: string } }>(
+          'select payload from queue.jobs where business_id = $1 and dedupe_key = $2',
+          [seeded.first.businessId, `quote.flex_refresh:${approved.id}:approved`],
+        );
+        expect(standingRefresh).toEqual([{ payload: { versionId: approved.id } }]);
         expect((approved.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days).toEqual(
           days,
         );
@@ -682,6 +688,67 @@ describe('the quote agent’s draft', () => {
     ))!;
     expect(approved.lines.map((l) => l.status)).toEqual(['approved_by_handyman', 'approved_by_handyman']);
     expect(await lineEvents(drafted.versionId)).toHaveLength(2);
+  });
+
+  it('refreshes the standing version after a newer held edit is declined', async () => {
+    const now = new Date('2026-11-04T10:00:00Z');
+    const jobId = await newJob(seeded.first);
+    const inherited = [{ date: '2026-11-10', slot: 'am', routeReason: 'Standing route reason' }];
+    const draft = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { flexDays: { flex: inherited } }),
+      now,
+    );
+    const approved = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+      },
+      now,
+    );
+    expect(approved.status).toBe('approved');
+    const held = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: approved.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 180 }] },
+      },
+      now,
+    );
+    expect(held.status).toBe('held');
+    const refresh = (versionId: string, minutes: number) =>
+      retainQuoteFlexDays(
+        t.db,
+        seeded.first,
+        {
+          versionId,
+          pricedFor: partyActor(seeded.first.parties.contractor),
+          minutes,
+          days: { flex: [{ ...inherited[0]!, slot: 'pm' }] },
+        },
+        now,
+      );
+    expect(await refresh(held.versionId, 180)).toBe(false);
+    await decideHeldQuote(t.db, seeded.first, {
+      versionId: held.versionId,
+      byPartyId: seeded.first.parties.operator,
+      decision: 'decline',
+    });
+    expect(await refresh(approved.versionId, 105)).toBe(true);
+    expect(await refresh(approved.versionId, 105)).toBe(false);
+    expect(await refresh(held.versionId, 180)).toBe(false);
+    const version = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, approved.versionId),
+    ))!;
+    expect((version.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!.days).toEqual([
+      { ...inherited[0], slot: 'pm' },
+    ]);
   });
 
   it('keeps route-ranked days and reasons when an edited duration still fits', async () => {

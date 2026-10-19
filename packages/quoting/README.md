@@ -231,4 +231,4 @@ link goes as free text; outside it the outbound gate resolves the approved `quot
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
 
-Duration edits and both reissues enqueue `quote.flex_refresh` in the version transaction. The worker revalidates packed-work feasibility; `retainQuoteFlexDays` writes only current versions, once per version, preserving inherited route reasons and order. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
+Duration edits and both reissues enqueue `quote.flex_refresh` in the version transaction. The worker revalidates packed-work feasibility; `retainQuoteFlexDays` writes only the standing version, once per version, preserving inherited route reasons and order with planner-verified slots. Standing identity follows lifecycle status even after a newer held edit is declined (`src/agent-quote.test.ts`). Proved by `apps/worker/src/quote-agent-journeys.test.ts`.

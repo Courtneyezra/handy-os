@@ -158,7 +158,7 @@ export function quoteAgentTools(
     longitude: number | null;
     sourceVersionId?: string;
   },
-  deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'> & { now: Date },
+  deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'> & { now: Date; slotLimit?: number },
 ): QuoteAgentTools {
   const scoped = <T>(run: (scope: BusinessScope) => Promise<T>) => withBusiness(db, context, run);
   return {
@@ -184,6 +184,7 @@ export function quoteAgentTools(
             windowDays: rule.horizonDays,
             jobMinutes: minutes,
             excludeJobId: job.jobId,
+            limit: deps.slotLimit,
           },
           deps.now,
           { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
@@ -281,7 +282,16 @@ export async function refreshQuoteFlex(
   if (!version?.pricedFor || !['draft', 'held', 'approved', 'offered'].includes(version.status)) return false;
   const handyman = version.pricedFor.slice(6);
   const job = await readJob(db, context, { jobId: version.jobId, handymanPartyId: handyman }, now);
-  const tools = quoteAgentTools(db, context, { jobId: version.jobId, ...job }, { ...deps, now });
+  const tools = quoteAgentTools(
+    db,
+    context,
+    { jobId: version.jobId, ...job },
+    {
+      ...deps,
+      now,
+      slotLimit: retainInherited ? Number.POSITIVE_INFINITY : undefined,
+    },
+  );
   const config = await withBusiness(db, context, loadFlexConfig);
   const minutes = version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0);
   const days: FlexDays = {};
