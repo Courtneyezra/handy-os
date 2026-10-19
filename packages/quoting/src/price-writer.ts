@@ -264,7 +264,12 @@ async function pendingFlexRefresh(
     .where(
       and(
         eq(queueSchema.queueJobs.businessId, scope.businessId),
-        eq(queueSchema.queueJobs.dedupeKey, `${type}:${version.id}`),
+        inArray(
+          queueSchema.queueJobs.dedupeKey,
+          type === 'quote.flex_refresh'
+            ? [`${type}:${version.id}`, `${type}:${version.id}:approved`]
+            : [`${type}:${version.id}`],
+        ),
         eq(queueSchema.queueJobs.status, 'pending'),
       ),
     );

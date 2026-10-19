@@ -34,6 +34,7 @@ import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@ha
 import {
   approveOrEditQuote,
   draftAgentQuote,
+  decideHeldQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
   quoteLinkWasSent,
@@ -632,7 +633,7 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(await fixture.refresh()).toEqual([{ ...inherited[0], slot: 'pm' }]);
   });
 
-  it('filters inherited Flex days against packed work after a duration edit', async () => {
+  const checkPackedRefresh = async (minutes: number) => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['packed-flex'],
       days: [4, 5],
@@ -725,16 +726,75 @@ describe('the WP5 journeys on the quote agent door', () => {
       },
       NOW,
     );
-    const edited = await approveOrEditQuote(
+    let edited = await approveOrEditQuote(
       t.db,
       business,
       {
         versionId: draft.versionId,
         byPartyId: handyman,
-        edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
+        edit: { lines: [{ lineKey: 'tap', minutes }] },
       },
       NOW,
     );
+    if (minutes === 180) {
+      expect(edited.status).toBe('held');
+      const handler = queueHandlers({
+        db: t.db,
+        notifier: createFakeNotifier(),
+        payments: createFakePaymentProvider(),
+      })['quote.flex_refresh'];
+      expect(
+        await handler(
+          {
+            id: randomUUID(),
+            businessId: business.businessId,
+            type: 'quote.flex_refresh',
+            payload: { versionId: edited.versionId },
+            attempt: 1,
+          },
+          NOW,
+        ),
+      ).toBe(false);
+      await t.admin("update queue.jobs set status = 'done' where business_id = $1 and dedupe_key = $2", [
+        business.businessId,
+        `quote.flex_refresh:${edited.versionId}`,
+      ]);
+      await decideHeldQuote(t.db, business, {
+        versionId: edited.versionId,
+        byPartyId: business.parties.operator,
+        decision: 'approve',
+      });
+      const approvalVersionId = edited.versionId;
+      const pendingApproval = await t.admin<{ status: string }>(
+        'select status from queue.jobs where business_id = $1 and dedupe_key = $2',
+        [business.businessId, `quote.flex_refresh:${approvalVersionId}:approved`],
+      );
+      expect(pendingApproval).toEqual([{ status: 'pending' }]);
+      edited = await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: approvalVersionId,
+          byPartyId: business.parties.operator,
+          edit: { lines: [{ lineKey: 'tap', materials: [{ skuCode: 'MAT-PTFE', quantity: 1 }] }] },
+        },
+        NOW,
+      );
+      expect(edited.status).toBe('approved');
+      expect(edited.versionId).not.toBe(approvalVersionId);
+      expect(
+        await handler(
+          {
+            id: randomUUID(),
+            businessId: business.businessId,
+            type: 'quote.flex_refresh',
+            payload: { versionId: approvalVersionId },
+            attempt: 1,
+          },
+          NOW,
+        ),
+      ).toBe(false);
+    }
     const queued = await t.admin<{ id: string; payload: { versionId: string } }>(
       "select id, payload from queue.jobs where business_id = $1 and type = 'quote.flex_refresh' and payload->>'versionId' = $2",
       [business.businessId, edited.versionId],
@@ -768,6 +828,12 @@ describe('the WP5 journeys on the quote agent door', () => {
       [business.businessId, edited.versionId, `quote.flex_refresh:${edited.versionId}`],
     );
     expect(events).toHaveLength(1);
+  };
+  it('filters inherited Flex days against packed work after a duration edit', async () => {
+    await checkPackedRefresh(75);
+  });
+  it('passes a pending approval refresh to a material-only successor', async () => {
+    await checkPackedRefresh(180);
   });
   it('regenerates an assignee’s Flex days through the worker routing tool once', async () => {
     const selected = await addTestHandyman(t.db, business, {
