@@ -32,3 +32,15 @@ it('orders the case window by its latest review, retaining earlier failures with
   expect(check([...rows, { ...decision(200), caseId: 'case-0' }]).holds).toBe(false);
   expect(check([...rows, { ...decision(201), segment: 'other', highSeverity: true }]).holds).toBe(true);
 });
+
+it('keeps older failing segment cases separate from newer passing cases', () => {
+  const fencing = Array.from({ length: 100 }, (_, i) => ({
+    ...decision(i),
+    segment: 'fencing',
+    verdict: i < 11 ? ('edited' as const) : ('approved' as const),
+  }));
+  const plumbing = Array.from({ length: 100 }, (_, i) => ({ ...decision(i + 100), segment: 'plumbing' }));
+  const rows = [...fencing, ...plumbing];
+  expect(promotionHolds(rows, { action: 'send', segment: 'fencing' }).holds).toBe(false);
+  expect(promotionHolds(rows, { action: 'send', segment: 'plumbing' }).holds).toBe(true);
+});

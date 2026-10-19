@@ -108,13 +108,14 @@ describe('the autonomy ladder routes', () => {
     expect(await res.json()).toEqual({ action: 'nudge', segment: null, from: 'auto', to: 'approve' });
     const never = await ask('opsLadderChange', {}, 'founder', {
       action: 'price.set',
-      segment: null,
+      segment: 'fencing',
       direction: 'promote',
     });
     expect(never.status).toBe(409);
     expect(await never.json()).toEqual({ error: 'never_agentic' });
     const unheld = await ask('opsLadderChange', {}, 'founder', { ...demote, direction: 'promote' });
-    expect(await unheld.json()).toEqual({ error: 'promotion_not_held' });
+    expect(unheld.status).toBe(409);
+    expect(await unheld.json()).toEqual({ error: 'not_a_segment' });
     expect((await ask('opsLadderChange', {}, 'founder', { action: 'Nudge!', direction: 'up' })).status).toBe(
       400,
     );

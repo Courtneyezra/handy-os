@@ -159,6 +159,12 @@ async function levelRow(scope: BusinessScope, key: string): Promise<LevelRow | n
   return row && isLevel(row.value) ? { id: row.id, level: row.value } : null;
 }
 
+const resolvedLevel = (
+  action: string,
+  own: AutonomyLevel | undefined,
+  global: AutonomyLevel | undefined,
+): AutonomyLevel => own ?? (global === 'auto' ? 'approve' : global) ?? launchAutonomy(action);
+
 /** An action's level in a segment: its own row, else the action's row for every segment, else its launch level. */
 export async function autonomyLevel(
   scope: BusinessScope,
@@ -166,7 +172,8 @@ export async function autonomyLevel(
   segment: string | null,
 ): Promise<AutonomyLevel> {
   const own = segment ? await levelRow(scope, autonomySettingKey(action, segment)) : null;
-  return (own ?? (await levelRow(scope, autonomySettingKey(action, null))))?.level ?? launchAutonomy(action);
+  const global = (await levelRow(scope, autonomySettingKey(action, null)))?.level;
+  return segment === null ? (global ?? launchAutonomy(action)) : resolvedLevel(action, own?.level, global);
 }
 
 /** Every level a person or a regression has set, by setting key. */
@@ -275,13 +282,15 @@ const checkSegment = (segment: string | null) => {
 
 /**
  * A person moves an action one rung up. Refused for an action that is never agentic, and unless
- * promotion holds over the decision log for the action in the segment (every segment when null).
+ * promotion holds over the decision log for the action in the segment.
  */
 export async function promoteAction(
   scope: BusinessScope,
   change: LadderChange,
 ): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
   checkSegment(change.segment);
+  if (change.segment === null)
+    throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
   if (launchAutonomy(change.action) === 'never')
     throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
   await lockAutonomy(scope, change.action, change.segment);
@@ -291,7 +300,7 @@ export async function promoteAction(
   if (to === 'auto') {
     const check = promotionHolds(await readLadderDecisions(scope), {
       action: change.action,
-      ...(change.segment !== null ? { segment: change.segment } : {}),
+      segment: change.segment,
     });
     if (!check.holds) throw new AutonomyChangeRefusedError('promotion_not_held', check.reason);
   }
@@ -367,24 +376,33 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
     const [, action, segment] = key.split(':');
     if (action && segment) add(action, segment === '*' ? null : segment);
   }
-  const levelOf = (action: string, segment: string | null): AutonomyLevel =>
-    (segment ? levels.get(autonomySettingKey(action, segment)) : undefined) ??
-    levels.get(autonomySettingKey(action, null)) ??
-    launchAutonomy(action);
+  const levelOf = (action: string, segment: string | null): AutonomyLevel => {
+    const global = levels.get(autonomySettingKey(action, null));
+    return segment === null
+      ? (global ?? launchAutonomy(action))
+      : resolvedLevel(action, levels.get(autonomySettingKey(action, segment)), global);
+  };
   return [...pairs.values()]
     .sort((a, b) => a.action.localeCompare(b.action) || (a.segment ?? '').localeCompare(b.segment ?? ''))
     .map(({ action, segment }) => {
       const scoped = segment !== null ? { segment } : {};
       const level = levelOf(action, segment);
       const launchLevel = launchAutonomy(action);
-      const promotion = promotionHolds(decisions, { action, ...scoped });
+      const promotion =
+        segment === null
+          ? { holds: false, reason: 'Promotion requires a concrete segment' }
+          : promotionHolds(decisions, { action, segment });
       return {
         ...ladderMetrics(decisions, { action, ...scoped }),
         segment,
         level,
         launchLevel,
         promotion,
-        canPromote: launchLevel !== 'never' && level !== 'auto' && (level === 'never' || promotion.holds),
+        canPromote:
+          segment !== null &&
+          launchLevel !== 'never' &&
+          level !== 'auto' &&
+          (level === 'never' || promotion.holds),
         canDemote: level !== 'never',
       };
     });

@@ -85,7 +85,7 @@ export const PROMOTION = { uneditedRate: 0.9, consecutiveReviewed: 100 } as cons
  */
 export function promotionHolds(
   decisions: readonly LadderDecision[],
-  o: { action: string; segment?: string | null },
+  o: { action: string; segment: string },
 ): {
   holds: boolean;
   reason: string;
@@ -95,12 +95,7 @@ export function promotionHolds(
     { caseId: string; reviewedAt: string; verdict: LadderVerdict; highSeverity: boolean }
   >();
   for (const d of decisions) {
-    if (
-      d.action !== o.action ||
-      (o.segment !== undefined && d.segment !== o.segment) ||
-      d.verdict === 'unreviewed'
-    )
-      continue;
+    if (d.action !== o.action || d.segment !== o.segment || d.verdict === 'unreviewed') continue;
     const previous = cases.get(d.caseId);
     cases.set(d.caseId, {
       caseId: d.caseId,

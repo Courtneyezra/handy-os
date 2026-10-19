@@ -68,8 +68,10 @@ it('shows each action per segment with its rates, and lets the founder promote',
   expect(screen.getByText(/Recorded levels — enforced once the lead agent reads them/)).toBeInTheDocument();
   expect(plumbing).toHaveTextContent('Promotion: unedited 95% over the last 100 reviewed');
   const never = screen.getByRole('listitem', { name: 'price.set' });
-  expect(within(never).getByRole('button', { name: 'Promote' })).toBeDisabled();
-  expect(within(never).getByRole('button', { name: 'Demote' })).toBeDisabled();
+  expect(within(never).queryByRole('button')).toBeNull();
+  expect(
+    within(screen.getByRole('listitem', { name: 'transition.not_serviceable' })).queryByRole('button'),
+  ).toBeNull();
   await userEvent.click(within(plumbing).getByRole('button', { name: 'Promote' }));
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
     action: 'transition.not_serviceable',
@@ -87,7 +89,7 @@ it('says why a move was refused', async () => {
       'POST /v1/ops/ladder/change': refusal(409, 'promotion_not_held'),
     },
   });
-  const every = await screen.findByRole('listitem', { name: 'transition.not_serviceable' });
+  const every = await screen.findByRole('listitem', { name: 'transition.not_serviceable in plumbing_minor' });
   await userEvent.click(within(every).getByRole('button', { name: 'Demote' }));
   expect(await within(every).findByRole('alert')).toHaveTextContent(
     'Promotion does not hold over the decision log yet.',

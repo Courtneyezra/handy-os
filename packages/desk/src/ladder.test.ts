@@ -8,7 +8,7 @@ import { createCaseFile, openEnquiryJob } from './database-store';
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { autonomySettingKey, partyActor, type DecisionVerdict } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -179,25 +179,24 @@ describe('the autonomy ladder, read from the decision log', () => {
         count: 100,
         distinct: true,
         segment: 'tv_mounting',
-        verdicts: (i) => (i < 15 ? 'edited' : 'approved'),
+        verdicts: (i) => (i < 11 ? 'edited' : 'approved'),
       }),
     );
     const rung = (await inFirst(readLadder)).find((r) => r.action === ACTION && r.segment === 'tv_mounting');
     expect(rung).toMatchObject({
-      promotion: { holds: false, reason: 'unedited 85%, under 90%' },
+      promotion: { holds: false, reason: 'unedited 89%, under 90%' },
       canPromote: false,
     });
     await expect(
       inFirst((scope) => promoteAction(scope, { action: ACTION, segment: 'tv_mounting', by: founder() })),
     ).rejects.toMatchObject({ code: 'promotion_not_held' });
-    // Over every segment: the last 100 reviewed are tv_mounting's, at 85%.
     const all = (await inFirst(readLadder)).find((r) => r.action === ACTION && r.segment === null);
     expect(all).toMatchObject({ decisions: 200, reviewed: 200, promotion: { holds: false } });
   });
 
   it('never promotes an action that is never agentic', async () => {
     await expect(
-      inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
+      inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: 'fencing', by: founder() })),
     ).rejects.toMatchObject({ code: 'never_agentic' });
     const rung = (await inFirst(readLadder)).find((r) => r.action === 'price.set');
     expect(rung).toMatchObject({ level: 'never', launchLevel: 'never', canPromote: false, canDemote: false });
@@ -277,10 +276,10 @@ describe('the autonomy ladder, read from the decision log', () => {
       inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
     ).rejects.toMatchObject({ code: 'already_there' });
     expect(
-      await inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+      await inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: 'fencing', by: founder() })),
     ).toEqual({ from: 'never', to: 'approve' });
     await expect(
-      inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+      inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: 'fencing', by: founder() })),
     ).rejects.toMatchObject({ code: 'promotion_not_held' });
   });
 
@@ -367,4 +366,84 @@ it('does not promote a single case with one hundred approved decisions', async (
   await expect(
     inFirst((scope) => promoteAction(scope, { action: 'single_case', segment: 'fencing', by: founder() })),
   ).rejects.toMatchObject({ code: 'promotion_not_held', reason: '1 of 100 consecutive reviewed cases' });
+});
+
+it('refuses pooled promotion and retains segment eligibility with newer passing cases elsewhere', async () => {
+  await inFirst((scope) =>
+    decide(scope, {
+      count: 100,
+      distinct: true,
+      action: 'segment_only',
+      segment: 'fencing',
+      verdicts: (i) => (i < 11 ? 'edited' : 'approved'),
+    }),
+  );
+  await inFirst((scope) =>
+    decide(scope, {
+      count: 100,
+      distinct: true,
+      action: 'segment_only',
+      segment: 'plumbing_minor',
+      verdicts: () => 'approved',
+    }),
+  );
+  await expect(
+    inFirst((scope) => promoteAction(scope, { action: 'segment_only', segment: null, by: founder() })),
+  ).rejects.toMatchObject({ code: 'not_a_segment' });
+  await expect(
+    inFirst((scope) => promoteAction(scope, { action: 'segment_only', segment: 'fencing', by: founder() })),
+  ).rejects.toMatchObject({ code: 'promotion_not_held' });
+  await inFirst((scope) =>
+    promoteAction(scope, { action: 'segment_only', segment: 'plumbing_minor', by: founder() }),
+  );
+  await inFirst(async (scope) => {
+    expect(await autonomyLevel(scope, 'segment_only', 'fencing')).toBe('approve');
+    expect(await autonomyLevel(scope, 'segment_only', 'plumbing_minor')).toBe('auto');
+    const rungs = await readLadder(scope);
+    expect(rungs.find((r) => r.action === 'segment_only' && r.segment === null)).toMatchObject({
+      canPromote: false,
+      promotion: { holds: false },
+    });
+    expect(rungs.find((r) => r.action === 'segment_only' && r.segment === 'fencing')).toMatchObject({
+      level: 'approve',
+      canPromote: false,
+    });
+  });
+});
+
+it('does not inherit a stored global auto setting and still permits global demotion', async () => {
+  await inFirst(async (scope) => {
+    const id = randomUUID();
+    const key = autonomySettingKey('legacy_global', null);
+    await scope.tx
+      .insert(schema.settings)
+      .values({ id, businessId: scope.businessId, key, value: 'auto', changedBy: founder() });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      subjectId: id,
+      actor: founder(),
+      payload: { key },
+      idempotencyKey: `legacy:${id}`,
+    });
+    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('approve');
+    await decide(scope, {
+      count: 1,
+      action: 'legacy_global',
+      segment: 'fencing',
+      verdicts: () => 'approved',
+    });
+    expect(
+      (await readLadder(scope)).find((r) => r.action === 'legacy_global' && r.segment === 'fencing'),
+    ).toMatchObject({ level: 'approve' });
+    expect(await demoteAction(scope, { action: 'legacy_global', segment: null, by: founder() })).toEqual({
+      from: 'auto',
+      to: 'approve',
+    });
+    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('approve');
+    expect(await demoteAction(scope, { action: 'legacy_global', segment: null, by: founder() })).toEqual({
+      from: 'approve',
+      to: 'never',
+    });
+    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('never');
+  });
 });

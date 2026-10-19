@@ -53,7 +53,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         {rung.highSeverityFailures ? ` · ${rung.highSeverityFailures} high severity` : ''}
       </Muted>
       <Muted>Promotion: {rung.promotion.reason}</Muted>
-      {canChange ? (
+      {canChange && rung.segment !== null ? (
         <div className="hs-row">
           <Button
             size="sm"

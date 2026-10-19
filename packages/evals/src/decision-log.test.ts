@@ -112,7 +112,7 @@ describe('the ladder', () => {
   });
 
   it('promotion needs 100 consecutive reviewed cases at 90% unedited and no high-severity failure', () => {
-    expect(promotionHolds(decisions, { action: 'scoping_message' })).toMatchObject({
+    expect(promotionHolds(decisions, { action: 'scoping_message', segment: base.segment })).toMatchObject({
       holds: false,
       reason: '1 of 100 consecutive reviewed cases',
     });
@@ -123,7 +123,7 @@ describe('the ladder', () => {
         at(i),
       ),
     );
-    expect(promotionHolds(many, { action: 'scoping_message' }).holds).toBe(true);
+    expect(promotionHolds(many, { action: 'scoping_message', segment: base.segment }).holds).toBe(true);
     const slipped = [
       ...many.slice(0, 99),
       recordVerdict(
@@ -133,11 +133,13 @@ describe('the ladder', () => {
         true,
       ),
     ];
-    expect(promotionHolds(slipped, { action: 'scoping_message' }).reason).toBe(
+    expect(promotionHolds(slipped, { action: 'scoping_message', segment: base.segment }).reason).toBe(
       '1 high-severity failures in the window',
     );
     const edited = many.map((d, i) => (i < 89 ? d : { ...d, verdict: 'edited' as const }));
-    expect(promotionHolds(edited, { action: 'scoping_message' }).reason).toBe('unedited 89%, under 90%');
+    expect(promotionHolds(edited, { action: 'scoping_message', segment: base.segment }).reason).toBe(
+      'unedited 89%, under 90%',
+    );
   });
 
   it('demotion is due on a rejection or a high-severity failure after promotion', () => {
