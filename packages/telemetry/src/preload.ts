@@ -1,14 +1,14 @@
 /**
  * The process preload: `node --import dist/telemetry.js dist/worker.js`. It registers the ESM
  * instrumentation hook, so modules the process loads next can be patched, and starts the SDK for the
- * service the environment names. With no OTLP endpoint set, it does nothing.
+ * service the environment names. With no OTLP endpoint and no Langfuse keys set, it does nothing.
  */
 import { register } from 'node:module';
-import { startTelemetry, telemetryEndpoints } from './node';
+import { langfuseConfig, startTelemetry, telemetryEndpoints } from './node';
 
 const env = process.env;
 const endpoints = telemetryEndpoints(env);
-if (endpoints.traces || endpoints.logs || endpoints.metrics) {
+if (endpoints.traces || endpoints.logs || endpoints.metrics || langfuseConfig(env)) {
   register('@opentelemetry/instrumentation/hook.mjs', import.meta.url);
   startTelemetry({
     serviceName: env.OTEL_SERVICE_NAME?.trim() || env.RAILWAY_SERVICE_NAME?.trim() || 'handy-os',

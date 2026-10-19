@@ -8,6 +8,7 @@ OpenTelemetry for both processes (TECHNICAL-DECISIONS.md, decision 20).
 | `src/gen-ai.ts`    | The hand-written `gen_ai.*` attributes of a model call and a tool execution: operation, provider, models, tokens, cache reads and writes, cost           |
 | `src/collector.ts` | `TraceCollector` and `withTrace`: the spans of one run in memory, in the shape the journey readers keep. The eval runners and the tests use it           |
 | `src/node.ts`      | `startTelemetry`: the Node SDK with auto-instrumentation and OTLP/HTTP exporters for traces, logs and metrics, from `OTEL_EXPORTER_OTLP_*`               |
+| `src/langfuse.ts`  | The Langfuse span processor beside the OTLP exporter, from `LANGFUSE_*`: our own spans, each given its Langfuse observation type, session and metadata   |
 | `src/preload.ts`   | The process preload (`node --import dist/telemetry.js dist/worker.js`): the ESM instrumentation hook, then the SDK for the service the environment names |
 
 ## What leaves the process
@@ -29,6 +30,32 @@ signal (the signal's path is appended), or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`,
 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` each on its own, with
 `OTEL_EXPORTER_OTLP_HEADERS` or a per-signal `..._HEADERS` for the credential. With none set, nothing
 starts and nothing leaves the process, which is how every check runs.
+
+## Langfuse
+
+The same spans also go to Langfuse when `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+`LANGFUSE_BASE_URL` are all set (the names the nightly eval export reads; the base URL must be https,
+`https://cloud.langfuse.com` for the EU cloud). With any one unset nothing is sent, so the checks and
+CI stay offline. It is a span processor on the same SDK (`@langfuse/otel`), not a second tracing path:
+the desk records each step once, and Railway's receiver and Langfuse both read it.
+
+Only spans of the `handy-os` tracer go; an auto-instrumented database query or HTTP call is
+Railway's to show. Each is sent as a copy carrying Langfuse's vocabulary, so the OTLP export is
+unchanged:
+
+| Ours                                   | In Langfuse                                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `handy.kind`                           | the observation type: a turn and a clock pass an `agent`, a specialist an `agent`, a model call a `generation`, a guard a `guardrail`, a tool a `tool` |
+| `caseId` on a turn or clock pass       | `handy.case_id` on every span inside it, and the trace's session, so a case's turns are one session                                                    |
+| `handy.business_id`, `handy.event_id`  | filterable trace metadata (`business_id`, `event_id`, `case_id`)                                                                                       |
+| the `gen_ai.*` model, tokens and cache | the generation's model and usage, which Langfuse prices; usage is set explicitly, because our input count already leaves the cache out                 |
+| `handy.error`, `handy.flag`            | the level, `ERROR` or `WARNING`                                                                                                                        |
+| `HANDY_HOST`, the application version  | the environment and the release                                                                                                                        |
+
+Langfuse is a processor (`packages/compliance`). An observation has no input or output: a span's
+words are dropped, a credential-bearing path is cut to `:token`, and an email address or a phone
+number in any string is masked. There is no setting that sends a prompt, a reply or a person's
+details; a later need for one is a processor-register change first. `src/langfuse.test.ts` proves it.
 
 WP0's done-when line "traces for one full turn are visible in Railway with token usage and
 `business_id`" needs a deployed worker with a receiver configured; this package is the part of it

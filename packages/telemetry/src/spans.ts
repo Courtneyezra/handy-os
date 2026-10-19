@@ -98,6 +98,8 @@ export const ATTR_INPUT = 'handy.input';
 export const ATTR_OUTPUT = 'handy.output';
 export const ATTR_BUSINESS_ID = 'handy.business_id';
 export const ATTR_EVENT_ID = 'handy.event_id';
+/** The case a turn or a clock pass is for, from its `caseId` metadata, carried by every span inside it. */
+export const ATTR_CASE_ID = 'handy.case_id';
 export const ATTR_LANE = 'handy.lane';
 /** A metadata key with no dot in it is exported under this prefix; a dotted one (`gen_ai.usage.input_tokens`) as itself. */
 export const META_PREFIX = 'handy.meta.';
@@ -106,6 +108,7 @@ export const META_PREFIX = 'handy.meta.';
 export interface TraceAttributes {
   businessId?: string;
   eventId?: string;
+  caseId?: string;
 }
 
 const LABEL_KEY = createContextKey('handy.lane');
@@ -209,6 +212,7 @@ function attributesOf(kind: SpanKind, fields: SpanFields, words: boolean): Attri
   const turn = traceAttributes();
   if (turn.businessId) out[ATTR_BUSINESS_ID] = turn.businessId;
   if (turn.eventId) out[ATTR_EVENT_ID] = turn.eventId;
+  if (turn.caseId) out[ATTR_CASE_ID] = turn.caseId;
   for (const [key, value] of Object.entries(fields.metadata ?? {})) {
     const attribute = attributeValue(value);
     if (attribute !== undefined) out[metadataAttribute(key)] = attribute;
@@ -255,6 +259,10 @@ export async function span<T>(
   fields: SpanFields = {},
 ): Promise<T> {
   if (!installed) return fn(NOOP);
+  // A step for a case (a turn, a clock pass) puts the case on itself and on every span inside it.
+  const caseId = fields.metadata?.caseId;
+  if (typeof caseId === 'string' && traceAttributes().caseId !== caseId)
+    return withTraceAttributes({ caseId }, () => span(kind, name, fn, fields));
   const words = wordsAllowed();
   const otel = trace.getTracer(TRACER_NAME).startSpan(name, { attributes: { [ATTR_KIND]: kind } });
   const kept: SpanFields = { ...fields };

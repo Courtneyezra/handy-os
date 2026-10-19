@@ -81,16 +81,17 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'langfuse',
     name: 'Langfuse',
     purpose:
-      'The eval vendor (TECHNICAL-DECISIONS.md decision 21): datasets, nightly experiments and online judging of sampled traces',
+      "The eval vendor (TECHNICAL-DECISIONS.md decision 21): datasets, nightly experiments and online judging of sampled traces; and a destination for the desk's traces (packages/telemetry)",
     data: [
       'invented fixtures and production fixtures that passed the pseudonymisation pipeline',
       'sampled live traces for online judging',
+      'trace spans: business, event and case ids, models, token counts and latency; no message words or contact details',
     ],
     location: 'EU (Langfuse Cloud); confirm the data region',
     noTraining: true,
     status: 'planned',
     agreement:
-      'Processor agreement forbidding training on Handy data, before the nightly export (WP10) or online judging is switched on',
+      'Processor agreement forbidding training on Handy data, before the nightly export (WP10), trace export or online judging is switched on',
   },
   {
     id: 'braintrust',
