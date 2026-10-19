@@ -45,6 +45,14 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.invoice',
     /^Your invoice .+ for £[\d,.]+ is paid\. Thank you\.(?:\n\nYour invoice: https?:\/\/\S+)?$/,
   ),
+  /**
+   * A handyman's quick replies (handyman-thread.ts `HANDYMAN_MESSAGE_TEMPLATES`): fixed words he may
+   * send by SMS from the business number. His own words go only from the job's masked pool number.
+   */
+  handyman_on_my_way: fixedSms('contractor.message', /^On my way\.$/),
+  handyman_running_late: fixedSms('contractor.message', /^Running late\. On my way\.$/),
+  handyman_arrived: fixedSms('contractor.message', /^I've arrived\.$/),
+  handyman_need_access: fixedSms('contractor.message', /^Which door should I use\?$/),
   missed_call: {
     sender: 'system.call_bridge',
     matches: (body: string) => [DEFAULT_MISSED_CALL_TEXT, DEFAULT_CUSTOMER_MISSED_TEXT].includes(body),
@@ -71,13 +79,13 @@ export async function approvedSms(scope: BusinessScope, body: string, sender?: S
   );
 }
 
-/** These existing system notices and the WP1 contractor exception retain their delivery path. */
+/**
+ * These existing system notices retain their delivery path. A handyman's own words are not one of
+ * them: they go by SMS only from the job's masked pool number (the gate's `masked`).
+ */
 export function systemSms(sender: SenderKey): boolean {
-  return (
-    sender === 'contractor.message' ||
-    Object.values(APPROVED_SMS_TEMPLATES).some(
-      (template) => template.sender !== 'system.inbound_holding' && template.sender === sender,
-    )
+  return Object.values(APPROVED_SMS_TEMPLATES).some(
+    (template) => template.sender !== 'system.inbound_holding' && template.sender === sender,
   );
 }
 

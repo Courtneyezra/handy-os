@@ -13,6 +13,13 @@
  *   call.customer_missed_text     the one text when the customer does not answer a call the
  *                                 handyman placed.
  *   call.voice                    the text-to-speech voice for the notice and the whisper.
+ *   call.pool_numbers             the pool of UK mobile numbers (E.164 list) a masked call or a
+ *                                 handyman's text goes from (TECHNICAL-DECISIONS 10). Empty until
+ *                                 configured: Ben's calls then show the business number, and a
+ *                                 handyman's free-text SMS is refused (PRD 11: pool size is open).
+ *   call.callback_target_minutes  how soon, in working minutes, Ben's call to a new lead is due.
+ *                                 Default 15 (PRD requirement 5).
+ *   call.keyterms                 the trade words the speech-to-text engine is told to listen for.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
@@ -28,6 +35,33 @@ export const DEFAULT_MISSED_CALL_TEXT =
 export const DEFAULT_CUSTOMER_MISSED_TEXT =
   'Sorry we missed you, when suits for a call? Or you can send photos here.';
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
+/** PRD requirement 5: Ben calls a new lead within 15 minutes in working hours. */
+export const DEFAULT_CALLBACK_TARGET_MINUTES = 15;
+/** The trade vocabulary a call transcript most often gets wrong (TECHNICAL-DECISIONS 12). */
+export const DEFAULT_CALL_KEYTERMS: readonly string[] = [
+  'handyman',
+  'Handy Services',
+  'mixer tap',
+  'isolation valve',
+  'silicone',
+  'sealant',
+  'grout',
+  'plasterboard',
+  'skirting board',
+  'architrave',
+  'fence panel',
+  'concrete post',
+  'gravel board',
+  'decking',
+  'hinge',
+  'UPVC',
+  'downpipe',
+  'guttering',
+  'radiator',
+  'extractor fan',
+  'flat-pack',
+  'postcode',
+];
 
 export interface CallSettings {
   /** Off, the bridge dials nobody. */
@@ -42,6 +76,10 @@ export interface CallSettings {
   missedCallText: string;
   customerMissedText: string;
   voice: string;
+  /** The masked number pool, UK mobiles in E.164; empty until configured. */
+  poolNumbers: readonly string[];
+  callbackTargetMinutes: number;
+  keyterms: readonly string[];
 }
 
 export const DEFAULT_CALL_SETTINGS: CallSettings = {
@@ -53,6 +91,9 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
+  poolNumbers: [],
+  callbackTargetMinutes: DEFAULT_CALLBACK_TARGET_MINUTES,
+  keyterms: DEFAULT_CALL_KEYTERMS,
 };
 
 const KEYS = {
@@ -64,9 +105,31 @@ const KEYS = {
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
+  poolNumbers: 'call.pool_numbers',
+  callbackTargetMinutes: 'call.callback_target_minutes',
+  keyterms: 'call.keyterms',
 } as const;
 
 const VOICE = /^[A-Za-z0-9._-]{1,40}$/;
+const KEYTERM = /^[\p{L}\p{N}][\p{L}\p{N} '.&-]{0,39}$/u;
+
+/** The pool as stored: UK mobiles only, each once. A row that is not a list leaves the pool empty. */
+function poolOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const numbers = value.flatMap((entry) => {
+    const phone = typeof entry === 'string' ? parsePhone(entry) : null;
+    return phone?.startsWith('+447') ? [phone] : [];
+  });
+  return [...new Set(numbers)];
+}
+
+function keytermsOf(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return DEFAULT_CALL_KEYTERMS;
+  const terms = value.flatMap((entry) =>
+    typeof entry === 'string' && KEYTERM.test(entry.trim()) ? [entry.trim()] : [],
+  );
+  return terms.length ? terms.slice(0, 100) : DEFAULT_CALL_KEYTERMS;
+}
 
 function text(value: unknown, fallback: string, max: number): string {
   if (typeof value !== 'string') return fallback;
@@ -96,5 +159,14 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     missedCallText: text(stored.get(KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(stored.get(KEYS.customerMissedText), DEFAULT_CUSTOMER_MISSED_TEXT, 480),
     voice: typeof voice === 'string' && VOICE.test(voice) ? voice : DEFAULT_CALL_VOICE,
+    poolNumbers: poolOf(stored.get(KEYS.poolNumbers)),
+    callbackTargetMinutes: target(stored.get(KEYS.callbackTargetMinutes)),
+    keyterms: keytermsOf(stored.get(KEYS.keyterms)),
   };
+}
+
+function target(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 480
+    ? value
+    : DEFAULT_CALLBACK_TARGET_MINUTES;
 }

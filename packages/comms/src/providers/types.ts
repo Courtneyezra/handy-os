@@ -6,6 +6,9 @@
  * The three `send*` methods are the wire. Only the outbound gate calls them, and the lint refuses a
  * call anywhere else (eslint.config.mjs).
  */
+import type { LineType } from '@handy-os/contracts';
+
+export type { LineType };
 
 /** A send error. Only an explicit rejection proves that the provider did not accept the request. */
 export class ProviderSendError extends Error {
@@ -57,6 +60,12 @@ export interface SmsMessage {
 export interface MessagingProvider {
   sendWhatsApp(message: WhatsAppMessage): Promise<{ id: string }>;
   sendSms(message: SmsMessage): Promise<{ id: string }>;
+  /**
+   * What kind of line an E.164 number is, read from the provider (Twilio Lookup). Not a send: the
+   * gate asks it before any SMS (PRD requirement 4, "line type checked first"). Throws when the
+   * provider cannot answer.
+   */
+  lineType(phone: string): Promise<LineType>;
 }
 
 export interface EmailMessage {

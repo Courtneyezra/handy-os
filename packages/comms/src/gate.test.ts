@@ -23,6 +23,7 @@ import {
   recordOptOut,
 } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
+import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import { conversationOf, setConversationControl } from './conversations';
 import { deliveryReported, sendMessage, smsBody, type OutboundMessage, type SendResult } from './gate';
 import { receiveMessage } from './inbound';
@@ -972,6 +973,55 @@ describe('which channel a message leaves by', () => {
     });
   });
 
+  it('reads the line type before any SMS: a number the lookup does not read as a mobile gets no SMS, sent first or as the fallback (PRD requirement 4)', async () => {
+    for (const line of ['landline', 'voip', 'unknown'] as const) {
+      const customer = await whatsappCustomer();
+      await receiveSms(customer.phone);
+      providers.messaging.lineTypes.set(customer.phone, line);
+      providers.messaging.failNext('whatsapp', customer.phone, 63003);
+      const result = await send(
+        reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+      );
+      expect(result, line).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp' });
+      expect(wires(customer.phone), line).toEqual([]);
+      expect(providers.messaging.lookedUp).toContain(customer.phone);
+      if (result.outcome !== 'failed') continue;
+      expect(result.attempts.at(-1)).toMatchObject({ channel: 'sms', ok: false, notMobile: line });
+      const unsent = await t.admin<{ refusal: string }>(
+        `select context->>'refusal' as refusal from exceptions where kind = 'message_unsent' and conversation_id = (select conversation_id from turns where id = $1)`,
+        [result.turnId],
+      );
+      expect(unsent.map((row) => row.refusal)).toContain('sms_not_mobile');
+    }
+
+    // Sent as SMS from the start: the same read comes first.
+    const landlineCustomer = await whatsappCustomer();
+    await receiveSms(landlineCustomer.phone);
+    providers.messaging.lineTypes.set(landlineCustomer.phone, 'landline');
+    const direct = await send(
+      reply(landlineCustomer.partyId, {
+        sender: 'system.call_bridge',
+        approver: systemActor('call_bridge'),
+        channel: 'sms',
+        body: DEFAULT_MISSED_CALL_TEXT,
+      }),
+    );
+    expect(direct).toMatchObject({ outcome: 'failed' });
+    expect(wires(landlineCustomer.phone)).toEqual([]);
+  });
+
+  it('when the lookup cannot answer, the UK numbering plan decides: a +447 mobile still gets its SMS', async () => {
+    const customer = await whatsappCustomer();
+    await receiveSms(customer.phone);
+    providers.messaging.lineTypes.set(customer.phone, 'error');
+    providers.messaging.failNext('whatsapp', customer.phone, 63003);
+    const result = await send(
+      reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+    );
+    expect(result).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: true });
+    expect(wires(customer.phone)).toEqual(['sms']);
+  });
+
   it('an email goes from the business mailbox, and a person with only an email is emailed', async () => {
     const email = `pat.${serial++}@example.invalid`;
     const partyId = await typedParty([{ kind: 'email', value: email }]);
@@ -1061,6 +1111,16 @@ describe('what the provider reports afterwards', () => {
       'turn.send_failed',
       'turn.sent',
     ]);
+  });
+
+  it('the later SMS that would replace it reads the line type first: a landline gets nothing', async () => {
+    const sent = await sentTo(true);
+    providers.messaging.lineTypes.set(sent.phone, 'landline');
+    const outcome = await report(sent.deliveryId, 'failed', 63024);
+    expect(outcome).toMatchObject({ outcome: 'failed', turnId: sent.turnId });
+    expect(wires(sent.phone)).toEqual(['whatsapp']);
+    const [turn] = await t.admin(`select status from turns where id = $1`, [sent.turnId]);
+    expect(turn).toEqual({ status: 'failed' });
   });
 
   it('any other failure is recorded and nothing more is sent', async () => {
