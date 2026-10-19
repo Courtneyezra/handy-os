@@ -953,7 +953,7 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        await this.line('escalation_ack'),
+        await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
       );
     }

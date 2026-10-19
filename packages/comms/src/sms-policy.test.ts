@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { inboundHoldingBody, partyActor } from '@handy-os/contracts';
+import { inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -217,3 +217,82 @@ it('records a refused holding reply instead of silently discarding it', async ()
     open.find((e) => e.reason === 'inbound_holding_failed' && e.conversationId === c.conversationId)?.context,
   ).toEqual({ failures: ['refused', 'person_in_control'] });
 });
+
+it.each([
+  [
+    'system.notification',
+    "You're booked with Test Handyman on Tuesday 6 October. We'll message you when he sets off.",
+  ],
+  ['system.notification', 'Test Handyman is on the way.'],
+  ['system.notification', 'Test Handyman has arrived.'],
+  ['system.notification', 'Test Handyman has finished the work.'],
+  [
+    'system.notification',
+    'Test Handyman has found extra work: tap, £25.00; new job total £125.00. It waits for you to accept it before he starts. Accept or decline it here: https://quotes.example.invalid/test',
+  ],
+  ['system.notification', 'Test Handyman will do the extra work (tap).'],
+  [
+    'system.invoice',
+    'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
+  ],
+  ['system.call_bridge', 'Sorry we missed you, when suits for a call? Or you can send photos here.'],
+] as const)('retains approved %s SMS copy: %s', async (sender, body) => {
+  const c = await customer('sms');
+  const send = (words: string) =>
+    sendMessage(
+      t.db,
+      business,
+      {
+        sender,
+        approver: systemActor(sender.slice('system.'.length)),
+        toPartyId: c.partyId,
+        channel: 'sms',
+        body: words,
+        idempotencyKey: randomUUID(),
+      },
+      { providers, now },
+    );
+  expect(await send(body)).toMatchObject({ outcome: 'sent', channel: 'sms' });
+  expect(providers.messaging.sent.filter((m) => m.to === c.phone)).toMatchObject([{ body }]);
+  expect(await send(`${body} Changed copy.`)).toMatchObject({
+    outcome: 'refused',
+    reason: 'not_permitted',
+  });
+  expect(await c.send(body, 'sms')).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+});
+
+it.each(['immediate', 'callback'] as const)(
+  'delivers the approved missed-call acknowledgement by SMS after %s recipient rejection',
+  async (path) => {
+    const c = await customer();
+    if (path === 'immediate') providers.messaging.failNext('whatsapp', c.phone, 63003);
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'system.call_bridge',
+        approver: systemActor('call_bridge'),
+        toPartyId: c.partyId,
+        channel: 'whatsapp',
+        template: { id: 'missed_call_ack' },
+        body: '',
+        idempotencyKey: randomUUID(),
+      },
+      { providers, now },
+    );
+    if (path === 'callback') {
+      if (sent.outcome !== 'sent') throw new Error(sent.outcome);
+      expect(
+        await deliveryReported(
+          t.db,
+          business,
+          { deliveryId: sent.deliveryId!, status: 'failed', code: 63003 },
+          { providers, now },
+        ),
+      ).toMatchObject({ outcome: 'fell_back' });
+    } else expect(sent).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: true });
+    expect(
+      providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms'),
+    ).toMatchObject([{ body: expect.stringContaining('sorry we missed your call') }]);
+  },
+);

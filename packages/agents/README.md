@@ -130,9 +130,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
 - **Escalation.** Low confidence, a complaint, safety or legal content, and urgency go to Ben's
   queue before any reply beyond an acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
-  desk honours it through `TurnOptions.escalation`: every escalated turn gets only the
-  `escalation_ack` line, with a `router_escalation` hold on top of Ben's desk, before any
-  lane, specialist, picker or composer can answer it.
+  desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
+  reviewed `complaint` line; other escalated turns get `escalation_ack`. Both put a
+  `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
+  can answer. The complaint wording is also proved by the V1 `complaint` journey.
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

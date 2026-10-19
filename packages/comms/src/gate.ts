@@ -1,4 +1,4 @@
-import { approvedSms, notOnWhatsApp } from './sms-policy';
+import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { withoutDashPunctuation } from '@handy-os/desk';
 /**
@@ -516,7 +516,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     }
   }
 
-  const smsApproved = await approvedSms(scope, body);
+  const smsApproved = await approvedSms(scope, body, message.sender);
   const [inboundSms] =
     channel === 'sms' &&
     message.sender === 'system.inbound_holding' &&
@@ -538,11 +538,15 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       : [];
   if (
     channel === 'sms' &&
-    (!smsApproved || (!inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
+    message.sender !== 'contractor.message' &&
+    (!smsApproved ||
+      (!systemSms(message.sender) &&
+        !inboundSms &&
+        !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
       'not_permitted',
-      'SMS requires approved copy and an inbound holding reply or evidence the number is not on WhatsApp',
+      'SMS requires approved copy from its registered sender; desk sends also need inbound holding or WhatsApp rejection evidence',
       { channel, purpose },
     );
 
@@ -622,7 +626,10 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       subject,
       template,
       postCallFollowup,
-      smsFallbackAllowed: smsApproved && (await hasInboundSms(scope, target.identifierId)),
+      smsFallbackAllowed:
+        message.sender === 'contractor.message' ||
+        (smsApproved &&
+          (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
       from,
@@ -1469,8 +1476,8 @@ async function fallbackPlan(
   if (
     !to ||
     !sms ||
-    !(await approvedSms(scope, turn.body)) ||
-    !(await hasInboundSms(scope, turn.partyIdentifierId)) ||
+    (sender !== 'contractor.message' && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
+    (!systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
     !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id))
   )
     return null;

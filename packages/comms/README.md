@@ -27,14 +27,19 @@ per conversation and channel. The worker's intake raises Ben's card first. Prove
 `apps/worker/src/case-routing.test.ts` and the V1 journey `web-form-lead`.
 
 Outbound SMS uses the approved-copy registry in `src/sms-policy.ts`; its first entry is the holding
-reply. The approved holding reply answers an inbound SMS once on SMS with no WhatsApp-availability
-precondition. Other direct SMS requires a recorded WhatsApp recipient rejection with no later
-WhatsApp inbound or delivery. Unknown availability refuses other SMS. Synchronous and delivery-callback fallback require
-approved copy, a recipient rejection and a prior inbound SMS from the exact recipient number in the
-same business. Without that inbound evidence, the undelivered message reaches Ben’s queue; other
-provider failures never permit SMS. Inbound-SMS holding replies remain allowed.
-Proved by `src/sms-policy.test.ts`. A form lead without a proven WhatsApp address is held when its
-reply cannot pass this gate; the desk's free text never goes by SMS.
+reply. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
+SMS delivery path, with copy checked against their registered sender. The holding reply answers an
+inbound SMS once without a WhatsApp precondition. Other direct desk SMS requires approved copy and
+a recorded WhatsApp recipient rejection with no later WhatsApp inbound or delivery. Agent and
+holding-message fallback also require a prior inbound SMS from the exact recipient in the same
+business. Without that evidence, an undelivered message reaches Ben; other provider failures never
+permit fallback. Proved by `src/sms-policy.test.ts` and the notice tests in
+`packages/orchestration/src/progress.test.ts` and `packages/money/src/balance.test.ts`.
+A form lead without a proven WhatsApp address is held when its reply cannot pass this gate;
+the desk's free text never goes by SMS.
+
+WP2 known gap: `contractor.message` retains its existing free-text SMS behavior in WP1 by the
+firstmate's decision. WP2 owns handyman-to-customer contact through masked pool numbers.
 
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding

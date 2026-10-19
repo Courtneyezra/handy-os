@@ -279,9 +279,9 @@ describe('the production worker composition', () => {
       t.db,
       seeded.first,
       {
-        channel: 'sms',
-        from: phone,
-        to: seeded.first.businessPhone,
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
         body: 'Are you a real person?',
         providerMessageId: randomUUID(),
       },
@@ -300,7 +300,9 @@ describe('the production worker composition', () => {
       now: () => new Date(at.getTime() + 10_000),
       desk: { client },
     });
-    const sent = requests.filter((r) => r.url.endsWith('/Messages.json') && r.body.get('To') === phone);
+    const sent = requests.filter(
+      (r) => r.url.endsWith('/Messages.json') && r.body.get('To') === `whatsapp:${phone}`,
+    );
     expect(sent.map((r) => r.body.get('Body'))).toEqual([
       expect.stringMatching(/^Want a quick call with Ben\? He can ring now if that suits\.$/),
     ]);

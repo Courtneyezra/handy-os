@@ -70,10 +70,10 @@ async function customer(business = businesses.first) {
   );
   if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
   const message: OutboundMessage = {
-    sender: 'desk.human_reply',
-    approver: partyActor(business.parties.operator),
+    sender: 'system.notification',
+    approver: 'system:notification',
     toPartyId: inbound.partyId,
-    body: 'What is the postcode?',
+    body: 'Test Handyman is on the way.',
     idempotencyKey: `synthetic-delivery:${randomUUID()}`,
   };
   return { inbound, message, phone };

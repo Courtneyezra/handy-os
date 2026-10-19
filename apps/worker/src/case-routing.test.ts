@@ -343,7 +343,7 @@ describe('case attachment controls intake', () => {
     await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Thanks, I've got your message and I'm looking at it now.",
+      "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
     ]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   });
