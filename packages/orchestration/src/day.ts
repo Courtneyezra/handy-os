@@ -667,3 +667,48 @@ export async function suggestedDay(
     stops,
   };
 }
+
+/** A job already on one of his days, as `workOnDays` places it. Area and location only, never the door. */
+export interface DayWorkJob {
+  jobId: string;
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  durationMinutes: number;
+}
+
+/**
+ * The work already on each of these days of his diary, placed as his suggested day places it: a
+ * booked job on its booked days, the rest of his open offers and lead jobs where they fit best.
+ * `used` is the minutes of unbooked work packed onto a day, which the resolver does not know about.
+ * `except` is the job being suggested days for. Read only: nothing is measured into the cache.
+ */
+export async function workOnDays(
+  scope: BusinessScope,
+  partyId: string,
+  diary: readonly DayCapacity[],
+  now: Date,
+  options: Pick<DayOptions, 'provider' | 'deadline'> & { except?: string } = {},
+): Promise<Map<string, { jobs: DayWorkJob[]; used: number }>> {
+  const settings = await readDayPlanSettings(scope);
+  const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence, options.except);
+  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number }>();
+  if (!work.length) return byDay;
+  const drive = await driveMinutes(scope, placesOf(work), {
+    provider: options.provider,
+    persist: false,
+    deadline: options.deadline,
+  });
+  for (const packed of pack(work, diary, drive, settings, now))
+    byDay.set(packed.day, {
+      used: packed.used,
+      jobs: packed.jobs.map((job) => ({
+        jobId: job.jobId,
+        postcode: job.postcode,
+        latitude: job.latitude,
+        longitude: job.longitude,
+        durationMinutes: job.durationMinutes,
+      })),
+    });
+  return byDay;
+}

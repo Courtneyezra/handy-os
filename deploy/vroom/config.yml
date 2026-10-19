@@ -1,0 +1,27 @@
+# vroom-express settings for the routing sidecar (deploy/vroom/Dockerfile).
+#
+# Requests carry their own duration matrix (packages/orchestration/src/vroom.ts), so the routing
+# server below is never asked; it is named only because vroom-express expects one. Limits are sized
+# for one handyman's window of days: two vehicles a day for at most a few weeks, and a handful of
+# jobs a day. Nothing is logged beyond the container's lifetime.
+cliArgs:
+  geometry: false
+  planmode: false
+  threads: 2
+  explore: 5
+  limit: '1mb'
+  logdir: '/tmp'
+  logsize: '100M'
+  maxlocations: 200
+  maxvehicles: 80
+  override: true
+  path: ''
+  port: 3000
+  router: 'osrm'
+  timeout: 30000
+  baseurl: '/'
+routingServers:
+  osrm:
+    car:
+      host: '127.0.0.1'
+      port: '5000'
