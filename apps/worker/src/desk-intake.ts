@@ -922,10 +922,16 @@ async function reviewHandoff(
       file,
       {
         asked: turnWords(row),
-        reason: `scope_changed:${row.id}: review the source against the current work before deciding`,
+        reason: `scope_changed:${row.id}: possible amendment to quote ${quote.quoteId}; ${evidence === 'clarify' ? 'clarify which job or quoted work the customer means before deciding' : 'review the source against the current work before deciding'}`,
         approver:
           control.control === 'human' ? { kind: 'human', id: control.by ?? 'ben' } : approverFor(file, null),
-        missing: { kind: 'row', name: 'the current scope and quote version' },
+        missing: {
+          kind: 'row',
+          name:
+            versions
+              .map((version) => `quote ${version.quoteId}, version ${version.id}, source ${row.id}`)
+              .join('; ') || 'the current scope and quote version',
+        },
         turnId: row.id,
       },
       { now: () => now },
