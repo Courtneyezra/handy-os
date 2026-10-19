@@ -258,7 +258,7 @@ export function quote(
       const out = await quoteThrough(conn, file, turn, party, route, client, deps);
       return { ...out, toolCalls: conn.calls };
     } catch (error) {
-      rethrowObsoleteWork(error);
+    rethrowObsoleteWork(error);
       const match = error instanceof Error ? error.message : String(error);
       return {
         specialist: 'quoting',
@@ -450,7 +450,6 @@ async function quoteThrough(
       request.outcome = 'action';
       request.evidenceId = drafted.versionId;
     }
-
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return base({
       proposal: { ...emptyProposal(true) },
@@ -458,7 +457,7 @@ async function quoteThrough(
       note: `quoting: drafted ${drafted.quoteId} for the assigned handyman${fellBack}`,
     });
   } catch (error) {
-      rethrowObsoleteWork(error);
+    rethrowObsoleteWork(error);
     const match = error instanceof Error ? error.message : String(error);
     return failed(match);
   }

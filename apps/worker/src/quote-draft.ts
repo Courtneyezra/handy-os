@@ -100,7 +100,7 @@ export async function draftScopedQuote(
             jobId: input.jobId,
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
           },
-          deps.quoteAgent,
+          { ...deps.quoteAgent, assertCurrent: deps.assertCurrent },
         )
       : null;
   const drafted = agent?.drafted

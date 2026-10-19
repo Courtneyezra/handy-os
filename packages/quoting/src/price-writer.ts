@@ -1081,10 +1081,12 @@ export async function draftAgentQuote(
   context: BusinessContext,
   input: AgentDraftInput,
   now: Date = new Date(),
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
   return withBusiness(db, context, async (scope) => {
+    await assertCurrent?.(scope);
     const [job] = await scope.tx
       .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
       .from(jobs)

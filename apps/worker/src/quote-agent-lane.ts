@@ -47,6 +47,7 @@ export interface GateReopener {
 export const NO_GATE: GateReopener = { reopen: async () => {} };
 
 export interface QuoteAgentLaneDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   client: ModelClient;
   /** The routing sidecar; null estimates the drive (no `HANDY_VROOM_URL`). */
   vroom?: VroomSolver | null;
@@ -263,6 +264,7 @@ export async function draftWithQuoteAgent(
       sourceVersionId: input.sourceVersionId,
     },
     now,
+    deps.assertCurrent,
   );
   const fields = gateReopeningFields(draft);
   if (fields.length)

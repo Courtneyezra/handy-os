@@ -19,7 +19,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { and, eq } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
-const { jobs, quoteVersions } = schema;
+const { jobs } = schema;
 
 /** The customer page is always under a configured public HTTP(S) origin. */
 export const quoteLink = (token: string, origin: string): string => {
