@@ -38,6 +38,7 @@ import {
   type FailedPaymentStage,
   type RefundReason,
   type RouterEscalation,
+  type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -563,7 +564,7 @@ export async function listOpenExceptions(scope: BusinessScope): Promise<OpenExce
 
 export const raiseUnassigned = (
   scope: BusinessScope,
-  input: { jobId: string; reason: 'offers_ran_out' | 'nobody_to_offer'; by: Actor; at?: Date },
+  input: { jobId: string; reason: UnassignedReason; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,

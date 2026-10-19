@@ -13,6 +13,7 @@ import {
   type OfferCard,
   type OfferTrail,
   type Role,
+  type UnassignedReason,
 } from '@handy-os/contracts';
 
 /** The moment the tests' clock stands at: 11:00 in Nottingham. */
@@ -148,7 +149,12 @@ export const sheet = (over: Partial<JobSheet> = {}): JobSheet => ({
   ...over,
 });
 
-export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[]): ExceptionItem => ({
+export const unassigned = (
+  n: number,
+  waitedMinutes: number,
+  offers: OfferTrail[],
+  reason?: UnassignedReason,
+): ExceptionItem => ({
   id: `unassigned:${uuid(n)}`,
   kind: 'unassigned',
   job: job(n, { title: offers.length ? 'Repair the garden fence' : 'Replace a cracked window pane' }),
@@ -156,7 +162,7 @@ export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[
   since: minutesAgo(waitedMinutes),
   urgency: 60,
   assignee: 'desk',
-  reason: offers.length ? 'offers_ran_out' : 'nobody_to_offer',
+  reason: reason ?? (offers.length ? 'offers_ran_out' : 'nobody_to_offer'),
   offers,
   handymen: [{ partyId: uuid(901), name: 'Test Handyman' }],
 });

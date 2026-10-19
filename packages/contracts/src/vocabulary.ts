@@ -100,8 +100,10 @@ export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 /**
  * Why a job went to the operator rather than to a handyman. `no_match`: nobody fitted on skills, area
  * and availability. `chain_exhausted`: everyone who fitted was offered it and declined or did not answer.
+ * `expiries_exhausted`: offers ran out of time unanswered as many times as the business allows (three
+ * by default, PRD requirement 15), whoever else might still fit.
  */
-export const ESCALATION_REASONS = ['no_match', 'chain_exhausted'] as const;
+export const ESCALATION_REASONS = ['no_match', 'chain_exhausted', 'expiries_exhausted'] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;

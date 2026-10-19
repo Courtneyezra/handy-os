@@ -309,6 +309,107 @@ describe('declined, or not answered', () => {
   });
 });
 
+/** A business setting, as the operator would set it: the row and its event. */
+const setSetting = (key: string, value: unknown) =>
+  inFirst(async (scope) => {
+    const [held] = await scope.tx
+      .select({ id: schema.settings.id })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, key));
+    const id = held?.id ?? randomUUID();
+    if (held) await scope.tx.update(schema.settings).set({ value }).where(eq(schema.settings.id, id));
+    else
+      await scope.tx
+        .insert(schema.settings)
+        .values({ id, businessId: scope.businessId, key, value, changedBy: DESK });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: DESK,
+      subjectId: id,
+      payload: { key },
+      idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
+    });
+  });
+
+/** A job only these handymen can do, nearest first: one a mile further north than the last. */
+async function handymenInARow(count: number) {
+  const skill = newSkill();
+  const handymen: string[] = [];
+  for (let i = 1; i <= count; i++) handymen.push(await handyman({ skills: [skill], base: milesNorth(i) }));
+  return { handymen, jobId: await job({ skills: [skill] }) };
+}
+
+describe('three offers that run out of time go to Ben (PRD requirement 15)', () => {
+  it('the third expiry hands the job to the operator although a fourth handyman fits', async () => {
+    const { handymen, jobId } = await handymenInARow(4);
+    let step = offeredTo(await start(jobId));
+    for (let i = 0; i < 2; i++) {
+      const lapsed = await expire(step.offerId, step.expiresAt);
+      step = offeredTo(lapsed.next);
+    }
+    expect(step).toMatchObject({ contractorPartyId: handymen[2], rank: 3 });
+
+    const third = await expire(step.offerId, step.expiresAt);
+    expect(third).toEqual({ expired: true, next: { outcome: 'escalated', reason: 'expiries_exhausted' } });
+    expect(await t.admin(`select contractor_party_id from offers where job_id = $1`, [jobId])).toHaveLength(
+      3,
+    );
+    expect(await queuedFor(`escalation.notify:${jobId}`)).toEqual([
+      {
+        type: 'escalation.notify',
+        run_at: step.expiresAt,
+        payload: { jobId, reason: 'expiries_exhausted' },
+      },
+    ]);
+    expect(
+      await t.admin(`select kind, reason from exceptions where job_id = $1 and resolved_at is null`, [jobId]),
+    ).toEqual([{ kind: 'unassigned', reason: 'offers_expired' }]);
+    expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual({
+      jobId,
+      escalatedAt: step.expiresAt,
+      offersMade: 3,
+    });
+  });
+
+  it('a decline is not an expiry: it takes three lapsed offers, not three offers', async () => {
+    const { handymen, jobId } = await handymenInARow(5);
+    const first = offeredTo(await start(jobId));
+    const declined = await answer(first.offerId, handymen[0]!, 'declined', minutesAfter(NOW, 2));
+    if (declined.response !== 'declined') throw new Error('expected a decline');
+    let step = offeredTo(declined.next);
+    for (let i = 0; i < 2; i++) step = offeredTo((await expire(step.offerId, step.expiresAt)).next);
+    // One decline and two expiries: the fourth handyman is still asked.
+    expect(step).toMatchObject({ contractorPartyId: handymen[3], rank: 4 });
+    expect((await expire(step.offerId, step.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'expiries_exhausted',
+    });
+  });
+
+  it('Ben offering it round again starts the count again, and the number is a setting', async () => {
+    const { handymen, jobId } = await handymenInARow(4);
+    let step = offeredTo(await start(jobId));
+    for (let i = 0; i < 2; i++) step = offeredTo((await expire(step.offerId, step.expiresAt)).next);
+    expect((await expire(step.offerId, step.expiresAt)).next).toMatchObject({ outcome: 'escalated' });
+
+    const again = offeredTo(await start(jobId, minutesAfter(step.expiresAt, 60)));
+    expect(again).toMatchObject({ contractorPartyId: handymen[3], rank: 4 });
+
+    // Another job, with the business allowing a single expiry.
+    await setSetting('offers.max_expiries', 1);
+    try {
+      const other = await handymenInARow(2);
+      const only = offeredTo(await start(other.jobId));
+      expect((await expire(only.offerId, only.expiresAt)).next).toEqual({
+        outcome: 'escalated',
+        reason: 'expiries_exhausted',
+      });
+    } finally {
+      await setSetting('offers.max_expiries', 3);
+    }
+  });
+});
+
 describe('declining costs nothing', () => {
   it('a handyman who declined and let offers lapse is still asked first for the next job', async () => {
     const skill = newSkill();

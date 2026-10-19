@@ -74,7 +74,14 @@ export {
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
 export { reviewAcceptedAssignment } from './accepted-review';
-export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
+export {
+  DEFAULT_MAX_OFFER_EXPIRIES,
+  DEFAULT_OFFER_CLOCK,
+  DEFAULT_OFFER_TIMEOUT_MINUTES,
+  OFFER_SETTING_KEYS,
+  readDayPlanSettings,
+  readOfferSettings,
+} from './settings';
 export {
   confirmJobFile,
   prepareJobFile,

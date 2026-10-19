@@ -32,6 +32,19 @@ export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
  */
 export const DEFAULT_OFFER_CLOCK: WorkingClock = CONTACT_HOURS;
 
+/**
+ * Offers that run out of time unanswered before the job goes to the operator: three (PRD requirement
+ * 15). A row under `offers.max_expiries` changes it without a code change; a missing or unreadable
+ * one is the default.
+ */
+export const DEFAULT_MAX_OFFER_EXPIRIES = 3;
+
+export const OFFER_SETTING_KEYS = { maxExpiries: 'offers.max_expiries' } as const;
+
+export interface OfferSettings {
+  maxExpiries: number;
+}
+
 export const ROUTING_SETTING_KEYS = {
   dayAimPence: 'routing.day_aim_pence',
   maxDriveMinutes: 'routing.max_drive_minutes',
@@ -63,4 +76,18 @@ export async function readDayPlanSettings(scope: BusinessScope): Promise<Routing
     groupedDaysFirst: flag(byKey.get(ROUTING_SETTING_KEYS.groupedDaysFirst), DEFAULT_GROUPED_DAYS_FIRST),
     outsideProvider: OUTSIDE_ROUTING_PROVIDER,
   };
+}
+
+/** The offer chain's settings for this business. */
+export async function readOfferSettings(scope: BusinessScope): Promise<OfferSettings> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, OFFER_SETTING_KEYS.maxExpiries),
+      ),
+    );
+  return { maxExpiries: positiveInt(row?.value, DEFAULT_MAX_OFFER_EXPIRIES) };
 }

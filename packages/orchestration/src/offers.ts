@@ -1,7 +1,8 @@
 /**
  * The offer chain: a job is put to one handyman at a time, best match first. He accepts, declines,
- * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left it
- * goes to the operator.
+ * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left, or
+ * the third offer has run out of time unanswered (`offers.max_expiries`, PRD requirement 15), it goes
+ * to the operator.
  *
  *   startOfferChain   match the job and make the first offer (or go straight to the operator)
  *   respondToOffer    the handyman's own answer: accepting makes him the job's lead
@@ -30,6 +31,7 @@ import {
   type Actor,
   type EscalationReason,
   type JobStage,
+  type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseUnassigned, resolveException } from '@handy-os/desk';
@@ -46,7 +48,7 @@ import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
 import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
-import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
+import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readOfferSettings } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -216,6 +218,50 @@ interface Advance {
   match: JobMatcher;
 }
 
+const UNASSIGNED_BY_REASON: Record<EscalationReason, UnassignedReason> = {
+  chain_exhausted: 'offers_ran_out',
+  no_match: 'nobody_to_offer',
+  expiries_exhausted: 'offers_expired',
+};
+
+/** Hand the job to the operator: the row, its event, his notice and his queue, in the caller's transaction. */
+async function escalate(
+  scope: BusinessScope,
+  job: LockedJob,
+  step: Advance,
+  reason: EscalationReason,
+  made: readonly Offer[],
+): Promise<ChainStep> {
+  const { now } = step;
+  // Already with the operator, and nobody has been offered it since: nothing has changed.
+  const since = job.escalatedToOperatorAt;
+  if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
+  await scope.tx
+    .update(jobs)
+    .set({ escalatedToOperatorAt: now })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+  await appendEvent(scope, {
+    type: 'job.escalated_to_operator',
+    actor: step.by,
+    subjectId: job.id,
+    payload: { reason },
+    idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
+    occurredAt: now,
+    jobId: job.id,
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'escalation.notify',
+      payload: { jobId: job.id, reason },
+      dedupeKey: `escalation.notify:${job.id}:${made.length}`,
+    },
+    now,
+  );
+  await raiseUnassigned(scope, { jobId: job.id, reason: UNASSIGNED_BY_REASON[reason], by: step.by, at: now });
+  return { outcome: 'escalated', reason };
+}
+
 /**
  * Move the chain on: put the job to the best handyman it has not been put to, or hand it to the
  * operator when there is none. The caller holds the job's lock and has made sure nothing is open.
@@ -226,6 +272,14 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
   if (!priced || priced.lines.length === 0) return { outcome: 'stopped' };
   const made = await offersOf(scope, job.id);
+  // Three offers that ran out of time unanswered since it was last with Ben, and it goes to him
+  // whoever else might fit (PRD requirement 15). Declines do not count: declining costs nothing.
+  const since = job.escalatedToOperatorAt;
+  const expiries = made.filter(
+    (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
+  ).length;
+  if (expiries >= (await readOfferSettings(scope)).maxExpiries)
+    return escalate(scope, job, step, 'expiries_exhausted', made);
   const candidates = await step.match(
     scope,
     { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },
@@ -263,41 +317,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
       ? candidates[0]
       : (favourite ?? candidates[0]);
 
-  if (!next) {
-    const reason: EscalationReason = made.length ? 'chain_exhausted' : 'no_match';
-    // Already with the operator, and nobody has been offered it since: nothing has changed.
-    const since = job.escalatedToOperatorAt;
-    if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
-    await scope.tx
-      .update(jobs)
-      .set({ escalatedToOperatorAt: now })
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
-    await appendEvent(scope, {
-      type: 'job.escalated_to_operator',
-      actor: step.by,
-      subjectId: job.id,
-      payload: { reason },
-      idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
-      occurredAt: now,
-      jobId: job.id,
-    });
-    await enqueueJob(
-      scope,
-      {
-        type: 'escalation.notify',
-        payload: { jobId: job.id, reason },
-        dedupeKey: `escalation.notify:${job.id}:${made.length}`,
-      },
-      now,
-    );
-    await raiseUnassigned(scope, {
-      jobId: job.id,
-      reason: reason === 'chain_exhausted' ? 'offers_ran_out' : 'nobody_to_offer',
-      by: step.by,
-      at: now,
-    });
-    return { outcome: 'escalated', reason };
-  }
+  if (!next) return escalate(scope, job, step, made.length ? 'chain_exhausted' : 'no_match', made);
 
   const offer = {
     id: randomUUID(),
