@@ -1264,17 +1264,19 @@ export function createV1Door(
           voice,
           transcriber: createFakeTranscriber(text),
         };
+        const placedBefore = voice.placed.length;
         const call = await placeAssignedCall(db, principal, { jobId: play.jobId }, deps);
         if (!call.ok) throw new Error(`the call was refused: ${call.reason}`);
+        const legs = voice.placed.slice(placedBefore);
         const [bridge] = await admin<{ parent_call_sid: string }>(
           'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
           [business.businessId, call.bridgeId],
         );
         if (!bridge) throw new Error('the bridge was not stored');
         if (
-          voice.placed.length !== 1 ||
-          voice.placed[0]?.from !== business.businessPhone ||
-          voice.placed[0]?.to !== business.contractorPhone
+          legs.length !== 1 ||
+          legs[0]?.from !== business.businessPhone ||
+          legs[0]?.to !== business.contractorPhone
         )
           throw new Error('the assignee leg did not leave through the business number');
         const dial = await onAssigneeAnswered(
@@ -1620,12 +1622,15 @@ export function createV1Door(
       : null;
     if (stored?.jobId && !play.jobId) play.jobId = stored.jobId;
     const open = await withBusiness(db, business, (scope) => listOpenExceptions(scope));
+    // Ben's call to every new lead (WP2) is routine, not the desk handing something to him: it has
+    // its own checkpoints (`callTaskDueWithinMinutes`, `callTaskWaiting`).
     const forBen =
       (stored?.file.held.length ?? 0) > 0 ||
       open.some(
         (item) =>
-          (!!play.jobId && item.jobId === play.jobId) ||
-          (!!stored && item.conversationId === stored.conversationId),
+          item.reason !== 'call_task' &&
+          ((!!play.jobId && item.jobId === play.jobId) ||
+            (!!stored && item.conversationId === stored.conversationId)),
       );
     const quotes = play.jobId
       ? await admin<{
