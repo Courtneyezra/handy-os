@@ -4,7 +4,8 @@
  * Pure business rules with no IO: the pricing engine's arithmetic (guardrails, structural cost
  * buckets, materials, the deposit rule, VAT), the job's time allowances, the handyman's envelope
  * and the figure of his pay. The price lock and what a reissue does to a price are here too, and
- * the job's state machine (`transition`). Slot composition, fees and pay tiers are later changes.
+ * the job's state machine (`transition`), and the scoping gate with its precision metric (`gate`,
+ * `reopenGate`, `gatePrecision`). Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
 export {
@@ -105,3 +106,30 @@ export {
   type TransitionRefusal,
   type TransitionStage,
 } from './transition';
+export {
+  categoryRule,
+  gate,
+  reopenGate,
+  type GateBriefField,
+  type GateBriefInput,
+  type GateCategoryRule,
+  type GateEvidence,
+  type GateFieldRule,
+  type GateMissingField,
+  type GateNext,
+  type GateReason,
+  type GateReopen,
+  type GateReopenResult,
+  type GateResult,
+  type GateRules,
+  type QuoterOpenQuestion,
+} from './gate';
+export {
+  gatePrecision,
+  quoteEditSeverity,
+  type GatePassOutcome,
+  type GatePrecision,
+  type GatePrecisionTally,
+  type QuoteEditSeverity,
+  type QuoteSnapshot,
+} from './gate-precision';
