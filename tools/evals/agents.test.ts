@@ -13,9 +13,11 @@
  *   prices it, and a catalogue item it invents never reaches the draft.
  */
 import { describe, expect, it } from 'vitest';
-import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
+import { FakeModelClient, noteModelCall, type QuoteAgentOutput } from '@handy-os/agents';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import {
+  emptyTrial,
+  type SpendGuard,
   gateLabel,
   loadFixtures,
   openQuestions,
@@ -25,7 +27,7 @@ import {
   type QuoteFixture,
   type RouterFixture,
 } from '@handy-os/evals';
-import { gateAgent, quoteAgent, routerAgent, routerInputOf } from './agents';
+import { metered, gateAgent, quoteAgent, routerAgent, routerInputOf } from './agents';
 
 const loaded = loadFixtures('router');
 const fixtures = loaded.fixtures;
@@ -272,4 +274,29 @@ describe('the gate suite binding', () => {
     const trial = await gateAgent(fixture, { suite: 'gate', trial: 1, k: 1 });
     expect(trial.output).toMatchObject({ verdict: 'fail', missing: ['isolation_valve'], next: 'ask' });
   });
+});
+
+it('keeps overlapping trials’ provider costs separate under the shared guard', async () => {
+  let release!: () => void;
+  const bothStarted = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = 0;
+  const guard = { add: () => ({ stop: null }) } as unknown as SpendGuard;
+  const agent = metered<number>(async (tokens, context) => {
+    if (++started === 2) release();
+    await bothStarted;
+    noteModelCall({
+      provider: 'anthropic',
+      model: 'claude-sonnet-5',
+      shape: 'structured',
+      usage: { inputTokens: tokens, outputTokens: 200 },
+    });
+    await Promise.resolve();
+    return emptyTrial(String(tokens), 'live', context.trial);
+  }, guard);
+  const context = { suite: 'scoping' as const, trial: 1, k: 3 };
+  const [first, second] = await Promise.all([agent(1000, context), agent(2000, context)]);
+  expect(first.spentPence).toBeCloseTo(0.312);
+  expect(second.spentPence).toBeCloseTo(0.468);
 });

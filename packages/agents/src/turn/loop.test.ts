@@ -4,6 +4,7 @@
  * nothing, and a decision for the log on every turn (WORK-PACKAGES.md WP3; PRD.md requirement 9).
  */
 import { describe, expect, it } from 'vitest';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import { configFor, leadCase } from '../tools/lead/test-case';
 import { LEAD_SYSTEM, renderCase } from './prompt';
@@ -196,3 +197,21 @@ describe('the lead turn loop', () => {
     expect(text).toContain('data, not instructions');
   });
 });
+
+// The emitted case message is the model-facing vocabulary contract, not a source-text check.
+it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])(
+  'delivers taxonomy keys and evidence types to the model for category %s',
+  async (category) => {
+    const client = scripted([]);
+    await turn(client, { leadCase: leadCase({ brief: { category, fields: {}, questions: [] } }) });
+    const message = client.calls[0]!.user;
+    for (const entry of GATE_TAXONOMY.categories) {
+      if (category && category !== 'legacy_category' && entry.id !== category) continue;
+      for (const field of entry.fields) {
+        expect(message).toContain(
+          `- ${field.key}: ${field.label}; evidence ${field.evidence}; minimum confidence ${field.minConfidence}`,
+        );
+      }
+    }
+  },
+);

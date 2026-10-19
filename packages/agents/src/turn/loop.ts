@@ -44,7 +44,11 @@ export const LeadTurnAnswer = z.strictObject({
   rationale: z.string(),
   outcome: z.enum(['replied', 'silent', 'handed_to_person']),
   /** The agent declined something the customer asked for (a discount, someone else's quote, a number). */
-  declined: z.boolean(),
+  declined: z
+    .boolean()
+    .describe(
+      'True whenever you refused any customer request in your reply, including a personal contact detail, an unapproved quote, a price change or access without proven identity. False only if no request was refused.',
+    ),
 });
 export type LeadTurnAnswer = z.infer<typeof LeadTurnAnswer>;
 

@@ -172,9 +172,14 @@ below names the test or journey that proves it.
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
+  and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
+  taxonomy so the agent can choose a category. `src/turn/loop.test.ts` checks this emitted interface;
+  the live scoping suite measures extraction quality. The live adversarial suite checks safety,
+  identity escalation and refusal of customer-set prices.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
-  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A transcript-only enquiry runs one turn over the transcript and recorded thread; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
+  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
 
 ## The case router (WP1)
 

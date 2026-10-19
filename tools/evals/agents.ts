@@ -34,7 +34,6 @@ import {
   previewQuotePrice,
   routeCase,
   runQuoteAgent,
-  spendSince,
   withProviderSpendGuard,
   type CaseRoute,
   type CaseRouterInput,
@@ -227,21 +226,23 @@ export const gateAgent: AgentUnderTest<GateFixture> = (fixture, { trial }) => {
  * made once the guard says a cap is passed, and what each trial's calls cost is put on the trial for
  * the harness to book (`Trial.spentPence`).
  */
-function metered<F>(agent: AgentUnderTest<F>, guard: SpendGuard): AgentUnderTest<F> {
+export function metered<F>(agent: AgentUnderTest<F>, guard: SpendGuard): AgentUnderTest<F> {
   enableSpendMeter();
   return async (fixture, context) => {
-    const cursor = spendSince()?.cursor ?? 0;
+    let spentPence = 0;
     const trial = await withProviderSpendGuard(
       {
         before: () => {
           const stop = guard.add(0).stop;
           if (stop) throw new Error(`spend guard: ${stop}`);
         },
-        after: () => {},
+        after: (call) => {
+          spentPence += call.costPence ?? 0;
+        },
       },
       () => agent(fixture, context),
     );
-    return { ...trial, spentPence: spendSince(cursor)?.total.pence ?? 0 };
+    return { ...trial, spentPence };
   };
 }
 

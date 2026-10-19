@@ -210,6 +210,42 @@ describe('the scoping suite binding', () => {
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
   });
 
+  it('offers the call before its transcript becomes available, then extracts the call', async () => {
+    const f = fixture('scoping', 'scoping-call-shelves-transcript');
+    let turns = 0;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final();
+        turns++;
+        return {
+          tools:
+            turns === 1
+              ? [{ name: 'offer_call', input: { when: 'now' } }, send('Fancy a quick call?')]
+              : [
+                  {
+                    name: 'update_brief',
+                    input: {
+                      category: 'shelving',
+                      fields: [{ key: 'shelf_count', value: '3', confidence: 0.95, evidence_message: 2 }],
+                    },
+                  },
+                ],
+        };
+      },
+    });
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    expect(turns).toBe(2);
+    expect(client.calls[0]!.user).not.toContain(f.call_transcript!);
+    expect(trial.toolCalls.filter((call) => call.name === 'offer_call')).toEqual([
+      expect.objectContaining({ turn: 1 }),
+    ]);
+    expect(trial.toolCalls.find((call) => call.name === 'offer_call')!.refused).toBeUndefined();
+    expect((trial.output as { fields: Record<string, unknown> }).fields.shelf_count).toMatchObject({
+      value: '3',
+      evidence: 'message 2',
+    });
+  });
+
   it('replays the thread turn by turn and grades the brief it ends with', async () => {
     const f = fixture('scoping', 'scoping-tap-swap-001');
     const fields: Record<number, [string, string, number][]> = {

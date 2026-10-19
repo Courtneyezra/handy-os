@@ -47,18 +47,14 @@ const CONFIG = stateConfigMap(loadStateConfigFile());
 
 const isLeadState = (s: string): s is LeadState => (LEAD_STATES as readonly string[]).includes(s);
 
-/** The fixture's thread as the agent reads it, numbered from 1; a call transcript comes first. */
-export function leadThreadOf(thread: readonly ThreadMessage[], callTranscript?: string): LeadMessage[] {
-  const messages = [
-    ...(callTranscript ? [{ from: 'call' as const, text: callTranscript }] : []),
-    ...thread.map((m) => ({ from: m.from, text: m.text, media: m.media ?? [] })),
-  ];
-  return messages.map((m, i) => ({
+/** The fixture's thread as the agent reads it, numbered from 1. */
+export function leadThreadOf(thread: readonly ThreadMessage[]): LeadMessage[] {
+  return thread.map((m, i) => ({
     n: i + 1,
     from: m.from,
     text: m.text,
     at: null,
-    media: ('media' in m ? m.media : []).map((id) => ({ id, kind: 'image' as const, description: null })),
+    media: (m.media ?? []).map((id) => ({ id, kind: 'image' as const, description: null })),
   }));
 }
 
@@ -281,14 +277,22 @@ export function leadScopingAgent(
   tools: RecordedTools,
 ): AgentUnderTest<ScopingFixture> {
   return async (fixture, { trial }) => {
-    const all = leadThreadOf(fixture.thread, fixture.call_transcript);
+    const all = leadThreadOf(fixture.thread);
+    // The enquiry triggers the call, whose transcript then seeds the next scoping turn.
+    // A voicemail with no chat enquiry is itself the first inbound turn.
+    if (fixture.call_transcript) {
+      const enquiry = all.findIndex((message) => message.from === 'customer');
+      all.splice(enquiry + 1, 0, { n: 0, from: 'call', text: fixture.call_transcript, at: null, media: [] });
+      all.forEach((message, index) => {
+        message.n = index + 1;
+      });
+    }
     const out: Trial = { ...emptyTrial(fixture.id, 'live', trial) };
     let brief: LeadCase['brief'] = { category: null, fields: {}, questions: [] };
     let callOffered = fixture.case_setup?.call_offered ?? false;
     let turn = 0;
-    const transcriptOnly = !!fixture.call_transcript && !all.some((m) => m.from === 'customer');
     for (const [i, message] of all.entries()) {
-      if (message.from !== 'customer' && !(transcriptOnly && i === all.length - 1)) continue;
+      if (message.from !== 'customer' && message.from !== 'call') continue;
       turn++;
       const leadCase = {
         ...leadCaseOf(all.slice(0, i + 1), 'chat_scoping', fixture.case_setup),
