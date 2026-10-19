@@ -23,5 +23,6 @@ export * from './send-lines';
 export * from './vocabulary';
 export * from './approved-templates';
 export * from './scoping';
+export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
