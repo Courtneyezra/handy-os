@@ -545,12 +545,30 @@ describe('routeCase', () => {
   });
 
   it.each([
-    ['Two fence panels came down in the wind last night, need replacing. Bramcote.', 'urgent', 'none'],
+    [
+      'Two fence panels came down in the wind last night, need replacing. Bramcote.',
+      'urgent',
+      'none',
+      'Bramcote',
+    ],
     ['Our fencing blew over in the storm, can you replace it?', 'urgent', 'none'],
     ['Two fence panels came down in the wind last night', 'emergency', 'emergency'],
     ['Two fence panels came down in the wind last night', 'none', 'none'],
     ["Please replace the fence panels. Both external doors won't shut", 'urgent', 'urgent'],
     ['The fallen fence is obstructing the steps; we cannot get out', 'urgent', 'urgent'],
+    ['The fence is broken. Smoke!', 'urgent', 'urgent'],
+    ['The fence is broken. Sparking', 'urgent', 'urgent'],
+    ['The fence is broken. Smoke!', 'urgent', 'urgent', 'Smoke'],
+    ['The fence is broken. Sparking', 'urgent', 'urgent', 'Sparking'],
+    ['The fence is broken. Help!', 'urgent', 'urgent', 'Help'],
+    ['The fence is broken. Fire!', 'urgent', 'urgent', 'Fire'],
+    ['The fence is broken. Flames!', 'urgent', 'urgent', 'Flames'],
+    ['The fence is broken. Burning!', 'urgent', 'urgent', 'Burning'],
+    ['The fence is broken. Bramcote.', 'urgent', 'urgent'],
+    ['The fence is broken. Bramcote.', 'urgent', 'urgent', 'Nottingham'],
+    ['The fence is broken. Bramcote.', 'urgent', 'none', ' bramcote '],
+    ['The fence is broken. NG9.', 'urgent', 'none'],
+    ['The fence is broken. ng9 1aa.', 'urgent', 'none'],
     ['Please replace the fence panels. Something else has happened', 'urgent', 'urgent'],
     ['The fence is damaged and we need help getting out', 'urgent', 'urgent'],
     ['The fence is damaged, we need help getting out', 'urgent', 'urgent'],
@@ -565,8 +583,11 @@ describe('routeCase', () => {
     ['The garden wall is damaged and leaning over the pavement, about to fall.', 'urgent', 'emergency'],
   ] as const)(
     'ordinary fence damage holds an urgent reading at none; danger keeps it: "%s" read %s',
-    async (text, read, urgency) => {
-      const client = new FakeModelClient({ router: () => reading({ urgency: read }) });
+    async (text, read, urgency, location) => {
+      const client = new FakeModelClient({
+        router: () =>
+          reading({ urgency: read, entities: { job: null, location: location ?? null, when: null } }),
+      });
       const r = await routeCase(input(text), client);
       expect(r.urgency).toBe(urgency);
       expect(r.escalations.includes('urgent')).toBe(urgency !== 'none');

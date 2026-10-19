@@ -153,7 +153,9 @@ async function readRoute(
   const customer = CUSTOMER_INTENTS.has(intent);
   // Ordinary fence damage is never urgent (ruling 256); a belt on the same words still raises it.
   const readUrgency =
-    reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text) ? 'none' : (reading?.urgency ?? 'none');
+    reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location)
+      ? 'none'
+      : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
   const confidence = reading?.confidence ?? 0;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.

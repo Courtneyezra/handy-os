@@ -153,8 +153,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   One rule lowers, by one step: an `urgent` reading of ordinary fence damage is held at `none` in
   code (`ordinaryFenceDamage`; ruling 256 limits "cannot secure the home" to a door, lock or
   window). Ordinary means every sentence or clause positively identifies ordinary fence damage or a
-  repair/replacement request (including a follow-up request), or is a bare place name, postcode,
-  greeting or thanks. Any unrecognized clause preserves the model reading. A second guard excludes
+  repair/replacement request (including a follow-up request), or is a greeting, thanks, UK postcode (full or outward code), or a bare place name matching
+  the model reading’s location entity, ignoring case and surrounding spaces. Any unrecognized clause preserves the model reading. A second guard excludes
   danger, blocked access, roads, vehicles, escaping animals, break-ins and other urgent jobs; an emergency
   reading is never lowered and an urgency belt on the same words still raises. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
