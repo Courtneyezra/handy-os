@@ -856,7 +856,7 @@ function Tracker({
       note: datePassed
         ? 'This date has passed and the job has not started.'
         : rank >= 3
-          ? `${name ?? 'Your handyman'} has arrived`
+          ? 'At yours'
           : rank >= 2
             ? `${name ?? 'Your handyman'} has set off`
             : `We'll message you when ${name ?? 'your handyman'} sets off`,

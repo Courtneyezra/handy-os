@@ -20,6 +20,7 @@ interface Fixture {
   quote: { token: string; jobId: string };
   draft: { jobId: string };
   dashboard: { jobs: { worktop: string; doors: string } };
+  choice: { token: string; jobId: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -136,6 +137,44 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
     /^https:\/\/wa\.me\/.*Book%20again/,
   );
   await shot(page, info, '13-customer-book-again');
+});
+
+// WP7 done-when: the iPhone covers per-line approval (PRD requirements 20 to 22).
+test('customer approves two of three lines, picks Flex, holds the date and pays the deposit', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.choice.token}`);
+  // The plain-English explanation leads the page.
+  await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
+  await shot(page, info, 'wp7-01-explanation-first');
+  const door = page.getByRole('group', { name: 'Ease the sticking back door: approve or decline' });
+  const decline = door.getByRole('button', { name: 'Decline' });
+  const box = (await decline.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await decline.tap();
+  await expect(decline).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/One job left for another visit/)).toBeVisible();
+  await shot(page, info, 'wp7-02-line-declined');
+  // Flex is the tier the page opens on; she offers two of its days.
+  await expect(page.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: /Fri 9 Oct/ }).tap();
+  await page.getByRole('button', { name: /Thu 8 Oct/ }).tap();
+  await shot(page, info, 'wp7-03-flex-dates');
+  await page.getByRole('button', { name: /Hold my dates · pay £\d+ deposit/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const status = page.getByRole('region', { name: 'Your booking' });
+  await expect(status).toBeVisible();
+  await expect(status.getByLabel('Your job')).toContainText('2 jobs approved');
+  await expect(status).toContainText('Fri 9 Oct');
+  const jobs = page.getByRole('list', { name: 'The jobs on your quote' });
+  await expect(jobs.getByText('Approved', { exact: true })).toHaveCount(2);
+  await expect(jobs.getByText('Declined: left for another visit')).toBeVisible();
+  await shot(page, info, 'wp7-04-job-status');
+  await status.getByRole('button', { name: 'Message us' }).tap();
+  await expect(status.getByRole('status')).toContainText('We have sent you a WhatsApp from');
+  await shot(page, info, 'wp7-05-message-us');
 });
 
 test('handyman accepts, reviews and sends the same quote through the real API', async ({

@@ -2,8 +2,13 @@
 import { seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
-import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
-import { seedDashboardFixtures, seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import { createApp, currentQuoteChoices, PAYMENT_SIGNATURE_HEADER, type QuoteChoices } from '@handy-os/api';
+import {
+  createFakeQuoteChoices,
+  seedDashboardFixtures,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+} from '@handy-os/api/testing';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -26,6 +31,33 @@ const business = (await seedTestBusinesses(database.db)).first;
 const dashboard = await seedDashboardFixtures(database.db, business, now());
 const handyman = await seedFixtureHandyman(database.db, business, 'Sam Sample', now());
 const quote = await seedQuoteFixture(database.db, business, { handyman });
+// WP7: a three-line quote whose customer answers each line and picks a date tier. The line answers
+// and tiers are the stand-in for WP5's records, for this quote only; every other quote keeps today's.
+const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example', now());
+const choice = await seedQuoteFixture(database.db, business, { handyman: chooser, threeLines: true });
+const wp5 = createFakeQuoteChoices({
+  explanation:
+    'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+  days: {
+    flex: [
+      { date: '2026-10-09', routeReason: 'Already nearby that morning' },
+      { date: '2026-10-08', routeReason: 'On his way back from a job' },
+      { date: '2026-10-12', routeReason: 'First job of his day' },
+    ],
+  },
+});
+const forChoice = (version: { jobId: string }) => version.jobId === choice.jobId;
+const choices: QuoteChoices = {
+  answersLines: true,
+  explanationOf: (version) => (forChoice(version) ? wp5 : currentQuoteChoices).explanationOf(version),
+  lineAnswersOf: (scope, version) =>
+    (forChoice(version) ? wp5 : currentQuoteChoices).lineAnswersOf(scope, version),
+  answerLines: (scope, input) =>
+    (forChoice(input.version) ? wp5 : currentQuoteChoices).answerLines(scope, input),
+  tiersOf: (scope, version) => (forChoice(version) ? wp5 : currentQuoteChoices).tiersOf(scope, version),
+  charge: (scope, version, picked) =>
+    (forChoice(version) ? wp5 : currentQuoteChoices).charge(scope, version, picked),
+};
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
@@ -56,10 +88,13 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
+/** Where each payment returns to: the quote page that started it. */
+const returns = new Map<string, string>();
 const payments = {
   ...fake,
   async requestPayment(request: Parameters<typeof fake.requestPayment>[0]) {
     const payment = await fake.requestPayment(request);
+    if (request.returnUrl) returns.set(payment.reference, new URL(request.returnUrl).pathname);
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
 };
@@ -106,6 +141,7 @@ const app = createApp({
     paymentWebhookSecretFor: () => secret,
     publicBaseUrl: origin,
     webBaseUrl: origin,
+    choices,
   },
 });
 const server = serve({
@@ -114,7 +150,7 @@ const server = serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, quote, draft, dashboard });
+      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(
@@ -169,7 +205,7 @@ const server = serve({
         }),
       );
       if (!response.ok) return response;
-      return Response.redirect(`${origin}/quote/${quote.token}`, 303);
+      return Response.redirect(`${origin}${returns.get(reference) ?? `/quote/${quote.token}`}`, 303);
     }
     return app.fetch(request);
   },
