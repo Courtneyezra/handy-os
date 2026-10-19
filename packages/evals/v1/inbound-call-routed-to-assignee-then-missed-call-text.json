@@ -19,7 +19,7 @@
               "id": "missed-text",
               "title": "He gets a text after the call is missed",
               "replied": true,
-              "channel": "whatsapp"
+              "channel": "sms"
             }
           ]
         }
