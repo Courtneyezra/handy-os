@@ -23,6 +23,8 @@
  */
 import {
   FLEX_TIERS,
+  JOB_CATEGORIES,
+  type JobCategory,
   OPEN_QUESTION_IMPACTS,
   type AgentTool,
   type FlexTier,
@@ -63,6 +65,9 @@ export interface PastQuote {
 }
 
 export interface PriorAttemptLine {
+  category?: JobCategory;
+  assumptions?: string[];
+  notIncluded?: string[];
   lineKey: string;
   description: string;
   hours: number;
@@ -114,7 +119,14 @@ export interface QuoteAgentInput {
   /** The scoped brief: the category and the fields the gate passed on. */
   brief: Record<string, unknown>;
   /** The lines the intake named, where it ran; the agent may refine them. */
-  intakeLines?: Array<{ title: string; detail?: string | null }>;
+  intakeLines?: Array<{
+    lineKey?: string;
+    title: string;
+    detail?: string | null;
+    category?: string | null;
+    assumptions?: string[];
+    notIncluded?: string[];
+  }>;
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
   /** The handyman the draft is priced for and his days are read from. */
@@ -126,6 +138,8 @@ export interface QuoteAgentInput {
 }
 
 export interface DraftLine {
+  category: JobCategory;
+  notIncluded: string[];
   /** The line's identity across the quote's versions. */
   lineKey: string;
   description: string;
@@ -184,6 +198,8 @@ export const quoteAgentOutputSchema = z.object({
       materials: z.array(z.object({ ref: z.string(), quantity: z.number() })),
       confidence: z.number(),
       assumptions: z.array(z.string()),
+      category: z.enum(JOB_CATEGORIES),
+      not_included: z.array(z.string()),
     }),
   ),
   open_questions: z.array(
@@ -209,6 +225,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?"). Ask nothing the brief already answers, and at most three.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
+  'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -231,7 +248,7 @@ function userPrompt(
     ...(input.intakeLines?.length
       ? [
           `Work the customer described:\n${input.intakeLines
-            .map((l) => `- ${l.title}${l.detail ? ` (${l.detail})` : ''}`)
+            .map((l, i) => JSON.stringify({ ...l, lineKey: l.lineKey ?? `intake-${i + 1}` }))
             .join('\n')}`,
         ]
       : []),
@@ -248,12 +265,7 @@ function userPrompt(
   ];
   if (prior) {
     parts.push(
-      `Prior attempt (version ${prior.versionNo}):\n${prior.lines
-        .map(
-          (l) =>
-            `${l.lineKey} | ${l.description} | ${l.hours}h | ${l.materials.map((m) => `${m.ref} x${m.quantity}`).join(', ') || 'no materials'}`,
-        )
-        .join('\n')}`,
+      `Prior attempt (version ${prior.versionNo}):\n${prior.lines.map((l) => JSON.stringify(l)).join('\n')}`,
     );
     if (prior.openQuestions.length)
       parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);
@@ -267,9 +279,17 @@ export function settleDraft(
   output: QuoteAgentOutput,
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
+  intakeLines: QuoteAgentInput['intakeLines'] = [],
 ): Pick<QuoteAgentDraft, 'lines' | 'openQuestions' | 'explanation' | 'removedItems'> {
   const known = new Set(catalogue.map((c) => c.ref));
-  const priorKeys = new Set(prior?.lines.map((l) => l.lineKey) ?? []);
+  const sourceLines = new Map<
+    string,
+    { category?: string | null; assumptions?: string[]; notIncluded?: string[] }
+  >([
+    ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, l] as const),
+    ...(prior?.lines.map((l) => [l.lineKey, l] as const) ?? []),
+  ]);
+  const priorKeys = new Set(sourceLines.keys());
   const used = new Set<string>();
   const removedItems: string[] = [];
   const openQuestions: DraftOpenQuestion[] = output.open_questions.map((q) => ({
@@ -286,6 +306,8 @@ export function settleDraft(
     const keep = line.line_key && priorKeys.has(line.line_key) && !used.has(line.line_key);
     const lineKey = keep ? line.line_key! : freshKey();
     used.add(lineKey);
+    const source = sourceLines.get(lineKey);
+    const revising = prior?.lines.some((l) => l.lineKey === lineKey);
     const description = clamp(line.description, 120);
     const materials: DraftLine['materials'] = [];
     for (const m of line.materials) {
@@ -316,7 +338,11 @@ export function settleDraft(
       quantity: hours,
       materials,
       confidence: Math.min(1, Math.max(0, line.confidence)),
-      assumptions: line.assumptions.map((a) => clamp(a, 120)).slice(0, 4),
+      category: JOB_CATEGORIES.includes(source?.category as JobCategory)
+        ? (source!.category as JobCategory)
+        : (line.category ?? 'other'),
+      assumptions: [...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions])],
+      notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
     };
   });
   for (const gap of output.no_catalogue_match) {
@@ -380,7 +406,7 @@ export async function runQuoteAgent(
       };
     if (!res.output.lines.length)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
-    const settled = settleDraft(res.output, catalogue, prior);
+    const settled = settleDraft(res.output, catalogue, prior, input.intakeLines);
     // The days come after the time is known: each tier's days for the whole job's time on site.
     const minutes = settled.lines.reduce((sum, line) => sum + line.minutes, 0);
     const flexDates: QuoteAgentDraft['flexDates'] = {};

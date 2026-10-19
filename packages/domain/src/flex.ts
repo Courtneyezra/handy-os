@@ -41,11 +41,6 @@ export interface FlexTierRule {
 export interface FlexConfig {
   /** A discounted price is rounded to whole pounds; a tier with no discount keeps the quote's total. */
   roundToWholePounds: boolean;
-  /**
-   * Multiplies the base before any tier's discount. 1 leaves Pick a Day at the full price
-   * (PRD requirement 21); the old app could raise it to protect margin.
-   */
-  baseMultiplier: number;
   tiers: FlexTierRule[];
 }
 
@@ -61,7 +56,7 @@ const wholePounds = (pence: number): number => Math.round(pence / 100) * 100;
 
 /** Each tier's price for a quote whose total is `totalPence`. The discount is on the whole price, as the old app's was. */
 export function flexTierPrices(config: FlexConfig, totalPence: number): FlexTierPrice[] {
-  const base = Math.round(totalPence * config.baseMultiplier);
+  const base = totalPence;
   return config.tiers.map((rule) => {
     const discounted = Math.round((base * (10_000 - rule.discountBps)) / 10_000);
     // A tier with no discount is the quote's own price, to the penny: Pick a Day at full price.
@@ -75,46 +70,4 @@ export function flexTierPrices(config: FlexConfig, totalPence: number): FlexTier
       totalPence: total,
     };
   });
-}
-
-export interface FlexChoice {
-  tier: FlexTier;
-  /** The days the customer chose (`YYYY-MM-DD`): one for `exact_date`, up to `maxDates` for `up_to_dates`, the window's first day for `business_picks`. */
-  dates: string[];
-}
-
-const DAY_MS = 86_400_000;
-const dayNumber = (date: string): number => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
-
-/**
- * Whether a customer's choice keeps to its tier: the right number of days, each one the diary offered,
- * all within the tier's horizon from the first bookable day. Reasons in words a person reads.
- */
-export function checkFlexChoice(
-  rule: FlexTierRule,
-  choice: FlexChoice,
-  offeredDays: readonly string[],
-  firstBookableDay: string,
-): { ok: true } | { ok: false; reasons: string[] } {
-  const reasons: string[] = [];
-  if (choice.tier !== rule.tier) reasons.push(`the choice is for ${choice.tier}, not ${rule.tier}`);
-  const dates = [...new Set(choice.dates)];
-  if (dates.length === 0) reasons.push('no day was chosen');
-  if (rule.chooser !== 'up_to_dates' && dates.length > 1) reasons.push(`${rule.label} takes one day`);
-  if (rule.chooser === 'up_to_dates' && dates.length > rule.maxDates)
-    reasons.push(`${rule.label} takes at most ${rule.maxDates} days`);
-  const start = dayNumber(firstBookableDay);
-  const offered = new Set(offeredDays);
-  for (const date of dates) {
-    const n = dayNumber(date);
-    if (!Number.isFinite(n)) {
-      reasons.push(`${date} is not a date`);
-      continue;
-    }
-    if (n < start || n >= start + rule.horizonDays)
-      reasons.push(`${date} is outside the ${rule.horizonDays}-day window`);
-    // The window's first day stands for the whole window when the business picks.
-    else if (rule.chooser !== 'business_picks' && !offered.has(date)) reasons.push(`${date} is not offered`);
-  }
-  return reasons.length ? { ok: false, reasons } : { ok: true };
 }

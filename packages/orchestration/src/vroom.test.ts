@@ -3,7 +3,7 @@
  * root, and reads the answer field by field. Fakes only. No network.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import recorded from './fixtures/vroom-solution.json' with { type: 'json' };
+import invented from './fixtures/vroom-solution.json' with { type: 'json' };
 import { OutsideRoutingError } from './travel';
 import { configuredVroom, readVroomSolution, vroomRouting, VroomError, type VroomFetch } from './vroom';
 
@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe('the routing sidecar client', () => {
   it('posts the problem as JSON to the root of a sidecar of ours, and reads the routes', async () => {
-    const { fetch, calls } = answering(recorded.response);
+    const { fetch, calls } = answering(invented.response);
     const solution = await vroomRouting('http://vroom.railway.internal:3000', fetch).solve(PROBLEM);
     expect(calls).toEqual([{ url: 'http://vroom.railway.internal:3000/', body: PROBLEM, method: 'POST' }]);
     expect(solution.code).toBe(0);
@@ -49,7 +49,7 @@ describe('the routing sidecar client', () => {
   });
 
   it('refuses a host that is not ours before anything is sent', async () => {
-    const { fetch, calls } = answering(recorded.response);
+    const { fetch, calls } = answering(invented.response);
     await expect(vroomRouting('https://vroom.example.com', fetch).solve(PROBLEM)).rejects.toBeInstanceOf(
       OutsideRoutingError,
     );
@@ -58,7 +58,7 @@ describe('the routing sidecar client', () => {
 
   it('asks a host the operator named in HANDY_VROOM_ALLOWED_HOSTS', async () => {
     vi.stubEnv('HANDY_VROOM_ALLOWED_HOSTS', 'routing.handy.invalid');
-    const { fetch, calls } = answering(recorded.response);
+    const { fetch, calls } = answering(invented.response);
     await vroomRouting('https://routing.handy.invalid', fetch).solve(PROBLEM);
     expect(calls).toHaveLength(1);
   });

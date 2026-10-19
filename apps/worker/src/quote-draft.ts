@@ -96,7 +96,7 @@ export async function draftScopedQuote(
           context,
           {
             jobId: input.jobId,
-            intakeLines: input.lines.map((l) => ({ title: l.title, detail: l.detail, category: l.category })),
+            intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
           },
           deps.quoteAgent,
         )

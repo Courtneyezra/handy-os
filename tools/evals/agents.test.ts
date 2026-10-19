@@ -170,6 +170,8 @@ const draftsTheLabel = (overrides: (f: QuoteFixture) => Partial<QuoteAgentOutput
           hours: line.hours,
           materials: line.materials.map(itemOf),
           confidence: 0.8,
+          category: 'plumbing_minor',
+          not_included: [],
           assumptions: [],
         })),
         open_questions: fixture.expected_quote.open_questions_expected.map((question) => ({
@@ -218,6 +220,8 @@ describe('the quote suite binding', () => {
         hours: line.hours,
         materials: [...line.materials.map(itemOf), { ref: 'sku:gold-plated-anything', quantity: 1 }],
         confidence: 0.8,
+        category: 'plumbing_minor',
+        not_included: [],
         assumptions: [],
       })),
     }));

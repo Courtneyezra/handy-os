@@ -142,28 +142,29 @@ them.
 ```
 draftAgentQuote           the agent's lines -> the handyman's rate card -> a draft version, or a redraft that supersedes
 recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
-decideQuoteLines          the customer accepts or declines each line of the approved version (for WP7)
 ```
 
 - **Priced at his rate card.** Each line costs its hours at his hourly rate, plus each price-list
   material at cost with his markup, and the job is topped up to his minimum charge.
   - The card is his `contractor_rate_cards` row, or the business default (`quoting.rate_card`).
   - The arithmetic is `priceAtRateCard` in `@handy-os/domain`. No model sees a figure.
-  - An edit of a rate-card version is repriced at the same card.
+  - Approval and edit previews resolve the live assignee; a different assignee creates a version priced at his card.
   - Proved by `src/agent-quote.test.ts` and `packages/domain/src/rate-card.test.ts`.
   - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
     `tools/evals/agents.test.ts`.
+- **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
 - **Nothing off the price list.** A material is cited as `sku:<code>`, and one that is not on the
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
   with the version, whether he approves it as it stands, edits it, or the operator approves it from
-  his queue. The customer then makes each line `accepted` or `declined`, once. Each move writes a
+  his queue. Customer acceptance and decline commands are deferred to WP7. Each approval writes a
   `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.
   - A redraft after the handyman's answer supersedes the draft, so version 2 carries that diff
     (PRD requirement 14).
+  - Queue retries name that source version, return the same successor, and cannot replace another predecessor.
   - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
   - Proved by `src/agent-quote.test.ts` and the journey `handyman-clarifies-and-redraft`.
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
@@ -173,7 +174,7 @@ decideQuoteLines          the customer accepts or declines each line of the appr
     the deposit on that total;
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 
-  An edited version keeps the days and reprices the tiers. A tier list without Pick a Day at full
+  When duration or assignee changes, the writer refreshes days through the scheduling resolver, with diary availability reasons replacing the old route claims, and reprices the tiers. A tier list without Pick a Day at full
   price is refused. This is what the customer's date choice (WP7) reads. Proved by
   `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and the journey
   `draft-quote-flex-dates-reach-handyman`.

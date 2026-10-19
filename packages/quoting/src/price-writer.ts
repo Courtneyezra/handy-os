@@ -69,6 +69,7 @@ import {
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { closeCheckoutsOfVersion, noteReplacedPaidVersion } from '@handy-os/money';
+import { addDays, capacityOverDays, dayFits, SLOT_CAPACITY_MIN, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -248,6 +249,38 @@ const diffableOf = (
   materials: line.materials.map((m) => ({ ref: materialRefOf(m), quantity: m.quantity })),
 });
 
+async function refreshedFlexDays(
+  scope: BusinessScope,
+  party: string | null,
+  minutes: number,
+  now: Date,
+): Promise<FlexDays> {
+  const config = await loadFlexConfig(scope);
+  const days: FlexDays = {};
+  for (const rule of config.tiers) {
+    days[rule.tier] = [];
+    if (!party?.startsWith('party:') || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.full_day) continue;
+    const capacity = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: party.slice(6),
+        from: addDays(ukDay(now), 1),
+        days: rule.horizonDays,
+      },
+      now,
+    );
+    days[rule.tier] = capacity
+      .filter((day) => day.offered && dayFits(day, minutes))
+      .slice(0, 3)
+      .map((day) => ({
+        date: day.day,
+        slot: minutes > SLOT_CAPACITY_MIN.am ? 'full_day' : day.freeMinutes.am >= minutes ? 'am' : 'pm',
+        routeReason: `${day.day}: room in the assigned handyman's diary`,
+      }));
+  }
+  return days;
+}
+
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
   const { tx, businessId } = scope;
   const { totals } = v;
@@ -273,7 +306,18 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         },
       )
     : null;
-  const flexDays = v.flexDays !== undefined ? v.flexDays : flexDaysOf(base?.flexOptions);
+  const pricedFor = v.pricedFor !== undefined ? v.pricedFor : (base?.pricedFor ?? null);
+  const minutes = v.lines.reduce((sum, line) => sum + line.facts.minutes + line.facts.allowanceMinutes, 0);
+  const needsDays =
+    base &&
+    (pricedFor !== base.pricedFor ||
+      minutes !== base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0));
+  const flexDays =
+    v.flexDays !== undefined
+      ? v.flexDays
+      : needsDays && base.flexOptions
+        ? await refreshedFlexDays(scope, pricedFor, minutes, v.at ?? new Date())
+        : flexDaysOf(base?.flexOptions);
   const flexOptions = flexDays
     ? flexOptionsFor(await loadFlexConfig(scope), totals, settings.depositPercent, flexDays)
     : null;
@@ -850,6 +894,7 @@ export interface AgentDraftLine {
   /** The agent's confidence in the line's time and materials, 0 to 1. */
   confidence: number;
   assumptions: string[];
+  notIncluded?: string[];
 }
 
 export interface AgentDraftInput {
@@ -863,7 +908,7 @@ export interface AgentDraftInput {
   /** The same when the same attempt is retried: a retry returns the version it wrote. */
   attemptKey: string;
   /** A redraft supersedes the draft that stands and carries a diff against it; a first draft supersedes nothing. */
-  redraft?: boolean;
+  sourceVersionId?: string;
 }
 
 const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low');
@@ -932,7 +977,9 @@ export async function draftAgentQuote(
     // A quote the handyman already stands behind is not redrafted underneath him.
     if (live.current?.status === 'approved')
       throw new StaleQuoteVersionError(live.current.id, 'approved', 'a draft');
-    const supersedes = input.redraft && live.current ? live.current : null;
+    if (input.sourceVersionId && live.current?.id !== input.sourceVersionId)
+      throw new StaleQuoteVersionError(input.sourceVersionId, 'superseded', 'the redraft source');
+    const supersedes = input.sourceVersionId ? live.current : null;
 
     const { settings } = await loadPricingSettings(scope);
     const rate = await rateCardFor(scope, input.pricedForPartyId);
@@ -1024,7 +1071,7 @@ export async function draftAgentQuote(
           checkReason: line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
           flags: [],
           assumptions: line.assumptions,
-          notIncluded: [],
+          notIncluded: line.notIncluded ?? [],
           unresolved: null,
           aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
         },
@@ -1032,7 +1079,7 @@ export async function draftAgentQuote(
       idempotencyKey: `quote.agent_draft:${input.attemptKey}`,
       openQuestions: input.openQuestions,
       explanation: input.explanation,
-      pricedFor: rate.pricedFor,
+      pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
       flexDays: input.flexDays,
     });
     await notifyDraft(scope, input.jobId, versionId);
@@ -1089,63 +1136,6 @@ export async function recordQuoteClarification(
       dedupeKey: `quote.redraft:${version.id}`,
     });
     return { quoteId: version.quoteId, jobId: version.jobId, versionId: version.id };
-  });
-}
-
-// ---------------------------------------------------------------- the customer's answer to each line
-
-export interface LineDecisionInput {
-  /** The approved version the customer is looking at. */
-  versionId: string;
-  /** Each line's answer, by its key. A line not named keeps its standing. */
-  decisions: Record<string, 'accepted' | 'declined'>;
-  by: Actor;
-}
-
-/**
- * The customer accepts or declines each line of the approved quote (PRD requirement 20); the
- * accepted lines are the job. Only an approved version's lines are answered, and a line answered once
- * is not answered again. The page that asks is WP7's; this is the one place the answer is written.
- */
-export async function decideQuoteLines(
-  db: Database,
-  context: BusinessContext,
-  input: LineDecisionInput,
-): Promise<{ accepted: string[]; declined: string[] }> {
-  return withBusiness(db, context, async (scope) => {
-    const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-    if (!version) throw new QuoteVersionNotFoundError(input.versionId);
-    if (version.status !== 'approved')
-      throw new StaleQuoteVersionError(version.id, version.status, 'approved');
-    const byKey = new Map(version.lines.map((l) => [l.lineKey, l]));
-    const errors: string[] = [];
-    for (const [key, decision] of Object.entries(input.decisions)) {
-      const line = byKey.get(key);
-      if (!line) errors.push(`The quote has no line ${key}.`);
-      else if (line.status !== 'approved_by_handyman' && line.status !== decision)
-        errors.push(`Line ${key} is already ${line.status}.`);
-    }
-    if (errors.length) throw new QuoteEditRejectedError(errors);
-    for (const [key, decision] of Object.entries(input.decisions)) {
-      const line = byKey.get(key)!;
-      if (line.status === decision) continue;
-      await scope.tx
-        .update(quoteLines)
-        .set({ status: decision })
-        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, line.id)));
-      await appendEvent(scope, {
-        type: 'quote.line_status_set',
-        actor: input.by,
-        subjectId: line.id,
-        payload: { quoteVersionId: version.id, from: 'approved_by_handyman', to: decision },
-        idempotencyKey: `quote.line_status_set:${line.id}:${decision}`,
-        jobId: version.jobId,
-      });
-    }
-    const after = await loadQuoteVersion(scope, version.id);
-    const keys = (status: string) =>
-      (after?.lines ?? []).filter((l) => l.status === status).map((l) => l.lineKey);
-    return { accepted: keys('accepted'), declined: keys('declined') };
   });
 }
 
@@ -1539,6 +1529,7 @@ interface PricedEdit {
   plan: EditPlan;
   totals: PricedTotals;
   envelope: EnvelopeResult;
+  pricedFor: Actor | null;
 }
 
 /**
@@ -1546,11 +1537,19 @@ interface PricedEdit {
  * `previewQuoteEdit` both do: the same checks, the same plan, the same engine, the same envelope.
  * It reads and never writes.
  */
-async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promise<PricedEdit> {
+async function priceEdit(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  heldApproval = false,
+): Promise<PricedEdit> {
   const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!base) throw new QuoteVersionNotFoundError(input.versionId);
   const editor = await authorise(scope, input.byPartyId, base.jobId);
-  if (base.status !== 'draft' && base.status !== 'approved')
+  if (
+    base.status !== 'draft' &&
+    base.status !== 'approved' &&
+    !(heldApproval && base.status === 'held' && editor === 'operator')
+  )
     throw new StaleQuoteVersionError(base.id, base.status, 'the version that stands');
   const by = partyActor(input.byPartyId);
   const { settings } = await loadPricingSettings(scope);
@@ -1562,6 +1561,17 @@ async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promi
   );
   if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   const record = PricingRecord.parse(base.pricing);
+  const lead = await liveLeadPartyId(scope, base.jobId);
+  const pricedFor = lead ? partyActor(lead) : null;
+  const reassigned = record.engine === 'rate_card' && base.pricedFor !== pricedFor;
+  if (reassigned) {
+    const rate = await rateCardFor(scope, lead);
+    record.rateCard = {
+      hourlyPence: rate.hourlyPence,
+      minimumChargePence: rate.minimumChargePence,
+      materialsMarkupBps: rate.materialsMarkupBps,
+    };
+  }
   const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
   const receipts = await receiptIds(scope, base.jobId);
   const plan = await planEdit(baseLines, checked.edit, {
@@ -1580,6 +1590,8 @@ async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promi
     throw error;
   });
 
+  if (reassigned || heldApproval) plan.changed = true;
+
   // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
   const extra = input.kind === 'extra_work';
   if (extra && !plan.changed) throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
@@ -1591,7 +1603,7 @@ async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promi
     }
   }
 
-  // A rate-card version is priced again at the card it was priced at (WP5); anything else by the engine.
+  // A rate-card version uses its assignee’s card; anything else uses the engine.
   const totals =
     record.engine === 'rate_card' && record.rateCard
       ? priceLinesAtRateCard(
@@ -1628,7 +1640,19 @@ async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promi
       minutes: l.facts.minutes,
     })),
   });
-  return { base, editor, by, settings, baseLines, record, batchDiscountPercent, plan, totals, envelope };
+  return {
+    base,
+    editor,
+    by,
+    settings,
+    baseLines,
+    record,
+    batchDiscountPercent,
+    plan,
+    totals,
+    envelope,
+    pricedFor: record.engine === 'rate_card' ? pricedFor : (base.pricedFor as Actor | null),
+  };
 }
 
 /** What deciding a priced edit does: approved, offered to the customer, or held for the operator. */
@@ -1699,149 +1723,179 @@ export async function approveOrEditQuote(
   input: ApproveOrEditInput,
   now: Date = new Date(),
 ): Promise<QuoteDecision> {
-  return withBusiness(db, context, async (scope) => {
-    const { base, editor, by, settings, baseLines, record, batchDiscountPercent, plan, totals, envelope } =
-      await priceEdit(scope, input);
-    const { extra, approves, written } = decisionOf(input, editor, envelope);
+  return withBusiness(db, context, (scope) => approveOrEditInScope(scope, input, now));
+}
 
-    // Nothing changed and it is his to approve: the version that stands is approved as it stands.
-    if (!plan.changed && approves) {
-      if (base.status === 'approved')
-        throw new QuoteEditRejectedError(['Nothing was changed, and this version is already approved.']);
-      await scope.tx
-        .update(quoteVersions)
-        .set({
-          status: 'approved',
-          approvedBy: by,
-          approvedAt: now,
-          pricing: {
-            ...(base.pricing as Record<string, unknown>),
-            handymanLabourSharePercent: settings.handymanLabourSharePercent,
-          },
-          envelopeCheck: envelope.check,
-          envelopeBreaches: envelope.breaches,
-        })
-        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, base.id)));
-      await appendEvent(scope, {
-        type: 'quote.version_approved',
-        actor: by,
-        subjectId: base.id,
-        payload: {
-          quoteId: base.quoteId,
-          versionNo: base.versionNo,
-          totalPence: base.totalPence,
-          depositPence: base.depositPence,
-          envelope: envelope.check,
-        },
-        idempotencyKey: `quote.version_approved:${base.id}`,
-        jobId: base.jobId,
-      });
-      await markLinesApproved(scope, base.id, by, base.jobId);
-      const { held } = await liveVersions(scope, base.quoteId);
-      if (held) {
-        await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
+async function approveOrEditInScope(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  now: Date,
+  heldApproval = false,
+): Promise<QuoteDecision> {
+  const {
+    base,
+    editor,
+    by,
+    settings,
+    baseLines,
+    record,
+    batchDiscountPercent,
+    plan,
+    totals,
+    envelope,
+    pricedFor,
+  } = await priceEdit(scope, input, heldApproval);
+  const { extra, approves, written } = heldApproval
+    ? {
+        extra: input.kind === 'extra_work',
+        approves: input.kind !== 'extra_work',
+        written: input.kind === 'extra_work' ? ('offered' as const) : ('approved' as const),
       }
-      await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
-      await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
-      return {
-        quoteId: base.quoteId,
-        jobId: base.jobId,
-        versionId: base.id,
-        versionNo: base.versionNo,
+    : decisionOf(input, editor, envelope);
+
+  // Nothing changed and it is his to approve: the version that stands is approved as it stands.
+  if (!plan.changed && approves) {
+    if (base.status === 'approved')
+      throw new QuoteEditRejectedError(['Nothing was changed, and this version is already approved.']);
+    await scope.tx
+      .update(quoteVersions)
+      .set({
         status: 'approved',
-        envelope,
+        approvedBy: by,
+        approvedAt: now,
+        pricing: {
+          ...(base.pricing as Record<string, unknown>),
+          handymanLabourSharePercent: settings.handymanLabourSharePercent,
+        },
+        envelopeCheck: envelope.check,
+        envelopeBreaches: envelope.breaches,
+      })
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, base.id)));
+    await appendEvent(scope, {
+      type: 'quote.version_approved',
+      actor: by,
+      subjectId: base.id,
+      payload: {
+        quoteId: base.quoteId,
+        versionNo: base.versionNo,
         totalPence: base.totalPence,
         depositPence: base.depositPence,
-      };
-    }
-
-    // Otherwise the result is a new version: approved, offered to the customer, or held for the operator.
-    const versionId = randomUUID();
-    const live = await liveVersions(scope, base.quoteId);
-    // A held version or an offer that was waiting is replaced by this one. The version that stood is
-    // replaced only by one that is approved. Extra work leaves it standing until the customer accepts.
-    if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
-    if (live.offered)
-      await supersede(scope, live.offered, { versionId, actor: by, jobId: base.jobId, at: now });
-    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
-    const versionNo = await nextVersionNo(scope, base.quoteId);
-    const depositPence = depositFor(
-      totals.finalPricePence,
-      totals.totalMaterialsWithMarginPence,
-      settings.depositPercent,
-    );
-    const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
-    await writeVersion(scope, {
-      id: versionId,
-      quoteId: base.quoteId,
-      jobId: base.jobId,
-      versionNo,
-      status: written,
-      supersedesVersionId: base.id,
-      scopeVersion: base.scopeVersion,
-      createdBy: by,
-      at: now,
-      // He stood behind an offer. A held version has nobody behind it until the operator decides.
-      approvedBy: written === 'held' ? null : by,
-      envelope,
-      engineTotalPence: base.engineTotalPence,
-      totals,
-      depositPence,
-      band: null,
-      pricing: {
-        ...record,
-        batchDiscountPercent,
-        adjustments: totals.guardrails.adjustments,
-        ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
-        editedBy: editor,
-        extraWork: extra,
+        envelope: envelope.check,
       },
-      messaging: base.messaging as QuoteMessaging | null,
-      vatRateBps: await vatRateFor(scope, settings),
-      lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
-      idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
-    });
-    await recordAdjustments(scope, {
+      idempotencyKey: `quote.version_approved:${base.id}`,
       jobId: base.jobId,
-      versionId,
-      actor: by,
-      settings,
-      base: baseLines,
-      lines: plan.lines,
     });
-    if (written === 'held') {
-      const breach =
-        envelope.breaches.find((item) => item.kind === 'time_outside_steps') ?? envelope.breaches[0];
-      if (breach) {
-        const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
-        const timed = breach.kind === 'time_outside_steps';
-        await raiseOutsideGuardrails(scope, {
-          jobId: base.jobId,
-          versionId,
-          handymanPartyId: input.byPartyId,
-          estimatedMinutes: timed ? breach.aiMinutes : 0,
-          proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
-          stepMinutes: timed
-            ? breach.stepMinutes
-            : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
-          maxSteps: settings.handymanMaxSteps,
-          reason: breach.kind,
-          by,
-        });
-      }
+    await markLinesApproved(scope, base.id, by, base.jobId);
+    const { held } = await liveVersions(scope, base.quoteId);
+    if (held) {
+      await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
     }
+    await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
     await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
     return {
       quoteId: base.quoteId,
       jobId: base.jobId,
-      versionId,
-      versionNo,
-      status: written,
+      versionId: base.id,
+      versionNo: base.versionNo,
+      status: 'approved',
       envelope,
-      totalPence: totals.finalPricePence,
-      depositPence,
+      totalPence: base.totalPence,
+      depositPence: base.depositPence,
     };
+  }
+
+  // Otherwise the result is a new version: approved, offered to the customer, or held for the operator.
+  const versionId = randomUUID();
+  const live = await liveVersions(scope, base.quoteId);
+  // A held version or an offer that was waiting is replaced by this one. The version that stood is
+  // replaced only by one that is approved. Extra work leaves it standing until the customer accepts.
+  if (live.held && (live.held.id !== base.id || !approves))
+    await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
+  if (live.offered)
+    await supersede(scope, live.offered, { versionId, actor: by, jobId: base.jobId, at: now });
+  if (approves) {
+    await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
+    if (live.current && live.current.id !== base.id)
+      await supersede(scope, live.current, { versionId, actor: by, jobId: base.jobId, at: now });
+  }
+  const versionNo = await nextVersionNo(scope, base.quoteId);
+  const depositPence = depositFor(
+    totals.finalPricePence,
+    totals.totalMaterialsWithMarginPence,
+    settings.depositPercent,
+  );
+  const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
+  await writeVersion(scope, {
+    id: versionId,
+    quoteId: base.quoteId,
+    jobId: base.jobId,
+    versionNo,
+    status: written,
+    supersedesVersionId: base.id,
+    scopeVersion: base.scopeVersion,
+    createdBy: by,
+    at: now,
+    // He stood behind an offer. A held version has nobody behind it until the operator decides.
+    approvedBy: written === 'held' ? null : by,
+    envelope,
+    engineTotalPence: base.engineTotalPence,
+    totals,
+    depositPence,
+    band: null,
+    pricing: {
+      ...record,
+      batchDiscountPercent,
+      adjustments: totals.guardrails.adjustments,
+      ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+      editedBy: editor,
+      extraWork: extra,
+    },
+    messaging: base.messaging as QuoteMessaging | null,
+    vatRateBps: await vatRateFor(scope, settings),
+    lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
+    pricedFor,
+    idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
   });
+  await recordAdjustments(scope, {
+    jobId: base.jobId,
+    versionId,
+    actor: by,
+    settings,
+    base: baseLines,
+    lines: plan.lines,
+  });
+  if (written === 'held') {
+    const breach =
+      envelope.breaches.find((item) => item.kind === 'time_outside_steps') ?? envelope.breaches[0];
+    if (breach) {
+      const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
+      const timed = breach.kind === 'time_outside_steps';
+      await raiseOutsideGuardrails(scope, {
+        jobId: base.jobId,
+        versionId,
+        handymanPartyId: input.byPartyId,
+        estimatedMinutes: timed ? breach.aiMinutes : 0,
+        proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
+        stepMinutes: timed
+          ? breach.stepMinutes
+          : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
+        maxSteps: settings.handymanMaxSteps,
+        reason: breach.kind,
+        by,
+      });
+    }
+  }
+  await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
+  return {
+    quoteId: base.quoteId,
+    jobId: base.jobId,
+    versionId,
+    versionNo,
+    status: written,
+    envelope,
+    totalPence: totals.finalPricePence,
+    depositPence,
+  };
 }
 
 // ---------------------------------------------------------------- the operator's decision
@@ -1920,6 +1974,31 @@ export async function decideHeldQuote(
       return { ...summary, jobId: held.jobId, versionId: held.id, status: 'declined' };
     }
 
+    const lead = await liveLeadPartyId(scope, held.jobId);
+    if (
+      PricingRecord.parse(held.pricing).engine === 'rate_card' &&
+      held.pricedFor !== (lead ? partyActor(lead) : null)
+    ) {
+      const decision = await approveOrEditInScope(
+        scope,
+        {
+          versionId: held.id,
+          byPartyId: input.byPartyId,
+          ...((held.pricing as { extraWork?: unknown }).extraWork === true
+            ? { kind: 'extra_work' as const }
+            : {}),
+        },
+        new Date(),
+        true,
+      );
+      return {
+        quoteId: decision.quoteId,
+        jobId: decision.jobId,
+        versionId: decision.versionId,
+        versionNo: decision.versionNo,
+        status: decision.status as 'approved' | 'offered',
+      };
+    }
     const { settings } = await loadPricingSettings(scope);
     const pricing = {
       ...(held.pricing as Record<string, unknown>),

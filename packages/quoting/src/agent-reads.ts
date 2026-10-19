@@ -140,6 +140,9 @@ export interface PriorAttemptRead {
   lines: Array<{
     lineKey: string;
     description: string;
+    category: JobCategory;
+    assumptions: string[];
+    notIncluded: string[];
     hours: number;
     materials: Array<{ ref: string; quantity: number }>;
   }>;
@@ -151,7 +154,7 @@ export interface PriorAttemptRead {
 export async function priorAttempt(
   scope: BusinessScope,
   jobId: string,
-  clarification: string | null = null,
+  sourceVersionId?: string,
 ): Promise<PriorAttemptRead | null> {
   const [current] = await scope.tx
     .select({ id: quoteVersions.id })
@@ -165,7 +168,9 @@ export async function priorAttempt(
       and(
         eq(quoteVersions.businessId, scope.businessId),
         eq(quotes.jobId, jobId),
-        inArray(quoteVersions.status, ['draft', 'approved']),
+        sourceVersionId
+          ? eq(quoteVersions.id, sourceVersionId)
+          : inArray(quoteVersions.status, ['draft', 'approved']),
       ),
     );
   if (!current) return null;
@@ -177,6 +182,9 @@ export async function priorAttempt(
     lines: version.lines.map((line) => ({
       lineKey: line.lineKey,
       description: line.description,
+      category: line.category,
+      assumptions: line.assumptions as string[],
+      notIncluded: line.notIncluded as string[],
       hours: Math.round((line.minutes / 60) * 4) / 4,
       materials: line.materials
         .filter((m) => m.skuCode)
@@ -184,7 +192,7 @@ export async function priorAttempt(
     })),
     openQuestions: openQuestionsOf(version.openQuestions),
     // His answer kept on the draft, else what the caller was told.
-    clarification: version.clarification ?? clarification,
+    clarification: version.clarification,
   };
 }
 

@@ -1,5 +1,5 @@
 /**
- * Suggested days for the quote's date tiers on a database, ordered by a recorded VROOM answer and,
+ * Suggested days for the quote's date tiers on a database, ordered by an invented vroom-express-shaped answer and,
  * without one, by the estimate. Every day is one the one resolver offers. Fakes only. No network.
  */
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { confirmBooking, holdSlot, type SlotType } from '@handy-os/scheduling';
-import recorded from './fixtures/vroom-solution.json' with { type: 'json' };
+import invented from './fixtures/vroom-solution.json' with { type: 'json' };
 import { suggestSlots, type SuggestSlotsInput } from './suggest-slots';
 import { addTestHandyman, addTestJob, milesNorth } from './testing';
 import { vroomRouting, type VroomFetch, type VroomProblem } from './vroom';
@@ -102,12 +102,12 @@ const input = (partyId: string, tier: SuggestSlotsInput['tier']): SuggestSlotsIn
   jobMinutes: 90,
 });
 
-/** The sidecar, answering from the recorded solution, and what it was asked. */
-function recordedVroom() {
+/** The sidecar, answering from the invented solution, and what it was asked. */
+function inventedVroom() {
   const asked: VroomProblem[] = [];
   const fetch: VroomFetch = async (_url, init) => {
     asked.push(JSON.parse(init.body) as VroomProblem);
-    return { ok: true, status: 200, json: async () => recorded.response };
+    return { ok: true, status: 200, json: async () => invented.response };
   };
   return { vroom: vroomRouting('http://vroom.railway.internal:3000', fetch), asked };
 }
@@ -115,13 +115,13 @@ function recordedVroom() {
 describe('suggested days for a tier', () => {
   it('offers only days the resolver offers, and Flex puts the day that adds least drive first', async () => {
     const partyId = await hisWeek();
-    const { vroom, asked } = recordedVroom();
+    const { vroom, asked } = inventedVroom();
     const flex = await inFirst((scope) => suggestSlots(scope, input(partyId, 'flex'), NOW, { vroom }));
 
     // One problem for the window: two vehicles a day, each existing job twice, the new job once a day.
     expect(asked).toHaveLength(1);
-    expect(asked[0]!.vehicles).toHaveLength(recorded.request_shape.vehicles);
-    expect(asked[0]!.jobs).toHaveLength(recorded.request_shape.jobs);
+    expect(asked[0]!.vehicles).toHaveLength(invented.request_shape.vehicles);
+    expect(asked[0]!.jobs).toHaveLength(invented.request_shape.jobs);
     expect(asked[0]!.matrices.car.durations).toHaveLength(4);
     expect(JSON.stringify(asked[0])).not.toMatch(/NG7|NG9|latitude|longitude/);
 
@@ -145,7 +145,7 @@ describe('suggested days for a tier', () => {
 
   it('lists Pick a Day in date order, for the customer to choose', async () => {
     const partyId = await hisWeek();
-    const { vroom } = recordedVroom();
+    const { vroom } = inventedVroom();
     const pick = await inFirst((scope) => suggestSlots(scope, input(partyId, 'pick_a_day'), NOW, { vroom }));
     expect(pick.days.map((day) => day.date)).toEqual(['2026-11-10', '2026-11-12', '2026-11-13']);
   });

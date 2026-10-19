@@ -15,7 +15,7 @@ that suit the handyman's route, each with a plain-English route reason and no pr
   problem covers the window: two routes a day, his day as it stands and his day with this job, and
   the difference is the drive the job adds. The problem carries a duration matrix from the travel
   provider (`driveMinutes`: the self-hosted OSRM table, else the estimate), so the sidecar is never
-  sent a location. Proved against a recorded VROOM response
+  sent a location. Proved against a invented vroom-express-shaped answer
   (`src/fixtures/vroom-solution.json`) in `src/suggest-slots.test.ts`.
 - **Without the sidecar nothing stops.** No `HANDY_VROOM_URL`, or a failure, and the same difference
   is estimated by the cheapest insertion into a nearest-first tour of the day (`source: 'estimate'`).
@@ -27,5 +27,7 @@ that suit the handyman's route, each with a plain-English route reason and no pr
   or a host named in `HANDY_VROOM_ALLOWED_HOSTS`. Proved in `src/vroom.test.ts`.
 
 The journey `draft-quote-flex-dates-reach-handyman` (`packages/evals/v1`) plays the days reaching
-the handyman on a draft quote, with the recorded VROOM response. The sidecar's build and Railway
+the handyman on a draft quote, with the invented vroom-express-shaped answer. The sidecar's build and Railway
 config are in `deploy/vroom` and `deploy/railway/vroom.json`.
+
+Capturing a real VROOM response from invented inputs remains a follow-up.

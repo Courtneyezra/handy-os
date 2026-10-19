@@ -1,8 +1,8 @@
 /**
  * The WP5 journeys on a quote agent door: `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1, fixture `scoped-job`). Scripted beats, fakes
- * only: the quote agent's answers are a scripted model, the routing sidecar is a recorded VROOM
- * response (`fixtures/vroom-quote-journeys.json`), messages go to fake providers. Everything else is
+ * only: the quote agent's answers are a scripted model, the routing sidecar is a invented vroom-express-shaped
+ * answer (`fixtures/vroom-quote-journeys.json`), messages go to fake providers. Everything else is
  * the production path: the desk's quoting lane (`draftScopedQuote`) with the business switched to
  * the quote agent, the queue's offer chain and redraft, the price writer, the offer answer and the
  * quote link through the outbound gate.
@@ -41,10 +41,10 @@ import {
   type FlexOptions,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
+import invented from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
-import { createWorker } from './queue';
+import { createWorker, type QueueWork } from './queue';
 
 const PLAYED = ['draft-quote-flex-dates-reach-handyman', 'handyman-clarifies-and-redraft'];
 const ORIGIN = 'https://quotes.example.invalid';
@@ -60,6 +60,8 @@ const FIRST: QuoteAgentOutput = {
       hours: 1.5,
       materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
       confidence: 0.8,
+      category: 'plumbing_minor',
+      not_included: [],
       assumptions: ['The isolation valve under the sink works'],
     },
   ],
@@ -84,6 +86,8 @@ const REDRAFT: QuoteAgentOutput = {
       hours: 0.5,
       materials: [{ ref: 'sku:MAT-PTFE', quantity: 1 }],
       confidence: 0.9,
+      category: 'plumbing_minor',
+      not_included: [],
       assumptions: [],
     },
   ],
@@ -109,11 +113,11 @@ function changesAnything(diff: unknown): boolean {
   );
 }
 
-type Recorded = { response: unknown; request_shape: { vehicles: number; jobs: number; service: number } };
+type Invented = { response: unknown; request_shape: { vehicles: number; jobs: number; service: number } };
 
-/** The recorded sidecar: each answer is the one VROOM gave for a problem of that many vehicles. */
-function recordedVroom() {
-  const answers = recorded.responses as Record<string, Recorded>;
+/** An invented vroom-express-shaped sidecar answer for each problem size. */
+function inventedVroom() {
+  const answers = invented.responses as Record<string, Invented>;
   const asked: Array<{ vehicles: number; jobs: number }> = [];
   const fetch: VroomFetch = async (_url, init) => {
     const problem = JSON.parse(String(init?.body)) as {
@@ -124,7 +128,7 @@ function recordedVroom() {
     asked.push(shape);
     const answer = answers[`${shape.vehicles}x${problem.jobs[0]?.service}`];
     if (!answer || answer.request_shape.jobs !== shape.jobs)
-      throw new Error(`no recorded VROOM answer for ${JSON.stringify(shape)}`);
+      throw new Error(`no invented vroom-express-shaped answer for ${JSON.stringify(shape)}`);
     return new Response(JSON.stringify(answer.response), { status: 200 });
   };
   return { vroom: vroomRouting('http://vroom.railway.internal:3000', fetch), asked };
@@ -133,7 +137,7 @@ function recordedVroom() {
 function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
   const providers = createFakeProviders('quote-agent-');
   const notifier = createFakeNotifier();
-  const { vroom, asked } = recordedVroom();
+  const { vroom, asked } = inventedVroom();
   const client = new FakeModelClient({
     specialist: ({ user }) => (user.includes("The handyman's clarification") ? REDRAFT : FIRST),
   });
@@ -235,7 +239,7 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
         quoteLines: (version?.lines ?? []).map((l) => ({ label: l.description, amountPence: l.linePence })),
         quoteAmounts: version ? [version.totalPence, version.depositPence] : [],
         hasQuoteLink: false,
-        recordedOnJob: false,
+        inventedOnJob: false,
         handymanQuote: version
           ? {
               draft: version.status === 'draft' && holder !== null && holder === play.handyman,
@@ -337,7 +341,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the WP5 journeys on the quote agent door', () => {
-  it('plays the scoped-job journeys green against a recorded VROOM response', async () => {
+  it('plays the scoped-job journeys green against a invented vroom-express-shaped answer', async () => {
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);
     const journeys = loaded.journeys.filter((j) => j.fixture === 'scoped-job');
@@ -346,7 +350,7 @@ describe('the WP5 journeys on the quote agent door', () => {
     const failures: string[] = [];
     for (const journey of journeys) failures.push(...(await playJourney(door, journey)).failures);
     expect(failures).toEqual([]);
-    // Every tier's days came from the recorded sidecar, never the estimate.
+    // Every tier's days came from the invented sidecar, never the estimate.
     expect(door.asked.length).toBeGreaterThanOrEqual(6);
     const stored = await t.admin<{ flex_options: FlexOptions | null }>(
       'select flex_options from quote_versions where business_id = $1 and flex_options is not null',
@@ -356,4 +360,130 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(days.length).toBeGreaterThan(0);
     expect(days.every((day) => day.source === 'vroom')).toBe(true);
   }, 180_000);
+  it('replays a queued redraft once and preserves each scoped line’s metadata', async () => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['mixed-repair'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+    );
+    const output: QuoteAgentOutput = {
+      lines: [
+        { ...FIRST.lines[0]!, line_key: 'tap', assumptions: [] },
+        {
+          ...FIRST.lines[0]!,
+          line_key: 'shelf',
+          description: 'Fit a customer-supplied shelf',
+          materials: [],
+          assumptions: [],
+        },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'Repair the tap and fit the shelf.',
+    };
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        user.includes('Prior attempt')
+          ? {
+              ...output,
+              lines: [
+                {
+                  ...output.lines[0]!,
+                  assumptions: ['Isolation valve works'],
+                  not_included: ['Pipe replacement'],
+                },
+                {
+                  ...output.lines[1]!,
+                  assumptions: ['Customer supplies the shelf'],
+                  not_included: ['Painting'],
+                },
+              ],
+            }
+          : output,
+    });
+    const first = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        lines: [
+          {
+            lineId: 'tap',
+            title: 'Repair the tap',
+            category: 'plumbing_minor',
+            assumptions: ['Isolation valve works'],
+            notIncluded: ['Pipe replacement'],
+          },
+          {
+            lineId: 'shelf',
+            title: 'Fit a shelf',
+            category: 'carpentry',
+            assumptions: ['Customer supplies the shelf'],
+            notIncluded: ['Painting'],
+          },
+        ],
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: { client, now: () => NOW },
+      },
+    );
+    await recordQuoteClarification(t.db, business, {
+      versionId: first.versionId,
+      byPartyId: business.parties.operator,
+      text: 'Both tasks are confirmed.',
+    });
+    const handlers = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+      quoteAgent: { client },
+    });
+    const work: QueueWork<'quote.redraft'> = {
+      id: 'redraft-retry',
+      type: 'quote.redraft',
+      businessId: business.businessId,
+      payload: { jobId, versionId: first.versionId },
+      attempt: 1,
+    };
+    const second = await handlers['quote.redraft'](work, NOW);
+    expect(second).toMatchObject({ created: true });
+    expect(await handlers['quote.redraft']({ ...work, attempt: 2 }, NOW)).toEqual({
+      ...(second as object),
+      created: false,
+    });
+    const versions = await t.admin<{ id: string }>(
+      'select v.id from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id where v.business_id = $1 and q.job_id = $2 order by v.version_no',
+      [business.businessId, jobId],
+    );
+    expect(versions).toHaveLength(2);
+    for (const row of versions) {
+      const version = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, row.id)))!;
+      expect(version.lines).toMatchObject([
+        {
+          lineKey: 'tap',
+          category: 'plumbing_minor',
+          assumptions: ['Isolation valve works'],
+          notIncluded: ['Pipe replacement'],
+        },
+        {
+          lineKey: 'shelf',
+          category: 'carpentry',
+          assumptions: ['Customer supplies the shelf'],
+          notIncluded: ['Painting'],
+        },
+      ]);
+    }
+    expect(client.calls[0]!.user).toContain('Customer supplies the shelf');
+    for (const call of client.calls.slice(1)) {
+      expect(call.user).toContain('Both tasks are confirmed.');
+      expect(call.user).toContain('Pipe replacement');
+    }
+  });
 });

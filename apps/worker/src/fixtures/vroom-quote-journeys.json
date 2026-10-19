@@ -1,7 +1,7 @@
 {
-  "recorded_from": "invented",
-  "recorded_on": "2026-10-19",
-  "note": "Invented vroom-express answers for the WP5 journeys (quote-agent-journeys.test.ts): one handyman who works Mondays and Wednesdays from the middle of Nottingham, a job about 8 minutes' drive away (the estimate matrix, 480 seconds each way), and no other work in his diary. A window is one problem: two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts), his day as it stands, which has no jobs and so no route, and his day with the new job. Keyed by vehicle count and the job's service seconds: 4 vehicles is Flex's seven days (two working days), 8 is the fourteen days of Pick a Day and Relax (four); 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25.",
+  "provenance": "invented",
+  "created_on": "2026-10-19",
+  "note": "Capturing a real VROOM response remains a follow-up. Invented vroom-express-shaped answers for the WP5 journeys (quote-agent-journeys.test.ts): one handyman who works Mondays and Wednesdays from the middle of Nottingham, a job about 8 minutes' drive away (the estimate matrix, 480 seconds each way), and no other work in his diary. A window is one problem: two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts), his day as it stands, which has no jobs and so no route, and his day with the new job. Keyed by vehicle count and the job's service seconds: 4 vehicles is Flex's seven days (two working days), 8 is the fourteen days of Pick a Day and Relax (four); 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25.",
   "responses": {
     "4x5400": {
       "request_shape": {

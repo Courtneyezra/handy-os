@@ -1,7 +1,7 @@
 {
-  "recorded_from": "invented",
-  "recorded_on": "2026-10-19",
-  "note": "An invented vroom-express answer for suggest-slots.test.ts: one handyman's window of Tuesday 10, Thursday 12 and Friday 13 November 2026 (Wednesday is fully booked and Saturday is not a working day, so neither is in the problem). Two vehicles a day (vroomIds in suggest-slots.ts): his day as it stands and his day with the new job. Durations are travel seconds. Vehicle 2 (Thursday as it stands) has no jobs, so VROOM gives it no route.",
+  "provenance": "invented",
+  "created_on": "2026-10-19",
+  "note": "Capturing a real VROOM response remains a follow-up. An invented vroom-express-shaped answer for suggest-slots.test.ts: one handyman's window of Tuesday 10, Thursday 12 and Friday 13 November 2026 (Wednesday is fully booked and Saturday is not a working day, so neither is in the problem). Two vehicles a day (vroomIds in suggest-slots.ts): his day as it stands and his day with the new job. Durations are travel seconds. Vehicle 2 (Thursday as it stands) has no jobs, so the invented answer omits its route.",
   "request_shape": {
     "vehicles": 6,
     "jobs": 7,

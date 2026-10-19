@@ -59,6 +59,8 @@ const ANSWER: QuoteAgentOutput = {
         { ref: 'sku:made-up-tap-washer', quantity: 2 },
       ],
       confidence: 0.85,
+      category: 'plumbing_minor',
+      not_included: [],
       assumptions: ['Isolation valves work'],
     },
   ],
@@ -144,6 +146,8 @@ describe('the quote agent', () => {
             hours: 0.25,
             materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 1 }],
             confidence: 0.9,
+            category: 'plumbing_minor',
+            not_included: [],
             assumptions: [],
           },
         ],
@@ -157,7 +161,8 @@ describe('the quote agent', () => {
       client,
     );
     expect(client.calls[0]!.user).toMatch(/There is no isolation valve: fit one\./);
-    expect(client.calls[0]!.user).toMatch(/line-1 \| Replace kitchen mixer tap/);
+    expect(client.calls[0]!.user).toContain('"lineKey":"line-1"');
+    expect(client.calls[0]!.user).toContain('"description":"Replace kitchen mixer tap"');
     expect(run.draft!.lines.map((l) => l.lineKey)).toEqual(['line-1', 'line-2']);
     expect(Object.keys(run.draft!.flexDates)).toEqual(['flex']);
   });

@@ -37,7 +37,6 @@ export const FlexConfigSchema = z
   .object({
     note: z.string().optional(),
     roundToWholePounds: z.boolean(),
-    baseMultiplier: z.number().min(1).max(2),
     tiers: z.array(FlexTierRuleSchema).min(1),
   })
   .refine((c) => new Set(c.tiers.map((t) => t.tier)).size === c.tiers.length, {

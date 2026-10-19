@@ -344,7 +344,7 @@ The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
 `handyman-clarifies-and-redraft` (WP5), are played by `apps/worker/src/quote-agent-journeys.test.ts`:
 a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
 offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
-gate, with every suggested day measured by a recorded VROOM response.
+gate, with every suggested day measured by a invented vroom-express-shaped answer.
 
 The `compliance` journeys, `erasure-request-forgets-the-customer` and
 `retention-ages-out-recordings-and-media`, are played by `apps/api/src/compliance-journeys.test.ts`:
@@ -388,3 +388,5 @@ Scoping fixtures allow geographic location only where the thread supplies it exp
 a postcode does not supply a separate locality. Invented locations fail across the
 scoping set while the explicit Bramcote location remains supported
 (`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.
+
+Capturing a real VROOM response from invented inputs remains a follow-up.

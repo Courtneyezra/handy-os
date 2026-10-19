@@ -17,12 +17,14 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
+import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
 import { deliverApprovedQuote } from './deliver-quote';
 import type { FlexOptions } from './flex-options';
 import {
   approveOrEditQuote,
-  decideQuoteLines,
+  decideHeldQuote,
+  previewQuoteEdit,
   draftAgentQuote,
   QuoteEditRejectedError,
   recordQuoteClarification,
@@ -32,6 +34,7 @@ import {
 import { DEFAULT_FLEX_CONFIG, setQuotingSetting } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
+import { payOf } from './pay';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -271,7 +274,7 @@ describe('the quote agent’s draft', () => {
       t.db,
       seeded.first,
       draftInput(jobId, {
-        redraft: true,
+        sourceVersionId: v1.versionId,
         attemptKey: `test:${jobId}:2`,
         lines: [
           { ...draftInput(jobId).lines[0]!, minutes: 105 },
@@ -288,6 +291,25 @@ describe('the quote agent’s draft', () => {
         openQuestions: [],
       }),
     );
+    const retry = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, {
+        sourceVersionId: v1.versionId,
+        attemptKey: `test:${jobId}:2`,
+      }),
+    );
+    expect(retry).toEqual({ ...v2, created: false });
+    await expect(
+      draftAgentQuote(
+        t.db,
+        seeded.first,
+        draftInput(jobId, {
+          sourceVersionId: v1.versionId,
+          attemptKey: `test:${jobId}:stale`,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
     expect(v2.versionNo).toBe(2);
     const [first, second] = await withBusiness(t.db, seeded.first, async (scope) => [
       await loadQuoteVersion(scope, v1.versionId),
@@ -306,7 +328,216 @@ describe('the quote agent’s draft', () => {
     expect(second!.openQuestions).toEqual([]);
   });
 
-  it('turns every line into his when he approves it, and the customer then answers each line', async () => {
+  it('reprices an unchanged approval and its preview for the actual assignee', async () => {
+    const jobId = await newJob(seeded.first);
+    const now = new Date('2026-11-04T10:00:00Z');
+    const drafted = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, {
+        pricedForPartyId: seeded.first.parties.vatContractor,
+        flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s day' }] },
+      }),
+    );
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setTypedDay(
+        scope,
+        { partyId: seeded.first.parties.contractor, day: '2026-11-05', isAvailable: false, by: TEST },
+        now,
+      );
+      await setTypedDay(
+        scope,
+        { partyId: seeded.first.parties.contractor, day: '2026-11-06', isAvailable: true, by: TEST },
+        now,
+      );
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setHandymanRateCard(scope, {
+        partyId: seeded.first.parties.contractor,
+        hourlyPence: 6000,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2000,
+        by: TEST,
+      }),
+    );
+    try {
+      const input = { versionId: drafted.versionId, byPartyId: seeded.first.parties.contractor };
+      const preview = await previewQuoteEdit(t.db, seeded.first, input);
+      const decision = await approveOrEditQuote(t.db, seeded.first, input, new Date('2026-11-04T10:00:00Z'));
+      const version = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, decision.versionId),
+      ))!;
+      expect(version.id).not.toBe(drafted.versionId);
+      expect(version.totalPence).toBe(9000 + 1079);
+      expect(version.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
+      expect((version.pricing as { rateCard: { hourlyPence: number } }).rateCard.hourlyPence).toBe(6000);
+      expect(preview.status).toBe('approved');
+      expect(preview.payPence).toBe(payOf(version, 0));
+      const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
+      expect(days.some((d) => d.date === '2026-11-05')).toBe(false);
+      expect(days).toContainEqual(expect.objectContaining({ date: '2026-11-06' }));
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setHandymanRateCard(scope, {
+          partyId: seeded.first.parties.contractor,
+          hourlyPence: 4500,
+          minimumChargePence: 6000,
+          materialsMarkupBps: 1500,
+          by: TEST,
+        }),
+      );
+    }
+  });
+
+  it('reprices held approvals and extra-work offers after reassignment', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setHandymanRateCard(scope, {
+        partyId: seeded.first.parties.vatContractor,
+        hourlyPence: 6000,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2000,
+        by: TEST,
+      }),
+    );
+    for (const extra of [false, true]) {
+      const jobId = await newJob(seeded.first);
+      const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+      if (extra)
+        await approveOrEditQuote(t.db, seeded.first, {
+          versionId: draft.versionId,
+          byPartyId: seeded.first.parties.contractor,
+        });
+      const held = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        ...(extra ? { kind: 'extra_work' as const } : {}),
+        edit: { lines: [{ lineKey: 'line-1', minutes: 120 }] },
+      });
+      expect(held.status).toBe('held');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const released = await scope.tx
+          .update(schema.assignments)
+          .set({ releasedAt: new Date(), releasedReason: 'Reassigned for the quote review' })
+          .where(
+            and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, jobId)),
+          )
+          .returning({ id: schema.assignments.id });
+        for (const row of released)
+          await appendEvent(scope, {
+            type: 'assignment.released',
+            actor: TEST,
+            subjectId: row.id,
+            payload: {},
+            idempotencyKey: `test:release:${row.id}`,
+            jobId,
+          });
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: seeded.first.parties.vatContractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: TEST,
+          subjectId: id,
+          payload: { jobId, contractorPartyId: seeded.first.parties.vatContractor, role: 'lead' },
+          idempotencyKey: `test:assignment:${id}`,
+          jobId,
+        });
+      });
+      const decision = await decideHeldQuote(t.db, seeded.first, {
+        versionId: held.versionId,
+        byPartyId: seeded.first.parties.operator,
+        decision: 'approve',
+      });
+      const version = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, decision.versionId),
+      ))!;
+      expect(version.id).not.toBe(held.versionId);
+      expect(version.status).toBe(extra ? 'offered' : 'approved');
+      expect(version.pricedFor).toBe(partyActor(seeded.first.parties.vatContractor));
+      expect(version.totalPence).toBe(12000 + 1079);
+      const predecessor = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, held.versionId),
+      ))!;
+      expect(predecessor.status).toBe('superseded');
+      const standing = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, draft.versionId),
+      ))!;
+      expect(standing.status).toBe(extra ? 'approved' : 'superseded');
+    }
+  });
+
+  it('refreshes edited and held Flex days when a half-day job becomes a full-day job', async () => {
+    const now = new Date('2026-11-04T10:01:00Z');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setTypedDay(
+        scope,
+        {
+          partyId: seeded.first.parties.contractor,
+          day: '2026-11-05',
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '13:00',
+          by: TEST,
+        },
+        now,
+      );
+      await setTypedDay(
+        scope,
+        { partyId: seeded.first.parties.contractor, day: '2026-11-06', isAvailable: true, by: TEST },
+        now,
+      );
+    });
+    for (const minutes of [270, 360]) {
+      const jobId = await newJob(seeded.first);
+      const drafted = await draftAgentQuote(
+        t.db,
+        seeded.first,
+        draftInput(jobId, {
+          lines: [{ ...draftInput(jobId).lines[0]!, minutes: 240 }],
+          flexDays: { flex: [{ date: '2026-11-05', slot: 'am', routeReason: 'A free morning' }] },
+        }),
+        now,
+      );
+      const decision = await approveOrEditQuote(
+        t.db,
+        seeded.first,
+        {
+          versionId: drafted.versionId,
+          byPartyId: seeded.first.parties.contractor,
+          edit: { lines: [{ lineKey: 'line-1', minutes }] },
+        },
+        now,
+      );
+      expect(decision.status).toBe(minutes === 270 ? 'approved' : 'held');
+      const edited = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, decision.versionId),
+      ))!;
+      const days = (edited.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
+      expect(days.some((d) => d.date === '2026-11-05')).toBe(false);
+      expect(days).toContainEqual(expect.objectContaining({ date: '2026-11-06', slot: 'full_day' }));
+      if (decision.status === 'held') {
+        const accepted = await decideHeldQuote(t.db, seeded.first, {
+          versionId: decision.versionId,
+          byPartyId: seeded.first.parties.operator,
+          decision: 'approve',
+        });
+        const approved = (await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, accepted.versionId),
+        ))!;
+        expect(approved.status).toBe('approved');
+        expect((approved.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days).toEqual(
+          days,
+        );
+      }
+    }
+  });
+
+  it('marks every line approved when the handyman approves it', async () => {
     const jobId = await newJob(seeded.first);
     const drafted = await draftAgentQuote(
       t.db,
@@ -323,13 +554,6 @@ describe('the quote agent’s draft', () => {
         ],
       }),
     );
-    await expect(
-      decideQuoteLines(t.db, seeded.first, {
-        versionId: drafted.versionId,
-        decisions: { 'line-1': 'accepted' },
-        by: TEST,
-      }),
-    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
     // Nothing is sent for a version nobody approved.
     const providers = createFakeProviders();
     expect(
@@ -352,31 +576,9 @@ describe('the quote agent’s draft', () => {
     ))!;
     expect(approved.lines.map((l) => l.status)).toEqual(['approved_by_handyman', 'approved_by_handyman']);
     expect(await lineEvents(drafted.versionId)).toHaveLength(2);
-
-    const answered = await decideQuoteLines(t.db, seeded.first, {
-      versionId: drafted.versionId,
-      decisions: { 'line-1': 'accepted', 'line-2': 'declined' },
-      by: partyActor(seeded.first.parties.customer),
-    });
-    expect(answered).toEqual({ accepted: ['line-1'], declined: ['line-2'] });
-    expect(await lineEvents(drafted.versionId)).toHaveLength(4);
-    await expect(
-      decideQuoteLines(t.db, seeded.first, {
-        versionId: drafted.versionId,
-        decisions: { 'line-2': 'accepted' },
-        by: TEST,
-      }),
-    ).rejects.toThrow(/already declined/);
-    await expect(
-      decideQuoteLines(t.db, seeded.first, {
-        versionId: drafted.versionId,
-        decisions: { 'line-9': 'accepted' },
-        by: TEST,
-      }),
-    ).rejects.toThrow(/no line line-9/);
   });
 
-  it('reprices his edit at the same rate card, keeps the tiers’ days and carries a diff', async () => {
+  it('reprices his edit at the same rate card, refreshes the tiers’ days and carries a diff', async () => {
     const jobId = await newJob(seeded.first);
     const drafted = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
     const decision = await approveOrEditQuote(t.db, seeded.first, {
@@ -394,7 +596,7 @@ describe('the quote agent’s draft', () => {
     expect(edited.diff).toMatchObject({ changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }] });
     const flex = edited.flexOptions as FlexOptions;
     expect(flex.baseTotalPence).toBe(8909);
-    expect(flex.tiers.find((o) => o.tier === 'flex')!.days).toEqual(DAYS.flex);
+    expect(flex.tiers.find((o) => o.tier === 'flex')!.days).not.toEqual(DAYS.flex);
     expect(edited.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
   });
 });

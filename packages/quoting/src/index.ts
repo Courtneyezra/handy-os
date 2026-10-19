@@ -21,7 +21,6 @@
  *   deliverApprovedQuote     the quote link, through the outbound gate, once a version is approved
  *   draftAgentQuote          the quote agent's draft (WP5), priced at the handyman's rate card, with
  *                            the date tiers' prices from config and, on a redraft, a diff
- *   decideQuoteLines         the customer accepts or declines each line of the approved quote
  *   recordImportedQuote      a price the current app already charged, stored as version 1 at cutover.
  *                            The engine does not recompute it. A draft can be repriced when someone
  *                            approves it; a price that was already sent stays, stood behind by a person
@@ -219,13 +218,11 @@ export {
 export { payOf } from './pay';
 export {
   draftAgentQuote,
-  decideQuoteLines,
   QUOTE_AGENT,
   recordQuoteClarification,
   type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,
-  type LineDecisionInput,
 } from './price-writer';
 export {
   materialsCatalogue,

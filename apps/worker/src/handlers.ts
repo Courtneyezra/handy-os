@@ -98,7 +98,7 @@ export function queueHandlers({
       const result = await draftWithQuoteAgent(
         db,
         { businessId: work.businessId },
-        { jobId: work.payload.jobId, redraft: true },
+        { jobId: work.payload.jobId, sourceVersionId: work.payload.versionId },
         { ...quoteAgent, now: () => now },
       );
       if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);

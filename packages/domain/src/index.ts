@@ -154,9 +154,7 @@ export {
   type QuoteDiff,
 } from './quote-diff';
 export {
-  checkFlexChoice,
   flexTierPrices,
-  type FlexChoice,
   type FlexChooser,
   type FlexConfig,
   type FlexTierPrice,

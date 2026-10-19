@@ -38,7 +38,7 @@ export interface FlexOption {
 }
 
 export interface FlexOptions {
-  /** The version's total before any tier: Pick a Day's price when the multiplier is 1. */
+  /** The version's total before any tier: Pick a Day's full price. */
   baseTotalPence: number;
   tiers: FlexOption[];
 }

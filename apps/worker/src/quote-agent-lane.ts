@@ -14,6 +14,7 @@ import {
   runQuoteAgent,
   type ModelClient,
   type QuoteAgentRun,
+  type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
 import { isJobCategory, type JobCategory } from '@handy-os/contracts';
@@ -57,9 +58,9 @@ export interface QuoteAgentLaneInput {
   /** The handyman the draft is for. Absent: whoever holds the job, else the first the matcher would offer it to. */
   handymanPartyId?: string | null;
   /** The intake's lines, where the desk ran it: what the customer described. */
-  intakeLines?: Array<{ title: string; detail?: string | null; category?: string | null }>;
+  intakeLines?: QuoteAgentInput['intakeLines'];
   /** A redraft from the draft that stands and the handyman's answer kept on it. */
-  redraft?: boolean;
+  sourceVersionId?: string;
 }
 
 export interface QuoteAgentLaneResult {
@@ -76,7 +77,6 @@ interface JobRead {
   longitude: number | null;
   handyman: string | null;
   category: JobCategory;
-  versionId: string | null;
 }
 
 async function readJob(
@@ -125,7 +125,10 @@ async function readJob(
     let handyman = input.handymanPartyId ?? lead?.partyId ?? null;
     if (!handyman)
       handyman = (await matchJob(scope, { jobId: input.jobId }, now))[0]?.contractorPartyId ?? null;
-    const prior = input.redraft ? await priorAttempt(scope, input.jobId) : null;
+    const prior = input.sourceVersionId
+      ? await priorAttempt(scope, input.jobId, input.sourceVersionId)
+      : null;
+    if (input.sourceVersionId && !prior) throw new Error('The redraft source does not belong to this job.');
     const priorVersion = prior ? await loadQuoteVersion(scope, prior.versionId) : null;
     const named = input.intakeLines?.map((l) => l.category).find((c) => isJobCategory(c));
     const category: JobCategory =
@@ -138,7 +141,6 @@ async function readJob(
       longitude: job.longitude ?? null,
       handyman,
       category,
-      versionId: prior?.versionId ?? null,
     };
   });
 }
@@ -152,7 +154,7 @@ export function quoteAgentTools(
     postcode: string | null;
     latitude: number | null;
     longitude: number | null;
-    redraft: boolean;
+    sourceVersionId?: string;
   },
   deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'> & { now: Date },
 ): QuoteAgentTools {
@@ -163,7 +165,9 @@ export function quoteAgentTools(
     similar_past_quotes: (category) =>
       scoped((scope) => similarPastQuotes(scope, category, { excludeJobId: job.jobId })),
     prior_attempt: () =>
-      job.redraft ? scoped((scope) => priorAttempt(scope, job.jobId)) : Promise.resolve(null),
+      job.sourceVersionId
+        ? scoped((scope) => priorAttempt(scope, job.jobId, job.sourceVersionId))
+        : Promise.resolve(null),
     suggest_slots: (handyman, _address, tier, minutes) =>
       scoped(async (scope) => {
         if (!handyman) return { tier, days: [] };
@@ -207,12 +211,9 @@ export async function draftWithQuoteAgent(
 ): Promise<QuoteAgentLaneResult> {
   const now = (deps.now ?? (() => new Date()))();
   const job = await readJob(db, context, input, now);
-  const redraft = input.redraft === true && job.versionId !== null;
   const scopeLines = Array.isArray(job.scope.lines)
-    ? (job.scope.lines as Array<{ title?: unknown; detail?: unknown }>).flatMap((l) =>
-        typeof l.title === 'string'
-          ? [{ title: l.title, detail: typeof l.detail === 'string' ? l.detail : null }]
-          : [],
+    ? (job.scope.lines as NonNullable<QuoteAgentInput['intakeLines']>).filter(
+        (l) => typeof l.title === 'string',
       )
     : [];
   const run = await runQuoteAgent(
@@ -222,12 +223,16 @@ export async function draftWithQuoteAgent(
         job: job.title,
         ...(typeof job.scope.summary === 'string' ? { summary: job.scope.summary } : {}),
       },
-      intakeLines:
-        input.intakeLines?.map((l) => ({ title: l.title, detail: l.detail ?? null })) ?? scopeLines,
+      intakeLines: input.intakeLines ?? scopeLines,
       handyman: job.handyman ?? '',
       address: job.postcode,
     },
-    quoteAgentTools(db, context, { jobId: input.jobId, ...job, redraft }, { ...deps, now }),
+    quoteAgentTools(
+      db,
+      context,
+      { jobId: input.jobId, ...job, sourceVersionId: input.sourceVersionId },
+      { ...deps, now },
+    ),
     deps.client,
   );
   if (!run.draft) return { drafted: null, run, handymanPartyId: job.handyman };
@@ -241,7 +246,8 @@ export async function draftWithQuoteAgent(
       lines: draft.lines.map((line) => ({
         lineKey: line.lineKey,
         description: line.description,
-        category: job.category,
+        category: line.category,
+        notIncluded: line.notIncluded,
         minutes: line.minutes,
         materials: line.materials,
         confidence: line.confidence,
@@ -250,8 +256,8 @@ export async function draftWithQuoteAgent(
       openQuestions: draft.openQuestions,
       explanation: draft.explanation,
       flexDays: draft.flexDates as FlexDays,
-      attemptKey: `${input.jobId}:${redraft ? `redraft:${job.versionId}` : 'first'}`,
-      redraft,
+      attemptKey: `${input.jobId}:${input.sourceVersionId ? `redraft:${input.sourceVersionId}` : 'first'}`,
+      sourceVersionId: input.sourceVersionId,
     },
     now,
   );
