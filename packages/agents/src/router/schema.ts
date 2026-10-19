@@ -29,6 +29,9 @@ export const routerOutputSchema = z.object({
    * leaves it out still parses and routes.
    */
   companyName: z.string().nullable().optional(),
-  scopeAmendment: z.object({ words: z.string().min(1) }).nullable().optional(),
+  scopeAmendment: z
+    .object({ words: z.string().min(1) })
+    .nullable()
+    .optional(),
 });
 export type RawRouterOutput = z.infer<typeof routerOutputSchema>;

@@ -28,7 +28,12 @@ const NOW = new Date('2026-10-06T12:00:00Z');
 const BASE = 'https://api.example.invalid';
 const TOKEN = 'synthetic-fallback-token';
 
-async function fixture(kind: 'quote' | 'agent' | 'approval' | 'invoice', legacy = false, unknown = false, race = false) {
+async function fixture(
+  kind: 'quote' | 'agent' | 'approval' | 'invoice',
+  legacy = false,
+  unknown = false,
+  race = false,
+) {
   const business = seeded.first;
   const providers = createFakeProviders();
   let raced = false;
@@ -177,18 +182,20 @@ async function fixture(kind: 'quote' | 'agent' | 'approval' | 'invoice', legacy 
       return sendBalanceNotices(
         t.db,
         business,
-        [{
-          kind: 'invoice',
-          invoiceId: business.invoiceId,
-          jobId: business.jobId,
-          toPartyId: business.parties.customer,
-          channel: 'whatsapp',
-          sender: 'system.invoice',
-          subject: 'Your invoice',
-          body: 'Your invoice TEST-1 is ready. £10.00 has been paid and £20.00 is due by 20 October. The VAT inside the balance is £3.33.',
-          fields: { number: 'TEST-1', balance: '£20.00', due_on: '20 October', pay_url: '' },
-          idempotencyKey: sendKey,
-        }],
+        [
+          {
+            kind: 'invoice',
+            invoiceId: business.invoiceId,
+            jobId: business.jobId,
+            toPartyId: business.parties.customer,
+            channel: 'whatsapp',
+            sender: 'system.invoice',
+            subject: 'Your invoice',
+            body: 'Your invoice TEST-1 is ready. £10.00 has been paid and £20.00 is due by 20 October. The VAT inside the balance is £3.33.',
+            fields: { number: 'TEST-1', balance: '£20.00', due_on: '20 October', pay_url: '' },
+            idempotencyKey: sendKey,
+          },
+        ],
         { providers, now: () => NOW },
       );
     else
@@ -299,7 +306,9 @@ it.each(['quote', 'agent', 'approval'] as const)(
       expect(exceptions).toHaveLength(1);
       records.push({ attempt, receipt, turns, exceptions, providerAttempts: [...providers.messaging.sent] });
     }
-    expect(await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId])).toEqual(history);
+    expect(await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId])).toEqual(
+      history,
+    );
     if (process.env.CURRENTNESS_EVIDENCE_DIR)
       await writeFile(
         `${process.env.CURRENTNESS_EVIDENCE_DIR}/repair-fallback-${kind}.json`,
@@ -329,7 +338,12 @@ it('approved invoice producer falls back once after signed WhatsApp failure', as
   if (process.env.CURRENTNESS_EVIDENCE_DIR)
     await writeFile(
       `${process.env.CURRENTNESS_EVIDENCE_DIR}/repair-fallback-invoice.json`,
-      JSON.stringify({ originalText: outgoing.body, jobId: business.jobId, caseId: business.caseFileId, records }),
+      JSON.stringify({
+        originalText: outgoing.body,
+        jobId: business.jobId,
+        caseId: business.caseFileId,
+        records,
+      }),
     );
 });
 
