@@ -42,7 +42,8 @@ deadline counted from the message, then from the nudge before, in plain minutes 
 is working hours only, in office hours (`workingHoursDelayMs`, the desk's `OFFICE_HOURS`; bank
 holidays are not known to it). A stop (`cancel`, with `reply`, `closed` or `held`) ends the
 schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
-Production does not register it yet: the lead turn `due` calls is not built.
+Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
+running the desk turn and checking that the customer is still waiting.
 
 Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
 each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait

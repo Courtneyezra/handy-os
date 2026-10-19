@@ -14,8 +14,9 @@
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
  *
- * A model that fails mid-turn leaves nothing applied and nothing sent: the turn comes back with its
- * error and the caller holds it for a person. Nothing here opens a table or sends a word.
+ * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
+ * person. Escalations dispatch through a port during tool execution, so completed handoffs and
+ * their decisions survive a later failure. This loop never opens a table.
  */
 import {
   LEAD_AUTONOMY_AT_LAUNCH,

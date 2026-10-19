@@ -284,8 +284,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
-  There is no fixed question limit: useful new evidence permits a follow-up; circular or repeatedly
-  unanswered questions go to Ben. Photos or short video are invited early, once, and remain optional.
+  Questions stay within the state's configured budget; when it is exhausted the desk offers a call.
+  Repeated questions are refused. The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
+  owns the configuration contract. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. Unsupported estimates go to Ben. Postcode placement
   follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
@@ -296,7 +297,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
-  quiet on her own, one acknowledgement and then silence (`goes-quiet-then-returns`).
+  quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
+  the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
+  owns durable scheduling and recovery.
 - **Further states.** Stop: silence, including if she writes again (`stop-and-opt-out`). Emergency:
   safety advice and a call now, at any hour, with no arrival promise (`emergency-any-hour`, ruling 256).
   Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still

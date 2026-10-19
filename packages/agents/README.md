@@ -52,7 +52,7 @@ reader answers only for a booking paid through its checkout, the one whose quote
 picker; any other turn stays with the assigned handyman. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
 its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 [scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
-held, and so is a question about a quote that has already gone out. The [media guide](../../docs/object-storage.md) owns stored-media description routing.
+held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
 ## The quote agent (WP5)
@@ -132,8 +132,9 @@ below names the test or journey that proves it.
   table, synced from `src/turn/state-config.json`; the model runs rounds of `step` (Sonnet 5.5,
   strict tools, the closing answer through `zodOutputFormat`, one-hour cache breakpoints) until it
   answers or the budget is spent; the effects are applied to the conversation and the one reply goes
-  through the desk's one exit. A model that fails mid-turn applies nothing and sends nothing, and
-  the turn is held for a person. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  through the desk's one exit. On model failure, staged effects and the reply are discarded and
+  the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
+  and their decision audits survive a later model failure. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
@@ -306,8 +307,7 @@ Temporal wording and call-offer question budgets share the guards in `src/tools/
 
 The lead tool tests cover unsupported clock ranges and call invitations before offer state is recorded. The desk-turn tests cover selecting and executing nudges against the current state. The worker lead-agent tests cover persisted case notes and contact-identity refusal.
 
-`tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.
+`src/tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.
 
 Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and failure), `src/turn/desk-turn.test.ts` (Ben versus handyman), and the worker’s `src/lead-agent.test.ts` (the assigned handyman’s per-job thread).
 
-`src/turn/loop.test.ts` proves that completed Ben and handyman handoffs retain their decision audit after a later provider failure, while staged replies and refused dispatches do not become completed-action decisions.

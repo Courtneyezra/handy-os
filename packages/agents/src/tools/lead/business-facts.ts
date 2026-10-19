@@ -5,7 +5,7 @@
  * rule 7). Only an answer marked `approved` is ever handed to the model; the wording is an open
  * question (PRD.md section 11), so every answer starts unapproved and the agent says Ben will
  * confirm. The eval set beside it (`business-facts.eval.json`) names the topic each customer
- * question belongs to, and `business-facts.test.ts` holds the file to it.
+ * question belongs to, and `tools.test.ts` holds the file to it.
  */
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
