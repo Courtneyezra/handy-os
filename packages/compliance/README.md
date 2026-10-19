@@ -78,13 +78,15 @@ The periods are assumptions: the PRD does not fix them (section 11), and the DPI
 
 ## Making a fixture from a production conversation
 
+Storage and repository admission follow the [eval data rules](../../docs/handover/EVALS.md#9-data-rules).
+
 ```ts
 import { pseudonymiseFixture, stampReviewed, stripPhotoMetadata } from '@handy-os/compliance';
 
 const { fixture, review } = pseudonymiseFixture(raw, { names: ['…'], addresses: ['…'] });
 // A person reads every string in `review` and edits `fixture` until nothing identifies anyone.
 const admitted = stampReviewed(fixture, { by: 'ben', on: '2026-11-03', retentionDays: 365 });
-// Write `admitted` under packages/evals/fixtures/<suite>/; photos through stripPhotoMetadata first.
+// Store `admitted` in the private fixture store outside git; strip photo metadata first.
 ```
 
 ## Not built here

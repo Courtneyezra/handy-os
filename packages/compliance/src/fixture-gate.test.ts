@@ -1,7 +1,6 @@
 /**
- * The fixture pipeline and the gate on `packages/evals/fixtures` (WP11: "a fixture cannot enter
- * packages/evals/fixtures without passing the pipeline test"). The last test runs the gate over the
- * real directory, so a fixture that skipped the pipeline fails `pnpm test`.
+ * The fixture pipeline and content validator. The last test scans `packages/evals/fixtures`;
+ * storage and repository admission follow EVALS.md section 9. Private-store enforcement is WP11 work.
  *
  * The production-like thread below is invented. Its one number outside the UK drama range is in the
  * North American fictional range (555-01xx) and its one ordinary-looking email address is under the

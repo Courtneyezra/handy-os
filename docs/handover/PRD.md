@@ -157,7 +157,7 @@ Enforced in code or the database, never by a prompt.
 7. A human can take any thread at any time, and the agent stays muted until released.
 8. Money moves only as ledger postings; refunds and payout reversals need a human.
 9. Every agent decision is logged with its rationale and is replayable.
-10. No real customer data in fixtures or non-production databases; recordings and media carry a retention period; the eval pipeline is in the DPIA.
+10. Fixture data follows the [eval data rules](EVALS.md#9-data-rules); no real customer data in non-production databases; recordings and media carry a retention period; the eval pipeline is in the DPIA.
 
 ## 8. Agent behaviour as evals
 

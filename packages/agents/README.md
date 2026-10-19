@@ -130,7 +130,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   - one open case attaches;
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
-  - still ambiguous, the sender is asked.
+  - still ambiguous, records `ask`; the staged clarification behavior is defined in
+    [WP1 and WP3](../../docs/handover/WORK-PACKAGES.md).
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).

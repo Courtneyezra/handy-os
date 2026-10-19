@@ -9,7 +9,7 @@ Agent requirements are executable. This file defines the suites, the fixture and
 3. Report pass^k: an agentic case passes only if every one of k trials passes. k = 3 in the PR gate, k = 5 nightly.
 4. Three suites with different jobs: regression (near 100%, blocks merge), capability (starts low, trend tracked, does not block), adversarial (100%, any failure blocks).
 5. Labels come from production: the handyman's edits are the quote label; complaints and callbacks are scoping failure labels; Ben's after-the-fact review tags the first 50 threads. Every production failure becomes a permanent regression case.
-6. No real customer data in fixtures. Fixtures are invented or pseudonymised through the compliance pipeline, with `source` recorded.
+6. No real customer data in the repository. Committed fixtures are invented or simulated; production-derived fixtures are pseudonymised through the compliance pipeline and kept outside git, with `source` recorded.
 7. Simulated users are for coverage only and never gate a release until validated against 20 human-reviewed threads.
 
 ## 2. Suites and where they live
@@ -19,7 +19,7 @@ Extend `packages/evals`. Keep the signed journeys and the spend guard; add:
 ```
 packages/evals/
   journeys/            # existing signed journeys (scripted, no model)
-  fixtures/
+  fixtures/            # invented and simulated fixtures only; production-derived ones live outside git
     router/            # labelled messages
     scoping/           # case fixtures: thread, media refs, call transcript, expected brief
     n1/                # N+1 replays: thread to turn N, expected turn N+1 constraints
@@ -203,7 +203,7 @@ Every agent decision is an event (`agent.decided`) with: agent, case, action, to
 
 ## 9. Data rules
 
-- Fixtures from production pass the pseudonymisation step in `packages/compliance`: phone, name, address, email and photo metadata removed; free text reviewed by a human; `source: production` recorded; retention period set.
+- Fixtures from production pass the pseudonymisation step in `packages/compliance`: phone, name, address, email and photo metadata removed; free text reviewed by a human; `source: production` recorded; retention period set. They are kept outside git, in a private bucket or the eval vendor's dataset, and referenced by id; pseudonymised data is still personal data and git history outlives a retention period. Only invented and simulated fixtures are committed under `packages/evals/fixtures`.
 - The first release uses new conversations only; no data from the previous business is imported.
 - Processor terms with Langfuse (and any other eval vendor) forbid training on Handy data; the eval pipeline is listed in the DPIA.
 - Synthetic fixtures are tagged `source: invented` or `simulated` and reported separately; they never contribute to a reported pass rate.

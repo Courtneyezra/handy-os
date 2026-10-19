@@ -1,5 +1,6 @@
 /**
- * THE FIXTURE GATE: what may sit under `packages/evals/fixtures` (EVALS.md sections 1.6 and 9; WP11).
+ * THE FIXTURE GATE: content validation (EVALS.md sections 1.6 and 9; WP11).
+ * Storage and repository admission are separate requirements owned by EVALS.md section 9.
  *
  * Every fixture, whatever its source, carries no phone number outside Ofcom's drama ranges and no
  * email address outside `.invalid`. A `production` fixture also carries no full postcode and no
