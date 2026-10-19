@@ -539,9 +539,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     channel === 'sms' &&
     message.sender !== 'contractor.message' &&
     (!smsApproved ||
-      (!systemSms(message.sender) &&
-        !inboundSms &&
-        !(await notOnWhatsApp(scope, target.identifierId))))
+      (!systemSms(message.sender) && !inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
       'not_permitted',
@@ -627,8 +625,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       postCallFollowup,
       smsFallbackAllowed:
         message.sender === 'contractor.message' ||
-        (smsApproved &&
-          (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
+        (smsApproved && (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
       from,
@@ -1482,8 +1479,7 @@ async function fallbackPlan(
     !sms ||
     (sender !== 'contractor.message' && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
     (!systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
-    (!entry.smsWhenWhatsAppFails &&
-      !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
+    (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
   )
     return null;
   // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.

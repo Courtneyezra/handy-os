@@ -637,7 +637,11 @@ describe('a message from a customer with more than one live job', () => {
     const [jobA] = await liveJobs(first.partyId, [business.parties.contractor]);
     const named = await writesIn(phone, 'See you at ten.');
     await withBusiness(t.db, business, (scope) =>
-      attributeTurnToJob(scope, { turnId: named.turnId, jobId: jobA!, by: partyActor(business.parties.operator) }),
+      attributeTurnToJob(scope, {
+        turnId: named.turnId,
+        jobId: jobA!,
+        by: partyActor(business.parties.operator),
+      }),
     );
     expect(await jobOfTurn(named.turnId)).toBe(jobA);
     await liveJobs(first.partyId, [business.parties.vatContractor]);
@@ -702,7 +706,11 @@ describe('a message from a customer with more than one live job', () => {
     const [jobA] = await liveJobs(first.partyId, [business.parties.contractor]);
     const named = await writesIn(phone, 'The tap is leaking again.');
     await withBusiness(t.db, business, (scope) =>
-      attributeTurnToJob(scope, { turnId: named.turnId, jobId: jobA!, by: partyActor(business.parties.operator) }),
+      attributeTurnToJob(scope, {
+        turnId: named.turnId,
+        jobId: jobA!,
+        by: partyActor(business.parties.operator),
+      }),
     );
     expect(await jobOfTurn(named.turnId)).toBe(jobA);
     await setStage(jobA!, 'accepted', 'done');
@@ -739,7 +747,11 @@ describe('a message from a customer with more than one live job', () => {
       const [jobA] = await liveJobs(first.partyId, [business.parties.contractor]);
       const named = await writesIn(phone, 'The tap is leaking again.');
       await withBusiness(t.db, business, (scope) =>
-        attributeTurnToJob(scope, { turnId: named.turnId, jobId: jobA!, by: partyActor(business.parties.operator) }),
+        attributeTurnToJob(scope, {
+          turnId: named.turnId,
+          jobId: jobA!,
+          by: partyActor(business.parties.operator),
+        }),
       );
       expect(await jobOfTurn(named.turnId)).toBe(jobA);
       await setStage(jobA!, 'accepted', 'done');
@@ -798,7 +810,11 @@ describe('a message from a customer with more than one live job', () => {
     await assignLead(fileJob, business.parties.contractor);
     const named = await writesIn(phone, 'See you at ten.');
     await withBusiness(t.db, business, (scope) =>
-      attributeTurnToJob(scope, { turnId: named.turnId, jobId: fileJob, by: partyActor(business.parties.operator) }),
+      attributeTurnToJob(scope, {
+        turnId: named.turnId,
+        jobId: fileJob,
+        by: partyActor(business.parties.operator),
+      }),
     );
     expect(await jobOfTurn(named.turnId)).toBe(fileJob);
     await liveJobs(lead.partyId, [business.parties.vatContractor]);

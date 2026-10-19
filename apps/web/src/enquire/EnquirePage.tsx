@@ -105,8 +105,8 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
               <header className="hs-stack">
                 <h1>What needs doing?</h1>
                 <p>
-                  Tell us the work and the postcode. We'll reply on WhatsApp, or a member of the team
-                  will be in touch.
+                  Tell us the work and the postcode. We'll reply on WhatsApp, or a member of the team will be
+                  in touch.
                 </p>
               </header>
               <Field label="Your name" id={FIELD.name} hint="If you like">

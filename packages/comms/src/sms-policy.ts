@@ -47,35 +47,26 @@ export const APPROVED_SMS_TEMPLATES = {
   ),
   missed_call: {
     sender: 'system.call_bridge',
-    matches: (body: string) =>
-      [DEFAULT_MISSED_CALL_TEXT, DEFAULT_CUSTOMER_MISSED_TEXT].includes(body),
+    matches: (body: string) => [DEFAULT_MISSED_CALL_TEXT, DEFAULT_CUSTOMER_MISSED_TEXT].includes(body),
   },
   missed_call_ack: {
     sender: 'system.call_bridge',
     matches: (body: string) => {
       const [before, after] = APPROVED_TEMPLATES.missed_call_ack!.body.split('{{1}}');
       return (
-        body.startsWith(before!) &&
-        body.endsWith(after!) &&
-        body.length > before!.length + after!.length
+        body.startsWith(before!) && body.endsWith(after!) && body.length > before!.length + after!.length
       );
     },
   },
 } as const;
 
-export async function approvedSms(
-  scope: BusinessScope,
-  body: string,
-  sender?: SenderKey,
-): Promise<boolean> {
+export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
-        template.sender !== 'system.inbound_holding' &&
-        template.sender === sender &&
-        template.matches(body),
+        template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),
     )
   );
 }

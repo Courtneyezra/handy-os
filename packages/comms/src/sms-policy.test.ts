@@ -291,8 +291,8 @@ it.each(['immediate', 'callback'] as const)(
         ),
       ).toMatchObject({ outcome: 'fell_back' });
     } else expect(sent).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: true });
-    expect(
-      providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms'),
-    ).toMatchObject([{ body: expect.stringContaining('sorry we missed your call') }]);
+    expect(providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms')).toMatchObject([
+      { body: expect.stringContaining('sorry we missed your call') },
+    ]);
   },
 );

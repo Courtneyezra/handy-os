@@ -270,7 +270,11 @@ describe('production call-first', () => {
         .slice(before)
         .map((message) => message.body),
     ).toEqual(["Sorry, I'm on a job right now. When would suit you for a quick call?"]);
-    expect(sentTo().slice(before).map((message) => message.channel)).toEqual(['whatsapp']);
+    expect(
+      sentTo()
+        .slice(before)
+        .map((message) => message.channel),
+    ).toEqual(['whatsapp']);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
