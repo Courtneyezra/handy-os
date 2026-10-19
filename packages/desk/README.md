@@ -146,6 +146,7 @@ is reviewed; `recordReview` writes his verdict (approved, edited, rejected), a h
 tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regression. Proved by the
 [ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
 routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).
+
 ## A person holding the thread (WP3)
 
 `src/thread-hold.ts` is the only writer of `conversations.human_holds_thread` and who holds it
@@ -167,6 +168,9 @@ together; a change must raise the version, and the same version with other conte
 `syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
 by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached only on Ben's approval. The conversation
 stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
+Ben's `approved` resolution of an unsupported-work proposal moves the job through `transitionJobStage`
+to `not_serviceable` and closes its conversation, stopping scoping and nudges. A decline leaves the job
+open ([closure approval tests](src/closure-approval.test.ts)).
 The job machine validates `chat_scoping` and `not_serviceable` through WP0's `transition`
 ([domain transition tests](../domain/src/transition.test.ts)).
 
