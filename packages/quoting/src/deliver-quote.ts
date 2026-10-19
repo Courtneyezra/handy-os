@@ -6,6 +6,9 @@
  * carries the link and no price. The link is the quote's own token, the address the customer's
  * page is opened at. The origin is supplied by production configuration or the business setting. A failure
  * here does not undo the approval.
+ *
+ * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`
+ * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. `deliver-quote.test.ts`.
  */
 import { quoteLinkPath, systemActor } from '@handy-os/contracts';
 import { sendMessage, sendStatuses, type Providers } from '@handy-os/comms';
@@ -13,7 +16,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { and, eq } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
-const { jobs } = schema;
+const { jobs, quoteVersions } = schema;
 
 /** The customer page is always under a configured public HTTP(S) origin. */
 export const quoteLink = (token: string, origin: string): string => {
@@ -53,6 +56,17 @@ export async function deliverApprovedQuote(
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
       if (!job) return null;
+      const [version] = await scope.tx
+        .select({ status: quoteVersions.status, approvedBy: quoteVersions.approvedBy })
+        .from(quoteVersions)
+        .where(
+          and(
+            eq(quoteVersions.businessId, scope.businessId),
+            eq(quoteVersions.id, input.versionId),
+            eq(quoteVersions.quoteId, input.quoteId),
+          ),
+        );
+      if (version?.status !== 'approved' || !version.approvedBy) return null;
       const [setting] = await scope.tx
         .select({ value: schema.settings.value })
         .from(schema.settings)

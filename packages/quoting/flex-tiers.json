@@ -1,0 +1,43 @@
+{
+  "note": "The date tiers a quote offers (PRD requirement 21). Data, reviewed like code (docs/handover/README.md rule 7). Values ported from the old app's three-tier flex booking (handyservices-app branch origin/dispatched: server/eve-pricing-engine.ts FLEX_DISCOUNTS and FLEX_WINDOW_DAYS, client/src/components/quote/FlexTierSelector.tsx labels, docs/architecture/modules/01-flex-tier-booking.md for who picks the day, adr-004-flex-tier.md for the Relax confirmation notice). Its tiers fast, flexible and relaxed are Pick a Day, Flex and Relax here. Pick a Day's horizonDays (how far ahead its days are offered) is not in the old app and is an assumption. Its margin multiplier is not adopted: baseMultiplier 1 keeps Pick a Day at full price, as the PRD requires. Still an open question (PRD.md section 11) until the captain signs the values off; a business may override them with the quoting.flex_tiers setting.",
+  "roundToWholePounds": true,
+  "baseMultiplier": 1,
+  "tiers": [
+    {
+      "tier": "pick_a_day",
+      "label": "Pick a Day",
+      "summary": "Pick the exact date",
+      "discountBps": 0,
+      "windowDays": 1,
+      "horizonDays": 14,
+      "chooser": "exact_date",
+      "maxDates": 1,
+      "confirmNoticeHours": 0,
+      "popular": false
+    },
+    {
+      "tier": "flex",
+      "label": "Flex",
+      "summary": "Up to 3 dates within 7 days",
+      "discountBps": 1000,
+      "windowDays": 7,
+      "horizonDays": 7,
+      "chooser": "up_to_dates",
+      "maxDates": 3,
+      "confirmNoticeHours": 0,
+      "popular": true
+    },
+    {
+      "tier": "relax",
+      "label": "Relax",
+      "summary": "Any 14-day window, we pick the day",
+      "discountBps": 1500,
+      "windowDays": 14,
+      "horizonDays": 14,
+      "chooser": "business_picks",
+      "maxDates": 1,
+      "confirmNoticeHours": 24,
+      "popular": false
+    }
+  ]
+}
