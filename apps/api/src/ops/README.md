@@ -10,7 +10,7 @@ Each area of the console in its own file, mounted from `index.ts` and served by 
 | Time to quote sent runs from the lead to the first send of the quote link, in working minutes; callback time to Ben's first call; a lead is an eligible customer inbound after a week with none from that person | `../views/ops-metrics.ts`                          | `../views/ops-metrics.test.ts`: "reads the closed week as the story says it went"                                                                                                  |
 | Gate precision uses the desk's readGatePrecision; its definition is owned by [the domain guide](../../../../packages/domain/README.md#gate-precision-srcgate-precisionts)                                        | `../views/ops-metrics.ts`                          | `insight.test.ts`: "answer the metrics for the last closed week, with no gate data when there are no passes"                                                                       |
 | The eval view follows the [eval history contract](../../../../packages/evals/README.md); live results and label self-checks are separate                                                                         | `packages/evals/src/eval-history.ts`, `insight.ts` | `packages/evals/src/eval-history.test.ts`; `insight.test.ts`: "says there is no eval source rather than inventing runs"                                                            |
-| The config viewers only read; unwired sections name their owner and show no configuration, including the taxonomy viewer pending integration                                                                     | `../views/ops-config.ts`                           | `insight.test.ts`: "shows the approved templates, and names the package that owns each config not on main"                                                                         |
+| The config viewers only read; templates, effective discount tiers and the taxonomy are available; business facts and state config name their owner without showing substitute data                               | `../views/ops-config.ts`                           | `insight.test.ts`: "shows the approved templates, and names the package that owns each config not on main"                                                                         |
 | Metrics, evals and config are the desk's to read (`desk.view_all`) and nobody else's                                                                                                                             | `insight.ts`, `serve.ts`                           | `insight.test.ts`: "are the desk's to read and nobody else's"                                                                                                                      |
 
 Balance failure webhooks check the outstanding invoice balance under the same invoice lock used by
@@ -37,6 +37,11 @@ independent raw-event reconciliation.
 The discount tiers viewer reads the effective configuration through `@handy-os/quoting`'s
 `loadFlexConfig`, including the business's overrides and repository defaults. `insight.test.ts`
 covers both sources and business separation.
+
+The taxonomy viewer reads `GATE_TAXONOMY` through `@handy-os/contracts`, including categories,
+required fields, evidence types and thresholds. Its status remains visible as Draft until confirmed
+in the source. `insight.test.ts` checks the source payload; the web's `OpsConfig.test.tsx` checks the
+draft marker and field rendering.
 
 No-job SMS/email enquiries retain their conversation ID on stored exception cards, including intake
 before a case exists. `threads.test.ts` covers the queue projection, inbound message and takeover for
