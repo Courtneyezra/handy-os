@@ -472,6 +472,63 @@ describe('the guards', () => {
     },
   );
 
+  it.each(
+    (['now', 'next_working_morning'] as const).flatMap((when) =>
+      (['ready_first', 'reply_first'] as const).map((order) => ({ when, order })),
+    ),
+  )('allows a validated $when invitation with readiness in $order order', async ({ when, order }) => {
+    const context = () =>
+      toolContext(
+        leadCase({
+          jobType: 'replace tap',
+          location: 'NG9 2AB',
+          workingHours: when === 'now',
+        }),
+        { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } },
+      );
+    const ctx = context();
+    const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
+    expect(offered.refused).toBeUndefined();
+    const text = (offered.result as { wording: string }).wording;
+    const ready = () => runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
+    const reply = () => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    for (const action of order === 'ready_first' ? [ready, reply] : [reply, ready]) {
+      expect((await action()).refused).toBeUndefined();
+    }
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+    expect(ctx.state.reply?.text).toBe(text);
+
+    const mixed = context();
+    await runLeadTool('offer_call', { when }, ALL, mixed);
+    if (order === 'ready_first') {
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toBeUndefined();
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toMatch(/ready/);
+    } else {
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toBeUndefined();
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toMatch(
+        /question is open/,
+      );
+    }
+  });
+
   it('moves a case to ready only when the gate passes, proposes not_serviceable for Ben, and refuses the rest', async () => {
     const tools = ALL;
     const noGate = toolContext();

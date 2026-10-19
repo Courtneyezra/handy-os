@@ -392,8 +392,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
     const questions = questionsIn(text);
-    if (questions.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
-      return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     const offer = ctx.effects.find((e) => e.kind === 'offer_call');
@@ -408,6 +406,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
     );
+    if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     if (scoped.length && c.questionsAsked + scoped.length > ctx.config.questionBudget)
       return refuse(
         `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
@@ -448,7 +448,13 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     const move = jobTransition({ stage: from }, to, 'agent:lead', `case:${c.caseId}`);
     if (!move.ok && !(move.reason === 'same_stage' && args.to_stage === 'ready')) return refuse(move.message);
     if (args.to_stage === 'ready') {
-      if (ctx.state.reply && questionsIn(ctx.state.reply.text).length)
+      const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+      if (
+        ctx.state.reply &&
+        questionsIn(ctx.state.reply.text).some(
+          (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+        )
+      )
         return refuse(
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
         );

@@ -34,7 +34,7 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 import { loadQuoteForJob, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
-import { capacityOverDays, ukDay } from '@handy-os/scheduling';
+import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
 import { and, eq, gt, gte, isNull, inArray, count } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -126,17 +126,20 @@ async function proposeSlots(
         ),
       );
     if (!assigned) return [];
+    const today = ukDay(now);
+    const remaining = 7 - ((weekdayOf(today) + 6) % 7);
+    const from = within === 'next_week' ? addDays(today, remaining) : today;
+    const count = within === 'this_week' ? remaining : within === 'next_week' ? 7 : remaining + 7;
     const days = await capacityOverDays(
       scope,
       {
         contractorPartyId: assigned.contractorPartyId,
-        from: ukDay(now),
-        days: within === 'this_week' ? 7 : 14,
+        from,
+        days: count,
       },
       now,
     );
     return days
-      .slice(within === 'next_week' ? 7 : 0)
       .filter((d) => d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0)
       .map((d) => ({ date: d.day, reason: null }));
   });

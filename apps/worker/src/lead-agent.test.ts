@@ -345,19 +345,13 @@ describe('lead service boundaries', () => {
     ).toEqual({ pass: false, missing: ['job_type', 'tap_type', 'under_sink_access'] });
     const dates = async (within: 'this_week' | 'next_week' | 'two_weeks') =>
       (await ports.proposeSlots!({ jobId: business.jobId, within })).map((s) => s.date);
-    expect(await dates('this_week')).toEqual([
-      '2026-10-20',
-      '2026-10-21',
-      '2026-10-22',
-      '2026-10-23',
-      '2026-10-26',
-    ]);
+    expect(await dates('this_week')).toEqual(['2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23']);
     expect(await dates('next_week')).toEqual([
+      '2026-10-26',
       '2026-10-27',
       '2026-10-28',
       '2026-10-29',
       '2026-10-30',
-      '2026-11-02',
     ]);
     expect(await dates('two_weeks')).toEqual([...(await dates('this_week')), ...(await dates('next_week'))]);
     await withBusiness(t.db, business, async (scope) => {
@@ -375,9 +369,9 @@ describe('lead service boundaries', () => {
           new Date(at.getTime() + 1_000),
         );
     });
-    expect(await dates('this_week')).toEqual(['2026-10-26']);
-    expect(await dates('next_week')).toEqual(['2026-11-02']);
-    expect(await dates('two_weeks')).toEqual(['2026-10-26', '2026-11-02']);
+    expect(await dates('this_week')).toEqual([]);
+    expect(await dates('next_week')).toEqual(['2026-10-26']);
+    expect(await dates('two_weeks')).toEqual(['2026-10-26']);
   });
 
   it('opens one separate case on a retried side intent and keeps the current case', async () => {

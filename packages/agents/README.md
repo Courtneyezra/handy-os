@@ -322,3 +322,6 @@ The lead `ready` action validates WP0’s job transition to `scoping`; the conve
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
 
 The desk authorizes the customer-wide daily reply budget before deterministic replies, call acceptance or the lead loop, including nudges. The [product scoping guide](../../README.md#s1--scoping-thread) own the customer-facing handoff; its held reason is `daily reply cap reached`. Date-change and call-acceptance regressions are in `src/turn/desk-turn.test.ts`; cross-case counting is in the worker’s `src/lead-agent.test.ts`.
+
+The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
+accompany readiness in either call order, while scoping questions still block readiness.
