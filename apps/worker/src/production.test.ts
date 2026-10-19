@@ -4,6 +4,7 @@ import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import { createDeepgramCallTranscriber, receiveMessage } from '@handy-os/comms';
+import { setTestSetting } from '@handy-os/comms/testing';
 import { tracedRecording } from '@handy-os/agents';
 import { systemActor, type ProductionConfig } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -309,6 +310,8 @@ describe('the production worker composition', () => {
   });
 
   it('rings Ben through the Twilio voice provider when a booked callback is due', async () => {
+    const poolNumber = '+447700900996';
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', [poolNumber]);
     const parts = workerComposition(t.db, config(seeded.first.businessId), fakeFetch);
     const at = new Date('2026-10-06T10:00:00Z');
     const lead = await receiveMessage(
@@ -346,7 +349,7 @@ describe('the production worker composition', () => {
       calls()
         .slice(before)
         .map((r) => [r.body.get('To'), r.body.get('From')]),
-    ).toEqual([[BEN, seeded.first.businessPhone]]);
+    ).toEqual([[BEN, poolNumber]]);
   });
 });
 

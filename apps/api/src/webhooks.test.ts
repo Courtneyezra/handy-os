@@ -7,7 +7,13 @@ import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sendStatuses, sendMessage, type ReceivedEmail } from '@handy-os/comms';
-import { createFakeProviders, signSvix, signTwilio, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  setTestSetting,
+  signSvix,
+  signTwilio,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
@@ -1000,7 +1006,14 @@ describe('the call bridge webhooks', () => {
     }
   });
 
-  it('rings the assignee from the business number, texts once, and keeps the recording', async () => {
+  it('rings the assignee from the business number, sends the approved missed-call text once, and keeps the recording', async () => {
+    await setTestSetting(
+      t.db,
+      seeded.second,
+      'comms.approved_templates',
+      { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+      NOW,
+    );
     const callSid = sid('CA');
     const first = await twilio('voice', voiceFields(callSid), { business: seeded.second });
     expect(first.headers.get('content-type')).toBe('text/xml');
@@ -1022,7 +1035,11 @@ describe('the call bridge webhooks', () => {
     expect(await missed.text()).toContain('sent you a text');
     const after = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
     expect(after.slice(before.length)).toEqual([
-      expect.objectContaining({ channel: 'sms', to: seeded.second.customerPhone }),
+      expect.objectContaining({
+        channel: 'whatsapp',
+        to: seeded.second.customerPhone,
+        template: expect.objectContaining({ id: `HX${'a'.repeat(32)}` }),
+      }),
     ]);
     await twilio(
       `bridge/${bridge!.id}/inbound-result`,

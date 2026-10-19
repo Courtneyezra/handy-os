@@ -135,6 +135,7 @@ interface DraftLine {
 }
 
 interface Play {
+  conversationId: string | null;
   phone: string;
   partyId: string | null;
   jobId: string | null;
@@ -172,6 +173,7 @@ const BEN_PHONE = '+441632960811';
 
 const fresh = (): Play => ({
   phone: '',
+  conversationId: null,
   partyId: null,
   jobId: null,
   quoteId: null,
@@ -830,6 +832,13 @@ export function createV1Door(
 
   const prepareMessage = async (journey: Journey): Promise<void> => {
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
+      await setTestSetting(
+        db,
+        business,
+        'comms.approved_templates',
+        { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+        now(),
+      );
       await withBusiness(db, business, async (scope) => {
         const id = randomUUID();
         await scope.tx.insert(schema.settings).values({
@@ -907,6 +916,8 @@ export function createV1Door(
       });
       return { partyId, jobId };
     });
+    if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text')
+      providers.messaging.failNext('whatsapp', phone, 63003);
     play.phone = phone;
     play.partyId = opened.partyId;
     play.jobId = opened.jobId;
@@ -1317,12 +1328,13 @@ export function createV1Door(
         );
         if (beat.transcript !== undefined) {
           if (!first.includes('+441632960811')) throw new Error('the new enquiry did not ring Ben');
-          const [call] = await admin<{ id: string; customer_party_id: string }>(
-            'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+          const [call] = await admin<{ id: string; customer_party_id: string; conversation_id: string }>(
+            'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
             [business.businessId, callSid],
           );
           if (!call) throw new Error('the inbound bridge was not stored');
           play.partyId = call.customer_party_id;
+          play.conversationId = call.conversation_id;
           await onInboundDialEnded(
             db,
             business,
@@ -1629,7 +1641,8 @@ export function createV1Door(
         (item) =>
           item.reason !== 'call_task' &&
           ((!!play.jobId && item.jobId === play.jobId) ||
-            (!!stored && item.conversationId === stored.conversationId)),
+            (!!(stored?.conversationId ?? play.conversationId) &&
+              item.conversationId === (stored?.conversationId ?? play.conversationId))),
       );
     const quotes = play.jobId
       ? await admin<{
