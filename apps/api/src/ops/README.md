@@ -17,11 +17,11 @@ Balance failure webhooks check the outstanding invoice balance under the same in
 settlement. A paid invoice clears its failure card even after delayed failures. Proved by
 `../quote-page.test.ts`: "links the balance invoice once the work is finished…".
 
-Review cases expose their conversation id, and review and escalation screens render the thread
-through `deskThread` and the existing case-file reader. Proved by `ladder.test.ts`, `threads.test.ts`,
+Review cases and exception cards render available threads through `deskThread`; job-backed cards
+resolve the conversation through `deskJobThread`. Proved by `ladder.test.ts`, `threads.test.ts`,
 and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`.
 
-The conversation includes unresolved channel holds as well as case-file turns, deduplicated by
+The conversation includes recorded channel turns as well as case-file turns, deduplicated by
 turn id and ordered by time. Proved by `threads.test.ts`: "includes held channel messages not yet
 in a case, once and in order".
 
@@ -38,6 +38,6 @@ The discount tiers viewer reads the effective configuration through `@handy-os/q
 `loadFlexConfig`, including the business's overrides and repository defaults. `insight.test.ts`
 covers both sources and business separation.
 
-No-job SMS/email enquiries retain their conversation ID on every stored exception card. The existing
-thread read merges recorded channel turns with case-file turns by ID, including intake before a case
-exists. `threads.test.ts` covers the queue projection, inbound message and takeover for both channels.
+No-job SMS/email enquiries retain their conversation ID on stored exception cards, including intake
+before a case exists. `threads.test.ts` covers the queue projection, inbound message and takeover for
+both channels.

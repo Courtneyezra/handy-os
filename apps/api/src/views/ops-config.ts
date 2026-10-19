@@ -6,7 +6,8 @@
  *
  * The approved templates are on main: the registry in @handy-os/contracts, with the ContentSid each
  * resolves to for this business (`comms.approved_templates` overrides, as the gate reads them). The
- * other sections remain unavailable in this viewer and name their owning work package.
+ * discount tiers use the effective configuration from @handy-os/quoting. Other sections remain
+ * unavailable in this viewer and name their owning work package.
  * WP4's versioned taxonomy now exists in @handy-os/contracts, but its viewer is not wired yet.
  * The remaining sources depend on other work packages and open questions in PRD.md section 11.
  */

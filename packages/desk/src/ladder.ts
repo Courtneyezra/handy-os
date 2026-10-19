@@ -10,8 +10,10 @@
  *
  * A level lives in a `settings` row (`autonomy.level:<action>:<segment or *>`), written with
  * `setting.changed` and `autonomy.level_changed` in one transaction; with no row an action records
- * its launch level (`LAUNCH_AUTONOMY`). A person promotes only when promotion holds over the log,
- * and never an action whose launch level is `never` (PRD.md section 7). A person may always demote.
+ * its launch level (`LAUNCH_AUTONOMY`). An explicit global setting caps segment levels. Promotion
+ * to auto requires the decision-log threshold; returning from never to approve does not. Neither
+ * may exceed the global cap or promote an action whose launch level is never (PRD.md section 7).
+ * A person may always demote.
  * A regression demotes on its own: a review that rejects a decision, or marks it high severity, on
  * an action at auto moves that action in that segment to approve in the review's transaction.
  */
@@ -298,8 +300,8 @@ const checkSegment = (segment: string | null) => {
 };
 
 /**
- * A person moves an action one rung up. Refused for an action that is never agentic, and unless
- * promotion holds over the decision log for the action in the segment.
+ * A person moves a concrete segment one rung up within the global cap. Promotion to auto requires
+ * the decision-log threshold; returning to approve does not. Never-agentic actions are refused.
  */
 export async function promoteAction(
   scope: BusinessScope,
