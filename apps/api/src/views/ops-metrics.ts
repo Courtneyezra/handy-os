@@ -1,9 +1,9 @@
 /**
  * The ops console's metrics (PRD.md section 10, WP9), counted from the event record alone.
  *
- * Every figure is a reading of `events`: nothing here trusts a row's current state, so the week reads
- * the same once it has closed, and a reconciliation test can recount it from the raw log
- * (ops-metrics.test.ts). A week is the last Monday-to-Sunday that has closed in London; working time
+ * Every figure is a reading of `events`, reconciled against the raw log in ops-metrics.test.ts.
+ * Later outcomes can update a closed week's conversion and gate-precision figures.
+ * A week is the last Monday-to-Sunday that has closed in London; working time
  * is office hours (@handy-os/scheduling). A figure the record cannot count yet is unavailable with
  * the reason, never guessed.
  *
@@ -18,7 +18,7 @@
  *   callback time        a lead to Ben's first call attempt (`bridge.opened` outbound with no job: the
  *                        desk's call, not a handyman's), in working minutes; the median over the leads
  *                        that started in the week, with the share called within 15
- *   gate precision       the share of passes in the week whose approved quote had at most minor edits
+ *   gate precision       readGatePrecision; definition owned by packages/domain/README.md
  *   unedited-send rate   of the quotes whose first approval by a person fell in the week and that had a
  *                        draft written by the system or an agent, the share approved as drafted: the
  *                        drafted version itself, inside the envelope, with no time changed on it

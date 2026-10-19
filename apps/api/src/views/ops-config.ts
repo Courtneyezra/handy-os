@@ -6,9 +6,9 @@
  *
  * The approved templates are on main: the registry in @handy-os/contracts, with the ContentSid each
  * resolves to for this business (`comms.approved_templates` overrides, as the gate reads them). The
- * other four belong to work packages not merged yet, and to open questions in PRD.md section 11; a
- * section says which package owns it and shows nothing in its place. Nothing is invented for them.
- * When a package lands its file, its section reads it here.
+ * other four sections remain unavailable in this viewer and name their owning work package.
+ * WP4's versioned taxonomy now exists in @handy-os/contracts, but its viewer is not wired yet.
+ * The remaining sources depend on other work packages and open questions in PRD.md section 11.
  */
 import {
   APPROVED_TEMPLATE_SETTING,
@@ -21,7 +21,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 
-/** The sections whose source is not on main yet: who owns each, and the open question behind it. */
+/** Unwired viewer sections, their owners, and their displayed availability explanations. */
 export const PENDING_CONFIG: ReadonlyArray<Omit<OpsConfigSection, 'available' | 'source' | 'templates'>> = [
   {
     key: 'discount_tiers',
