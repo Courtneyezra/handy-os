@@ -16,7 +16,7 @@ repository. Read it in this order, then start on the work packages.
 2. Every rule an agent implements cites the eval or journey that proves it, in the module's README. A work package is done when its named evals and journeys are green, not when the code is merged.
 3. Agents do not decide the open questions in `PRD.md`. Where an open question blocks a task, the agent builds the configurable version and records the assumption it took in the pull request.
 4. The three confirmed tensions in `PRD.md` (Ben's after-the-fact review, Flex as first cut, the 15-minute callback target) are decisions, not debates.
-5. No real customer data anywhere. Fixtures are invented, phone numbers are Ofcom drama ranges, emails end in `.invalid`, photos are free-licence with a source on record.
+5. Follow the repository data-protection rules in `AGENTS.md` and the [eval data rules](EVALS.md#9-data-rules) for fixtures.
 6. Every model call in CI goes through the spend guard in `packages/evals` (`beginGuard`: £5 a run, £20 a day, one run at a time). The PR gate calls the model under test on a small subset with recorded tool outputs and deterministic graders only; the nightly run calls it on the full suites and may run calibrated judges, both under the guard.
 7. Prompts, taxonomies, the facts file, discount tiers and state config are data in the repository, reviewed like code, and every change runs the eval suites.
 
