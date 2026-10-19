@@ -22,6 +22,7 @@ const REFUSAL_WORDS: Record<string, string> = {
   never_agentic: 'This action is never agentic.',
   promotion_not_held: 'Promotion does not hold over the decision log yet.',
   already_there: 'It is already there.',
+  capped_by_global: 'Capped by the business-wide level.',
 };
 
 const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);

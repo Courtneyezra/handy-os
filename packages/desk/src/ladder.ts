@@ -170,6 +170,18 @@ const resolvedLevel = (
   return global !== undefined && RANK[global] < RANK[local] ? global : local;
 };
 
+const promotionCapReason = (
+  action: string,
+  segment: string,
+  level: AutonomyLevel,
+  global: AutonomyLevel | undefined,
+): string | null => {
+  const next = AUTONOMY_LEVELS[RANK[level] + 1];
+  return next && resolvedLevel(action, segment, next, global) !== next
+    ? 'Capped by the business-wide level'
+    : null;
+};
+
 export async function autonomyLevel(
   scope: BusinessScope,
   action: string,
@@ -191,7 +203,8 @@ async function setLevels(scope: BusinessScope): Promise<Map<string, AutonomyLeve
 
 export class AutonomyChangeRefusedError extends Error {
   constructor(
-    readonly code: 'never_agentic' | 'promotion_not_held' | 'already_there' | 'not_a_segment',
+    readonly code:
+      'never_agentic' | 'promotion_not_held' | 'already_there' | 'not_a_segment' | 'capped_by_global',
     readonly reason: string,
   ) {
     super(`${code}: ${reason}`);
@@ -300,6 +313,9 @@ export async function promoteAction(
   await lockAutonomy(scope, change.action, change.segment);
   const from = await autonomyLevel(scope, change.action, change.segment);
   if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
+  const global = (await levelRow(scope, autonomySettingKey(change.action, null)))?.level;
+  const capReason = promotionCapReason(change.action, change.segment, from, global);
+  if (capReason) throw new AutonomyChangeRefusedError('capped_by_global', capReason);
   const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
   if (to === 'auto') {
     const check = promotionHolds(await readLadderDecisions(scope), {
@@ -395,10 +411,16 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       const scoped = segment !== null ? { segment } : {};
       const level = levelOf(action, segment);
       const launchLevel = launchAutonomy(action);
+      const capReason =
+        segment === null
+          ? null
+          : promotionCapReason(action, segment, level, levels.get(autonomySettingKey(action, null)));
       const promotion =
         segment === null
           ? { holds: false, reason: 'Promotion requires a concrete segment' }
-          : promotionHolds(decisions, { action, segment });
+          : capReason
+            ? { holds: false, reason: capReason }
+            : promotionHolds(decisions, { action, segment });
       return {
         ...ladderMetrics(decisions, { action, ...scoped }),
         segment,
@@ -407,6 +429,7 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         promotion,
         canPromote:
           segment !== null &&
+          !capReason &&
           launchLevel !== 'never' &&
           level !== 'auto' &&
           (level === 'never' || promotion.holds),

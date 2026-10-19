@@ -121,3 +121,26 @@ it('shows the effective capped level returned by the ladder', async () => {
   expect(row).toHaveTextContent('Never agentic recorded');
   expect(row).toHaveTextContent('initially Approval recorded');
 });
+
+it('disables promotion with the business-wide cap reason', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', {
+        rungs: [
+          rung({
+            segment: 'plumbing_minor',
+            level: 'never',
+            canPromote: false,
+            canDemote: false,
+            promotion: { holds: false, reason: 'Capped by the business-wide level' },
+          }),
+        ],
+      }),
+    },
+  });
+  const row = await screen.findByRole('listitem', { name: 'transition.not_serviceable in plumbing_minor' });
+  expect(within(row).getByRole('button', { name: 'Promote' })).toBeDisabled();
+  expect(row).toHaveTextContent('Promotion: Capped by the business-wide level');
+});

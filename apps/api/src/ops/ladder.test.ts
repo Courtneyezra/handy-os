@@ -193,3 +193,17 @@ it('reports the global cap over an existing segment setting', async () => {
     { level: 'never' },
   );
 });
+
+it('refuses a promotion blocked by the global cap and reports disabled eligibility', async () => {
+  const response = await ask('opsLadderChange', {}, 'founder', {
+    action: 'send_message',
+    segment: 'plumbing_minor',
+    direction: 'promote',
+  });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: 'capped_by_global' });
+  const view = API_ROUTES.opsLadder.response.parse(await (await ask('opsLadder', {}, 'operator')).json());
+  expect(view.rungs.find((r) => r.action === 'send_message' && r.segment === 'plumbing_minor')).toMatchObject(
+    { level: 'never', canPromote: false, promotion: { reason: 'Capped by the business-wide level' } },
+  );
+});

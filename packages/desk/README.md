@@ -123,7 +123,9 @@ the job's first quote line). The rates and the promotion rule are `@handy-os/dom
 (`autonomy.level:<action>:<segment or *>`), written with `setting.changed` and
 `autonomy.level_changed`; unset, the recorded level is `LAUNCH_AUTONOMY` (@handy-os/contracts).
 An explicitly recorded global level caps every segment at the lower level; without a global setting,
-segment promotion takes effect directly. [Ladder tests](src/ladder.test.ts) prove this in
+segment promotion takes effect directly. A promotion that cannot raise the effective level is
+refused as capped, and the same cap disables its displayed eligibility (`ladder.test.ts`: “refuses
+promotions capped at the global … level without writing events”). [Ladder tests](src/ladder.test.ts) prove this in
 “caps a promoted segment immediately on global demotion”.
 This package records levels and computes promotions and demotions from the decision log. Levels
 are enforced only once the lead agent (WP3) reads them; wiring the turn loop to the ladder is a

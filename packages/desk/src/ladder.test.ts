@@ -487,3 +487,45 @@ it('caps a promoted segment immediately on global demotion', async () => {
     ).toMatchObject({ level: 'never' });
   });
 });
+
+it.each(['never', 'approve'] as const)(
+  'refuses promotions capped at the global %s level without writing events',
+  async (cap) => {
+    const action = `cap_${cap}`;
+    await inFirst(async (scope) => {
+      if (cap === 'never') await demoteAction(scope, { action, segment: null, by: founder() });
+      else {
+        const key = autonomySettingKey(action, null);
+        const id = randomUUID();
+        await scope.tx
+          .insert(schema.settings)
+          .values({ id, businessId: scope.businessId, key, value: cap, changedBy: founder() });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: founder(),
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: `cap:${id}`,
+        });
+      }
+      await decide(scope, { count: 1, action, segment: 'fencing', verdicts: () => 'approved' });
+    });
+    const before = await t.admin<{ count: number }>('select count(*)::integer count from events');
+    for (let i = 0; i < 2; i++) {
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action, segment: 'fencing', by: founder() })),
+      ).rejects.toMatchObject({ code: 'capped_by_global', reason: 'Capped by the business-wide level' });
+    }
+    expect(await t.admin('select count(*)::integer count from events')).toEqual(before);
+    await inFirst(async (scope) => {
+      expect(await autonomyLevel(scope, action, 'fencing')).toBe(cap);
+      expect(
+        (await readLadder(scope)).find((r) => r.action === action && r.segment === 'fencing'),
+      ).toMatchObject({
+        level: cap,
+        canPromote: false,
+        promotion: { holds: false, reason: 'Capped by the business-wide level' },
+      });
+    });
+  },
+);
