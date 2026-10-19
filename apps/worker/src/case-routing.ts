@@ -157,6 +157,32 @@ export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
   return cases;
 }
 
+/**
+ * Every case the person has open, for the router to attach against: each open conversation's case,
+ * then each live job no conversation stands for.
+ */
+export async function openCasesOf(
+  scope: BusinessScope,
+  files: readonly StoredCaseFile[],
+  live: ReadonlyArray<{ jobId: string }>,
+): Promise<OpenCase[]> {
+  const openCases: OpenCase[] = files.flatMap((file) => openCasesBefore(file));
+  for (const job of live) {
+    if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
+    const [record] = await scope.tx
+      .select({ scope: schema.jobs.scope, stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+    openCases.push({
+      ref: `case:${job.jobId}`,
+      label: JSON.stringify(record?.scope ?? {}),
+      stage: record?.stage ?? 'booked',
+      lastActivityAt: null,
+    });
+  }
+  return openCases;
+}
+
 /** What the router reads from the burst the desk is about to take. */
 export function caseRouterInput(
   turn: CaseFile['turns'][number],

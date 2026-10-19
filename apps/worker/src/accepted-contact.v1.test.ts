@@ -1,6 +1,6 @@
 /** V1 step 8 scripted journeys: real services and queue handlers, invented people, no model or wire. */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import {
   conversationControl,
   conversationOf,
@@ -18,7 +18,7 @@ import {
   onBridgeAccepted,
   onInboundDialEnded,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
+import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -53,6 +53,8 @@ import { handleInboundTurn } from './desk-intake';
 
 const TEST = systemActor('step8-test');
 const NOW = new Date('2026-10-09T16:30:00Z'); // Friday 17:30 UK: two office hours end Monday 09:30.
+/** The masked pool's one number here: a drama-range mobile, never a person's. */
+const POOL = '+447700900997';
 const SID = `HX${'8'.repeat(32)}`;
 const step8Voice = createFakeVoiceProvider();
 let t: TestDatabase;
@@ -420,6 +422,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       const f = await fixture();
       await f.writes('Here are the details.');
       await f.answer('accepted');
+      // His own words fall back to SMS only from the job's masked pool number (PRD requirement 18).
+      await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+      onTestFinished(() => setTestSetting(t.db, business, 'call.pool_numbers', []));
       const providers = createFakeProviders(randomUUID());
       const sent = await sendMessage(
         t.db,
@@ -465,6 +470,7 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       expect(providers.messaging.sent.map((message) => message.channel)).toEqual(
         transition === 'retained' ? ['whatsapp', 'sms'] : ['whatsapp'],
       );
+      if (transition === 'retained') expect(providers.messaging.sent.at(-1)?.from).toBe(POOL);
     },
   );
 

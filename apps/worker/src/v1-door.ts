@@ -34,6 +34,7 @@ import {
   createFakeProviders,
   createFakeVoiceProvider,
   createFakeTranscriber,
+  setTestSetting,
   type FakeProviders,
 } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -103,6 +104,8 @@ import { createWorker, type Worker } from './queue';
 const DESK = systemActor('desk');
 const FIXTURE = systemActor('v1-journey');
 const TUESDAY = Date.parse('2026-10-06T09:00:00Z');
+/** The job's masked pool number in the plays that need one: a drama-range mobile, never a person's. */
+const MASKED_POOL = '+447700900996';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
@@ -257,6 +260,7 @@ export function createV1Door(
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
+  let masked = false;
   const client = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -1616,6 +1620,11 @@ export function createV1Door(
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      // A handyman's own words go by SMS only from the job's masked pool number (PRD requirement 18).
+      if (journey.fixture === 'assigned-message' || masked) {
+        masked = journey.fixture === 'assigned-message';
+        await setTestSetting(db, business, 'call.pool_numbers', masked ? [MASKED_POOL] : [], now());
+      }
       if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
         await prepareLeadOffer();
       if (

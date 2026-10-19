@@ -403,7 +403,13 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     });
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
-  if (postCallFollowup && conversation?.control === 'handyman')
+  // A handyman holds the contact on his own jobs only: a follow-up about another case still goes
+  // (WP2). Human takeover above is the whole conversation, whatever the job.
+  if (
+    postCallFollowup &&
+    conversation?.control === 'handyman' &&
+    (await handymanHolds(scope, message.toPartyId, message.jobId ?? null))
+  )
     return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
   if (entry.kind === 'agent' && conversation?.control === 'handyman') {
     const [addressed] = message.jobId
@@ -768,6 +774,12 @@ async function whatsappWindowOpen(
 const replySubject = (subject: string | null | undefined): string | null =>
   subject?.trim() ? (/^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject.trim()}`) : null;
 
+/** Whether the job a send is about is one a handyman holds; a send naming no job is taken to be. */
+async function handymanHolds(scope: BusinessScope, partyId: string, jobId: string | null): Promise<boolean> {
+  if (!jobId) return true;
+  return (await liveJobsOf(scope, partyId)).some((job) => job.jobId === jobId);
+}
+
 // ---------------------------------------------------------------- the wire
 
 async function attempt(channel: MessageChannel, send: () => Promise<{ id: string }>): Promise<SendAttempt> {
@@ -833,7 +845,12 @@ async function guardedDelivery(
     )
       return { attempts: [], sent: null };
     const contact = await conversationControl(scope, plan.conversationId);
-    if (plan.postCallFollowup && contact.control === 'handyman') return { attempts: [], sent: null };
+    if (
+      plan.postCallFollowup &&
+      contact.control === 'handyman' &&
+      (await handymanHolds(scope, plan.partyId, plan.jobId))
+    )
+      return { attempts: [], sent: null };
     if (
       contact.control === 'human' &&
       (plan.entry.kind !== 'person' ||

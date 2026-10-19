@@ -1582,7 +1582,10 @@ export async function beginInboundCall(
     const acceptedJobs = customerJobs.filter((candidate) => candidate.acceptedContractorPartyId);
     const unambiguous =
       new Set(acceptedJobs.map((candidate) => candidate.acceptedContractorPartyId)).size === 1;
-    const job = unambiguous ? acceptedJobs[0] : customerJobs[0];
+    // Nothing has been said yet, so no job is guessed: the one a handyman they ring has accepted,
+    // or their only open one. Otherwise the case router puts the call on a job from its transcript
+    // (PRD requirement 1; the worker's call-case-routing.ts).
+    const job = unambiguous ? acceptedJobs[0] : customerJobs.length === 1 ? customerJobs[0] : undefined;
     const priorLead = unambiguous && job ? job.acceptedContractorPartyId : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;

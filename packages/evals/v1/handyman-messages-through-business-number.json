@@ -1,6 +1,6 @@
 {
   "id": "handyman-messages-through-business-number",
-  "title": "The handyman writes to the customer through the business number",
+  "title": "The handyman writes to the customer through the job's masked number",
   "kind": "regression",
   "fixture": "assigned-message",
   "persona": {
@@ -8,7 +8,7 @@
     "about": "A homeowner in Nottingham whose assigned handyman tells her he is on the way.",
     "style": "She does not write in this journey."
   },
-  "note": "The message leaves from the business number. His own number is not in it, and the words are kept on the job.",
+  "note": "PRD.md requirement 18 and non-negotiable 6: she is not on WhatsApp, so his own words go by text from the job's masked pool number, never the business SMS number and never his own. His number is not in it, and the words are kept on the job. (The id keeps its V1 name.)",
   "stages": [
     {
       "id": "writes",
@@ -20,7 +20,7 @@
           "checkpoints": [
             {
               "id": "through-the-business-number",
-              "title": "She gets his words by text, with no personal number, and they are kept on the job",
+              "title": "She gets his words by text from the job's masked number, with no personal number, and they are kept on the job",
               "replied": true,
               "channel": "sms",
               "says": ["On my way"],

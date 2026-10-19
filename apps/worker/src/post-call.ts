@@ -5,6 +5,7 @@ import {
   callFile,
   confirmedBenFacts,
   conversationControl,
+  liveJobsOf,
   sendMessage,
   type Providers,
 } from '@handy-os/comms';
@@ -30,6 +31,7 @@ import {
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
 import type { IntakeOutcome } from './desk-intake';
 
@@ -78,7 +80,13 @@ export async function handleCallTurn(
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
     if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
-    const held = await callFile(scope, bridge);
+    // The case router has read an inbound call already (call-case-routing.ts): its decision stands.
+    const routed = bridge.direction === 'inbound' ? await recordedRouting(scope, turnId) : null;
+    const held = await callFile(
+      scope,
+      bridge,
+      routed ? { fresh: routed.attachment === 'new' || !routed.caseId } : undefined,
+    );
     if (!held) return null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
       return { outcome: 'skipped' as const, reason: 'already_handled' as const };
@@ -274,8 +282,11 @@ export async function handleCallTurn(
           ),
         )
         .for('update');
-      const canScope =
-        !!contact && contact.control !== 'handyman' && (sent?.outcome === 'sent' || humanFollowedUp);
+      // A handyman holds only his own jobs: a call about another case is scoped beside him (WP2).
+      const handymansJob =
+        contact?.control === 'handyman' &&
+        (!held.jobId || (await liveJobsOf(scope, held.partyId)).some((job) => job.jobId === held.jobId));
+      const canScope = !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
