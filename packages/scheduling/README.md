@@ -26,3 +26,6 @@ Proved by `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts
 
 Coalesced leads retain all their opening turns on the callback task after resolution, proved by
 `src/call-task.test.ts`.
+
+Existing callback tasks without callback metadata acquire it through `raiseCallTask`, proved by
+`src/call-task.test.ts`.

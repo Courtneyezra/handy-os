@@ -67,10 +67,18 @@ export async function raiseCallTask(
       .limit(1);
     taskId = prior?.id;
   }
+  const settings = await loadCallSettings(scope);
+  const outOfHours = outOfCallHours(input.at);
+  const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
+  const initialTask = {
+    dueAt: dueAt.toISOString(),
+    outOfHours,
+    ...(firstTurnId ? { firstTurnId } : {}),
+    ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
+    mediaCount: input.mediaCount,
+    formFields: [...new Set(input.formFields ?? [])].filter((field) => /^[a-z][a-z0-9_]{0,39}$/.test(field)),
+  };
   if (!taskId) {
-    const settings = await loadCallSettings(scope);
-    const outOfHours = outOfCallHours(input.at);
-    const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
     const raised = await raiseException(scope, {
       kind: 'held',
       reason: 'call_task',
@@ -79,16 +87,7 @@ export async function raiseCallTask(
       jobId: input.jobId,
       urgency: outOfHours ? CALL_TASK_URGENCY.morning : CALL_TASK_URGENCY.now,
       context: {
-        callTask: {
-          dueAt: dueAt.toISOString(),
-          outOfHours,
-          ...(firstTurnId ? { firstTurnId } : {}),
-          ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
-          mediaCount: input.mediaCount,
-          formFields: [...new Set(input.formFields ?? [])].filter((field) =>
-            /^[a-z][a-z0-9_]{0,39}$/.test(field),
-          ),
-        },
+        callTask: initialTask,
       },
       by: input.by ?? CALL_TASK,
       at: input.at,
@@ -101,7 +100,7 @@ export async function raiseCallTask(
     .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, taskId)))
     .for('update');
   const context = EXCEPTION_CONTEXT.held.parse(row!.context);
-  const task = context.callTask!;
+  const task = context.callTask ?? initialTask;
   const turnIds = [
     ...new Set([
       ...(task.firstTurnId ? [task.firstTurnId] : []),
@@ -110,7 +109,7 @@ export async function raiseCallTask(
       ...(input.turnIds ?? []),
     ]),
   ];
-  if (turnIds.some((id) => !task.turnIds?.includes(id))) {
+  if (!context.callTask || turnIds.some((id) => !task.turnIds?.includes(id))) {
     await scope.tx
       .update(schema.exceptions)
       .set({ context: { ...context, callTask: { ...task, turnIds } } })

@@ -14,7 +14,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, resolveException } from '@handy-os/desk';
+import { listOpenExceptions, raiseException, resolveException } from '@handy-os/desk';
 import { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
 
 const at = (iso: string) => new Date(iso);
@@ -194,6 +194,51 @@ describe('the call task on Ben’s list', () => {
     expect((await withBusiness(t.db, business, listOpenExceptions)).filter((row) => row.key === key)).toEqual(
       [],
     );
+  });
+
+  it('adds callback metadata and turns to an existing empty-context task', async () => {
+    const conversationId = await conversation();
+    const key = exceptionKey.callTask(conversationId);
+    const by = systemActor('test');
+    const firstTurnId = randomUUID();
+    const photo = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await resolveException(scope, { key, resolution: 'cleared', by });
+      const existing = await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_task',
+        key,
+        conversationId,
+        jobId: null,
+        context: {},
+        by,
+      });
+      const due = await raiseCallTask(scope, {
+        conversationId,
+        jobId: null,
+        firstTurnId,
+        turnIds: [firstTurnId, photo],
+        mediaCount: 1,
+        formFields: ['message'],
+        at: at('2026-10-06T09:00:00Z'),
+      });
+      expect(due).toEqual({ dueAt: at('2026-10-06T09:15:00Z'), outOfHours: false });
+      const open = (await listOpenExceptions(scope)).filter((row) => row.key === key);
+      expect(open).toHaveLength(1);
+      expect(open[0]).toMatchObject({
+        id: existing.id,
+        context: {
+          callTask: {
+            firstTurnId,
+            turnIds: [firstTurnId, photo],
+            mediaCount: 1,
+            formFields: ['message'],
+            dueAt: '2026-10-06T09:15:00.000Z',
+            outOfHours: false,
+          },
+        },
+      });
+    });
   });
 
   it('takes the business’s own target in working minutes (call.callback_target_minutes)', async () => {

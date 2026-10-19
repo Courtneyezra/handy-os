@@ -16,7 +16,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, raiseException } from '@handy-os/desk';
+import { listOpenExceptions } from '@handy-os/desk';
+import { raiseCallTask } from '@handy-os/scheduling';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
   beginInboundCall,
@@ -123,13 +124,10 @@ async function lead(phone = `+447700900${serial++}`) {
       by: TEST,
     });
     const { conversationId } = await ensureConversation(scope, partyId, TEST);
-    await raiseException(scope, {
-      kind: 'held',
-      reason: 'call_task',
-      key: exceptionKey.callTask(conversationId),
+    await raiseCallTask(scope, {
       conversationId,
       jobId: null,
-      context: {},
+      mediaCount: 0,
       by: TEST,
       at: now,
     });
