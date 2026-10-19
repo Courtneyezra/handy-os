@@ -19,3 +19,7 @@ morning at 50.
 
 Proved by `src/call-task.test.ts` (in hours, near the close, out of hours, a weekend, Christmas,
 the business's own target, and accumulation across Christmas closing time) and the V1 journey `call-first-lead-reaches-chat-scoping`.
+
+A lead's recorded first turn and opening-burst turns remain deduplicated after its callback task
+is resolved. Replays return the original deadline; a distinct new lead may raise another task.
+Proved by `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts`.

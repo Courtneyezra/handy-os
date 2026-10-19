@@ -20,7 +20,7 @@ import {
   whichJobHolds,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -28,7 +28,13 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, loadCaseFile, openEnquiryJob, type StoredCaseFile } from '@handy-os/desk';
+import {
+  createCaseFile,
+  loadCaseFile,
+  openEnquiryJob,
+  resolveException,
+  type StoredCaseFile,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { workDeskQueue } from './desk-worker';
@@ -450,6 +456,35 @@ describe('an inbound call goes through the case router before it is put on a job
     );
     expect(await tasks()).toHaveLength(1);
     expect(await bridgeJob(bridgeId)).not.toBe(customer.tap.jobId);
+    await withBusiness(t.db, business, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.callTask(bridge!.conversation_id),
+        resolution: 'cleared',
+        by: partyActor(business.parties.operator),
+        at: new Date(at.getTime() + 6 * 60_000),
+      }),
+    );
+    const before = await t.admin(
+      'select id, context, resolved_at from exceptions where business_id=$1 and conversation_id=$2 and reason=$3 order by id',
+      [business.businessId, bridge!.conversation_id, 'call_task'],
+    );
+    await withBusiness(t.db, business, (scope) =>
+      routeCallTurn(
+        scope,
+        bridge!.turn_id,
+        { client: model },
+        async () => 'known_customer',
+        new Date(at.getTime() + 10 * 60_000),
+      ),
+    );
+    await handleCallTurn(t.db, business, bridge!.turn_id, { client: model, providers, now });
+    expect(await tasks()).toEqual([]);
+    expect(
+      await t.admin(
+        'select id, context, resolved_at from exceptions where business_id=$1 and conversation_id=$2 and reason=$3 order by id',
+        [business.businessId, bridge!.conversation_id, 'call_task'],
+      ),
+    ).toEqual(before);
   });
 
   it('scopes a new enquiry made on the phone while a handyman holds another of their jobs', async () => {

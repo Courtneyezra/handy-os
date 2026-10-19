@@ -7,8 +7,9 @@
  * the next working morning, while the desk scopes in chat and offers the call for then. Ben's call
  * connecting closes it (the call bridge).
  */
-import { exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
-import type { BusinessScope } from '@handy-os/db';
+import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { loadCallSettings } from '@handy-os/comms';
 import { raiseException } from '@handy-os/desk';
 import { isEnglandBankHoliday } from './bank-holidays';
@@ -45,6 +46,29 @@ export async function raiseCallTask(
     by?: Actor;
   },
 ): Promise<{ dueAt: Date; outOfHours: boolean }> {
+  const firstTurnId = input.firstTurnId ?? input.turnIds?.[0];
+  if (firstTurnId) {
+    const [prior] = await scope.tx
+      .select({ context: schema.exceptions.context })
+      .from(schema.exceptions)
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.exceptions.conversationId, input.conversationId),
+          eq(schema.exceptions.kind, 'held'),
+          eq(schema.exceptions.reason, 'call_task'),
+          or(
+            sql`${schema.exceptions.context}->'callTask'->>'firstTurnId' = ${firstTurnId}`,
+            sql`${schema.exceptions.context}->'callTask'->'turnIds' ? ${firstTurnId}`,
+          ),
+        ),
+      )
+      .limit(1);
+    if (prior) {
+      const task = EXCEPTION_CONTEXT.held.parse(prior.context).callTask!;
+      return { dueAt: new Date(task.dueAt), outOfHours: task.outOfHours };
+    }
+  }
   const settings = await loadCallSettings(scope);
   const outOfHours = outOfCallHours(input.at);
   const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
@@ -59,7 +83,7 @@ export async function raiseCallTask(
       callTask: {
         dueAt: dueAt.toISOString(),
         outOfHours,
-        ...(input.firstTurnId ? { firstTurnId: input.firstTurnId } : {}),
+        ...(firstTurnId ? { firstTurnId } : {}),
         ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
         mediaCount: input.mediaCount,
         formFields: [...new Set(input.formFields ?? [])].filter((field) =>

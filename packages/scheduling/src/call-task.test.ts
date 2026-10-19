@@ -14,7 +14,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, resolveException } from '@handy-os/desk';
 import { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
 
 const at = (iso: string) => new Date(iso);
@@ -111,6 +111,44 @@ describe('the call task on Ben’s list', () => {
         },
       },
     });
+  });
+
+  it('never recreates a resolved task for the same lead, while allowing a new lead', async () => {
+    const conversationId = await conversation();
+    const key = exceptionKey.callTask(conversationId);
+    const by = systemActor('test');
+    const firstTurnId = randomUUID();
+    const secondTurnId = randomUUID();
+    const raise = (input: { firstTurnId?: string; turnIds?: string[]; at: Date }) =>
+      withBusiness(t.db, business, (scope) =>
+        raiseCallTask(scope, { conversationId, jobId: null, mediaCount: 0, ...input }),
+      );
+    const resolve = () =>
+      withBusiness(t.db, business, (scope) => resolveException(scope, { key, resolution: 'cleared', by }));
+    await resolve();
+    const original = await raise({
+      firstTurnId,
+      turnIds: [firstTurnId, secondTurnId],
+      at: at('2026-10-06T09:00:00Z'),
+    });
+    await resolve();
+    const rows = () =>
+      t.admin(
+        'select id, context, resolved_at from exceptions where business_id=$1 and conversation_id=$2 and reason=$3 order by raised_at, id',
+        [business.businessId, conversationId, 'call_task'],
+      );
+    const before = await rows();
+    expect(await raise({ firstTurnId, at: at('2026-10-10T10:00:00Z') })).toEqual(original);
+    expect(await raise({ turnIds: [secondTurnId], at: at('2026-10-10T10:00:00Z') })).toEqual(original);
+    expect(await rows()).toEqual(before);
+    expect(
+      (await withBusiness(t.db, business, listOpenExceptions)).filter((item) => item.key === key),
+    ).toEqual([]);
+    await raise({ firstTurnId: randomUUID(), at: at('2026-10-07T09:00:00Z') });
+    expect((await rows()).length).toBe(before.length + 1);
+    expect(
+      (await withBusiness(t.db, business, listOpenExceptions)).filter((item) => item.key === key),
+    ).toHaveLength(1);
   });
 
   it('takes the business’s own target in working minutes (call.callback_target_minutes)', async () => {
