@@ -95,7 +95,7 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
             <h1>We've got it</h1>
             <p role="status">
               {sent.phone
-                ? "We'll reply on WhatsApp. If we can't reach you there, we'll text."
+                ? "We'll reply on WhatsApp. If we can't reach you there, a member of the team will be in touch."
                 : "We'll reply by email."}
             </p>
           </Card>
@@ -104,7 +104,10 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
             <form className="hs-stack" aria-label="Tell us about the job" noValidate onSubmit={onSubmit}>
               <header className="hs-stack">
                 <h1>What needs doing?</h1>
-                <p>Tell us the work and the postcode. We'll reply on WhatsApp, or by text if we can't.</p>
+                <p>
+                  Tell us the work and the postcode. We'll reply on WhatsApp, or a member of the team
+                  will be in touch.
+                </p>
               </header>
               <Field label="Your name" id={FIELD.name} hint="If you like">
                 <input
