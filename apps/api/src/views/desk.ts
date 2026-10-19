@@ -260,6 +260,7 @@ function toItem(
 ): ExceptionItem {
   const shared = {
     id: row.key,
+    conversationId: row.conversationId,
     job,
     customerName,
     since: row.raisedAt.toISOString(),

@@ -1146,3 +1146,47 @@ it.each(['payment_failed', 'anomaly', 'held'] as const)(
     expect(screen.getByRole('button', { name: 'Take over' })).toBeVisible();
   },
 );
+
+it.each(['SMS', 'email'])(
+  'shows a no-job %s enquiry’s conversation and takeover from the shared card ID',
+  async (channel) => {
+    const conversationId = '00000000-0000-4000-8000-000000000908';
+    const item: ExceptionItem = {
+      ...held,
+      id: `held:inbound_sms_email:${conversationId}`,
+      job: null,
+      conversationId,
+      reason: 'inbound_sms_email',
+    };
+    const body = `Please fix the invented cupboard hinge from my ${channel} enquiry.`;
+    const thread = {
+      conversationId,
+      jobId: null,
+      control: 'desk' as const,
+      held: false,
+      by: null,
+      since: null,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer(
+          'deskThread',
+          { ...thread, messages: [{ id: 'enquiry-turn', at: minutesAgo(3), direction: 'inbound', body }] },
+          { conversationId },
+        ),
+        ...answer(
+          'deskTakeThread',
+          { ...thread, control: 'human', held: true, changed: true },
+          { conversationId },
+        ),
+      },
+    });
+    expect(await screen.findByRole('region', { name: 'Conversation' })).toHaveTextContent(body);
+    await userEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({ method: 'POST', path: pathOf('deskTakeThread', { conversationId }) }),
+    );
+  },
+);

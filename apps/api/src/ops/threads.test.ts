@@ -6,7 +6,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type ApiRouteKey } from '@handy-os/contracts';
-import { ensureConversation, receiveMessage, holdForWhichJob } from '@handy-os/comms';
+import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -15,11 +16,19 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createParty, createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { createCaseFile, holdItem, loadCaseFile, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
+import {
+  createCaseFile,
+  holdItem,
+  loadCaseFile,
+  saveCaseFile,
+  listOpenExceptions,
+  raiseException,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../app';
 import type { Auth } from '../auth';
+import { exceptionsQueue } from '../views/desk';
 
 const NOW = new Date('2026-10-06T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
@@ -238,4 +247,82 @@ describe('taking and releasing a thread', () => {
     expect((await ask('deskTakeThread', { conversationId: elsewhere })).status).toBe(404);
     expect((await ask('deskTakeThread', { conversationId: 'not-a-uuid' })).status).toBe(404);
   });
+});
+
+it.each(['sms', 'email'] as const)(
+  'reads a no-job %s enquiry from its exception card and allows takeover',
+  async (channel) => {
+    const body = `Please repair the invented ${channel} cupboard hinge.`;
+    const providers = createFakeProviders();
+    const emailId = `email-${randomUUID()}`;
+    providers.email.inbox.set(emailId, {
+      id: emailId,
+      from: 'New Enquiry <new-enquiry@example.invalid>',
+      to: [seeded.first.businessEmail],
+      subject: 'Cupboard hinge',
+      text: body,
+      html: null,
+      headers: {},
+      messageId: `<${emailId}@example.invalid>`,
+      attachments: [],
+    });
+    const received =
+      channel === 'sms'
+        ? await receiveMessage(
+            t.db,
+            seeded.first,
+            {
+              channel,
+              from: '+447700900918',
+              to: seeded.first.businessPhone,
+              providerMessageId: `no-case-${randomUUID()}`,
+              body,
+            },
+            { now: () => NOW },
+          )
+        : await receiveEmail(t.db, seeded.first, { emailId }, { email: providers.email, now: () => NOW });
+    if (received.outcome !== 'recorded') throw new Error('turn not recorded');
+    const card = await withBusiness(t.db, seeded.first, async (scope) => {
+      await raiseException(scope, {
+        kind: 'held',
+        key: `held:inbound_sms_email:${received.conversationId}`,
+        reason: 'inbound_sms_email',
+        conversationId: received.conversationId,
+        jobId: null,
+        context: {},
+        by,
+      });
+      return API_ROUTES.deskExceptions.response
+        .parse(await exceptionsQueue(scope, NOW))
+        .items.find((item) => item.id === `held:inbound_sms_email:${received.conversationId}`);
+    });
+    expect(card).toMatchObject({ kind: 'held', job: null, conversationId: received.conversationId });
+    const thread = API_ROUTES.deskThread.response.parse(
+      await (await ask('deskThread', { conversationId: card!.conversationId! })).json(),
+    );
+    expect(thread.jobId).toBeNull();
+    expect(thread.messages.filter((turn) => turn.id === received.turnId)).toEqual([
+      { id: received.turnId, at: NOW.toISOString(), direction: 'inbound', body },
+    ]);
+    expect((await ask('deskTakeThread', { conversationId: received.conversationId })).status).toBe(200);
+  },
+);
+
+it('preserves the shared conversation reference on no-job complaints', async () => {
+  const card = await withBusiness(t.db, seeded.first, async (scope) => {
+    const key = `complaint:${enquiryConversation}`;
+    await raiseException(scope, {
+      kind: 'complaint',
+      key,
+      reason: 'customer_complaint',
+      conversationId: enquiryConversation,
+      jobId: null,
+      context: {},
+      by,
+    });
+    return API_ROUTES.deskExceptions.response
+      .parse(await exceptionsQueue(scope, NOW))
+      .items.find((item) => item.id === key);
+  });
+  expect(card).toMatchObject({ kind: 'complaint', job: null, conversationId: enquiryConversation });
 });

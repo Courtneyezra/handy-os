@@ -678,12 +678,12 @@ export function ExceptionCard({
       {item.job && <JobFacts job={item.job} />}
       {item.job ? (
         <ThreadControl jobId={item.job.jobId} />
+      ) : item.conversationId ? (
+        <ThreadControl conversationId={item.conversationId} />
       ) : item.kind === 'held' && item.recovery ? (
         <ThreadControl conversationId={item.recovery.conversationId} />
       ) : item.kind === 'held' && item.callTask ? (
         <ThreadControl conversationId={item.callTask.conversationId} />
-      ) : item.kind === 'escalation' && item.conversationId ? (
-        <ThreadControl conversationId={item.conversationId} />
       ) : null}
       <div className="hs-stack" style={{ marginTop: 12 }}>
         <div>

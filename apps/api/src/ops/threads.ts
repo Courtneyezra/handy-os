@@ -5,8 +5,8 @@
  * `human_holds_thread` once it lands. Proved by apps/api/src/ops/threads.test.ts and the journey
  * `ben-takes-thread-agent-muted-releases`.
  */
-import { conversationThreadHolds, unresolvedJobHolds } from '@handy-os/comms';
-import { CHANNELS, isUuid, partyActor, type Actor, type ThreadView } from '@handy-os/contracts';
+import { conversationThreadHolds } from '@handy-os/comms';
+import { isUuid, partyActor, type Actor, type ThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { loadCaseFile, type ThreadHoldState, type ThreadHolds } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
@@ -64,20 +64,24 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = conversationT
       )
       .orderBy(caseFiles.openedAt, caseFiles.id);
     const stored = await Promise.all(files.map((file) => loadCaseFile(scope, file.id)));
-    const held = (
-      await Promise.all(CHANNELS.map((channel) => unresolvedJobHolds(scope, state.conversationId, channel)))
-    ).flat();
+    const channelTurns = await scope.tx
+      .select({
+        id: schema.turns.id,
+        at: schema.turns.occurredAt,
+        direction: schema.turns.direction,
+        body: schema.turns.body,
+      })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, state.conversationId),
+        ),
+      );
     const messages = [
       ...new Map(
         [
-          ...held.flatMap((hold) =>
-            hold.messages.map((turn) => ({
-              id: turn.id,
-              at: turn.at.toISOString(),
-              direction: 'inbound' as const,
-              body: turn.body,
-            })),
-          ),
+          ...channelTurns.map((turn) => ({ ...turn, at: turn.at.toISOString() })),
           ...stored.flatMap((file) => file?.file.turns ?? []),
         ].map((turn) => [turn.id, { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body }]),
       ).values(),

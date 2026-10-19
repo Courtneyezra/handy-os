@@ -185,7 +185,12 @@ describe('SMS and email are not conversational', () => {
     const card = open.find(
       (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
     );
-    expect(card).toMatchObject({ kind: 'held', reason: 'inbound_sms_email' });
+    expect(card).toMatchObject({
+      kind: 'held',
+      reason: 'inbound_sms_email',
+      jobId: null,
+      conversationId: first.conversationId,
+    });
 
     await writesIn(phone, 'Are you there?', 'sms');
     await workDeskQueue(t.db, business, worker(client));

@@ -468,6 +468,7 @@ const exception = {
   id: z.string().min(1),
   /** Null when there is no job yet: a failed message or call on an enquiry. */
   job: JobCard.nullable(),
+  conversationId: id.nullable().optional(),
   customerName: z.string(),
   since: at,
   urgency: z.number().int().min(0).max(100),

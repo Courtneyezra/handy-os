@@ -37,3 +37,7 @@ independent raw-event reconciliation.
 The discount tiers viewer reads the effective configuration through `@handy-os/quoting`'s
 `loadFlexConfig`, including the business's overrides and repository defaults. `insight.test.ts`
 covers both sources and business separation.
+
+No-job SMS/email enquiries retain their conversation ID on every stored exception card. The existing
+thread read merges recorded channel turns with case-file turns by ID, including intake before a case
+exists. `threads.test.ts` covers the queue projection, inbound message and takeover for both channels.
