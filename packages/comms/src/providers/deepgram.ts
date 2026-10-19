@@ -5,7 +5,29 @@
  * A stereo recording is two channels. Channel 0 is the leg the provider was already on (the
  * assignee, on a call we placed; the customer, on a call they placed) and channel 1 is the party
  * who was dialled.
+ *
+ * TECHNICAL-DECISIONS 12: Nova-3 in UK English (`en-GB`), batch, with diarisation and keyterm
+ * prompting from the business's trade vocabulary (`call.keyterms`). Recordings stay on Deepgram
+ * directly (ruling 197).
  */
+
+/** The speech-to-text model every call recording and voicemail is read with. */
+export const DEEPGRAM_MODEL = 'nova-3';
+export const DEEPGRAM_LANGUAGE = 'en-GB';
+
+/** The prerecorded request's query: model, language, the two legs as channels, and the keyterms. */
+export function deepgramQuery(keyterms: readonly string[] = []): string {
+  const query = new URLSearchParams({
+    model: DEEPGRAM_MODEL,
+    language: DEEPGRAM_LANGUAGE,
+    smart_format: 'true',
+    punctuate: 'true',
+    multichannel: 'true',
+    diarize: 'true',
+  });
+  for (const term of keyterms) query.append('keyterm', term);
+  return query.toString();
+}
 
 export interface CallTranscriptRequest {
   bridgeId: string;
@@ -15,6 +37,8 @@ export interface CallTranscriptRequest {
    * handyman when we placed it, the customer when they called in.
    */
   speakers?: readonly [string, string];
+  /** Trade words to listen for: the business's `call.keyterms`. */
+  keyterms?: readonly string[];
 }
 
 /** What the bridge asks once a recorded call has audio, or null when there is nothing to read. */
@@ -72,7 +96,7 @@ export function transcriptFromDeepgram(
 export function createDeepgramCallTranscriber(config: DeepgramConfig): CallTranscriber {
   if (!config.apiKey) throw new Error('the Deepgram transcriber needs an API key');
   const doFetch = config.fetch ?? globalThis.fetch;
-  const endpoint = `${(config.apiUrl ?? 'https://api.deepgram.com').replace(/\/$/, '')}/v1/listen?model=nova-2&smart_format=true&multichannel=true&punctuate=true`;
+  const base = `${(config.apiUrl ?? 'https://api.deepgram.com').replace(/\/$/, '')}/v1/listen`;
   return {
     async transcribe(call) {
       const speakers = call.speakers ?? config.speakers ?? ['Handyman', 'Customer'];
@@ -80,7 +104,7 @@ export function createDeepgramCallTranscriber(config: DeepgramConfig): CallTrans
       if (!audio || audio.bytes.byteLength === 0) return null;
       let response: Response;
       try {
-        response = await doFetch(endpoint, {
+        response = await doFetch(`${base}?${deepgramQuery(call.keyterms)}`, {
           method: 'POST',
           headers: { authorization: `Token ${config.apiKey}`, 'content-type': audio.contentType },
           body: Buffer.from(audio.bytes),

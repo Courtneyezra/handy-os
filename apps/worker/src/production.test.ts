@@ -363,7 +363,7 @@ it('traces a Deepgram recording with its model and preserves the labelled transc
   const result = await withTrace(trace, () =>
     tracedRecording(
       () => transcriber.transcribe({ bridgeId: 'invented', recordingDocumentId: null }),
-      'nova-2',
+      'nova-3',
     ),
   );
   expect(result).toBe('[Handyman]: Invented words');
@@ -373,7 +373,7 @@ it('traces a Deepgram recording with its model and preserves the labelled transc
       metadata: {
         'gen_ai.operation.name': 'transcribe',
         'gen_ai.provider.name': 'deepgram',
-        'gen_ai.request.model': 'nova-2',
+        'gen_ai.request.model': 'nova-3',
       },
       output: { text: result },
     },

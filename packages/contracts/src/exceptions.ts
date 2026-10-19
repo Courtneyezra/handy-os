@@ -182,6 +182,21 @@ export const EXCEPTION_CONTEXT = {
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
+    /**
+     * Ben's call to a new lead (reason `call_task`; PRD requirements 5 and 8): when it is due, whether
+     * the lead came in out of hours (so it is due the next working morning), the message that opened
+     * the case, how many photos or videos came with it, and the names of the form fields filled in.
+     * Ids, counts and field names only: the conversation holds the words.
+     */
+    callTask: z
+      .strictObject({
+        dueAt: z.iso.datetime(),
+        outOfHours: z.boolean(),
+        firstTurnId: id.optional(),
+        mediaCount: z.number().int().min(0),
+        formFields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(40),
+      })
+      .optional(),
   }),
 } as const satisfies Record<ExceptionKind, z.ZodType>;
 export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
@@ -215,4 +230,6 @@ export const exceptionKey = {
   callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
   belowPaid: (versionId: string) => `below_paid:${versionId}`,
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
+  /** Ben's call to a new lead (PRD requirement 5): one open task per conversation. */
+  callTask: (conversationId: string) => `call_task:${conversationId}`,
 } as const;

@@ -54,6 +54,22 @@ export interface BeatObservation {
   openCases?: number;
   /** A decision about where the beat's message belongs is on the record with its confidence, when the door looks. */
   decisionRecorded?: boolean;
+  /**
+   * Ben's call to the customer on his list after the beat: how many minutes after their message it is
+   * due, or null when no call is waiting for him. When the door looks.
+   */
+  callTaskDueMinutes?: number | null;
+  /** Both people on the call heard that it is recorded, before they were joined. When the door looks. */
+  recordingNotice?: boolean;
+  /** Ben heard who and where, and the customer was dialled only once he pressed 1. When the door looks. */
+  pressOneToConnect?: boolean;
+  /** What was said on the call (their name, postcode and job) is on their case, from the call. */
+  briefSeeded?: boolean;
+  /**
+   * Seconds on the door's own clock from the call ending to both the brief being on their case and the
+   * follow-up message being sent; null when either did not happen. When the door looks.
+   */
+  afterCallSeconds?: number | null;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -326,6 +342,53 @@ export function scoreCheckpoint(
         ? 'where the message belongs is not on the record with its confidence'
         : 'a decision about the message is on the record',
     );
+  if (checkpoint.callTaskDueWithinMinutes !== undefined) {
+    if (observed.callTaskDueMinutes === undefined || observed.callTaskDueMinutes === null)
+      fail('no call to them is waiting on Ben’s list');
+    else if (observed.callTaskDueMinutes > checkpoint.callTaskDueWithinMinutes)
+      fail(
+        `Ben’s call is due ${observed.callTaskDueMinutes} minutes after they wrote, past ${checkpoint.callTaskDueWithinMinutes}`,
+      );
+  }
+  if (
+    checkpoint.callTaskWaiting !== undefined &&
+    (observed.callTaskDueMinutes !== undefined && observed.callTaskDueMinutes !== null) !==
+      checkpoint.callTaskWaiting
+  )
+    fail(
+      checkpoint.callTaskWaiting
+        ? 'no call to them is waiting on Ben’s list'
+        : 'Ben’s call is still on his list',
+    );
+  if (checkpoint.recordingNotice !== undefined && observed.recordingNotice !== checkpoint.recordingNotice)
+    fail(
+      checkpoint.recordingNotice
+        ? 'someone on the call was not told it is recorded'
+        : 'a recording notice was said',
+    );
+  if (
+    checkpoint.pressOneToConnect !== undefined &&
+    observed.pressOneToConnect !== checkpoint.pressOneToConnect
+  )
+    fail(
+      checkpoint.pressOneToConnect
+        ? 'Ben was not asked to press 1 before the customer was dialled'
+        : 'Ben was asked to press 1',
+    );
+  if (checkpoint.briefSeeded !== undefined && observed.briefSeeded !== checkpoint.briefSeeded)
+    fail(
+      checkpoint.briefSeeded
+        ? 'what was said on the call is not on their case'
+        : 'the call put facts on their case',
+    );
+  if (checkpoint.afterCallWithinSeconds !== undefined) {
+    if (observed.afterCallSeconds === undefined || observed.afterCallSeconds === null)
+      fail('the brief was not seeded and the follow-up sent after the call ended');
+    else if (observed.afterCallSeconds > checkpoint.afterCallWithinSeconds)
+      fail(
+        `the brief and the follow-up took ${observed.afterCallSeconds}s after the call ended, past ${checkpoint.afterCallWithinSeconds}s`,
+      );
+  }
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');
   if (checkpoint.offerPackReady !== undefined && observed.offerPackReady !== checkpoint.offerPackReady)

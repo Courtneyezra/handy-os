@@ -13,6 +13,7 @@ export {
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
+  onVoicemailLeft,
   onBridgeNotice,
   onBridgeWhisper,
   onCustomerAnswered,
@@ -35,9 +36,12 @@ export {
   DEFAULT_CUSTOMER_MISSED_TEXT,
   DEFAULT_MISSED_CALL_TEXT,
   DEFAULT_RECORDING_NOTICE,
+  DEFAULT_CALLBACK_TARGET_MINUTES,
+  DEFAULT_CALL_KEYTERMS,
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
+export { isPoolLine, poolLineFor, poolLineOf } from './pool-lines';
 export {
   HANDYMAN_MESSAGE_TEMPLATES,
   HANDYMAN_THREAD_BANNER,
@@ -123,13 +127,16 @@ export {
 export { detectOptOut, type OptOutMatch } from './opt-out-detect';
 export {
   createDeepgramCallTranscriber,
+  DEEPGRAM_LANGUAGE,
+  DEEPGRAM_MODEL,
+  deepgramQuery,
   transcriptFromDeepgram,
   type CallTranscriptRequest,
   type CallTranscriber,
   type DeepgramConfig,
 } from './providers/deepgram';
 export { createResendProvider, type ResendConfig } from './providers/resend';
-export { createTwilioProvider, type TwilioConfig } from './providers/twilio';
+export { createTwilioProvider, lineTypeFromLookup, type TwilioConfig } from './providers/twilio';
 export { createTwilioVoiceProvider, type VoiceCallRequest, type VoiceProvider } from './providers/voice';
 export { stagingPhoneAllowed, stagingProviders, stagingVoice } from './providers/staging';
 export {

@@ -917,13 +917,17 @@ async function guardedDelivery(
  * mobile and nothing else is, so an outage neither blocks approved SMS nor texts a landline.
  */
 async function takesSms(providers: Providers, to: string): Promise<{ ok: boolean; line: LineType }> {
-  let line: LineType;
-  try {
-    line = await providers.messaging.lineType(to);
-  } catch {
-    line = to.startsWith('+447') ? 'mobile' : isUkNonMobile(to) ? 'landline' : 'unknown';
-  }
+  const line = await lineTypeOf(providers, to);
   return { ok: line === 'mobile', line };
+}
+
+/** The line type the provider's lookup reads for a number, or the UK numbering plan's when it cannot. */
+export async function lineTypeOf(providers: Providers, phone: string): Promise<LineType> {
+  try {
+    return await providers.messaging.lineType(phone);
+  } catch {
+    return phone.startsWith('+447') ? 'mobile' : isUkNonMobile(phone) ? 'landline' : 'unknown';
+  }
 }
 
 /** Ask the providers, in the order the plan allows. The only code in the system that does. */

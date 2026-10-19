@@ -1,9 +1,18 @@
-import { APPROVED_TEMPLATES, inboundHoldingBody } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, PROPOSED_TEMPLATES, inboundHoldingBody } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
 import { senderIdentityFor } from './sender-identities';
+
+/** Whether `body` is `template` with each `{{n}}` slot filled by some short value. */
+function renderedFrom(template: string, body: string): boolean {
+  const pattern = template
+    .split(/\{\{\d+\}\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[^\\n]{1,120}');
+  return new RegExp(`^${pattern}$`).test(body);
+}
 
 const fixedSms = (sender: SenderKey, pattern: RegExp) => ({
   sender,
@@ -56,6 +65,18 @@ export const APPROVED_SMS_TEMPLATES = {
   missed_call: {
     sender: 'system.call_bridge',
     matches: (body: string) => [DEFAULT_MISSED_CALL_TEXT, DEFAULT_CUSTOMER_MISSED_TEXT].includes(body),
+  },
+  /**
+   * The call-first lines (WP2) as the SMS a failed WhatsApp falls back to when the number is not on
+   * WhatsApp: the same rendered copy, from the call bridge, only after the line type reads mobile.
+   */
+  missed_call_utility: {
+    sender: 'system.call_bridge',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v1!.body, body),
+  },
+  ben_missed_you: {
+    sender: 'system.call_bridge',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v1!.body, body),
   },
   missed_call_ack: {
     sender: 'system.call_bridge',

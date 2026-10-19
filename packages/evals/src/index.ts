@@ -26,6 +26,7 @@ export {
   PROGRESS_STEPS,
   V1_DIR,
   V1_MEDIA_DIR,
+  V1_RECORDED_DIR,
   type Journey,
   type JourneyFixture,
   type JourneyStart,

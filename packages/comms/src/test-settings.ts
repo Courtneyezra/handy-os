@@ -25,17 +25,15 @@ export async function setTestSetting(
         .set({ value, changedBy: TEST, changedAt: at })
         .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
     else
-      await scope.tx
-        .insert(schema.settings)
-        .values({
-          id,
-          businessId: scope.businessId,
-          key,
-          value,
-          kind: 'value',
-          changedBy: TEST,
-          changedAt: at,
-        });
+      await scope.tx.insert(schema.settings).values({
+        id,
+        businessId: scope.businessId,
+        key,
+        value,
+        kind: 'value',
+        changedBy: TEST,
+        changedAt: at,
+      });
     await appendEvent(scope, {
       type: 'setting.changed',
       actor: TEST,

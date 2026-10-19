@@ -593,6 +593,20 @@ export const EVENT_REGISTRY = {
   },
   /** A provider id or a document pointer was recorded, and the status did not move. */
   'bridge.noted': { subject: 'bridge_calls', version: 1, payload: none },
+  /**
+   * The bridged call is over, however it ended (WORK-PACKAGES.md WP2): the instant the brief and the
+   * follow-up template are timed from. `outcome` is where the bridge ended; no number, no words.
+   */
+  'call.ended': {
+    subject: 'bridge_calls',
+    version: 1,
+    payload: z.strictObject({
+      direction: z.enum(CALL_DIRECTIONS),
+      outcome: z.enum(BRIDGE_STATUSES),
+      durationSeconds: z.number().int().min(0).nullable(),
+      voicemail: z.boolean().optional(),
+    }),
+  },
   /** The transcript was handed to the conversation. The words stay on the turn, not here. */
   'bridge.transcribed': {
     subject: 'bridge_calls',

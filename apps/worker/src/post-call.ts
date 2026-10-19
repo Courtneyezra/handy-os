@@ -138,12 +138,16 @@ export async function handleCallTurn(
       !regulatedMatch(facts.job);
     // Save the reading before the send: a crash after acknowledgement reuses these facts and the same gate key.
     if (!cached && facts) {
-      const recorded = recordFact(held.file, {
-        key: keyFor(bridge.id),
-        value: JSON.stringify(facts),
-        source: { kind: 'customer_record', customerId: held.partyId, field: `call:${bridge.id}` },
-        by: ACTOR,
-      });
+      const recorded = recordFact(
+        held.file,
+        {
+          key: keyFor(bridge.id),
+          value: JSON.stringify(facts),
+          source: { kind: 'customer_record', customerId: held.partyId, field: `call:${bridge.id}` },
+          by: ACTOR,
+        },
+        { now: deps.now },
+      );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
     if (clear && facts) {
@@ -160,12 +164,16 @@ export async function handleCallTurn(
           latest.source.callConfirmed
         )
           continue;
-        const recorded = recordFact(held.file, {
-          key,
-          value,
-          source: { kind: 'thread', turnId, callConfirmed: true },
-          by: ACTOR,
-        });
+        const recorded = recordFact(
+          held.file,
+          {
+            key,
+            value,
+            source: { kind: 'thread', turnId, callConfirmed: true },
+            by: ACTOR,
+          },
+          { now: deps.now },
+        );
         if (!recorded.ok) throw new Error(recorded.reason);
       }
       held.file.parties[0]!.name = facts.name;

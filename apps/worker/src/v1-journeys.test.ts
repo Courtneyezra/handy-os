@@ -20,6 +20,7 @@ const PLAYED = [
   'scoping-stalled-to-ben',
   'ben-call-facts-to-scoping',
   'ben-call-missing-transcript',
+  'call-first-lead-reaches-chat-scoping',
   'fresh-enquiry-job-pack',
   'fresh-enquiry-attaches-and-opens-a-case',
   'urgent-enquiry-to-ben-first',

@@ -16,6 +16,7 @@ import {
   noteBridgeRecording,
   linkConversationJob,
   onAssigneeAnswered,
+  onBridgeAccepted,
   onAssigneeStatus,
   onCustomerAnswered,
   onCustomerDialEnded,
@@ -358,16 +359,25 @@ describe('production call-first', () => {
     if (!call.ok) throw new Error(call.detail);
     expect(await deps.acts!.ringNow(stored!.file, 'test-human')).toEqual(call);
     expect(voice.placed.length).toBe(count + 1);
-    const twiml = await onAssigneeAnswered(
+    // Operative-first (PRD requirement 6): Ben hears the whisper with the recording notice and
+    // presses 1 before the customer is dialled.
+    const screen = await onAssigneeAnswered(
       t.db,
       seeded.first,
       call.bridgeId,
       { answeredBy: 'human', callSid: null },
       bridge,
     );
+    expect(screen).toContain('<Gather input="dtmf" numDigits="1"');
+    expect(screen).toContain('This call is recorded so it can be kept on the job.');
+    expect(screen).toContain('Press 1 to connect.');
+    expect(screen).not.toContain(phone);
+    expect(await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '2', bridge)).toContain('<Hangup/>');
+    const twiml = await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '1', bridge);
     expect(twiml).toContain(phone);
     expect(twiml).toContain(seeded.first.businessPhone);
-    expect(twiml).toContain('record=');
+    expect(twiml).toContain('record="record-from-answer-dual"');
+    expect(twiml).toContain('This call is recorded so it can be kept on the job.');
     await onCustomerAnswered(
       t.db,
       seeded.first,
@@ -647,6 +657,7 @@ describe('production call-first', () => {
         { answeredBy: 'human', callSid: parentSid },
         { ...bridge, now: due },
       );
+      await onBridgeAccepted(t.db, seeded.first, call!.id, '1', { ...bridge, now: due });
       expect(
         (await withBusiness(t.db, seeded.first, readBenCalls)).items.some(
           (item) => item.bridgeId === call!.id,
