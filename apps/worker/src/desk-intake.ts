@@ -804,9 +804,10 @@ async function prepare(
   });
   // A new lead puts Ben's call on his desk (PRD.md requirement 5; WP2), unless call-first is off.
   if (await callFirstOn(scope))
+    // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,
-      jobId,
+      jobId: null,
       firstTurnId: first.id,
       mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
       formFields: await formFieldsOf(scope, first, from.partyId),

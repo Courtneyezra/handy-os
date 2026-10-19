@@ -256,7 +256,8 @@ it.each([
       await withBusiness(t.db, business, (scope) => conversationControl(scope, received.conversationId)),
     ).toMatchObject({ control: 'human' });
     const rows = await t.admin(
-      'select resolved_by, resolution, resolution_note from exceptions where business_id=$1 and conversation_id=$2',
+      // Ben's call task for the new lead (WP2) is its own card, not one of these.
+      "select resolved_by, resolution, resolution_note from exceptions where business_id=$1 and conversation_id=$2 and reason <> 'call_task'",
       [business.businessId, received.conversationId],
     );
     expect(rows).toHaveLength(before.length);
@@ -834,10 +835,10 @@ it('a later real held-item release closes its projected recovery on the same dur
   });
   expect(await cards(received.conversationId)).toEqual([]);
   expect(
-    await t.admin('select resolution from exceptions where business_id=$1 and conversation_id=$2', [
-      business.businessId,
-      received.conversationId,
-    ]),
+    await t.admin(
+      "select resolution from exceptions where business_id=$1 and conversation_id=$2 and reason <> 'call_task'",
+      [business.businessId, received.conversationId],
+    ),
   ).toMatchObject([{ resolution: 'cleared' }]);
 });
 

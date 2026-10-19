@@ -233,9 +233,11 @@ export async function qualityMain(
             const assessment = stored ? recordedScope(stored.file)?.assessment : null;
             const exceptions = await listOpenExceptions(scope);
             const held = stored?.file.held ?? [];
+            // Ben's call to every new lead (WP2) is routine, not the desk handing the case to him.
             const relevantExceptions = exceptions.filter(
               (e) =>
-                e.conversationId === stored?.conversationId || (stored?.jobId && e.jobId === stored.jobId),
+                e.reason !== 'call_task' &&
+                (e.conversationId === stored?.conversationId || (stored?.jobId && e.jobId === stored.jobId)),
             );
             const handedToBen = held.length > 0 || relevantExceptions.length > 0;
             const versions = stored?.jobId

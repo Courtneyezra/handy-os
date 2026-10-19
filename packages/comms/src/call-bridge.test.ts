@@ -3,7 +3,7 @@
  * Each open bridge is finished before the next one starts: a handyman has one.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database, type Transaction } from '@handy-os/db';
 import {
@@ -45,6 +45,29 @@ import {
   type FakeVoiceProvider,
 } from './providers/voice-fakes';
 import { stagingPhoneAllowed } from './providers/staging';
+import { missingNotice } from './notice-check';
+
+// WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
+const dials = vi.hoisted(() => [] as string[]);
+vi.mock('./call-twiml', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./call-twiml')>();
+  return {
+    ...real,
+    dialTwiml: (dial: Parameters<typeof real.dialTwiml>[0]) => {
+      const twiml = real.dialTwiml(dial);
+      dials.push(twiml);
+      return twiml;
+    },
+  };
+});
+let checkedDials = 0;
+afterEach(() => {
+  for (const twiml of dials.splice(0)) {
+    expect(missingNotice(twiml), twiml).toBeNull();
+    checkedDials++;
+  }
+});
+afterAll(() => expect(checkedDials).toBeGreaterThan(0));
 
 const TEST = systemActor('test');
 const BASE = 'https://api.handy.example.invalid';

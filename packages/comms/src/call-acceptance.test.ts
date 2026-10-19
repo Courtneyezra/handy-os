@@ -1,6 +1,6 @@
 /** Inbound routing through the real offer/assignment state, with no live providers. */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type Actor, type EventType, type EventPayload } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -14,6 +14,29 @@ import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { beginInboundCall, onBridgeAccepted, onBridgeWhisper, onInboundDialEnded } from './call-bridge';
 import { createFakeProviders } from './providers/fakes';
+import { missingNotice } from './notice-check';
+
+// WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
+const dials = vi.hoisted(() => [] as string[]);
+vi.mock('./call-twiml', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./call-twiml')>();
+  return {
+    ...real,
+    dialTwiml: (dial: Parameters<typeof real.dialTwiml>[0]) => {
+      const twiml = real.dialTwiml(dial);
+      dials.push(twiml);
+      return twiml;
+    },
+  };
+});
+let checkedDials = 0;
+afterEach(() => {
+  for (const twiml of dials.splice(0)) {
+    expect(missingNotice(twiml), twiml).toBeNull();
+    checkedDials++;
+  }
+});
+afterAll(() => expect(checkedDials).toBeGreaterThan(0));
 
 const TEST = systemActor('test');
 const BEN = '+441632960080';
