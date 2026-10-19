@@ -30,7 +30,7 @@ function leadDoor(
   const configs = stateConfigMap();
   const door = new StubDoor({
     ...overDoor,
-    callOffer: {
+    callOffer: overDoor.callOffer ?? {
       enabled: async () => null,
       times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
       acts: {
@@ -384,6 +384,76 @@ describe('the lead agent on the desk', () => {
     );
     expect(door.gate.sent).toHaveLength(0);
   });
+
+  it('holds a date-change request at the daily cap before issuing a picker', async () => {
+    const dateChange = vi.fn(async () => ({
+      url: 'https://app.example.invalid/quote/test#change-date',
+      feePence: 0,
+    }));
+    const { door, decisions } = leadDoor(
+      [],
+      { enrich: (_file, c) => ({ ...c, repliesToday: 8 }) },
+      () => false,
+      { dateChange },
+    );
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can we move the booked date?',
+    });
+    expect(result.delivered).toBe(false);
+    expect(received).toEqual([]);
+    expect(dateChange).not.toHaveBeenCalled();
+    expect(door.models.calls).toEqual([]);
+    expect(file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
+    expect(decisions.flat().map((d) => d.action)).toEqual(['turn.daily_reply_cap']);
+  });
+
+  it.each(['now', 'callback'] as const)(
+    'holds %s acceptance at the cap before ringing or booking',
+    async (mode) => {
+      let replies = 7;
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge-test' }));
+      const bookSlot = vi.fn(async () => ({ ok: true as const }));
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              { name: 'offer_call', input: { when: 'now' } },
+              { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
+            ],
+          },
+          final(),
+        ],
+        { enrich: (_file, c) => ({ ...c, repliesToday: replies }) },
+        () => false,
+        {
+          callOffer: {
+            enabled: async () => null,
+            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+            acts: { ringNow, bookSlot },
+          },
+        },
+      );
+      const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+      expect(offered.file.callOffer?.state).toBe('offered');
+      offered.file.callOffer!.slots = [
+        {
+          startsAt: '2026-10-21T09:00:00Z',
+          endsAt: '2026-10-21T09:15:00Z',
+          label: 'Wednesday 21 October, 10am',
+        },
+      ];
+      replies = 8;
+      const accepted = await door.message({ from: DRAMA_PHONE, text: mode === 'now' ? 'Now please' : '1' });
+      expect(accepted.result.delivered).toBe(false);
+      expect(accepted.received).toEqual([]);
+      expect(ringNow).not.toHaveBeenCalled();
+      expect(bookSlot).not.toHaveBeenCalled();
+      expect(accepted.file.callOffer?.state).toBe('offered');
+      expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
+      expect(door.models.calls).toHaveLength(2);
+    },
+  );
 
   it('records the offered call and rings through the existing acceptance handler', async () => {
     const { door, decisions } = leadDoor([

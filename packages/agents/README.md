@@ -315,3 +315,5 @@ Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and fa
 The lead `ready` action validates WP0’s job transition to `scoping`; the conversation still moves to `ready`. `chat_scoping` and `not_serviceable` are job stages, and unsupported work remains a proposal for Ben. Domain and desk transition tests cover the job moves and terminal refusal.
 
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
+
+The desk authorizes the customer-wide daily reply budget before deterministic replies, call acceptance or the lead loop, including nudges. Exhausted requests go to Ben as `daily reply cap reached`. Date-change and call-acceptance regressions are in `src/turn/desk-turn.test.ts`; cross-case counting is in the worker’s `src/lead-agent.test.ts`.

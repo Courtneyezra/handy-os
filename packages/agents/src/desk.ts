@@ -1,3 +1,5 @@
+import { DAILY_REPLY_CAP } from './tools/lead';
+import { leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
@@ -984,6 +986,9 @@ export class Desk implements DeskLike {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
+
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
+    if (capped) return capped;
 
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
@@ -2812,6 +2817,8 @@ export class Desk implements DeskLike {
       pickerOnly: false,
       escalation: [],
     };
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'nudge');
+    if (capped) return capped;
     return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge', scheduled);
   }
 
@@ -2920,6 +2927,47 @@ export class Desk implements DeskLike {
     }
 
     return null;
+  }
+
+  private async authorizeLeadReply(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
+  ): Promise<DeskResult | null> {
+    const lead = this.deps.lead;
+    if (!lead) return null;
+    const read = leadCaseOf(file, turn, party, {
+      now: this.now(),
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+    });
+    const current = lead.enrich ? await lead.enrich(file, read) : read;
+    if (current.repliesToday < (lead.dailyReplyCap ?? DAILY_REPLY_CAP)) return null;
+    if (trigger === 'inbound') await lead.nudges?.replied(file);
+    this.holdFor(file, 'lead_flag', 'daily reply cap reached', { turn });
+    await this.recordLeadDecisions(
+      ctx,
+      file,
+      {
+        turnId: trigger === 'inbound' ? turn.id : null,
+        runId: ctx.runId,
+        jobId: current.jobId,
+        configVersion: 0,
+      },
+      [
+        {
+          action: 'turn.daily_reply_cap',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          rationale: 'daily reply cap reached',
+          step: 1,
+        },
+      ],
+    );
+    return this.nothing(file, party.personId, ctx.runId, calls, 'daily reply cap reached', 'hold');
   }
 
   private recordLeadDecisions(

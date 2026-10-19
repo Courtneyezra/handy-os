@@ -444,7 +444,7 @@ describe('the customer reply cap', () => {
     await workDeskQueue(t.db, business, deps);
     expect(wiresTo(phone)).toHaveLength(8);
     const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
-    expect(held!.file.held.some((h) => h.reason.includes('daily cap'))).toBe(true);
+    expect(held!.file.held.some((h) => h.reason === 'daily reply cap reached')).toBe(true);
   });
 });
 
