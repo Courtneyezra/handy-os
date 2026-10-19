@@ -10,9 +10,10 @@ writer.
   typed price could go in through the normal quote commands. The cutover-only
   `recordImportedQuote` preserves the old app's charged price as version 1 through the same writer;
   it does not reprice it, and an operator stands behind a price already sent.
-- **One engine.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
+- **Engine pricing.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
   and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
-  same arithmetic for a quote a person has edited; it takes no model, so it cannot call one.
+  same arithmetic for an engine quote a person has edited; it takes no model, so it cannot call one.
+  Agent quotes use the [rate-card pricing contract](#the-quote-agents-draft-wp5).
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
@@ -23,8 +24,9 @@ writer.
   SKU. The engine adds the margin on a price-list row; a receipt is what he paid.
 - **The estimator never prices.** Its output has no price field and its belt refuses a submission
   that carries one, in a field or in words.
-- **A version is never edited.** A change of time, materials or lines is a new version the engine
-  prices, which supersedes the old one.
+- **Scope and price changes create a version.** A change of time, materials or lines is a new
+  priced version, which supersedes the old one. Flex date refreshes update the version's date
+  options through the [WP5 contract](#the-quote-agents-draft-wp5).
 
 ## From a scoped job to an approved quote
 
