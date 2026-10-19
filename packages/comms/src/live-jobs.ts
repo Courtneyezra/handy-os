@@ -472,8 +472,8 @@ export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
 
 /**
  * Ben's answer to a held message: its turns, and their documents, go on the job he picked, and the
- * hold no longer waits. A job the hold did not list, or one no longer live, is refused. Nothing is
- * sent to the customer.
+ * routing obligation ends. Material review remains for the current human owner. A job the hold did
+ * not list, or one no longer live, is refused. Nothing is sent to the customer.
  */
 export async function routeHeldTurn(
   scope: BusinessScope,
@@ -517,8 +517,8 @@ export async function routeHeldTurn(
 }
 
 /**
- * Ben closes a held message's card after answering her himself: the card leaves his queue, and its
- * turns stay on no job. Nothing is sent to the customer.
+ * Closing an unassigned hold leaves its turns on no job. An attributed material hold instead
+ * requires the current owner's disposition note through recovery. Nothing is sent to the customer.
  */
 export async function closeHeldTurn(
   scope: BusinessScope,

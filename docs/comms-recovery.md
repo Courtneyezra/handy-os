@@ -391,7 +391,11 @@ already computed by intake. An explicit turn attribution supersedes that snapsho
 An open which-job hold applies to its listed candidates; closing that hold removes
 only its own routing obligation. A material burst routed to one job remains on the
 existing communication recovery queue until its current human owner records an
-actual disposition with a note. The note stays in the erasable exception row.
+actual disposition with a note. Routing rechecks the full held burst against the
+selected job's current quoted line titles, including quantity contrasts that could
+not be recognized before job selection. Reading an attributed historical hold
+uses the same comparison; attribution alone does not hide a material hold.
+The note stays in the erasable exception row.
 Routing, disposition and payment retry receipts do not send, refund, change prices
 or rewrite approved quote history. Independent case-file scope reviews still block.
 Historical attributed material holds remain readable and can be closed with a
