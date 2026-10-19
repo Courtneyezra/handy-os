@@ -26,6 +26,15 @@ is pending until WP3's turn loop calls the gate and WP5's quote agent emits open
 ## Gate precision (`src/gate-precision.ts`)
 
 The share of gate passes whose quote was sent with at most minor edits, per category (PRD.md
-section 10). An edit is minor when no line was added or removed and the total moved by no more than
-the taxonomy's `minor_edit_max_total_change`. Proved by `src/gate-precision.test.ts`; read from the
-record by `readGatePrecision` in @handy-os/desk (`packages/desk/src/gate.test.ts`).
+section 10). Every pass counts in the denominator, including reopened passes and pending passes
+with no approved quote; precision is null when there are no passes. The handyman's approved
+version is the sent outcome, compared with the engine's draft using stable line identities.
+Adding or removing a line is a major edit, including replacing a line in the same category.
+Otherwise an edit is minor when the absolute total change, as a fraction of the draft total
+(with a minimum denominator of one penny), does not exceed the taxonomy's
+`minor_edit_max_total_change`; an unchanged total is no edit.
+
+`readGatePrecision` in @handy-os/desk selects passes at or after `from` and before `to`, when
+provided, retaining later gate transitions and quote events to attribute their outcomes.
+Proved by `src/gate-precision.test.ts` and
+[the desk gate tests](../desk/src/gate.test.ts).

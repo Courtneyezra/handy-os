@@ -146,9 +146,8 @@ The live router line (`pnpm evals:gate --suite router --mode live`) needs a mode
 so does the router's floor in `baselines.json`.
 
 The gate binding grades every gate fixture as its label and names what was missing on a fail
-(`tools/evals/agents.test.ts`, "the gate suite binding"). The gate's floor in `baselines.json` is
-precision 1 in each of the ten categories, recorded from
-`pnpm evals:gate --suite gate --mode live --subset all` (23 cases, pass^3, nothing spent).
+(`tools/evals/agents.test.ts`, "the gate suite binding"). The recorded floors and their provenance
+live in [`baselines.json`](baselines.json).
 
 ### The gate's taxonomy and fixtures (WP4)
 
@@ -252,8 +251,9 @@ tags, verdicts and grader reasons, never a fixture's thread. `.github/workflows/
 runs it on a schedule even without secrets, retaining label-mode reports as artifacts. The Braintrust
 publishers in `tools/v1` stay until the Langfuse export has run live.
 
-[`baselines.json`](baselines.json) owns the current stage and recorded floors. The package that binds a suite
-records its floor from a live run on the invented set when it is declared done
+[`baselines.json`](baselines.json) owns the baseline stage and recorded floors; a null or empty
+floor has not been recorded. The package that binds a suite records its floor from a live run on
+the invented set when it is declared done
 (`pnpm evals:baseline <report>`). The report must be live with an agent bound, unstopped, and
 carry at least the scheduled number of trials for every recorded case (`src/suite.test.ts`).
 Relative report paths resolve from pnpm’s `INIT_CWD`, or the current directory when unset
