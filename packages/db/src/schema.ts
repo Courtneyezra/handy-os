@@ -84,6 +84,7 @@ import {
   PAYOUT_STATUSES,
   POSTING_DIRECTIONS,
   PRICE_BASES,
+  QUOTE_LINE_STATUSES,
   PROGRESS_STEPS,
   QUOTE_REISSUE_KINDS,
   QUOTE_VERSION_STATUSES,
@@ -631,6 +632,37 @@ export const contractorProfiles = pgTable(
     isActor('contractor_profiles_updated_by_check', t.updatedBy),
     check('contractor_profiles_radius_check', sql`${t.radiusMiles} > 0`),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
+  ],
+);
+
+/**
+ * A handyman's rates: what the price writer prices his quotes at (WP5, PRD requirement 17). His
+ * labour per hour, the least a job is charged, and his markup on price-list materials. Nobody edits
+ * them in a quote: the quote editor reads them from here. One row per handyman; a handyman with none
+ * is priced at the business's default rate card (the `quoting.rate_card` setting).
+ */
+export const contractorRateCards = pgTable(
+  'contractor_rate_cards',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    hourlyPence: integer('hourly_pence').notNull(),
+    minimumChargePence: integer('minimum_charge_pence').notNull().default(0),
+    /** His markup on a price-list material's cost, in basis points (1500 is 15%). */
+    materialsMarkupBps: integer('materials_markup_bps').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('contractor_rate_cards_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('contractor_rate_cards_party_key').on(t.businessId, t.partyId),
+    isActor('contractor_rate_cards_updated_by_check', t.updatedBy),
+    check(
+      'contractor_rate_cards_money_check',
+      sql`${t.hourlyPence} > 0 and ${t.minimumChargePence} >= 0 and ${t.materialsMarkupBps} between 0 and 10000`,
+    ),
   ],
 );
 
@@ -1240,6 +1272,23 @@ export const quoteVersions = pgTable(
      * Null on every version the engine priced from its inputs.
      */
     reissueKind: text('reissue_kind', { enum: QUOTE_REISSUE_KINDS }),
+    /**
+     * The quote agent's draft (WP5): what it could not settle, each with its impact on the price, and
+     * the plain-English explanation the quote page leads with (PRD requirements 13 and 20). Words for
+     * a person to read, kept on the row because the event record cannot be erased.
+     */
+    openQuestions: jsonb('open_questions').notNull().default([]),
+    explanation: text('explanation'),
+    /** The handyman whose rate card priced this version. Null on the engine's own pricing. */
+    pricedFor: text('priced_for'),
+    /**
+     * The date tiers on offer (Pick a Day, Flex, Relax): each tier's discount and total as the price
+     * writer computed them from config, and the days `suggest_slots` gave with their route reason.
+     * Null where the version offers no tiers.
+     */
+    flexOptions: jsonb('flex_options'),
+    /** What changed against the version this one supersedes, line by line (packages/domain `QuoteDiff`). Null on a first version. */
+    diff: jsonb('diff'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1269,6 +1318,7 @@ export const quoteVersions = pgTable(
     isActor('quote_versions_created_by_check', t.createdBy),
     isActor('quote_versions_approved_by_check', t.approvedBy),
     isActor('quote_versions_declined_by_check', t.declinedBy),
+    check('quote_versions_priced_for_check', sql`${t.pricedFor} is null or ${t.pricedFor} like 'party:%'`),
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
@@ -1306,6 +1356,8 @@ export const quoteLines = pgTable(
     position: integer('position').notNull(),
     /** The line's identity across the versions of one quote. */
     lineKey: text('line_key').notNull(),
+    /** Where the line stands: proposed, approved with its version, or accepted or declined by the customer. */
+    status: text('status', { enum: QUOTE_LINE_STATUSES }).notNull().default('proposed'),
     description: text('description').notNull(),
     category: text('category', { enum: JOB_CATEGORIES }).notNull(),
     priceBasis: text('price_basis', { enum: PRICE_BASES }).notNull(),
@@ -1379,6 +1431,7 @@ export const quoteLines = pgTable(
     unique('quote_lines_line_key').on(t.businessId, t.quoteVersionId, t.lineKey),
     oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
     oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
+    oneOf('quote_lines_status_check', t.status, QUOTE_LINE_STATUSES),
     oneOf('quote_lines_time_source_check', t.timeSource, TIME_SOURCES),
     oneOf('quote_lines_confidence_check', t.confidence, ESTIMATE_CONFIDENCES),
     check(

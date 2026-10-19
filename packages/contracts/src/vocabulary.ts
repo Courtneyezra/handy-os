@@ -355,8 +355,28 @@ export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
  * How the engine arrived at a line's labour price. Every one of them is the engine: no vocabulary
  * word exists for a price a person typed, because nobody types one.
  */
-export const PRICE_BASES = ['model', 'catalogue', 'fixed_tier', 'reference', 'scaled'] as const;
+export const PRICE_BASES = ['model', 'catalogue', 'fixed_tier', 'reference', 'scaled', 'rate_card'] as const;
 export type PriceBasis = (typeof PRICE_BASES)[number];
+
+/**
+ * Where one line of a quote stands (WP5, PRD requirement 20). `proposed` is the draft's line, waiting
+ * for the handyman; `approved_by_handyman` is a line of a version he (or the operator) approved;
+ * `accepted` and `declined` are the customer's answer to that line. Approved lines form the job.
+ */
+export const QUOTE_LINE_STATUSES = ['proposed', 'approved_by_handyman', 'accepted', 'declined'] as const;
+export type QuoteLineStatus = (typeof QUOTE_LINE_STATUSES)[number];
+
+/**
+ * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
+ * a discount. Their windows and discounts are config (`packages/quoting/flex-tiers.json`), an open
+ * question in PRD.md section 11; the discount is applied by the price writer, never by a model.
+ */
+export const FLEX_TIERS = ['pick_a_day', 'flex', 'relax'] as const;
+export type FlexTier = (typeof FLEX_TIERS)[number];
+
+/** How much an open question on a draft quote could move it (PRD requirement 13). */
+export const OPEN_QUESTION_IMPACTS = ['high', 'medium', 'low'] as const;
+export type OpenQuestionImpact = (typeof OPEN_QUESTION_IMPACTS)[number];
 
 /** Who or what set a line's time. */
 export const TIME_SOURCES = ['history', 'model', 'fallback', 'catalogue', 'handyman', 'operator'] as const;
