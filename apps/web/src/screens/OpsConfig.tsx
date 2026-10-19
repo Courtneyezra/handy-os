@@ -1,12 +1,60 @@
-/** The ops console (WP9): Config. */
-import { PageTitle } from '../ui/chrome';
+/**
+ * The config the agents and the gate run on, read only: config is data in the repository, reviewed
+ * like code (docs/handover/README.md, rule 7), so it is changed in a pull request, not here. A
+ * section whose source is not on main yet names the work package that owns it.
+ */
+import type { OpsConfigSection } from '@handy-os/contracts';
+import { Chip } from '@handy-os/ui';
+import { useRoute } from '../api/hooks';
+import { Muted, PageTitle } from '../ui/chrome';
+import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 
+function Templates({ section }: { section: OpsConfigSection }) {
+  return (
+    <ul aria-label="Approved templates" className="hs-stack">
+      {(section.templates ?? []).map((template) => (
+        <li key={template.purpose} aria-label={template.purpose}>
+          <div className="hs-row hs-sp">
+            <b>{template.purpose}</b>
+            <Chip tone={template.category === 'marketing' ? 'a' : 's'}>{template.category}</Chip>
+          </div>
+          <p>{template.body}</p>
+          <Muted>
+            Slots: {template.slots.length ? template.slots.join(', ') : 'none'} ·{' '}
+            {template.contentSid ?? 'no ContentSid'}
+            {template.overridden ? ' (this business’s own)' : ''}
+          </Muted>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function OpsConfig() {
+  const view = useRoute('opsConfig');
+  if (view.isPending) return <Loading label="Loading the config" />;
+  if (view.isError) return <Failed what="the config" onRetry={() => void view.refetch()} />;
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle title="Config" />
+      <PageTitle
+        title="Config"
+        about="Read only. A change is a reviewed pull request, and runs the eval suites."
+      />
+      {view.data.sections.map((section) => (
+        <section key={section.key} aria-label={section.title} className="hs-card hs-stack">
+          <div className="hs-row hs-sp">
+            <h2 className="hs-big">{section.title}</h2>
+            <Chip tone={section.available ? 's' : 'a'}>
+              {section.available ? 'On main' : `Owned by ${section.owner}`}
+            </Chip>
+          </div>
+          {section.source ? <Muted>{section.source}</Muted> : null}
+          {section.reason ? <p>{section.reason}</p> : null}
+          {section.key === 'templates' && section.available ? <Templates section={section} /> : null}
+        </section>
+      ))}
     </div>
   );
 }

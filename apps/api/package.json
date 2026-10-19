@@ -16,6 +16,7 @@
     "@handy-os/db": "workspace:*",
     "@handy-os/desk": "workspace:*",
     "@handy-os/domain": "workspace:*",
+    "@handy-os/evals": "workspace:*",
     "@handy-os/identity": "workspace:*",
     "@handy-os/money": "workspace:*",
     "@handy-os/orchestration": "workspace:*",
@@ -27,8 +28,5 @@
     "hono": "^4.13.13",
     "satori": "^0.35.0",
     "zod": "^4.6.5"
-  },
-  "devDependencies": {
-    "@handy-os/evals": "workspace:*"
   }
 }

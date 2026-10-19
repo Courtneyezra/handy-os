@@ -7,8 +7,134 @@
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 
+/** The metrics of PRD.md section 10, in its order. */
+export const OPS_METRIC_KEYS = [
+  'time_to_quote_sent',
+  'callback_time',
+  'gate_precision',
+  'unedited_send_rate',
+  'offer_acceptance',
+  'quote_to_booking',
+  'messages_per_case',
+  'exceptions_per_week',
+] as const;
+export type OpsMetricKey = (typeof OPS_METRIC_KEYS)[number];
+
+/** What a metric's value counts: working minutes (a median), a share of 0 to 1, a count, or a per-case mean. */
+export const OPS_METRIC_UNITS = ['working_minutes', 'share', 'count', 'per_case'] as const;
+
+const count = z.number().int().nonnegative();
+
+/**
+ * One metric over one closed week. `available: false` says the record cannot count it yet, and
+ * `reason` says why; it is never guessed. A share carries the numerator and denominator it is.
+ */
+export const OpsMetric = z.object({
+  key: z.enum(OPS_METRIC_KEYS),
+  label: z.string(),
+  unit: z.enum(OPS_METRIC_UNITS),
+  available: z.boolean(),
+  value: z.number().nullable(),
+  numerator: count.nullable(),
+  denominator: count.nullable(),
+  /** The PRD's target for the first 90 days, as written there. */
+  target: z.string(),
+  /** A second reading where the PRD asks for one: the share of leads called back within 15 working minutes. */
+  detail: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+export type OpsMetric = z.infer<typeof OpsMetric>;
+
+const week = z.object({ from: z.iso.date(), to: z.iso.date() });
+
+export const OpsMetricsView = z.object({
+  /** The last Monday-to-Sunday week that has closed, in London. */
+  week,
+  metrics: z.array(OpsMetric),
+  /** The same figures for the weeks before, oldest first, ending with `week`. */
+  trend: z.array(week.extend({ values: z.record(z.enum(OPS_METRIC_KEYS), z.number().nullable()) })),
+});
+export type OpsMetricsView = z.infer<typeof OpsMetricsView>;
+
+const passTally = z.object({ cases: count, passed: count, passRate: z.number().min(0).max(1).nullable() });
+
+/**
+ * One nightly run of a suite. A case passes only when every one of its k trials passed (pass^k).
+ * `reported` counts production fixtures only; invented and simulated ones are in `synthetic` and
+ * never contribute to a reported pass rate (EVALS.md section 9).
+ */
+export const EvalRunView = z.object({
+  runName: z.string(),
+  ranAt: z.iso.datetime(),
+  mode: z.string(),
+  k: z.number().int().positive(),
+  reported: passTally,
+  synthetic: passTally,
+});
+export type EvalRunView = z.infer<typeof EvalRunView>;
+
+export const EvalSuiteView = z.object({
+  suite: z.string(),
+  /** The newest run, or null when the suite has none yet. */
+  lastRun: EvalRunView.nullable(),
+  /** Up to the last ten runs, oldest first: the launch gate's signal. */
+  trend: z.array(EvalRunView),
+});
+export type EvalSuiteView = z.infer<typeof EvalSuiteView>;
+
+export const OPS_EVAL_SOURCES = ['langfuse', 'reports', 'none'] as const;
+
+export const OpsEvalsView = z.object({
+  source: z.enum(OPS_EVAL_SOURCES),
+  /** Why there is nothing to show, or why the source could not be read. */
+  reason: z.string().nullable(),
+  suites: z.array(EvalSuiteView),
+});
+export type OpsEvalsView = z.infer<typeof OpsEvalsView>;
+
+export const OPS_CONFIG_SECTIONS = [
+  'templates',
+  'discount_tiers',
+  'taxonomy',
+  'facts',
+  'state_config',
+] as const;
+export type OpsConfigSectionKey = (typeof OPS_CONFIG_SECTIONS)[number];
+
+/** An approved template as the gate resolves it for this business: copy, slots and the ContentSid. */
+export const OpsTemplate = z.object({
+  purpose: z.string(),
+  category: z.enum(['utility', 'marketing']),
+  body: z.string(),
+  /** What each numbered slot is filled with, in slot order. */
+  slots: z.array(z.string()),
+  contentSid: z.string().nullable(),
+  /** The business's settings name a ContentSid of their own for it. */
+  overridden: z.boolean(),
+});
+export type OpsTemplate = z.infer<typeof OpsTemplate>;
+
+/**
+ * One config file or setting, read only. A section whose source is not on main yet says which work
+ * package owns it, and shows nothing in its place.
+ */
+export const OpsConfigSection = z.object({
+  key: z.enum(OPS_CONFIG_SECTIONS),
+  title: z.string(),
+  owner: z.string(),
+  available: z.boolean(),
+  reason: z.string().nullable(),
+  /** Where the data lives in the repository or the settings. */
+  source: z.string().nullable(),
+  templates: z.array(OpsTemplate).optional(),
+});
+export type OpsConfigSection = z.infer<typeof OpsConfigSection>;
+
+export const OpsConfigView = z.object({ sections: z.array(OpsConfigSection) });
+export type OpsConfigView = z.infer<typeof OpsConfigView>;
+
 export const OPS_INSIGHT_ROUTES = {
-  opsMetrics: { path: '/v1/ops/metrics', anyOf: ['desk.view_all'], response: z.object({}) },
-  opsEvals: { path: '/v1/ops/evals', anyOf: ['desk.view_all'], response: z.object({}) },
-  opsConfig: { path: '/v1/ops/config', anyOf: ['desk.view_all'], response: z.object({}) },
+  opsMetrics: { path: '/v1/ops/metrics', anyOf: ['desk.view_all'], response: OpsMetricsView },
+  opsEvals: { path: '/v1/ops/evals', anyOf: ['desk.view_all'], response: OpsEvalsView },
+  opsConfig: { path: '/v1/ops/config', anyOf: ['desk.view_all'], response: OpsConfigView },
 } as const satisfies Record<string, ApiRoute>;

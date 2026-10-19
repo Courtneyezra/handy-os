@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { screen, within } from '@testing-library/react';
+import type { EvalRunView } from '@handy-os/contracts';
+import { expect, it } from 'vitest';
+import { meAs } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const run = (day: string, reported: [number, number], synthetic: [number, number]): EvalRunView => ({
+  runName: `router-${day}-live-k5`,
+  ranAt: `${day}T02:00:00.000Z`,
+  mode: 'live',
+  k: 5,
+  reported: {
+    cases: reported[1],
+    passed: reported[0],
+    passRate: reported[1] ? reported[0] / reported[1] : null,
+  },
+  synthetic: {
+    cases: synthetic[1],
+    passed: synthetic[0],
+    passRate: synthetic[1] ? synthetic[0] / synthetic[1] : null,
+  },
+});
+
+it('shows the last nightly run per suite with reported and synthetic apart, and the trend', async () => {
+  const trend = [run('2026-10-13', [1, 1], [2, 2]), run('2026-10-14', [0, 1], [2, 2])];
+  renderApp({
+    at: '/desk/evals',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsEvals', {
+        source: 'langfuse',
+        reason: null,
+        suites: [
+          { suite: 'router', lastRun: trend[1]!, trend },
+          { suite: 'quote', lastRun: null, trend: [] },
+        ],
+      }),
+    },
+  });
+  const suites = await screen.findByRole('list', { name: 'Suites' });
+  const router = within(suites).getByRole('listitem', { name: 'Router' });
+  expect(router).toHaveTextContent('2026-10-14');
+  expect(router).toHaveTextContent('reported 0 of 1 (0%)');
+  expect(router).toHaveTextContent('synthetic 2 of 2 (100%)');
+  expect(router).toHaveTextContent('Trend over 2 runs: 100% · 0%');
+  expect(within(suites).getByRole('listitem', { name: 'Quote' })).toHaveTextContent('No runs yet.');
+  expect(screen.getByText('Read from Langfuse')).toBeInTheDocument();
+});
+
+it('says there are no runs, and why, rather than showing any', async () => {
+  renderApp({
+    at: '/desk/evals',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsEvals', {
+        source: 'none',
+        reason: 'No eval source is configured for this host.',
+        suites: [],
+      }),
+    },
+  });
+  expect(await screen.findByText('No nightly runs yet')).toBeInTheDocument();
+  expect(screen.getByText('No eval source is configured for this host.')).toBeInTheDocument();
+});
