@@ -802,8 +802,8 @@ async function prepare(
     jobId,
     by: DESK_INTAKE,
   });
-  // A new lead puts Ben's call on his desk (PRD.md requirement 5; WP2), unless call-first is off.
-  if (await callFirstOn(scope))
+  // Escalated leads already have Ben's card; only routine leads need a call task (PRD 5; WP2).
+  if (!classification?.escalations.length && (await callFirstOn(scope)))
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,
