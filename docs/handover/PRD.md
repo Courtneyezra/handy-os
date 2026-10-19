@@ -94,7 +94,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 ### Channels and routing
 
 1. Every inbound WhatsApp message, call event and webform submission is verified, attached to a contact by phone number, and routed to an open case or a new one within seconds; the router's decision is recorded with its confidence.
-2. Low-confidence routing, complaints, safety or legal content and urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement.
+2. Low-confidence routing, complaints, safety or legal content and urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement. For an emergency, the safety advice and the immediate call offer are part of the acknowledgement.
 3. Spam, system messages and known handyman numbers never reach the lead agent.
 4. Outbound messages leave only through the gate, which knows the 24-hour window and the approved templates; outside the window only a template is sent. SMS is an allowed outbound fallback for templates when the contact's number is not on WhatsApp (line type checked first); SMS and email inbound receive one holding message pointing to WhatsApp and go to Ben's queue.
 
@@ -134,7 +134,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 ### Money
 
 23. The customer pays Handy by card through Stripe: deposit on acceptance, balance on completion, refunds only through the ops console.
-24. Every handyman is CIS-verified before first payment; the payout calculation separates labour from materials per line and applies the handyman's deduction rate.
+24. Every handyman is CIS-verified before first payment; the payout calculation keeps labour apart from materials, so the deduction is worked on labour only, and applies the handyman's deduction rate.
 25. The weekly run pays completed jobs through the bank API, issues the deduction statement and posts the ledger entries; nothing reverses without a human.
 
 ### Ops console
@@ -186,10 +186,10 @@ See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with 
 
 - [ ] Tax adviser confirms the principal model, CIS registration and the VAT Flat Rate rate before payouts go live
 - [ ] Choose the bank API for payouts (Revolut Business, Wise or Modulr) and complete its onboarding
-- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording
+- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording; Twilio Content and Meta approval of the utility templates `missed_call_utility_v1` and `ben_missed_you_v1`
 - [ ] Category taxonomy for the gate: the first ten job categories and their required fields, written with Ben
 - [ ] Business facts file: approved answers about insurance, coverage, guarantees, hours and payment terms
 - [ ] Flex discount rules and the Pick a Day, Flex and Relax window definitions
 - [ ] Rate card and materials catalogue in a form the quote agent can read
 - [ ] DPIA covering recordings, media, the decision log and the eval pipeline; privacy notice updated
-- [ ] Processor agreements with Twilio, Deepgram, Langfuse and the bank API that forbid training on Handy data
+- [ ] Processor agreements with every processor in `docs/compliance/processors.md` (Twilio, Deepgram, Langfuse and the bank API among them) that forbid training on Handy data
