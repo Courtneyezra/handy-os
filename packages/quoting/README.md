@@ -28,8 +28,10 @@ writer.
   priced version, which supersedes the old one. Flex date refreshes update the version's date
   options through the [WP5 contract](#the-quote-agents-draft-wp5).
 
-`reviewQuoteScope` records a confirmed sourced scope amendment once, advances `jobs.scopeVersion`
-and closes open checkouts through the existing invalidation path. A `pendingOnly` review preserves
+For jobs in `enquiry`, `scoping`, `quoted` or `accepted`, `reviewQuoteScope` records a sourced scope
+amendment once, advances `jobs.scopeVersion` and closes open checkouts through the existing
+invalidation path. In other stages it returns the historical version references without changing
+scope or checkouts. A `pendingOnly` review preserves
 the scope version and checkout when a current approved version exists, even alongside draft,
 offered or held versions; it also leaves the version unchanged when no current unapproved version
 needs invalidation. Otherwise it invalidates the unapproved scope through the same path.
