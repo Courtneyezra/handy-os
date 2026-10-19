@@ -370,7 +370,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
       return ok({ staged: 'template', template: args.template });
     }
-    if (args.template) return refuse('the window is open: write the reply in your own words, not a template');
+    if (args.template !== null)
+      return refuse('the window is open: write the reply in your own words, not a template');
     const text = args.text.trim();
     if (!text) return refuse('a reply needs words');
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)

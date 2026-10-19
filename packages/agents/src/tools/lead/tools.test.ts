@@ -65,6 +65,19 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
+  it('refuses an empty template id without staging a reply', async () => {
+    const ctx = toolContext();
+    const result = await runLeadTool(
+      'send_message',
+      { text: 'Just checking in.', template: '' },
+      ALL,
+      ctx,
+    );
+    expect(result.refused).toBeDefined();
+    expect(ctx.state.reply).toBeNull();
+    expect(ctx.effects).toEqual([]);
+  });
+
   it('stages one reply per turn and nothing while a person holds the thread', async () => {
     const ctx = toolContext();
     const first = await runLeadTool(

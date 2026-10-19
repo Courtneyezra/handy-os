@@ -38,7 +38,7 @@ export function stateBlock(config: StateConfigEntry): string {
 export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): string {
   const c = leadCase;
   const facts = [
-    `trigger: ${trigger === 'nudge' ? 'no reply since your last message; this is a nudge, send one short friendly follow-up or nothing' : "the customer's latest message"}`,
+    `trigger: ${trigger === 'nudge' ? 'no reply since your last message; this is a nudge whose scheduled wait has elapsed; use send_message to send one short friendly follow-up. Earlier nudges in the thread do not make this scheduled follow-up premature' : "the customer's latest message"}`,
     `channel: ${c.channel}`,
     `window: ${c.window.open ? 'open' : `shut; only these approved templates may be sent: ${LEAD_TEMPLATES.join(', ')}`}`,
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
