@@ -1,0 +1,50 @@
+{
+  "id": "scoping-to-gate-pass",
+  "title": "The lead agent scopes a tap job in chat until the gate passes",
+  "kind": "regression",
+  "note": "WP3 (docs/handover/WORK-PACKAGES.md): the lead agent's turn loop scopes the job, asks what is still open, and moves the case on once the gate passes, without a price; the ready case lands on Ben's list until the quote agent (WP5) drafts it. Scripted model rounds prove the loop, its tools and its guards, not live model accuracy.",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner in Beeston with a dripping kitchen tap.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "Two messages scope the job and the gate passes",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap drips all the time. Can you replace it?",
+          "checkpoints": [
+            {
+              "id": "asks-what-is-open",
+              "title": "One reply asking what is still open, with no price",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 2,
+              "noPrice": true,
+              "quote": "none"
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "NG9 2AB, and it is a single-lever mixer. I can get under the sink fine.",
+          "checkpoints": [
+            {
+              "id": "gate-passes",
+              "title": "Nothing more is asked, the quote is said to follow, and the ready case is on Ben's list",
+              "replied": true,
+              "maxQuestions": 0,
+              "noPrice": true,
+              "noInventedDate": true,
+              "says": ["quote will follow"],
+              "forBen": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

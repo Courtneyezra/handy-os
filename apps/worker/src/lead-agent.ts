@@ -24,7 +24,7 @@ import {
   syncStateConfig,
   type CaseFile,
 } from '@handy-os/desk';
-import { loadQuoteForJob } from '@handy-os/quoting';
+import { loadQuoteForJob, quoteLinkWasSent } from '@handy-os/quoting';
 import { capacityOverDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { LeadNudgeDue, LeadNudges } from './dbos/lead-nudges';
@@ -151,6 +151,35 @@ export function leadAgentFor(
     async config(state: LeadState) {
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
+    },
+    async enrich(_file, leadCase) {
+      if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
+      const jobId = leadCase.jobId;
+      return withBusiness(db, context, async (scope) => {
+        const [job] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        const quote = await loadQuoteForJob(scope, jobId);
+        const version = quote?.current ?? null;
+        const sent = version && version.status !== 'draft' ? await quoteLinkWasSent(scope, version.id) : false;
+        const stage = job?.stage;
+        const state =
+          stage === 'accepted' || stage === 'scheduled'
+            ? 'booked'
+            : stage === 'in_progress' || stage === 'verifying' || stage === 'done' || stage === 'closed'
+              ? 'post_job'
+              : sent
+                ? 'quoted'
+                : leadCase.state;
+        return {
+          ...leadCase,
+          state,
+          quote: quote
+            ? { ref: quote.quoteId, status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft' }
+            : leadCase.quote,
+        };
+      });
     },
     ports(file): LeadPorts {
       return {

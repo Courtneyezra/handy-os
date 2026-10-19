@@ -179,6 +179,10 @@ export type Beat =
   | (BeatBase & { do: 'customer'; text?: string; goal?: string; media?: string[]; channel?: CustomerChannel })
   /** Ben types a reply by hand on the conversation. */
   | (BeatBase & { do: 'ben_reply'; text: string })
+  /** Ben takes the customer's thread: nothing automated reaches them until he releases it (PRD.md requirement 11). */
+  | (BeatBase & { do: 'ben_take_thread' })
+  /** Ben releases the thread he took. */
+  | (BeatBase & { do: 'ben_release_thread' })
   | (BeatBase & { do: 'ben_manual_quote'; lines: ManualInputs['lines'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
@@ -276,6 +280,8 @@ export type BeatKind = Beat['do'];
 export const BEAT_KINDS: readonly BeatKind[] = [
   'customer',
   'ben_reply',
+  'ben_take_thread',
+  'ben_release_thread',
   'ben_manual_quote',
   'ben_send_quote',
   'clock',

@@ -39,40 +39,5 @@ const PLAYED = [
   'handyman-edits-outside-guardrails-ben-exception',
   'handyman-messages-through-business-number',
   'price-haggle',
-  'ben-takes-thread-agent-muted-releases',
-];
-
-let t: TestDatabase;
-let business: SeededBusiness;
-
-beforeAll(async () => {
-  t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
-}, 120_000);
-afterAll(() => t.close());
-
-describe('the V1 journeys on the stub door', () => {
-  it('plays the journeys the desk can run and leaves the rest pending', async () => {
-    const loaded = loadV1Journeys();
-    expect(loaded.problems).toEqual([]);
-    const workerJourneys = loaded.journeys.filter(
-      (journey) =>
-        !journey.pending &&
-        journey.fixture !== 'quote-page' &&
-        journey.fixture !== 'rebooking' &&
-        journey.fixture !== 'manual-quote' &&
-        journey.fixture !== 'compliance' &&
-        journey.fixture !== 'scoped-job',
-    );
-    expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
-
-    const door = createV1Door(t.db, business, t.admin);
-    const failures: string[] = [];
-    for (const journey of workerJourneys) {
-      const report = await playJourney(door, journey);
-      expect(report.pending).toBe(journey.pending ?? null);
-      if (!journey.pending) failures.push(...report.failures);
-    }
-    expect(failures).toEqual([]);
-  }, 180_000);
-});
+  'scoping-to-gate-pass',
+  'ben-takes-thread-agent-muted',

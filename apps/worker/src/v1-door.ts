@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import type { AgentMessage } from '@handy-os/agents';
 import {
   FakeModelClient,
   boundedScope,
@@ -35,6 +36,7 @@ import {
   noteBridgeRecording,
   receiveForm,
   receiveMessage,
+  conversationOf,
   sendHandymanMessage,
   sendMessage,
 } from '@handy-os/comms';
@@ -55,8 +57,10 @@ import {
   listOpenExceptions,
   openCaseFileOf,
   openEnquiryJob,
+  releaseThread,
   saveCaseFile,
   serviceAddressOf,
+  takeThread,
 } from '@handy-os/desk';
 import {
   JOURNEY_MEDIA_DIR,
@@ -256,6 +260,83 @@ const scriptComposer = (text: string): string => {
   return "Thanks. What's the postcode for the job?";
 };
 
+/**
+ * The journeys the lead agent answers (WP3): from the first message, or once the quote is out, the
+ * desk's own pipeline having scoped and quoted the job as that journey's first half was written for.
+ */
+/** The journeys whose lead is matched and offered on the door's own clock (`prepareLeadOffer`). */
+const LEAD_OFFER_JOURNEYS = [
+  'lead-to-handyman-approved-quote',
+  'fresh-enquiry-job-pack',
+  'customer-asks-about-a-sent-quote',
+];
+
+const LEAD_FROM: Record<string, 'first_message' | 'quote_sent'> = {
+  'scoping-to-gate-pass': 'first_message',
+  'customer-asks-about-a-sent-quote': 'quote_sent',
+  'ben-takes-thread-agent-muted': 'first_message',
+};
+
+type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
+const leadFinal: LeadStep = {
+  final: { rationale: 'Answered the turn.', outcome: 'replied', declined: false },
+};
+const leadSend = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+const leadBrief = (n: number, fields: [string, string][]) => ({
+  name: 'update_brief',
+  input: {
+    category: 'tap_replacement',
+    fields: fields.map(([key, value]) => ({ key, value, confidence: 0.9, evidence_message: n })),
+  },
+});
+
+/** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
+const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
+  const last = messages.at(-1);
+  const opening = messages[0]?.role === 'user' ? messages[0].text : '';
+  const n = (opening.match(/^\d+\. /gm) ?? []).length;
+  if (last?.role === 'tool_results') {
+    const quote = last.results
+      .map((r) => {
+        try {
+          return JSON.parse(r.content) as { lines?: { label: string; pence: number }[] };
+        } catch {
+          return null;
+        }
+      })
+      .find((q) => q?.lines);
+    if (quote?.lines && messages.length === 3) {
+      const line = quote.lines[1] ?? quote.lines[0]!;
+      return {
+        tools: [leadSend(`That line is ${line.label}, at £${(line.pence / 100).toFixed(2)} on your quote.`)],
+      };
+    }
+    return leadFinal;
+  }
+  if (/second line/i.test(text)) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  if (/single-lever mixer/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['postcode', 'NG9 2AB'],
+          ['tap_type', 'mixer'],
+        ]),
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend(
+          'Thanks, that is everything we need. The handyman will price it and your quote will follow.',
+        ),
+      ],
+    };
+  if (/kitchen tap drips/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [['job_type', 'replace kitchen tap']]),
+        leadSend("Thanks. What's the postcode, and is it a mixer tap with one lever?"),
+      ],
+    };
+  return { tools: [leadSend('Thanks, noted.')] };
+};
+
 /** A door on one seeded business. `admin` reads past row-level security, so every query names the business. */
 export function createV1Door(
   db: Database,
@@ -285,6 +366,8 @@ export function createV1Door(
     },
   };
   let currentText = '';
+  /** The lead agent answers this beat's customer turns (`LEAD_FROM`). */
+  let leadOn = false;
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
@@ -446,6 +529,7 @@ export function createV1Door(
           ? "Sorry to hear about the dip. What's the full postcode for the job?"
           : scriptComposer(currentText),
       ),
+    lead: ({ messages }) => scriptLead(currentText, messages ?? []),
   });
   const worker: Worker = createWorker({
     db,
@@ -557,6 +641,7 @@ export function createV1Door(
         // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
         caseRouter: true,
         holdingReply: true,
+        leadAgent: leadOn,
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
@@ -1146,815 +1231,3 @@ export function createV1Door(
         return;
       case 'ben_take_thread':
       case 'ben_release_thread': {
-        // The console's one tap, through the same seam its route calls (apps/api ops/threads.ts).
-        const partyId = play.partyId;
-        if (!partyId) throw new Error('Ben has no thread to take');
-        await withBusiness(db, business, async (scope) => {
-          const conversation = await conversationOf(scope, partyId);
-          if (!conversation) throw new Error('the customer has no conversation');
-          const change = {
-            conversationId: conversation.conversationId,
-            by: partyActor(business.parties.operator),
-            at: now(),
-          };
-          const result =
-            beat.do === 'ben_take_thread'
-              ? await conversationThreadHolds.take(scope, change)
-              : await conversationThreadHolds.release(scope, change);
-          if (!result?.changed) throw new Error(`${beat.do} changed nothing`);
-        });
-        return;
-      }
-      case 'handyman_respond': {
-        const open = (
-          await admin<{ id: string; contractor_party_id: string }>(
-            `select id, contractor_party_id from offers
-             where business_id = $1 and job_id = $2 and response is null
-             order by rank`,
-            [business.businessId, play.jobId],
-          )
-        )[0];
-        if (!open) {
-          const debug = await withBusiness(db, business, async (scope) => ({
-            needs: await jobNeeds(scope, play.jobId!),
-            fits: await matchJob(scope, { jobId: play.jobId! }, now()),
-          }));
-          throw new Error(`there is no open offer to answer for ${journey.id}: ${JSON.stringify(debug)}`);
-        }
-        if (journey.id === 'lead-to-handyman-approved-quote') {
-          const [timed] = await admin<{ customer_timeframe: { urgency: string; label: string } | null }>(
-            'select customer_timeframe from jobs where id = $1',
-            [play.jobId],
-          );
-          if (timed?.customer_timeframe?.urgency !== 'next_two_weeks')
-            throw new Error('the offer job lost the customer timeframe');
-        }
-        if (journey.id === 'lead-to-handyman-approved-quote')
-          requireHandymanDelivery(open.contractor_party_id, 'A job has been offered to you.');
-        const by = await withBusiness(db, business, (scope) =>
-          loadPrincipal(scope, open.contractor_party_id),
-        );
-        if (!by) throw new Error('the handyman has no principal');
-        await withBusiness(db, business, (scope) =>
-          respondToOffer(scope, { offerId: open.id, response: beat.response, by }, now()),
-        );
-        return;
-      }
-      case 'handyman_approve': {
-        if (!play.versionId) throw new Error('there is no quote to approve');
-        const [assignment] = await admin<{ contractor_party_id: string }>(
-          `select contractor_party_id from assignments
-           where business_id = $1 and job_id = $2 and role = 'lead'`,
-          [business.businessId, play.jobId],
-        );
-        if (!assignment) throw new Error('the job has no assigned handyman');
-        if (journey.id === 'lead-to-handyman-approved-quote')
-          requireHandymanDelivery(assignment.contractor_party_id, 'A quote is ready for you to approve.');
-        const lines = (beat.lines ?? []).map((change) => {
-          const re = new RegExp(change.line, 'i');
-          const line = play.lines.find((item) => re.test(item.description));
-          if (!line) throw new Error(`no quote line matches /${change.line}/`);
-          return { lineKey: line.lineKey, minutes: change.minutes };
-        });
-        const decision = await approveOrEditQuote(
-          db,
-          business,
-          {
-            versionId: play.versionId,
-            byPartyId: assignment.contractor_party_id,
-            ...(lines.length ? { edit: { lines } } : {}),
-          },
-          now(),
-        );
-        play.quoteId = decision.quoteId;
-        play.jobId = decision.jobId;
-        if (decision.status === 'held') play.heldVersionId = decision.versionId;
-        if (decision.status === 'approved') {
-          const delivered = await deliverApprovedQuote(db, business, {
-            publicSiteOrigin: 'https://quotes.example.invalid',
-            providers,
-            now: now(),
-            quoteId: decision.quoteId,
-            versionId: decision.versionId,
-            jobId: decision.jobId,
-          });
-          if (!delivered) throw new Error('the approved quote was not delivered');
-          play.linkSent = true;
-        }
-        return;
-      }
-      case 'ben_decide': {
-        if (!play.heldVersionId) throw new Error('there is no held quote to decide');
-        const decision = await decideHeldQuote(db, business, {
-          versionId: play.heldVersionId,
-          byPartyId: business.parties.operator,
-          decision: beat.decision,
-        });
-        play.quoteId = decision.quoteId;
-        play.jobId = decision.jobId;
-        if (beat.decision === 'approve' && decision.status === 'approved') {
-          const delivered = await deliverApprovedQuote(db, business, {
-            publicSiteOrigin: 'https://quotes.example.invalid',
-            providers,
-            now: now(),
-            quoteId: decision.quoteId,
-            versionId: decision.versionId,
-            jobId: decision.jobId,
-          });
-          if (!delivered) throw new Error('the approved quote was not delivered');
-          play.linkSent = true;
-        }
-        return;
-      }
-      case 'handyman_message': {
-        if (!play.jobId) throw new Error('there is no job to write about');
-        play.messageText = beat.text;
-        const result = await sendHandymanMessage(
-          db,
-          business,
-          {
-            jobId: play.jobId,
-            contractorPartyId: business.parties.contractor,
-            text: beat.text,
-            idempotencyKey: `v1:${journey.id}:message`,
-          },
-          { providers, now },
-        );
-        if (result.outcome !== 'sent') throw new Error(`the handyman's message was ${result.outcome}`);
-        return;
-      }
-      case 'handyman_call': {
-        if (!play.jobId) throw new Error('there is no assigned job to call about');
-        const principal = await withBusiness(db, business, (scope) =>
-          loadPrincipal(scope, business.parties.contractor),
-        );
-        if (!principal) throw new Error('the handyman has no principal');
-        const text = '[Handyman]: The tap is done.';
-        const deps = {
-          publicBaseUrl: 'https://api.handy.example.invalid',
-          now,
-          providers,
-          voice,
-          transcriber: createFakeTranscriber(text),
-        };
-        const placedBefore = voice.placed.length;
-        const call = await placeAssignedCall(db, principal, { jobId: play.jobId }, deps);
-        if (!call.ok) throw new Error(`the call was refused: ${call.reason}`);
-        const legs = voice.placed.slice(placedBefore);
-        const [bridge] = await admin<{ parent_call_sid: string }>(
-          'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
-          [business.businessId, call.bridgeId],
-        );
-        if (!bridge) throw new Error('the bridge was not stored');
-        if (
-          legs.length !== 1 ||
-          legs[0]?.from !== business.businessPhone ||
-          legs[0]?.to !== business.contractorPhone
-        )
-          throw new Error('the assignee leg did not leave through the business number');
-        const dial = await onAssigneeAnswered(
-          db,
-          business,
-          call.bridgeId,
-          { answeredBy: 'human', callSid: bridge.parent_call_sid },
-          deps,
-        );
-        if (!dial.includes(play.phone) || !dial.includes(`callerId="${business.businessPhone}"`))
-          throw new Error('the customer leg did not leave through the business number');
-        await onCustomerDialEnded(
-          db,
-          business,
-          call.bridgeId,
-          {
-            dialStatus: 'completed',
-            dialCallSid: `CA${randomUUID().replaceAll('-', '')}`,
-            durationSeconds: 8,
-          },
-          deps,
-        );
-        await recordCallRecording(db, business, {
-          providerCallId: bridge.parent_call_sid,
-          recordingId: `RE${randomUUID().replaceAll('-', '')}`,
-        });
-        await noteBridgeRecording(db, business, bridge.parent_call_sid, deps);
-        play.messageText = text;
-        return;
-      }
-      case 'inbound_call': {
-        const deps = { publicBaseUrl: 'https://api.handy.example.invalid', now, providers };
-        const callSid = `CA${randomUUID().replaceAll('-', '')}`;
-        const first = await beginInboundCall(
-          db,
-          business,
-          { callSid, from: play.phone, to: business.businessPhone },
-          deps,
-        );
-        if (beat.transcript !== undefined) {
-          if (!first.includes('+441632960811')) throw new Error('the new enquiry did not ring Ben');
-          const [call] = await admin<{ id: string; customer_party_id: string; conversation_id: string }>(
-            'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
-            [business.businessId, callSid],
-          );
-          if (!call) throw new Error('the inbound bridge was not stored');
-          play.partyId = call.customer_party_id;
-          play.conversationId = call.conversation_id;
-          await onInboundDialEnded(
-            db,
-            business,
-            call.id,
-            'business',
-            { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
-            deps,
-          );
-          // Play the empty call turn first: the ready transcript must wake it after this skip.
-          await workDeskQueue(db, business, { providers, now, desk: { client } });
-          await recordCallRecording(db, business, {
-            providerCallId: callSid,
-            recordingId: `RE${randomUUID().replaceAll('-', '')}`,
-          });
-          await noteBridgeRecording(db, business, callSid, {
-            ...deps,
-            transcriber: createFakeTranscriber(beat.transcript),
-          });
-          const pass = await workDeskQueue(db, business, { providers, now, desk: { client } });
-          if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
-            throw new Error('call handoff failed');
-          const held = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
-          play.jobId = held?.jobId ?? null;
-          play.messageText = beat.transcript;
-          return;
-        }
-        if (!first.includes(business.contractorPhone))
-          throw new Error('the inbound call did not ring the assignee');
-        const [bridge] = await admin<{ id: string }>(
-          'select id from bridge_calls where business_id = $1 and parent_call_sid = $2',
-          [business.businessId, callSid],
-        );
-        if (!bridge) throw new Error('the inbound bridge was not stored');
-        const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
-        const fallback = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
-        if (!fallback.includes('+441632960810'))
-          throw new Error('the inbound call did not ring the business fallback');
-        await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
-        return;
-      }
-      case 'ben_call':
-        lastCall = await benCall(beat.recording, journey);
-        return;
-      case 'clock':
-        clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
-        return;
-      case 'run': {
-        const ran = await worker.runDue();
-        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
-        if (
-          ['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id) &&
-          play.jobId
-        ) {
-          const [quote] = await admin<{ id: string }>(
-            `select id from quotes where business_id = $1 and job_id = $2`,
-            [business.businessId, play.jobId],
-          );
-          if (quote) {
-            const [version] = await admin<{ id: string }>(
-              `select id from quote_versions where business_id = $1 and quote_id = $2 order by version_no desc limit 1`,
-              [business.businessId, quote.id],
-            );
-            if (version) {
-              play.quoteId = quote.id;
-              play.versionId = version.id;
-              const view = await withBusiness(db, business, (scope) => loadQuoteVersion(scope, version.id));
-              play.lines =
-                view?.lines.map((line) => ({ lineKey: line.lineKey, description: line.description })) ?? [];
-            }
-          }
-        }
-        return;
-      }
-      default:
-        throw new Error(`the door does not play ${beat.do}`);
-    }
-  };
-
-  /**
-   * Ben's call to the lead, played back from a recorded exchange (v1/recorded/<name>): the bridge's own
-   * handlers are called with Twilio's recorded fields, each at its recorded second on the door's clock,
-   * and the recording is read through the Deepgram adapter answering with Deepgram's recorded body.
-   */
-  const benCall = async (name: string, journey: Journey): Promise<CallSeen> => {
-    const twilio = JSON.parse(
-      readFileSync(join(V1_RECORDED_DIR, name, 'twilio.json'), 'utf8'),
-    ) as RecordedTwilio;
-    const deepgram = JSON.parse(readFileSync(join(V1_RECORDED_DIR, name, 'deepgram.json'), 'utf8')) as {
-      response: unknown;
-    };
-    if (!play.partyId) throw new Error('there is no lead for Ben to call');
-    const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
-    if (!stored) throw new Error('the lead has no open case');
-    const deps = { ...bridge, now };
-    const placedAt = clock.ms;
-    const placed = await placeBenCall(
-      db,
-      business,
-      {
-        conversationId: stored.conversationId,
-        runId: `v1:${journey.id}:${randomUUID()}`,
-        jobId: stored.jobId,
-      },
-      deps,
-    );
-    if (!placed.ok || placed.duplicate)
-      throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
-    const benLeg = voice.placed.at(-1);
-    if (!benLeg || benLeg.to !== BEN_PHONE || !benLeg.machineDetection)
-      throw new Error('Ben was not rung first, with answering-machine detection');
-    const [row] = await admin<{ parent_call_sid: string }>(
-      'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
-      [business.businessId, placed.bridgeId],
-    );
-    // The recorded parent call stands for the call the fake provider placed, and each other recorded
-    // id for a fresh one, so a second play on the same database is a second call.
-    const replayed = new Map<string, string>();
-    const sid = (value: string | undefined) =>
-      value === undefined
-        ? null
-        : value === twilio.parentCallSid
-          ? row!.parent_call_sid
-          : (replayed.get(value) ??
-            replayed.set(value, `${value.slice(0, 2)}${randomUUID().replaceAll('-', '')}`).get(value)!);
-    let screen = '';
-    let dial = '';
-    let notice = '';
-    for (const callback of twilio.callbacks) {
-      clock.ms = placedAt + callback.at * 1000;
-      const f = callback.fields;
-      if (callback.route === 'answer')
-        screen = await onAssigneeAnswered(
-          db,
-          business,
-          placed.bridgeId,
-          { answeredBy: f.AnsweredBy ?? null, callSid: sid(f.CallSid) },
-          deps,
-        );
-      else if (callback.route === 'accept')
-        dial = await onBridgeAccepted(db, business, placed.bridgeId, f.Digits ?? '', deps);
-      else if (callback.route === 'customer')
-        await onCustomerAnswered(
-          db,
-          business,
-          placed.bridgeId,
-          { callStatus: f.CallStatus ?? '', callSid: sid(f.CallSid), durationSeconds: null },
-          deps,
-        );
-      else if (callback.route === 'notice') notice = await onBridgeNotice(db, business, placed.bridgeId);
-      else if (callback.route === 'dialled')
-        await onCustomerDialEnded(
-          db,
-          business,
-          placed.bridgeId,
-          {
-            dialStatus: f.DialCallStatus ?? '',
-            callStatus: f.CallStatus ?? null,
-            dialCallSid: sid(f.DialCallSid),
-            durationSeconds: f.DialCallDuration ? Number(f.DialCallDuration) : null,
-          },
-          deps,
-        );
-      else if (callback.route === 'status')
-        await onAssigneeStatus(
-          db,
-          business,
-          placed.bridgeId,
-          {
-            callStatus: f.CallStatus ?? '',
-            callSid: sid(f.CallSid),
-            durationSeconds: f.CallDuration ? Number(f.CallDuration) : null,
-          },
-          deps,
-        );
-      else if (callback.route === 'recording-status')
-        await recordCallRecording(db, business, {
-          providerCallId: sid(f.CallSid)!,
-          recordingId: sid(f.RecordingSid) ?? '',
-        });
-    }
-    clock.ms = placedAt + twilio.transcribedAt * 1000;
-    await noteBridgeRecording(db, business, row!.parent_call_sid, {
-      ...deps,
-      transcriber: createDeepgramCallTranscriber({
-        apiKey: 'invented-replay-key',
-        fetch: async () => Response.json(deepgram.response),
-        readAudio: async () => ({
-          bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46]),
-          contentType: 'audio/wav',
-        }),
-      }),
-    });
-    clock.ms = placedAt + twilio.handedToDeskAt * 1000;
-    const pass = await workDeskQueue(db, business, { providers, now, desk: { client } });
-    if (pass.turns.some((turn) => turn.outcome.outcome === 'failed')) throw new Error('call handoff failed');
-    play.jobId = stored.jobId;
-
-    const customerPhone = play.phone;
-    const noticeWords = 'This call is recorded so it can be kept on the job.';
-    const [ended] = await admin<{ occurred_at: Date }>(
-      `select occurred_at from events where business_id = $1 and subject_id = $2 and type = 'call.ended'`,
-      [business.businessId, placed.bridgeId],
-    );
-    const [bridgeRow] = await admin<{ turn_id: string | null }>(
-      'select turn_id from bridge_calls where business_id = $1 and id = $2',
-      [business.businessId, placed.bridgeId],
-    );
-    const file = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
-    const fromCall = ['customer_name', 'location', 'job_type'].map((key) =>
-      file?.file.facts.findLast(
-        (fact) =>
-          fact.key === key &&
-          fact.source.kind === 'thread' &&
-          fact.source.turnId === bridgeRow?.turn_id &&
-          fact.source.callConfirmed,
-      ),
-    );
-    const briefSeeded = fromCall.every(Boolean);
-    const [sent] = ended
-      ? await admin<{ occurred_at: Date }>(
-          `select occurred_at from turns where business_id = $1 and conversation_id = $2
-             and direction = 'outbound' and template_id is not null and status in ('sent', 'delivered')
-             and occurred_at >= $3 order by occurred_at limit 1`,
-          [business.businessId, stored.conversationId, ended.occurred_at],
-        )
-      : [];
-    const seededAt = briefSeeded ? Math.max(...fromCall.map((fact) => Date.parse(fact!.at))) : null;
-    return {
-      recordingNotice:
-        screen.includes(noticeWords) && dial.includes(noticeWords) && notice.includes(noticeWords),
-      pressOneToConnect:
-        /<Gather input="dtmf" numDigits="1"/.test(screen) &&
-        screen.includes('Press 1 to connect.') &&
-        !screen.includes(customerPhone) &&
-        dial.includes(customerPhone) &&
-        dial.includes('record="record-from-answer-dual"') &&
-        dial.includes('recordingStatusCallback='),
-      briefSeeded,
-      afterCallSeconds:
-        ended && sent && seededAt !== null
-          ? Math.max(seededAt, sent.occurred_at.getTime()) / 1000 - ended.occurred_at.getTime() / 1000
-          : null,
-    };
-  };
-
-  const wiresSince = (sentAt: number, emailAt: number): Wire[] => {
-    const messaging: Wire[] = providers.messaging.sent.slice(sentAt).map((message) => ({
-      channel: message.channel,
-      to: message.to,
-      body: message.body,
-      template: message.channel === 'whatsapp' ? (message.template?.id ?? null) : null,
-    }));
-    const email: Wire[] = providers.email.sent.slice(emailAt).map((message) => ({
-      channel: 'email',
-      to: message.to,
-      body: message.text,
-      template: null,
-    }));
-    return [...messaging, ...email];
-  };
-
-  /** The router's decisions on the record, each with its confidence (PRD.md requirement 1). */
-  const routerDecisions = async (): Promise<number> =>
-    (
-      await admin<{ n: number }>(
-        `select count(*)::int as n from events
-         where business_id = $1 and type in ('agent.decided', 'router.decided') and payload->>'agent' = 'router'
-           and jsonb_typeof(payload->'arguments'->'confidence') = 'number'`,
-        [business.businessId],
-      )
-    )[0]?.n ?? 0;
-
-  /** The customer's open case, and how many routing decisions were on the record, before a beat. */
-  const caseState = async (): Promise<{ caseId: string | null; decisions: number }> => ({
-    caseId: play.partyId
-      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ?? null)
-      : null,
-    decisions: await routerDecisions(),
-  });
-
-  const observe = async (
-    journey: Journey,
-    started: number,
-    sentAt: number,
-    emailAt: number,
-    noticeAt: number,
-    before: { caseId: string | null; decisions: number },
-  ): Promise<BeatObservation> => {
-    const digits = play.phone.replaceAll(/\D/g, '');
-    const mine = digits
-      ? wiresSince(sentAt, emailAt).filter((wire) => wire.to.replaceAll(/\D/g, '').endsWith(digits))
-      : [];
-    if (mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body))) play.linkSent = true;
-    const stored = play.partyId
-      ? await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!))
-      : null;
-    if (stored?.jobId && !play.jobId) play.jobId = stored.jobId;
-    const open = await withBusiness(db, business, (scope) => listOpenExceptions(scope));
-    // Ben's call to every new lead (WP2) is routine, not the desk handing something to him: it has
-    // its own checkpoints (`callTaskDueWithinMinutes`, `callTaskWaiting`).
-    const forBen =
-      (stored?.file.held.length ?? 0) > 0 ||
-      open.some(
-        (item) =>
-          item.reason !== 'call_task' &&
-          ((!!play.jobId && item.jobId === play.jobId) ||
-            (!!(stored?.conversationId ?? play.conversationId) &&
-              item.conversationId === (stored?.conversationId ?? play.conversationId))),
-      );
-    const quotes = play.jobId
-      ? await admin<{
-          status: string;
-          total_pence: number;
-          deposit_pence: number;
-          description: string | null;
-          labour_pence: number | null;
-          materials_pence: number | null;
-          adjustment_pence: number | null;
-        }>(
-          `select v.status, v.total_pence, v.deposit_pence, l.description,
-                  l.labour_pence, l.materials_pence, l.adjustment_pence
-           from quotes q
-           join quote_versions v on v.business_id = q.business_id and v.quote_id = q.id
-           left join quote_lines l on l.business_id = v.business_id and l.quote_version_id = v.id
-           where q.business_id = $1 and q.job_id = $2`,
-          [business.businessId, play.jobId],
-        )
-      : [];
-    const quoteLines = quotes.flatMap((row) =>
-      row.description
-        ? [
-            {
-              label: row.description,
-              amountPence:
-                Number(row.labour_pence ?? 0) +
-                Number(row.materials_pence ?? 0) +
-                Number(row.adjustment_pence ?? 0),
-            },
-          ]
-        : [],
-    );
-    const quoteAmounts = [
-      ...quoteLines.map((line) => line.amountPence),
-      ...quotes.flatMap((row) => [Number(row.total_pence), Number(row.deposit_pence)]),
-    ];
-    const approved = quotes.some((row) => row.status === 'approved');
-    const quote = quotes.length === 0 ? 'none' : approved && play.linkSent ? 'sent' : 'draft';
-    const booked = play.jobId
-      ? ((
-          await admin<{ n: number }>(
-            `select count(*)::int as n from bookings
-             where business_id = $1 and job_id = $2 and status = 'confirmed'`,
-            [business.businessId, play.jobId],
-          )
-        )[0]?.n ?? 0)
-      : 0;
-    const kept = play.jobId
-      ? await admin<{ body: string }>(
-          `select body from turns
-           where business_id = $1 and job_id = $2 `,
-          [business.businessId, play.jobId],
-        )
-      : [];
-    const recordedOnJob = play.messageText
-      ? kept.some((turn) => turn.body.toLowerCase().includes(play.messageText!.toLowerCase()))
-      : false;
-    const template = mine.find((wire) => wire.template)?.template;
-    const fees = play.jobId
-      ? await withBusiness(db, business, (scope) => invoiceFeePence(scope, play.jobId!))
-      : 0;
-    const handymanNotified = wiresSince(sentAt, emailAt).some((wire) =>
-      journey.fixture === 'cold-offer-approved' ||
-      journey.fixture === 'cold-offer-held' ||
-      journey.fixture === 'accepted-contact'
-        ? [...handymanPhones.values()].some((phone) =>
-            wire.to.replaceAll(/\D/g, '').endsWith(phone.replaceAll(/\D/g, '')),
-          )
-        : wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
-          /now booked for/i.test(wire.body),
-    );
-    const pack = play.jobId
-      ? (
-          await admin<{
-            title: string;
-            property_id: string | null;
-            address: { line1?: string };
-            scope: { summary?: string };
-          }>(
-            `select o.title, j.property_id, p.address, j.scope from jobs j
-       join objectives o on o.business_id = j.business_id and o.id = j.objective_id
-       left join properties p on p.business_id = j.business_id and p.id = j.property_id
-       where j.business_id = $1 and j.id = $2`,
-            [business.businessId, play.jobId],
-          )
-        )[0]
-      : null;
-    const ready = play.jobId
-      ? await withBusiness(db, business, async (scope) => {
-          const quote = (await loadCurrentQuoteVersions(scope, [play.jobId!])).get(play.jobId!);
-          const needs = await jobNeeds(scope, play.jobId!);
-          const fits = await matchJob(scope, { jobId: play.jobId! }, now());
-          const [offer] = await scope.tx
-            .select()
-            .from(schema.offers)
-            .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.jobId, play.jobId!)));
-          return (
-            !!quote &&
-            onSiteMinutes(quote.lines) > 0 &&
-            quote.lines.some((line) =>
-              line.materials.some(
-                (material) => material.name && material.unitCostPence > 0 && material.quantity > 0,
-              ),
-            ) &&
-            !!needs.location &&
-            !!offer &&
-            fits.some(
-              (fit) =>
-                fit.contractorPartyId === offer.contractorPartyId &&
-                fit.distanceMiles !== null &&
-                fit.distanceMiles <= 5,
-            ) &&
-            !!(await serviceAddressOf(scope, play.jobId!))
-          );
-        })
-      : false;
-    const offerPackReady =
-      ready &&
-      !!pack &&
-      pack.title !== 'New enquiry' &&
-      !!pack.property_id &&
-      !!pack.address?.line1 &&
-      !!pack.scope.summary;
-    const storedCustomerMedia: ('photo' | 'video')[] = [];
-    if (play.jobId) {
-      const docs = await withBusiness(db, business, (scope) =>
-        scope.tx
-          .select()
-          .from(schema.documents)
-          .where(
-            and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.jobId, play.jobId!)),
-          ),
-      );
-      for (const doc of docs) {
-        if (
-          (doc.kind === 'customer_photo' || doc.kind === 'customer_video') &&
-          doc.durability === 'stored' &&
-          (await mediaStore.get(doc.storageKey))
-        )
-          storedCustomerMedia.push(doc.kind === 'customer_photo' ? 'photo' : 'video');
-      }
-    }
-    const caseId = stored?.file.id ?? null;
-    const openCases = play.partyId
-      ? ((
-          await admin<{ n: number }>(
-            `select count(*)::int as n from case_files where business_id = $1 and party_id = $2 and is_open`,
-            [business.businessId, play.partyId],
-          )
-        )[0]?.n ?? 0)
-      : 0;
-    const [task] = stored
-      ? await admin<{ raised_at: Date; due_at: string }>(
-          `select raised_at, context->'callTask'->>'dueAt' as due_at from exceptions
-            where business_id = $1 and conversation_id = $2 and reason = 'call_task' and resolved_at is null`,
-          [business.businessId, stored.conversationId],
-        )
-      : [];
-    const partyId = play.partyId;
-    const contact = partyId
-      ? await withBusiness(db, business, (scope) => conversationOf(scope, partyId))
-      : null;
-    const threadHeld = contact?.control === 'human';
-    return {
-      callTaskDueMinutes: task ? (Date.parse(task.due_at) - task.raised_at.getTime()) / 60_000 : null,
-      ...(lastCall ?? {}),
-      caseOpened: !!caseId && caseId !== before.caseId,
-      sameCase: !!caseId && caseId === before.caseId,
-      openCases,
-      decisionRecorded: (await routerDecisions()) > before.decisions,
-      threadHeld,
-      storedCustomerMedia,
-      offerPackReady,
-      invoiceIssued: play.jobId
-        ? (
-            await admin<{ n: number }>(
-              `select count(*)::int n from invoices where business_id=$1 and job_id=$2`,
-              [business.businessId, play.jobId],
-            )
-          )[0]!.n > 0
-        : false,
-      invoiceFeePence: fees,
-      handymanNotified,
-      received: mine.map((wire) => wire.body),
-      channel: mine.at(-1)?.channel ?? null,
-      template: template ?? (mine.length ? false : null),
-      elapsedMs: Date.now() - started,
-      quote,
-      booked: booked > 0,
-      forBen,
-      notices: notifier.notices.slice(noticeAt).map((notice) => notice.kind),
-      quoteLines,
-      quoteAmounts,
-      hasQuoteLink: mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body)),
-      recordedOnJob,
-    };
-  };
-
-  return {
-    prepare: async (journey) => {
-      play = fresh();
-      await setTestSetting(db, business, 'call.pool_numbers', [MASKED_POOL], now());
-      clock.ms = TUESDAY;
-      currentText = '';
-      if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
-      if (journey.fixture === 'offer-chain') await prepareOffers();
-      else if (
-        journey.fixture === 'cold-offer-approved' ||
-        journey.fixture === 'cold-offer-held' ||
-        journey.fixture === 'accepted-contact'
-      )
-        await prepareAcceptedContact(journey);
-      else if (journey.fixture === 'draft-quote') await prepareDraft();
-      else if (journey.fixture === 'booked-job') await prepareBooked(journey);
-      else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
-      else play.phone = PHONE[journey.id] ?? nextPhone();
-      if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
-        await prepareLeadOffer();
-      if (
-        [
-          'web-form-lead',
-          'call-first-lead-reaches-chat-scoping',
-          'ben-call-facts-to-scoping',
-          'ben-call-missing-transcript',
-          'inbound-call-routed-to-assignee-then-missed-call-text',
-        ].includes(journey.id)
-      )
-        await withBusiness(db, business, async (scope) => {
-          const [existing] = await scope.tx
-            .select()
-            .from(schema.settings)
-            .where(
-              and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.ben_e164')),
-            );
-          const benPhone =
-            journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text'
-              ? '+441632960810'
-              : '+441632960811';
-          if (existing) {
-            if (existing.value === benPhone) return;
-            await scope.tx
-              .update(schema.settings)
-              .set({ value: benPhone, changedBy: FIXTURE })
-              .where(
-                and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, existing.id)),
-              );
-            await appendEvent(scope, {
-              type: 'setting.changed',
-              subjectId: existing.id,
-              actor: FIXTURE,
-              payload: { key: 'call.ben_e164' },
-              idempotencyKey: `v1:ben-phone:${randomUUID()}`,
-            });
-            return;
-          }
-          const id = randomUUID();
-          await scope.tx.insert(schema.settings).values({
-            id,
-            businessId: scope.businessId,
-            key: 'call.ben_e164',
-            kind: 'value',
-            value: benPhone,
-            changedBy: FIXTURE,
-          });
-          await appendEvent(scope, {
-            type: 'setting.changed',
-            actor: FIXTURE,
-            subjectId: id,
-            payload: { key: 'call.ben_e164' },
-            idempotencyKey: `v1:setting:${id}`,
-          });
-        });
-    },
-    play: async (beat, journey) => {
-      lastCall = null;
-      const sentAt = providers.messaging.sent.length;
-      const emailAt = providers.email.sent.length;
-      const noticeAt = notifier.notices.length;
-      const started = Date.now();
-      const voiceAt = voice.placed.length;
-      const before = await caseState();
-      await act(beat, journey);
-      if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
-        const call = voice.placed.slice(voiceAt)[0];
-        if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
-          throw new Error('the accepted call offer did not ring Ben from the pool number');
-      }
-      return observe(journey, started, sentAt, emailAt, noticeAt, before);
-    },
-  };
-}

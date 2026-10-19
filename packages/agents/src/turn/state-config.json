@@ -3,7 +3,7 @@
   "entries": [
     {
       "state": "chat_scoping",
-      "version": 2,
+      "version": 3,
       "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next, offer a call once they have described the job, and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote.",
       "tools": [
         "update_brief",
@@ -12,7 +12,6 @@
         "business_facts",
         "send_message",
         "transition",
-        "read_case_notes",
         "propose_slots",
         "flag_human",
         "escalate"
@@ -20,20 +19,25 @@
       "toolBudget": 8,
       "questionBudget": 5,
       "nudges": [
-        { "afterMinutes": 240, "workingHoursOnly": true },
-        { "afterMinutes": 1440, "workingHoursOnly": true }
+        {
+          "afterMinutes": 240,
+          "workingHoursOnly": true
+        },
+        {
+          "afterMinutes": 1440,
+          "workingHoursOnly": true
+        }
       ]
     },
     {
       "state": "ready",
-      "version": 1,
+      "version": 2,
       "instructions": "Scoping is done and the quote is being drafted and checked by the handyman. Keep anything new the customer tells you in the brief, answer business questions, and tell them the quote is on its way without promising when. If something new changes the job, record it; the gate may send the case back to scoping.",
       "tools": [
         "update_brief",
         "analyse_media",
         "business_facts",
         "send_message",
-        "read_case_notes",
         "propose_slots",
         "flag_human",
         "escalate"
@@ -44,22 +48,26 @@
     },
     {
       "state": "quoted",
-      "version": 1,
-      "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, the total, the deposit, how to accept. Record what they say about lines with record_response and point them to their quote link to accept or decline each line and pay the deposit. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
+      "version": 2,
+      "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, how to accept, the deposit. Explain the work in words; say a figure only when they ask for one. Use record_response only when they accept or decline lines in chat, then point them to their quote link, where each line is accepted or declined and the deposit paid; a question is answered, not recorded. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
       "tools": [
         "read_quote",
         "record_response",
         "analyse_media",
         "business_facts",
         "send_message",
-        "read_case_notes",
         "propose_slots",
         "flag_human",
         "escalate"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
-      "nudges": [{ "afterMinutes": 1440, "workingHoursOnly": true }]
+      "nudges": [
+        {
+          "afterMinutes": 1440,
+          "workingHoursOnly": true
+        }
+      ]
     },
     {
       "state": "booked",

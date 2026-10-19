@@ -37,7 +37,7 @@ const refuse = (refused: string): ToolRun => ({ ok: false, refused });
 /** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
 export const MAX_QUESTIONS_PER_REPLY = 2;
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
-export const MAX_REPLY_SENTENCES = 6;
+export const MAX_REPLY_SENTENCES = 4;
 /** Replies a day to one customer, nudges included, before a person is asked to look. */
 export const DAILY_REPLY_CAP = 8;
 
@@ -244,6 +244,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
     const questions = questionsIn(text);
+    if (questions.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     if (questions.length && c.questionsAsked + questions.length > ctx.config.questionBudget)
@@ -272,6 +274,10 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     const move = leadTransition({ state: c.state }, args.to_stage, 'agent:lead', `case:${c.caseId}`);
     if (!move.ok) return refuse(move.message);
     if (args.to_stage === 'ready') {
+      if (ctx.state.reply && questionsIn(ctx.state.reply.text).length)
+        return refuse(
+          'the reply this turn still asks the customer something: the case is not ready while a question is open',
+        );
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)

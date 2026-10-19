@@ -20,6 +20,9 @@ packages' services and never a table.
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
+| `src/quoting-specialist.ts`, `src/job-coverage.ts`  | The Quoting lane: the intake's quote lines with no figure, and the belt that keeps every job the customer described on one                                                             |
+| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3) |
+| `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                     |
 
 ## What runs, and what does not yet
 
@@ -113,6 +116,60 @@ credentials. These deterministic checks do not claim live model-quality validati
 
 Most of this package was lifted from `handyservices-app`: see
 [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## The lead agent (WP3)
+
+`src/turn/` is the lead agent's turn loop (docs/handover/WORK-PACKAGES.md WP3; PRD.md requirements 9
+to 11; TECHNICAL-DECISIONS.md 5 to 8). One turn per inbound event, one reply per turn, and the state
+in the case. The Desk runs its deterministic stops first (an opt-out, a person in control or holding
+the thread, the case router's escalation), then hands the turn to `leadDeskTurn` when the lead agent
+is handed in (`DeskDeps.lead`; the worker's is `apps/worker/src/lead-agent.ts`, which production
+switches on). The lane router, the specialists and the composer do not run on a lead turn. Each rule
+below names the test or journey that proves it.
+
+- **The loop.** The case (`LeadCase`) is read off the conversation; the state's entry (instruction
+  block, mounted tools, tool-call budget, question budget, nudges) is read from the `state_config`
+  table, synced from `src/turn/state-config.json`; the model runs rounds of `step` (Sonnet 5.5,
+  strict tools, the closing answer through `zodOutputFormat`, one-hour cache breakpoints) until it
+  answers or the budget is spent; the effects are applied to the conversation and the one reply goes
+  through the desk's one exit. A model that fails mid-turn applies nothing and sends nothing, and
+  the turn is held for a person. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
+  over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
+- **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
+  `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
+  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool. Each refuses with a
+  reason the model receives: one reply per turn; nothing while a person holds the thread; outside
+  the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
+  read it from the case's own quote on the turn; no date the diary did not give; no phone number or
+  email address; at most two questions a reply, never one asked before, within the state's question
+  budget; a brief field only from a message a customer, a call or a person wrote, never a price;
+  `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
+  when the gate passes and nothing is still being asked; `not_serviceable` only proposed, for Ben to
+  approve; every other move a person's or a payment's. Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
+- **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
+  none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
+  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, a second
+  job flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the stable system
+  prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and adversarial suites.
+- **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
+  turn's one-line rationale in its erasable row, its autonomy level from `LEAD_AUTONOMY_AT_LAUNCH`
+  and `LEAD_TRANSITION_AUTONOMY`, and arguments as ids and counts only. Proved by
+  [`loop.test.ts`](src/turn/loop.test.ts) and
+  [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
+- **The gate seam.** Until WP4's gate function lands, `transition` to `ready` asks `seamGate`
+  (`src/turn/gate-seam.ts`): the job and where it is, at confidence 0.7. A ready case with no quote
+  agent wired is put on Ben's list to draft by hand (`ready_to_quote`); WP5's quote agent replaces
+  that through `LeadDeskDeps.onReady`. Proved by journey `scoping-to-gate-pass`.
+- **Muted while held.** Proved by journey `ben-takes-thread-agent-muted`, and
+  [`desk.test.ts`](src/desk.test.ts) for the pipeline.
+- **A sent quote.** The worker reads the case's state and quote from the job's record
+  (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
+  answered from `read_quote`. Proved by journey `customer-asks-about-a-sent-quote`.
+- **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
+  N+1 and adversarial suites with the recorded tools; its scripted-model tests
+  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it.
 
 ## The case router (WP1)
 

@@ -31,6 +31,17 @@ import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 export interface LeadDeskDeps {
   /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
   config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
+  /**
+   * The case as the record of the job holds it, over what the conversation carries: the job's stage
+   * and its quote (a quote delivered by its own lane moves the job before the conversation knows).
+   * Absent, the conversation's own reading stands.
+   */
+  enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
+  /**
+   * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
+   * Ben is asked to draft it, so a ready case never waits on nobody.
+   */
+  onReady?(file: CaseFile, leadCase: LeadCase): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /** Writes the turn's decisions to the decision log (`agent.decided`), with their rationale rows. */
@@ -107,6 +118,7 @@ function applyEffect(
   effect: LeadEffect,
   leadCase: LeadCase,
   hooks: DeskHooks,
+  ready: boolean,
 ): boolean {
   const turnIdOf = (n: number) => turnsAsRead(file)[n - 1]?.id ?? null;
   switch (effect.kind) {
@@ -136,7 +148,12 @@ function applyEffect(
         hooks.fileDeps,
       );
       if (!moved.ok) hooks.log(`lead agent: the case did not move to ready (${moved.reason})`);
-      return false;
+      if (!moved.ok || ready) return false;
+      hooks.hold(
+        'ready_to_quote',
+        'the brief passed the gate and the case is ready to quote; no quote agent is wired, so draft it by hand',
+      );
+      return true;
     }
     case 'offer_call':
       party.callOffered = true;
@@ -177,7 +194,8 @@ export async function leadDeskTurn(
       .catch((error: unknown) =>
         hooks.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
-  const leadCase = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
   if (!config) {
     hooks.hold(
@@ -203,7 +221,21 @@ export async function leadDeskTurn(
     return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
   }
   let held = false;
-  for (const effect of result.effects) held = applyEffect(file, party, effect, leadCase, hooks) || held;
+  for (const effect of result.effects)
+    held = applyEffect(file, party, effect, leadCase, hooks, !!lead.onReady) || held;
+  if (
+    lead.onReady &&
+    file.stage === 'ready' &&
+    result.effects.some((e) => e.kind === 'transition' && e.to === 'ready')
+  )
+    await lead.onReady(file, leadCase).catch((error: unknown) => {
+      hooks.hold(
+        'lead_turn_failed',
+        `the case is ready to quote and the draft did not start (${messageOf(error)})`,
+        true,
+      );
+      held = true;
+    });
   try {
     await lead.recordDecisions?.(
       file,
@@ -216,9 +248,7 @@ export async function leadDeskTurn(
       result.decisions,
     );
   } catch (error) {
-    hooks.log(
-      `lead agent: the decisions were not logged (${error instanceof Error ? error.message : String(error)})`,
-    );
+    hooks.log(`lead agent: the decisions were not logged (${messageOf(error)})`);
   }
   if (!result.reply)
     return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
