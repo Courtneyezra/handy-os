@@ -22,6 +22,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { conversationControl, setConversationControl } from './conversations';
+import { lockContact } from './contact-lock';
 import { LIVE_JOB_STAGES } from './live-jobs';
 
 const { assignments, conversations, jobs } = schema;
@@ -68,8 +69,13 @@ async function ledJobs(scope: BusinessScope, partyId: string): Promise<string[]>
   return rows.map((row) => row.jobId).sort();
 }
 
-/** Lock the conversation's row, so a take and a release at once are one after the other. */
 async function lock(scope: BusinessScope, conversationId: string): Promise<boolean> {
+  const [contact] = await scope.tx
+    .select({ partyId: conversations.partyId, jobId: conversations.jobId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
+  if (!contact) return false;
+  await lockContact(scope, contact.partyId, contact.jobId);
   const [row] = await scope.tx
     .select({ id: conversations.id })
     .from(conversations)

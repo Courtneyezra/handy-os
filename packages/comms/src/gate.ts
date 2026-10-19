@@ -1,3 +1,4 @@
+import { lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { withoutDashPunctuation } from '@handy-os/desk';
@@ -88,7 +89,7 @@ import {
   type SenderKey,
 } from './sender-registry';
 
-const { assignments, events, jobs, parties, partyIdentifiers, settings, turns } = schema;
+const { assignments, events, jobs, partyIdentifiers, settings, turns } = schema;
 
 /**
  * Twilio's codes for "this recipient cannot be reached on WhatsApp": 63003 (no such WhatsApp
@@ -316,23 +317,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   const prior = await priorResult(scope, key);
   if (prior) return { go: false, result: prior };
 
-  // Match assignment's lock order (job, party, conversation). Holding the party first while an
-  // acceptance holds the job would deadlock when the outbound event takes its job foreign key.
   const standing = await conversationOf(scope, message.toPartyId);
   const addressedJobId = message.jobId ?? standing?.jobId;
-  if (addressedJobId)
-    await scope.tx
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, addressedJobId)))
-      .for('no key update');
-
-  const [party] = await scope.tx
-    .select({ id: parties.id })
-    .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, message.toPartyId)))
-    .for('update');
-  if (!party) throw new Error(`no party ${message.toPartyId} in this business`);
+  await lockContact(scope, message.toPartyId, addressedJobId);
 
   const entry = senderEntry(message.sender);
   const refuse = async (
@@ -822,17 +809,7 @@ async function guardedDelivery(
     return allowed ? deliver(plan, providers) : { attempts: [], sent: null };
   }
   return withBusiness(db, context, async (scope) => {
-    if (plan.jobId)
-      await scope.tx
-        .select({ id: jobs.id })
-        .from(jobs)
-        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
-        .for('no key update');
-    await scope.tx
-      .select({ id: parties.id })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, plan.partyId)))
-      .for('update');
+    await lockContact(scope, plan.partyId, plan.jobId);
     await scope.tx
       .select({ id: schema.conversations.id })
       .from(schema.conversations)
