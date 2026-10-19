@@ -278,14 +278,22 @@ export interface ConfirmedBooking {
 }
 
 /**
- * The booked job's work: one task for the handyman per line of the quote the customer paid. Each
- * is what a before and an after photo are taken of before the job can be completed.
+ * The booked job's work: one task for the handyman per line of the quote the customer paid, less
+ * the lines they declined. Each is what a before and an after photo are taken of before the job can
+ * be completed.
  */
-async function createLineTasks(scope: BusinessScope, booking: BookingRow, by: Actor, now: Date) {
+async function createLineTasks(
+  scope: BusinessScope,
+  booking: BookingRow,
+  by: Actor,
+  now: Date,
+  declinedLineKeys: readonly string[],
+) {
   const quote = await loadQuoteForJob(scope, booking.jobId);
   const version = quote?.current?.status === 'approved' ? quote.current : null;
   if (!version) return;
   for (const line of version.lines) {
+    if (declinedLineKeys.includes(line.lineKey)) continue;
     const taskId = randomUUID();
     await scope.tx.insert(tasks).values({
       id: taskId,
@@ -311,12 +319,13 @@ async function createLineTasks(scope: BusinessScope, booking: BookingRow, by: Ac
 
 /**
  * Book a held place: the customer has paid. A hold that has not run out is simply booked, with a
- * task for each line of the quote. One that has is booked if the diary can still take the work
- * there; if somebody else has the day by now it is given up, and the answer says the job has no date.
+ * task for each line of the quote they kept (`declinedLineKeys` are the lines they declined). One
+ * that has run out is booked if the diary can still take the work there; if somebody else has the
+ * day by now it is given up, and the answer says the job has no date.
  */
 export async function confirmBooking(
   scope: BusinessScope,
-  input: { bookingId: string; by: Actor },
+  input: { bookingId: string; by: Actor; declinedLineKeys?: readonly string[] },
   now: Date = new Date(),
 ): Promise<ConfirmedBooking> {
   const booking = await lockedBooking(scope, input.bookingId);
@@ -364,7 +373,7 @@ export async function confirmBooking(
     jobId: booking.jobId,
     partyId: booking.contractorPartyId,
   });
-  await createLineTasks(scope, booking, input.by, now);
+  await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? []);
   return { ...answer, booked: true };
 }
 
