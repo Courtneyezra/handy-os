@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+/** Ben's one tap on an exception's thread: take it over, and release it (PRD.md requirement 11). */
+import type { ExceptionItem } from '@handy-os/contracts';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { job, meAs, minutesAgo, NOW } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const CONVERSATION = '00000000-0000-4000-8000-0000000000c1';
+const complaint: ExceptionItem = {
+  id: 'complaint:job-7',
+  kind: 'complaint',
+  reason: 'customer_complaint',
+  job: job(7, { title: 'Reseal the bath' }),
+  customerName: 'Test Customer',
+  since: minutesAgo(20),
+  urgency: 90,
+  assignee: 'desk',
+  refundedPence: 0,
+};
+const free = {
+  conversationId: CONVERSATION,
+  jobId: complaint.job!.jobId,
+  control: 'desk' as const,
+  held: false,
+  by: null,
+  since: null,
+};
+const held = {
+  ...free,
+  control: 'human' as const,
+  held: true,
+  by: 'Test Operator',
+  since: NOW.toISOString(),
+};
+const base = {
+  ...answer('me', meAs('operator', 'Test Operator')),
+  ...answer('deskExceptions', { items: [complaint] }),
+};
+
+describe('the thread on an exception', () => {
+  it('takes the thread over in one tap', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...base,
+        ...answer('deskJobThread', free, { jobId: complaint.job!.jobId }),
+        ...answer('deskTakeThread', { ...held, changed: true }, { conversationId: CONVERSATION }),
+      },
+      at: '/desk',
+    });
+    const thread = await screen.findByLabelText('The thread');
+    expect(within(thread).getByText('The desk is replying')).toBeInTheDocument();
+    await userEvent.click(within(thread).getByRole('button', { name: 'Take over' }));
+    expect(
+      calls.some((c) => c.method === 'POST' && c.path.endsWith(`/v1/desk/threads/${CONVERSATION}/take`)),
+    ).toBe(true);
+  });
+
+  it('shows who holds it, and releases it', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...base,
+        ...answer('deskJobThread', held, { jobId: complaint.job!.jobId }),
+        ...answer('deskReleaseThread', { ...free, changed: true }, { conversationId: CONVERSATION }),
+      },
+      at: '/desk',
+    });
+    const thread = await screen.findByLabelText('The thread');
+    expect(within(thread).getByText('Test Operator holds this thread')).toBeInTheDocument();
+    await userEvent.click(within(thread).getByRole('button', { name: 'Release' }));
+    expect(
+      calls.some((c) => c.method === 'POST' && c.path.endsWith(`/v1/desk/threads/${CONVERSATION}/release`)),
+    ).toBe(true);
+  });
+
+  it('shows nothing when there is no thread to hold', async () => {
+    renderApp({ answers: base, at: '/desk' });
+    expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('The thread')).not.toBeInTheDocument();
+  });
+});

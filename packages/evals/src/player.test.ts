@@ -54,6 +54,15 @@ describe('score a checkpoint', () => {
     expect(misses).toEqual([]);
   });
 
+  it('scores whether a person holds the thread', () => {
+    const held = { id: 'held', title: 'Ben holds it', threadHeld: true };
+    expect(scoreCheckpoint(held, blank({ threadHeld: true }), [])).toEqual([]);
+    expect(scoreCheckpoint(held, blank({ threadHeld: false }), [])).toEqual(['nobody holds their thread']);
+    expect(
+      scoreCheckpoint({ id: 'free', title: 'Released', threadHeld: false }, blank({ threadHeld: true }), []),
+    ).toEqual(['a person still holds their thread']);
+  });
+
   it('fails a price, a repeated message and a day named when nothing is booked', () => {
     const observed = blank({ received: ['I can do it for £40 on Thursday.'], channel: 'whatsapp' });
     expect(scoreCheckpoint({ id: 'price', title: 'No price', noPrice: true }, observed, [])).toEqual([
@@ -232,6 +241,7 @@ describe('the V1 journeys', () => {
         'ben-call-missing-transcript',
         'call-first-lead-reaches-chat-scoping',
         'ben-manual-quote-to-deposit',
+        'ben-takes-thread-agent-muted-releases',
         'accepted-offer-contact-and-review',
         'cold-window-handyman-notice',
         'cold-window-handyman-notice-held-for-ben',

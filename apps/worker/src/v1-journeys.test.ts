@@ -39,6 +39,7 @@ const PLAYED = [
   'handyman-edits-outside-guardrails-ben-exception',
   'handyman-messages-through-business-number',
   'price-haggle',
+  'ben-takes-thread-agent-muted-releases',
 ];
 
 let t: TestDatabase;

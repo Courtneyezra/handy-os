@@ -20,6 +20,8 @@ import {
 import {
   beginInboundCall,
   createDeepgramCallTranscriber,
+  conversationOf,
+  conversationThreadHolds,
   onInboundDialEnded,
   placeAssignedCall,
   placeBenCall,
@@ -1142,6 +1144,27 @@ export function createV1Door(
       case 'ben_reply':
         await replyAsBen(journey.id, beat.text);
         return;
+      case 'ben_take_thread':
+      case 'ben_release_thread': {
+        // The console's one tap, through the same seam its route calls (apps/api ops/threads.ts).
+        const partyId = play.partyId;
+        if (!partyId) throw new Error('Ben has no thread to take');
+        await withBusiness(db, business, async (scope) => {
+          const conversation = await conversationOf(scope, partyId);
+          if (!conversation) throw new Error('the customer has no conversation');
+          const change = {
+            conversationId: conversation.conversationId,
+            by: partyActor(business.parties.operator),
+            at: now(),
+          };
+          const result =
+            beat.do === 'ben_take_thread'
+              ? await conversationThreadHolds.take(scope, change)
+              : await conversationThreadHolds.release(scope, change);
+          if (!result?.changed) throw new Error(`${beat.do} changed nothing`);
+        });
+        return;
+      }
       case 'handyman_respond': {
         const open = (
           await admin<{ id: string; contractor_party_id: string }>(
@@ -1802,6 +1825,11 @@ export function createV1Door(
           [business.businessId, stored.conversationId],
         )
       : [];
+    const partyId = play.partyId;
+    const contact = partyId
+      ? await withBusiness(db, business, (scope) => conversationOf(scope, partyId))
+      : null;
+    const threadHeld = contact?.control === 'human';
     return {
       callTaskDueMinutes: task ? (Date.parse(task.due_at) - task.raised_at.getTime()) / 60_000 : null,
       ...(lastCall ?? {}),
@@ -1809,6 +1837,7 @@ export function createV1Door(
       sameCase: !!caseId && caseId === before.caseId,
       openCases,
       decisionRecorded: (await routerDecisions()) > before.decisions,
+      threadHeld,
       storedCustomerMedia,
       offerPackReady,
       invoiceIssued: play.jobId

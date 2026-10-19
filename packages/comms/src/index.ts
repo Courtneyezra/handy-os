@@ -78,6 +78,7 @@ export {
   type Conversation,
   type EmailThread,
 } from './conversations';
+export { conversationThreadHolds } from './thread-hold';
 export {
   deliveryReported,
   reconcilePendingSends,
