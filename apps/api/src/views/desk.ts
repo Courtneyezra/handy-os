@@ -121,7 +121,8 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, row.conversationId)));
     if (!conversation) continue;
     const firstTurnId = row.context.callTask.firstTurnId;
-    const [turn] = firstTurnId
+    const turnIds = row.context.callTask.turnIds ?? (firstTurnId ? [firstTurnId] : []);
+    const turns = turnIds.length
       ? await scope.tx
           .select()
           .from(schema.turns)
@@ -129,7 +130,8 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             and(
               eq(schema.turns.businessId, scope.businessId),
               eq(schema.turns.conversationId, conversation.id),
-              eq(schema.turns.id, firstTurnId),
+              inArray(schema.turns.id, turnIds),
+              eq(schema.turns.direction, 'inbound'),
             ),
           )
       : [];
@@ -141,8 +143,14 @@ export const storedExceptions: ExceptionSource = async (scope) => {
         kind,
         value,
       })),
-      message: turn?.body ?? '',
-      media: inboundDocumentIds(turn?.media ?? []).map((documentId) => ({ documentId, url: null })),
+      message: [...turns]
+        .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
+        .map((turn) => turn.body)
+        .join('\n\n'),
+      media: [...new Set(turns.flatMap((turn) => inboundDocumentIds(turn.media)))].map((documentId) => ({
+        documentId,
+        url: null,
+      })),
     });
   }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));

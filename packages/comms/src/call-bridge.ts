@@ -1578,9 +1578,10 @@ async function ensureMissedText(
       partyId: row.customerPartyId,
       phone,
       jobId: row.jobId,
-      direction: row.direction,
+      conversationId: row.conversationId,
+      purpose,
       utility: utility && purpose ? { id: purpose, body: utility.body ?? '', variables } : null,
-      body: row.direction === 'outbound' ? settings.customerMissedText : settings.missedCallText,
+      body: settings.customerMissedText,
     };
   });
   if (!cue.send) return cue.sent;
@@ -1596,18 +1597,28 @@ async function ensureMissedText(
     await noteError('not_mobile');
     return false;
   }
-  const legacyWhatsApp = cue.direction === 'inbound' && !cue.jobId;
+  if (cue.purpose && !cue.utility) {
+    await withBusiness(db, context, async (scope) => {
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_template_unconfigured',
+        context: {},
+        key: `call_template:${bridgeId}`,
+        jobId: cue.jobId,
+        conversationId: cue.conversationId,
+        by: BRIDGE,
+        at: now,
+      });
+    });
+    return false;
+  }
   const message = cue.utility
     ? {
         channel: 'whatsapp' as const,
         body: cue.utility.body,
         template: { id: cue.utility.id, variables: cue.utility.variables },
       }
-    : {
-        channel: legacyWhatsApp ? ('whatsapp' as const) : ('sms' as const),
-        body: cue.body,
-        ...(legacyWhatsApp ? { template: { id: 'missed_call_ack' } } : {}),
-      };
+    : { channel: 'sms' as const, body: cue.body };
   const result = await sendMessage(
     db,
     context,

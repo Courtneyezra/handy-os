@@ -62,7 +62,7 @@ describe('the exceptions queue', () => {
         mediaCount: 1,
         formFields: ['message', 'postcode'],
         contact: [{ kind: 'phone_e164', value: '+447700900123' }],
-        message: 'Postcode: NG9 2AB\nPlease rehang the door.',
+        message: 'Postcode: NG9 2AB\nPlease rehang the door.\n\nHere is the door photo.',
         media: [
           { documentId: '10000000-0000-4000-8000-000000000004', url: 'https://media.example.invalid/door' },
         ],
@@ -80,7 +80,15 @@ describe('the exceptions queue', () => {
       },
     });
     expect(await screen.findByText('+447700900123')).toBeVisible();
-    expect(screen.getByText(/Please rehang the door/)).toBeVisible();
+    expect(screen.getByText(/Here is the door photo/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Opening message' })).toHaveAttribute(
+      'href',
+      `#turn-${firstTurnId}`,
+    );
+    expect(screen.getByRole('link', { name: `Conversation ${conversationId}` })).toHaveAttribute(
+      'href',
+      `#lead-${conversationId}`,
+    );
     expect(screen.getByRole('link', { name: 'Open enquiry media' })).toHaveAttribute(
       'href',
       'https://media.example.invalid/door',

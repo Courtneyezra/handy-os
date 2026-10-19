@@ -115,3 +115,6 @@ customer’s open window, and record the delivered channel on the case. Proved b
 
 Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;
 `src/post-call.test.ts` proves this through the recording callbacks and worker queue.
+
+Call tasks retain all opening-burst turn ids and use the first arrival for their working-minute
+deadline; `src/call-first.test.ts` proves delayed processing preserves the original deadline.

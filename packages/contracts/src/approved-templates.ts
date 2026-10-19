@@ -178,7 +178,7 @@ export const HANDYMAN_NOTICE_COPY = {
  * Utility copy the call-first flow needs (WORK-PACKAGES.md WP2), proposed for approval. Like the
  * handyman notice, each sends only once the business configures its approved ContentSid in
  * `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`; until then it resolves to
- * nothing and the caller keeps its existing copy.
+ * nothing and the missed-call flow raises a desk exception without sending legacy copy.
  *
  *   missed_call_utility_v1   a missed inbound call, named as a call (PRD requirement 4)
  *   ben_missed_you_v1        Ben rang a lead and they did not answer

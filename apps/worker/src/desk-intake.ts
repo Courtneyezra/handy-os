@@ -809,9 +809,10 @@ async function prepare(
       conversationId: row.conversationId,
       jobId: null,
       firstTurnId: first.id,
+      turnIds: burst.map((turn) => turn.id),
       mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
       formFields: await formFieldsOf(scope, first, from.partyId),
-      at: now,
+      at: first.occurredAt,
       by: DESK_INTAKE,
     });
   const route = await routeOf(scope, held, live, wait.turnIds);

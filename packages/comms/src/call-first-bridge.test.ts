@@ -90,6 +90,16 @@ beforeAll(async () => {
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
   voice = createFakeVoiceProvider();
+  await setTestSetting(
+    t.db,
+    business,
+    'comms.approved_templates',
+    {
+      missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
+      ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+    },
+    now,
+  );
   await setTestSetting(t.db, business, 'call.ben_e164', BEN, now);
   await setTestSetting(t.db, business, 'call.pool_numbers', POOL, now);
 });
@@ -345,6 +355,29 @@ describe('a missed inbound call', () => {
     );
     return { callSid, bridgeId: bridge!.id, twiml };
   }
+
+  it('raises an unconfigured utility template to Ben without sending legacy SMS', async () => {
+    await setTestSetting(t.db, business, 'comms.approved_templates', {});
+    try {
+      const phone = `+447700900${serial++}`;
+      const call = await missed(phone);
+      expect(providers.messaging.lookedUp).toContain(phone);
+      expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
+      expect(call.twiml).toContain('<Record ');
+      expect(call.twiml).not.toContain('sent you a text');
+      expect(await withBusiness(t.db, business, listOpenExceptions)).toContainEqual(
+        expect.objectContaining({
+          key: `call_template:${call.bridgeId}`,
+          reason: 'call_template_unconfigured',
+        }),
+      );
+    } finally {
+      await setTestSetting(t.db, business, 'comms.approved_templates', {
+        missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
+        ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+      });
+    }
+  });
 
   it('takes a voicemail, whose words land on their conversation as the call, and the call stays a missed one', async () => {
     const phone = `+447700900${serial++}`;

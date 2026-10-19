@@ -122,6 +122,35 @@ async function work(client: FakeModelClient, business = seeded.first) {
 }
 
 describe('production call-first', () => {
+  it('uses arrival time and keeps every opening-burst turn when processing after closing', async () => {
+    const previous = at;
+    try {
+      at = new Date('2026-10-06T16:58:00Z');
+      const phone = `+447700900${n++}`;
+      const first = await write(phone, 'Please fix my leaking kitchen tap.');
+      at = new Date('2026-10-06T16:59:00Z');
+      const second = await write(phone, 'It is at NG9 2AB.');
+      at = new Date('2026-10-06T17:03:00Z');
+      await work(models());
+      const tasks = await withBusiness(t.db, seeded.first, listOpenExceptions);
+      expect(tasks).toContainEqual(
+        expect.objectContaining({
+          reason: 'call_task',
+          context: {
+            callTask: expect.objectContaining({
+              firstTurnId: first.turnId,
+              turnIds: [first.turnId, second.turnId],
+              outOfHours: false,
+              dueAt: '2026-10-07T07:13:00.000Z',
+            }),
+          },
+        }),
+      );
+    } finally {
+      at = previous;
+    }
+  });
+
   it.each(['ask_one_question', 'needs_ben'])(
     'offers in the first reply after basic what/where while scope is %s',
     async (decision) => {

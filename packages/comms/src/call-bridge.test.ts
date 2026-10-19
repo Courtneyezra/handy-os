@@ -29,11 +29,7 @@ import {
   type BridgeDeps,
   type PlaceCallResult,
 } from './call-bridge';
-import {
-  DEFAULT_CUSTOMER_MISSED_TEXT,
-  DEFAULT_MISSED_CALL_TEXT,
-  DEFAULT_RECORDING_NOTICE,
-} from './call-settings';
+import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
 import { setConversationControl } from './conversations';
 import { recordCallRecording, readCallRecording } from './inbound';
 import { storeCallRecording, type RecordingCopyStore } from './recording-copy';
@@ -84,6 +80,16 @@ let now = new Date('2026-10-06T02:30:00Z');
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  for (const business of [seeded.first, seeded.second])
+    await setSetting(
+      business,
+      'comms.approved_templates',
+      {
+        missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
+        ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+      },
+      'value',
+    );
   providers = createFakeProviders();
   voice = createFakeVoiceProvider();
   transcriber = createFakeTranscriber('[Handyman]: On my way.');
@@ -106,8 +112,7 @@ const deps = (over: Partial<BridgeDeps> = {}): BridgeDeps => ({
 });
 
 const handyman = () => principal(seeded.first, seeded.first.parties.contractor, ['contractor']);
-const texts = (phone: string) =>
-  providers.messaging.sent.filter((message) => message.to === phone && message.channel === 'sms');
+const texts = (phone: string) => providers.messaging.sent.filter((message) => message.to === phone);
 const said = (twiml: string) =>
   [...twiml.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((match) => match[1] ?? '').join(' ');
 
@@ -993,7 +998,9 @@ describe('an inbound call to the business number', () => {
     );
     expect(again).toContain('sent you a text');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
-    expect(texts(business().customerPhone).at(-1)?.body).toBe(DEFAULT_MISSED_CALL_TEXT);
+    expect(texts(business().customerPhone).at(-1)?.body).toContain(
+      'sorry we missed your call to Handy Services just now.',
+    );
     expect((await row(bridge!.id)).status).toBe('missed');
     expect(await callOf(bridge!.id)).toEqual({ status: 'no_answer', ended: true });
   });

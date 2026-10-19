@@ -13,6 +13,7 @@ import { partyArrivedFrom } from '@handy-os/identity';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { beginInboundCall, onBridgeAccepted, onBridgeWhisper, onInboundDialEnded } from './call-bridge';
+import { setTestSetting } from './test-settings';
 import { createFakeProviders } from './providers/fakes';
 import type * as CallTwiml from './call-twiml';
 import { missingNotice } from './notice-check';
@@ -55,6 +56,10 @@ let serial = 500;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
+    missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
+    ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+  });
   await withBusiness(t.db, seeded.first, async (scope) => {
     for (const [key, value] of [
       ['call.ben_e164', BEN],
@@ -349,8 +354,6 @@ describe('offer acceptance controls inbound customer calls', () => {
       { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null },
       deps,
     );
-    expect(
-      deps.providers.messaging.sent.filter((message) => message.to === f.phone && message.channel === 'sms'),
-    ).toHaveLength(1);
+    expect(deps.providers.messaging.sent.filter((message) => message.to === f.phone)).toHaveLength(1);
   });
 });

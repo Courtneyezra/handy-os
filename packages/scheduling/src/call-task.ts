@@ -38,6 +38,7 @@ export async function raiseCallTask(
     conversationId: string;
     jobId: string | null;
     firstTurnId?: string;
+    turnIds?: readonly string[];
     mediaCount: number;
     formFields?: readonly string[];
     at: Date;
@@ -59,6 +60,7 @@ export async function raiseCallTask(
         dueAt: dueAt.toISOString(),
         outOfHours,
         ...(input.firstTurnId ? { firstTurnId: input.firstTurnId } : {}),
+        ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
         mediaCount: input.mediaCount,
         formFields: [...new Set(input.formFields ?? [])].filter((field) =>
           /^[a-z][a-z0-9_]{0,39}$/.test(field),

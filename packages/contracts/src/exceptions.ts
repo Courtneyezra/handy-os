@@ -193,6 +193,7 @@ export const EXCEPTION_CONTEXT = {
         dueAt: z.iso.datetime(),
         outOfHours: z.boolean(),
         firstTurnId: id.optional(),
+        turnIds: z.array(id).optional(),
         mediaCount: z.number().int().min(0),
         formFields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(40),
       })

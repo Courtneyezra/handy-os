@@ -390,11 +390,13 @@ function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?:
 function LeadCall({ task }: { task: NonNullable<Extract<ExceptionItem, { kind: 'held' }>['callTask']> }) {
   const call = usePost('deskLeadCall', { conversationId: task.conversationId }, ['deskCalls']);
   return (
-    <div className="hs-stack">
+    <div className="hs-stack" id={`lead-${task.conversationId}`}>
       {task.contact.map((contact) => (
         <p key={contact.kind + contact.value}>{contact.value}</p>
       ))}
-      <p style={{ whiteSpace: 'pre-wrap' }}>{task.message}</p>
+      <p id={task.firstTurnId ? `turn-${task.firstTurnId}` : undefined} style={{ whiteSpace: 'pre-wrap' }}>
+        {task.message}
+      </p>
       {task.media.map((media) =>
         media.url ? (
           <a key={media.documentId} href={media.url} target="_blank" rel="noreferrer">
@@ -405,8 +407,13 @@ function LeadCall({ task }: { task: NonNullable<Extract<ExceptionItem, { kind: '
         ),
       )}
       <p className="hs-tiny hs-mut">
-        Conversation {task.conversationId}
-        {task.firstTurnId && ` · Message ${task.firstTurnId}`}
+        <a href={`#lead-${task.conversationId}`}>Conversation {task.conversationId}</a>
+        {task.firstTurnId && (
+          <>
+            {' '}
+            · <a href={`#turn-${task.firstTurnId}`}>Opening message</a>
+          </>
+        )}
       </p>
       <Button disabled={call.isPending} onClick={() => call.mutate({})}>
         Call lead
