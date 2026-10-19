@@ -74,10 +74,7 @@ const ANSWER: QuoteAgentOutput = {
 
 describe('the quote agent', () => {
   it('settles an unrecognised model category to other, while a valid intake category wins', async () => {
-    for (const intakeLines of [
-      [],
-      [{ lineKey: 'intake-1', title: 'Patch wall', category: 'plastering' }],
-    ]) {
+    for (const intakeLines of [[], [{ lineKey: 'intake-1', title: 'Patch wall', category: 'plastering' }]]) {
       const run = await runQuoteAgent(
         { brief: {}, handyman: 'party:h', address: null, intakeLines },
         tools(),
