@@ -196,14 +196,19 @@ describe('suggested days for a tier', () => {
           }),
         ),
     };
-    for (const bookedSlot of ['am', 'pm'] as const) {
+    for (const [bookedSlot, bookedMinutes] of [
+      ['am', 60],
+      ['pm', 60],
+      ['am', 180],
+      ['pm', 180],
+    ] as const) {
       const partyId = await addTestHandyman(t.db, seeded.first, {
         skills: ['carpentry'],
         days: [2],
         base: milesNorth(0),
         now: NOW,
       });
-      await leadJob(partyId, { minutes: 180, north: 1 }, '2026-11-10', bookedSlot);
+      await leadJob(partyId, { minutes: bookedMinutes, north: 1 }, '2026-11-10', bookedSlot);
       await leadJob(partyId, { minutes: 60, north: 2 }, '2026-11-10', null);
       const request = {
         ...input(partyId, 'flex'),
@@ -241,13 +246,16 @@ describe('suggested days for a tier', () => {
       expect(routed.days[0]!.addedDriveMinutes).toBe(20);
       expect(asked).toHaveLength(1);
       const problem = asked[0]!;
-      const bookedWindow = bookedSlot === 'am' ? [[9 * 3600, 10 * 3600]] : [[14 * 3600, 15 * 3600]];
+      const bookedWindow =
+        bookedSlot === 'am'
+          ? [[9 * 3600, 13 * 3600 - bookedMinutes * 60]]
+          : [[14 * 3600, 18 * 3600 - bookedMinutes * 60]];
       for (const id of [1, 1001])
         expect(problem.jobs.find((job) => job.id === id)!.time_windows).toEqual(bookedWindow);
       const selectedWindow = bookedSlot === 'am' ? [[14 * 3600, 17 * 3600]] : [[9 * 3600, 12 * 3600]];
       expect(problem.jobs.find((job) => job.id === 1000)!.time_windows).toEqual(selectedWindow);
       for (const id of [2, 1002])
-        expect(problem.jobs.find((job) => job.id === id)!.time_windows).toEqual([[9 * 3600, 17 * 3600]]);
+        expect(problem.jobs.find((job) => job.id === id)!.time_windows).toEqual(selectedWindow);
       const a = problem.jobs.find((job) => job.id === 1)!.location_index;
       const b = problem.jobs.find((job) => job.id === 2)!.location_index;
       const base = problem.vehicles[0]!.start_index;

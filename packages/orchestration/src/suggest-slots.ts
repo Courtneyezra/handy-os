@@ -163,6 +163,7 @@ export function windowProblem(
   const jobs: VroomJob[] = [];
   const baseIndex = index.get(BASE)!;
   candidates.forEach((candidate, i) => {
+    const occupied = new Set(candidate.stops.flatMap((stop) => (stop.half ? [stop.half] : [])));
     for (const vehicle of [vroomIds.baseline(i), vroomIds.withJob(i)]) {
       vehicles.push({ id: vehicle, start_index: baseIndex, end_index: baseIndex, skills: [vehicle] });
       candidate.jobs.forEach((job, k) =>
@@ -171,14 +172,17 @@ export function windowProblem(
           location_index: index.get(job.jobId)!,
           service: job.durationMinutes * 60,
           skills: [vehicle],
-          time_windows: timeWindows(
-            candidate.stops.find((stop) => stop.id === job.jobId)?.half === 'am'
-              ? 'am'
-              : candidate.stops.find((stop) => stop.id === job.jobId)?.half === 'pm'
-                ? 'pm'
-                : 'full_day',
-            job.durationMinutes * 60,
-          ),
+          time_windows: (() => {
+            const half = candidate.stops.find((stop) => stop.id === job.jobId)?.half;
+            if (half === 'am' || half === 'pm') return timeWindows(half, job.durationMinutes * 60);
+            if (half === 'day') return timeWindows('full_day', job.durationMinutes * 60);
+            if (!occupied.size) return timeWindows('full_day', job.durationMinutes * 60);
+            return (['am', 'pm'] as const).flatMap((slot) =>
+              occupied.has(slot) || occupied.has('day')
+                ? []
+                : timeWindows(slot, job.durationMinutes * 60),
+            );
+          })(),
         }),
       );
     }

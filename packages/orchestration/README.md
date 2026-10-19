@@ -16,7 +16,7 @@ that suit the handyman's route, each with a plain-English route reason and no pr
   problem covers the window: two routes a day, his day as it stands and his day with this job, and
   the difference is the drive the job adds. The problem carries a duration matrix from the travel
   provider (`driveMinutes`: the self-hosted OSRM table, else the estimate), so the sidecar is never
-  sent a location. Job time windows preserve booked halves and the selected candidate half. Proved against a invented vroom-express-shaped answer
+  sent a location. Job time windows preserve booked halves and the selected candidate half, and exclude booked halves from unbooked work in both routes. Proved against a invented vroom-express-shaped answer
   (`src/fixtures/vroom-solution.json`) in `src/suggest-slots.test.ts`.
 - **Without the sidecar nothing stops.** No `HANDY_VROOM_URL`, or a failure, and the same difference
   is measured along the baseline and feasible insertion orders already produced by the day planner (`source: 'estimate'`).
