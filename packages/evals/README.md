@@ -295,9 +295,9 @@ checks delivery of the approved quote link to the customer. Both handyman notice
 gate with fake messaging providers. The matching and duration fallback is owned by
 [`jobNeeds`](../orchestration/src/matcher.ts), also used by day planning.
 
-The call journey also verifies that both legs use the business number and the transcript turn
-carries the job ID. The inbound journey drives the assignee and business fallback callbacks before
-checking the missed-call SMS. Payment journeys use the production checkout route and its signed
+The call journey also verifies the masked caller identity and that the transcript turn carries
+the job ID. The inbound journey drives the assignee and business fallback callbacks before
+checking missed-call delivery under the [comms policy](../comms/README.md). Payment journeys use the production checkout route and its signed
 fake webhook; they add no checkout writer. The payment door sends the approved quote's link through the
 outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
 `booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`

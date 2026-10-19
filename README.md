@@ -630,13 +630,13 @@ and is counted ("1 of 2"). It does not appear beside the first.
   on the job. The thread, including messages the desk sent. Presets: On my way, Running late, Arrived,
   Need access. A composer. Call.
 - **Actions.** Send. Use a preset. Edit a stopped message. Send it again without the part that was
-  stopped. Call. A call rings her through the business number. Both legs are recorded and the transcript lands on the job.
+  stopped. Call. Calls follow the [comms guide](packages/comms/README.md); the transcript lands on the job.
 - **Empty.** No messages yet. The banner and the presets are enough to send the first one.
 - **Loading.** A send is in flight. The bubble shows that it is checking, then that it was sent.
 - **Error.** The send failed for a reason other than a safety check (no signal). The bubble stays in
   the composer and he can retry. An uncertain delivery asks the desk to check the original message
-  before another attempt; see [communication recovery](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation). A missed call to her leaves him a plain result, and the missed-call
-  text to her is one message, not a retry loop.
+  before another attempt; see [communication recovery](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation). A missed call to her leaves him a plain result;
+  follow-up obeys the [missed-call policy](packages/comms/README.md#the-call-first-flow-wp2).
 - **Expired.** Outside the WhatsApp window, typed messages and quick replies are refused until she
   messages again. No handyman quick reply has an approved Meta template; a closed window does not
   send the message by SMS instead. The composer explains this.
@@ -811,7 +811,7 @@ it Done with a note; quote review or release clears the reminder.
 - **Purpose.** Place a job the chain could not place.
 - **Who.** Ben.
 - **Shown.** Who was offered it, what each did (declined, no answer, does not cover the area), and the handymen he can still choose, with area and whether they are free.
-- **Actions.** Assign. Offer again. Ring the customer, through the business number.
+- **Actions.** Assign. Offer again. Ring the customer through the [contact paths](packages/comms/README.md).
 - **Empty.** Nobody left who covers the area. The screen says so and leaves ring-the-customer as the action.
 - **Loading.** Availability is being read.
 - **Error.** The assignment did not save. The previous assignment state remains.
@@ -1055,8 +1055,8 @@ He messages and calls her as the assigned handyman. See the [comms guide](packag
 for the current contact and masking rules.
 
 **Done when** a message goes through the checks and is stored on the job, a blocked message is stopped
-and repaired by him, a call has both legs on the business number and a transcript on the job, an
-inbound call follows the [S9 routing rules](#s9--messages-and-calls), and a missed call gets one text.
+and repaired by him, a call has a transcript on the job, and inbound routing and missed-call
+follow-up obey the [comms guide](packages/comms/README.md).
 
 **Screens.** S9, call from S6 and S8, the running-late message.
 

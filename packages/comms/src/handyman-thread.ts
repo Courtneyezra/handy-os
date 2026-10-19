@@ -1,5 +1,5 @@
 /**
- * The assigned handyman's messages to the customer, through the business number (ruling 262).
+ * The assigned handyman's messages; channel and masking policy is owned by ../README.md.
  *
  * He sends as himself: the approver is `party:<his party id>` under the sender-registry row
  * `contractor.message`. There is no `contractor:` actor. The words go through the one outbound
@@ -77,7 +77,7 @@ const NO_ADDRESS = 'There is no number for them, so nothing can be sent.';
 const OPTED_OUT = 'They asked not to be contacted.';
 const EMPTY = 'Type a message, or pick a quick one.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
-/** No pool number yet: his own words cannot go by text (PRD requirement 18); a quick reply can. */
+/** Without a pool number, neither free text nor quick replies may go by SMS (PRD requirement 18). */
 const NO_MASKED_LINE =
   'They are not on WhatsApp, and texts go only through the job number, which is not set up yet. Pick a quick reply, or ask the desk.';
 const NOT_MOBILE = 'Their number cannot take a text, so it was not sent.';

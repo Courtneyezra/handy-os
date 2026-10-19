@@ -1,8 +1,8 @@
 /**
- * Calls through the business number.
+ * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
- * The customer and the assigned handyman call each other from the business number, and both legs
- * show that number. A call is recorded, with a notice, and the transcript lands on the job. An
+ * The customer and the assigned handyman use the masked pool for bridged calls. A call is
+ * recorded, with a notice, and the transcript lands on the job. An
  * inbound call rings Ben until a scoped offer is accepted, then the live assignee with Ben as
  * fallback, then sends one missed-call text.
  *
@@ -20,8 +20,8 @@
  * customer; a machine, a fax, or no reading is a miss and the customer is not rung. On an inbound
  * call the assignee hears where the job is and presses 1 to accept; anything else, his voicemail
  * included, is a miss and the call goes on to the office handset. Once the call has moved past him,
- * he is not held busy by it. An inbound missed call without a selected job uses the approved WhatsApp
- * template; other missed-call texts use approved SMS copy through `sendMessage`. A do-not-contact
+ * he is not held busy by it. Missed-call delivery follows the policy in ../README.md through
+ * `sendMessage`. A do-not-contact
  * stops the call and the text. A customer who does not answer a call the handyman placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
  * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
  * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
@@ -690,7 +690,7 @@ function constraintText(error: unknown): string {
 }
 
 /**
- * Ring the assigned handyman from the business number. The customer is dialled only once a person
+ * Ring the assigned handyman from the masked pool number. The customer is dialled only once a person
  * answers. The same run rings once.
  */
 export async function placeAssignedCall(
@@ -1562,7 +1562,7 @@ async function finishConnected(
  * nothing (Ben's card still stands). An inbound miss and Ben's missed call go as the approved
  * utility template naming the call, by WhatsApp, with the gate falling back to the same words by SMS
  * only when the number is not on WhatsApp. Until that template is approved and configured
- * (`PROPOSED_TEMPLATES`), the existing copy goes as before.
+ * (`PROPOSED_TEMPLATES`), nothing is sent and a held item is raised for Ben.
  */
 async function ensureMissedText(
   db: Database,
