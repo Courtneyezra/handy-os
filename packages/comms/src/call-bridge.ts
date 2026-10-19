@@ -1243,7 +1243,19 @@ export async function onCustomerDialEnded(
   }
   if (outcome.kind === 'no-answer') {
     await ensureMissedText(db, context, bridgeId, deps);
-    return sayThenHangup(outcome.voice, NO_ANSWER_LINE);
+    return withBusiness(db, context, async (scope) => {
+      const row = await lockBridge(scope, bridgeId);
+      const settings = await loadCallSettings(scope);
+      if (!row || !isBen(row) || !recordingOn(row) || row.redactedAt || row.error === ASSIGNEE_HUNG_UP)
+        return sayThenHangup(outcome.voice, NO_ANSWER_LINE);
+      const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
+      return voicemailTwiml({
+        voice: settings.voice,
+        prompt: `${settings.recordingNotice} ${NO_ANSWER_LINE} Please leave a note after the tone.`,
+        actionUrl: urls.voicemail,
+        recordingStatusUrl: urls.recordingStatus,
+      });
+    });
   }
   return HANGUP_TWIML;
 }
@@ -1893,7 +1905,7 @@ async function missedInbound(
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
     return voicemailTwiml({
       voice: settings.voice,
-      prompt: `${missedWords(sent)} ${VOICEMAIL_PROMPT}`,
+      prompt: `${settings.recordingNotice} ${missedWords(sent)} ${VOICEMAIL_PROMPT}`,
       actionUrl: urls.voicemail,
       recordingStatusUrl: urls.recordingStatus,
     });
@@ -2261,7 +2273,9 @@ export async function noteBridgeRecording(
     }
     if (!row.recording || row.recording === 'transcribed') return null;
     // A missed inbound call's recording is the caller's voicemail: its words are read the same way.
-    const voicemail = row.direction === 'inbound' && row.status === 'missed';
+    const voicemail =
+      (row.direction === 'inbound' && row.status === 'missed') ||
+      (isBen(row) && row.status === 'customer_missed');
     if (row.status !== 'completed' && !voicemail) {
       if (deps.transcriber) throw new Error('recording bridge has not completed');
       return null;

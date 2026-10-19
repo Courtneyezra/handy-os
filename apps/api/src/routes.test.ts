@@ -46,6 +46,7 @@ import {
 } from '@handy-os/money';
 import { beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
 import {
+  setTestSetting,
   createFakeProviders,
   createFakeVoiceProvider,
   type FakeVoiceProvider,
@@ -679,10 +680,14 @@ describe('GET /v1/desk/exceptions', () => {
 });
 
 describe('Ben’s call to a new lead on the desk (WP2)', () => {
-  it('shows the call task with when it is due, the media count and the form’s fields, and no words', async () => {
+  it('shows the call task with its enquiry reference, contact and opening message', async () => {
     const [conversation] = await t.admin<{ id: string }>(
       'select id from conversations where business_id = $1 limit 1',
       [seeded.first.businessId],
+    );
+    const [firstTurn] = await t.admin<{ id: string; body: string }>(
+      'select id, body from turns where business_id = $1 and conversation_id = $2 limit 1',
+      [seeded.first.businessId, conversation!.id],
     );
     const key = `call_task:${conversation!.id}`;
     await withBusiness(t.db, seeded.first, (scope) =>
@@ -695,6 +700,7 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
         urgency: 85,
         context: {
           callTask: {
+            ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
             dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
             outOfHours: false,
             mediaCount: 1,
@@ -712,6 +718,10 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
         kind: 'held',
         reason: 'call_task',
         callTask: {
+          conversationId: conversation!.id,
+          message: firstTurn?.body ?? '',
+          contact: expect.any(Array),
+          ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
           dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
           outOfHours: false,
           mediaCount: 1,
@@ -1434,6 +1444,36 @@ describe('POST /v1/jobs/:jobId/calls', () => {
       { callStatus: 'no-answer', callSid: null, durationSeconds: null },
       { publicBaseUrl: ORIGIN, now: () => NOW },
     );
+
+  it('lets only the desk ring a lead by conversation through Ben’s call command', async () => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id=$1 limit 1',
+      [seeded.first.businessId],
+    );
+    await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+    const request = (person: Person, conversationId = conversation!.id) =>
+      createApp({ auth, calls: { voice, publicBaseUrl: ORIGIN } }).request(
+        `${ORIGIN}/v1/desk/conversations/${conversationId}/calls`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${person}`,
+            [BUSINESS_HEADER]: seeded.first.businessId,
+          },
+        },
+      );
+    expect((await request('customer')).status).toBe(403);
+    const [other] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id=$1 limit 1',
+      [seeded.second.businessId],
+    );
+    expect((await request('operator', other!.id)).status).toBe(404);
+    const response = await request('operator');
+    expect(response.status).toBe(200);
+    expect(voice.placed.at(-1)?.to).toBe('+441632960811');
+    const result = API_ROUTES.deskLeadCall.response.parse(await response.json());
+    await release(result.bridgeId);
+  });
 
   it('is still 401 when nobody asks, including with GET', async () => {
     expect((await ask(`/v1/jobs/${seeded.first.jobId}/calls`)).status).toBe(401);

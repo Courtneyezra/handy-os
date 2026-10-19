@@ -322,17 +322,20 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       if (item.reason === 'call_task')
         return {
           happened: (
-            <p>
-              New lead: ring them.
-              {item.callTask &&
-                ` Due ${new Date(item.callTask.dueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}${item.callTask.outOfHours ? ', the next working morning' : ''}.`}
-              {item.callTask &&
-                item.callTask.mediaCount > 0 &&
-                ` ${item.callTask.mediaCount} photo or video sent.`}
-              {item.callTask &&
-                item.callTask.formFields.length > 0 &&
-                ` Web form: ${item.callTask.formFields.join(', ')}.`}
-            </p>
+            <div>
+              <p>New lead: ring them.</p>
+              {item.callTask && <LeadCall task={item.callTask} />}
+              <p>
+                {item.callTask &&
+                  ` Due ${new Date(item.callTask.dueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}${item.callTask.outOfHours ? ', the next working morning' : ''}.`}
+                {item.callTask &&
+                  item.callTask.mediaCount > 0 &&
+                  ` ${item.callTask.mediaCount} photo or video sent.`}
+                {item.callTask &&
+                  item.callTask.formFields.length > 0 &&
+                  ` Web form: ${item.callTask.formFields.join(', ')}.`}
+              </p>
+            </div>
           ),
           stopped: 'The desk keeps scoping in chat; your call is the first human touch.',
           options: ['Ring them from the desk', 'Mark it done if they asked not to be called'],
@@ -384,6 +387,36 @@ function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?:
 }
 
 /** The held message, the jobs it was held between, the action that puts it on a live one, and Done. */
+function LeadCall({ task }: { task: NonNullable<Extract<ExceptionItem, { kind: 'held' }>['callTask']> }) {
+  const call = usePost('deskLeadCall', { conversationId: task.conversationId }, ['deskCalls']);
+  return (
+    <div className="hs-stack">
+      {task.contact.map((contact) => (
+        <p key={contact.kind + contact.value}>{contact.value}</p>
+      ))}
+      <p style={{ whiteSpace: 'pre-wrap' }}>{task.message}</p>
+      {task.media.map((media) =>
+        media.url ? (
+          <a key={media.documentId} href={media.url} target="_blank" rel="noreferrer">
+            Open enquiry media
+          </a>
+        ) : (
+          <p key={media.documentId}>Enquiry media unavailable</p>
+        ),
+      )}
+      <p className="hs-tiny hs-mut">
+        Conversation {task.conversationId}
+        {task.firstTurnId && ` · Message ${task.firstTurnId}`}
+      </p>
+      <Button disabled={call.isPending} onClick={() => call.mutate({})}>
+        Call lead
+      </Button>
+      {call.isError && <p role="alert">The call did not go through. Try again.</p>}
+      {call.data && <p role="status">Ringing Ben through the Handy number.</p>}
+    </div>
+  );
+}
+
 function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
   const held = useRoute('deskHeldTurn', { turnId });
   const route = usePost('deskRouteHeldTurn', { turnId }, ['deskExceptions']);

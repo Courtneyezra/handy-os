@@ -12,24 +12,19 @@ import type { BusinessScope } from '@handy-os/db';
 import { loadCallSettings } from '@handy-os/comms';
 import { raiseException } from '@handy-os/desk';
 import { isEnglandBankHoliday } from './bank-holidays';
-import { addWorkingMinutes, isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
-import { ukDay, ukParts } from './uk-time';
+import { addWorkingMinutes, isWithinClock, OFFICE_HOURS } from './working-hours';
+import { ukDay } from './uk-time';
 
 const CALL_TASK = systemActor('call_first');
-const MINUTE = 60_000;
 /** A call task in working hours is near the top of Ben's queue; one for the morning sits lower. */
 export const CALL_TASK_URGENCY = { now: 85, morning: 50 } as const;
 
 /** When Ben's call to a lead that came in at `at` is due: `minutes` working minutes on, holidays skipped. */
 export function callTaskDue(at: Date, minutes: number): Date {
-  let from = at;
-  for (let i = 0; i < 30; i++) {
-    const opening = nextWorkingSlot(from, OFFICE_HOURS);
-    if (!isEnglandBankHoliday(ukDay(opening))) break;
-    const p = ukParts(opening);
-    from = new Date(opening.getTime() + ((24 - p.hour) * 60 - p.minute) * MINUTE);
-  }
-  return addWorkingMinutes(from, minutes, OFFICE_HOURS);
+  return addWorkingMinutes(at, minutes, {
+    ...OFFICE_HOURS,
+    excludes: (instant) => isEnglandBankHoliday(ukDay(instant)),
+  });
 }
 
 /** Whether a lead at `at` came in outside Ben's call hours (a weekday 08:00 to 18:00, not a bank holiday). */

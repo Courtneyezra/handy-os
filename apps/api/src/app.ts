@@ -18,6 +18,7 @@ import {
   readBenCalls,
   confirmBenCallFacts,
   placeAssignedCall,
+  placeBenCall,
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
@@ -761,6 +762,30 @@ export function createApp({
     if (outcome.outcome === 'refused')
       return refuse(outcome.reason === 'not_found' ? 404 : 409, outcome.reason);
     return c.json(erase.response.parse(outcome));
+  });
+
+  const leadCall = API_ROUTES.deskLeadCall;
+  app.post(leadCall.path, async (c) => {
+    const principal = c.get('principal');
+    if (!leadCall.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!calls) return refuse(503, 'not_configured');
+    const { conversationId } = c.req.param();
+    if (!isUuid(conversationId)) return refuse(404, 'not_found');
+    const key = c.req.header('idempotency-key');
+    if (key !== undefined && !RUN_ID.test(key)) return refuse(400, 'invalid_idempotency_key');
+    const result = await placeBenCall(
+      auth.db,
+      principal,
+      { conversationId, runId: key ?? crypto.randomUUID() },
+      {
+        voice: calls.voice,
+        publicBaseUrl: calls.publicBaseUrl,
+        ...(calls.dialAllowed ? { dialAllowed: calls.dialAllowed } : {}),
+        ...(auth.now ? { now: auth.now } : {}),
+      },
+    );
+    if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
+    return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
   });
 
   const place = API_ROUTES.placeCall;

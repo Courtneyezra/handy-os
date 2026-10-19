@@ -46,6 +46,52 @@ const cards = () => {
 const part = (card: HTMLElement, term: string) => within(card).getByText(term).closest('div')!;
 
 describe('the exceptions queue', () => {
+  it('shows a lead’s enquiry and places its call before a job exists', async () => {
+    const conversationId = '10000000-0000-4000-8000-000000000001';
+    const firstTurnId = '10000000-0000-4000-8000-000000000002';
+    const item: ExceptionItem = {
+      ...held,
+      job: null,
+      reason: 'call_task',
+      callTask: {
+        conversationId,
+        firstTurnId,
+        customerPartyId: '10000000-0000-4000-8000-000000000003',
+        dueAt: new Date().toISOString(),
+        outOfHours: false,
+        mediaCount: 1,
+        formFields: ['message', 'postcode'],
+        contact: [{ kind: 'phone_e164', value: '+447700900123' }],
+        message: 'Postcode: NG9 2AB\nPlease rehang the door.',
+        media: [
+          { documentId: '10000000-0000-4000-8000-000000000004', url: 'https://media.example.invalid/door' },
+        ],
+      },
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer(
+          'deskLeadCall',
+          { bridgeId: '10000000-0000-4000-8000-000000000005', status: 'ringing_assignee' },
+          { conversationId },
+        ),
+      },
+    });
+    expect(await screen.findByText('+447700900123')).toBeVisible();
+    expect(screen.getByText(/Please rehang the door/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open enquiry media' })).toHaveAttribute(
+      'href',
+      'https://media.example.invalid/door',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Call lead' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Ringing Ben');
+    expect(calls).toContainEqual(
+      expect.objectContaining({ path: pathOf('deskLeadCall', { conversationId }), method: 'POST' }),
+    );
+  });
+
   it('identifies an undelivered handyman notice without claiming the customer was messaged', async () => {
     const unsent: ExceptionItem = {
       id: 'message_unsent:worker-1',

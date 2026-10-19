@@ -91,7 +91,8 @@ export async function handleCallTurn(
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
       return { outcome: 'skipped' as const, reason: 'already_handled' as const };
     const manual = confirmedBenFacts(held, bridge.id);
-    if (bridge.status !== 'completed' || (!turn.body.trim() && !manual)) {
+    const voicemail = bridge.direction === 'inbound' && bridge.status === 'missed';
+    if ((!voicemail && bridge.status !== 'completed') || (!turn.body.trim() && !manual)) {
       await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       return { outcome: 'skipped' as const, reason: 'call' as const };
     }
@@ -117,6 +118,7 @@ export async function handleCallTurn(
       holder,
       transcript: turn.body,
       manual,
+      voicemail,
     };
   });
   if (!prepared) return null;
@@ -150,12 +152,13 @@ export async function handleCallTurn(
       );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
-    if (clear && facts) {
+    if ((clear || prepared.voicemail) && facts) {
       for (const [key, value] of [
         ['customer_name', facts.name],
         ['location', fullPostcodeIn(facts.postcode)!],
         ['job_type', facts.job],
       ] as const) {
+        if (!value || value === 'Unknown') continue;
         const latest = factFor(held.file, key);
         if (
           latest?.value === value &&
@@ -169,16 +172,20 @@ export async function handleCallTurn(
           {
             key,
             value,
-            source: { kind: 'thread', turnId, callConfirmed: true },
+            source: {
+              kind: 'thread',
+              turnId,
+              ...(!prepared.voicemail ? { callConfirmed: true as const } : {}),
+            },
             by: ACTOR,
           },
           { now: deps.now },
         );
         if (!recorded.ok) throw new Error(recorded.reason);
       }
-      held.file.parties[0]!.name = facts.name;
-      answered(held.file, 'job', { now: deps.now });
-      answered(held.file, 'postcode', { now: deps.now });
+      if (facts.name !== 'Unknown') held.file.parties[0]!.name = facts.name;
+      if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
+      if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
     }
     if (calls.length)
       recordRun(held.file, {
@@ -202,7 +209,7 @@ export async function handleCallTurn(
         });
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
-    if (!clear || !facts) {
+    if ((!clear && !prepared.voicemail) || !facts) {
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
         await raiseException(scope, {
@@ -248,7 +255,7 @@ export async function handleCallTurn(
         );
       return rows.length > 0;
     });
-    const templatePurpose = followupPurpose(prepared.transcript);
+    const templatePurpose = prepared.voicemail ? 'video_request' : followupPurpose(prepared.transcript);
     const body = APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', facts.name).replace(
       '{{2}}',
       facts.job,
@@ -358,7 +365,12 @@ export async function handleCallTurn(
           by: ACTOR,
           at: deps.now(),
         });
-        setStage(held.file, 'scoping', 'confirmed call handed to scoping', { now: deps.now });
+        setStage(
+          held.file,
+          'scoping',
+          prepared.voicemail ? 'voicemail handed to scoping' : 'confirmed call handed to scoping',
+          { now: deps.now },
+        );
         held.file.turns.find((t) => t.id === turnId)!.handledBy = runId;
       }
       held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);

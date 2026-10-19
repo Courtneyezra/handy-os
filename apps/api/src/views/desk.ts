@@ -6,7 +6,7 @@
  * Extra sources are for a test that wants to add a card, or to prove a broken read fails the
  * request. Nothing here decides anything.
  */
-import { readHeldTurn, whichJobHolds } from '@handy-os/comms';
+import { inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
   ENVELOPE_BREACH_KINDS,
   EXCEPTION_URGENCY,
@@ -25,7 +25,7 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { optOutBarring } from '@handy-os/identity';
+import { addressesOfParty, optOutBarring } from '@handy-os/identity';
 import {
   listOpenExceptions,
   readCommunicationRecovery,
@@ -112,6 +112,39 @@ export const storedExceptions: ExceptionSource = async (scope) => {
         recovery.contactStopped = true;
       recoveries.set(row.key, recovery);
     }
+  const callTasks = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['callTask']>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.callTask || !row.conversationId) continue;
+    const [conversation] = await scope.tx
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, row.conversationId)));
+    if (!conversation) continue;
+    const firstTurnId = row.context.callTask.firstTurnId;
+    const [turn] = firstTurnId
+      ? await scope.tx
+          .select()
+          .from(schema.turns)
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.turns.conversationId, conversation.id),
+              eq(schema.turns.id, firstTurnId),
+            ),
+          )
+      : [];
+    callTasks.set(row.key, {
+      ...row.context.callTask,
+      conversationId: conversation.id,
+      customerPartyId: conversation.partyId,
+      contact: (await addressesOfParty(scope, conversation.partyId)).map(({ kind, value }) => ({
+        kind,
+        value,
+      })),
+      message: turn?.body ?? '',
+      media: inboundDocumentIds(turn?.media ?? []).map((documentId) => ({ documentId, url: null })),
+    });
+  }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
   const completionJobIds = open.flatMap((row) =>
@@ -196,7 +229,13 @@ export const storedExceptions: ExceptionSource = async (scope) => {
         : [];
     })
     .map((item) =>
-      item.kind === 'held' && recoveries.get(item.id) ? { ...item, recovery: recoveries.get(item.id) } : item,
+      item.kind === 'held'
+        ? {
+            ...item,
+            ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
+            ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
+          }
+        : item,
     );
 };
 
@@ -295,16 +334,6 @@ function toItem(
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
-        ...(row.context.callTask
-          ? {
-              callTask: {
-                dueAt: row.context.callTask.dueAt,
-                outOfHours: row.context.callTask.outOfHours,
-                mediaCount: row.context.callTask.mediaCount,
-                formFields: row.context.callTask.formFields,
-              },
-            }
-          : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {
               completionFailures: completion?.validationFailures ?? [],
@@ -413,6 +442,7 @@ export async function withReceiptPhotos(
   requestUrl: string,
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
+    if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
@@ -427,6 +457,20 @@ export async function withReceiptPhotos(
   }
   const items = await Promise.all(
     view.items.map(async (item) => {
+      if (item.kind === 'held' && item.callTask)
+        return {
+          ...item,
+          callTask: {
+            ...item.callTask,
+            media: await Promise.all(
+              item.callTask.media.map(async (media) => {
+                const document = keys.get(media.documentId);
+                const signed = document ? await signDocumentRead(store, document) : null;
+                return { ...media, url: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+              }),
+            ),
+          },
+        };
       if (item.kind !== 'receipt_to_check') return item;
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
       const document = isUuid(id) ? keys.get(id) : undefined;

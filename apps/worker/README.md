@@ -112,3 +112,6 @@ not block the selected enquiry’s transcript from seeding scoping. Proved by
 Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
 customer’s open window, and record the delivered channel on the case. Proved by
 `src/call-first.test.ts` (retry and emergency missed-call advice cases).
+
+Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;
+`src/post-call.test.ts` proves this through the recording callbacks and worker queue.

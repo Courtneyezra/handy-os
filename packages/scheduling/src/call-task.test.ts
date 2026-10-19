@@ -40,6 +40,11 @@ describe('when Ben’s call to a new lead is due', () => {
     expect(callTaskDue(at('2026-10-10T10:00:00Z'), 15).toISOString()).toBe('2026-10-12T07:15:00.000Z');
   });
 
+  it('skips holidays when working minutes cross closing time', () => {
+    expect(callTaskDue(at('2026-12-24T17:50:00Z'), 15).toISOString()).toBe('2026-12-29T08:05:00.000Z');
+    expect(callTaskDue(at('2026-12-24T17:50:00Z'), 10).toISOString()).toBe('2026-12-29T08:00:00.000Z');
+  });
+
   it('skips an England bank holiday', () => {
     // Christmas Eve 2026 is a Thursday at 18:30 GMT; Christmas Day and Boxing Day (substitute Monday
     // 28 December) are holidays, so the call is due Tuesday 29 December at 08:15.

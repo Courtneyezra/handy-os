@@ -78,3 +78,7 @@ restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside
 
 The settings are `call.pool_numbers`, `call.callback_target_minutes` and `call.keyterms`
 (`src/call-settings.ts`). All sends go through the one gate, and replayed dial callbacks send once.
+
+Every voicemail prompt says the configured recording notice, including direct inbound misses. Ben's
+busy or unanswered outbound call offers a recorded note alongside the missed text. Both paths use
+the recording callback and are proved by `src/call-first-bridge.test.ts`.

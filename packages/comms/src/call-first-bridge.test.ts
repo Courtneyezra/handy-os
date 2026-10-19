@@ -207,6 +207,45 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     ]);
   });
 
+  it.each([
+    ['busy', false],
+    ['no-answer', false],
+    ['busy', true],
+    ['no-answer', true],
+  ] as const)(
+    'records Ben’s note after the customer is %s with landline=%s',
+    async (dialStatus, landline) => {
+      const customer = await lead(landline ? `+441632960${serial++}` : undefined);
+      const placed = await placeBenCall(
+        t.db,
+        business,
+        { conversationId: customer.conversationId, runId: randomUUID() },
+        deps(),
+      );
+      if (!placed.ok) throw new Error(JSON.stringify(placed));
+      await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
+      const twiml = await onCustomerDialEnded(
+        t.db,
+        business,
+        placed.bridgeId,
+        { dialStatus, dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(twiml).toContain('<Record ');
+      expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeGreaterThan(-1);
+      expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(twiml.indexOf('<Record '));
+      expect(providers.messaging.sent.some((message) => message.to === customer.phone)).toBe(!landline);
+      const callSid = await parent(placed.bridgeId);
+      await recordCallRecording(t.db, business, {
+        providerCallId: callSid,
+        recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+      });
+      const transcriber = createFakeTranscriber('[Ben]: Customer did not answer.');
+      await noteBridgeRecording(t.db, business, callSid, deps({ transcriber }));
+      expect(transcriber.calls).toHaveLength(1);
+    },
+  );
+
   it('shows the business number while the pool is empty, and gives the same customer the same pool number every time', async () => {
     const customer = await lead();
     const ring = async () => {
@@ -310,6 +349,8 @@ describe('a missed inbound call', () => {
   it('takes a voicemail, whose words land on their conversation as the call, and the call stays a missed one', async () => {
     const phone = `+447700900${serial++}`;
     const call = await missed(phone);
+    expect(call.twiml).toContain(DEFAULT_RECORDING_NOTICE);
+    expect(call.twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(call.twiml.indexOf('<Record '));
     expect(call.twiml).toContain('Sorry we missed you. We have sent you a text.');
     expect(call.twiml).toContain('Please leave a short message about the job after the tone.');
     expect(call.twiml).toMatch(
@@ -347,6 +388,27 @@ describe('a missed inbound call', () => {
       [call.bridgeId],
     );
     expect(provider?.status).toBe('no_answer');
+  });
+
+  it('says the notice when going directly to voicemail without an office handset', async () => {
+    await setTestSetting(t.db, business, 'call.ben_e164', '', now);
+    try {
+      const twiml = await beginInboundCall(
+        t.db,
+        business,
+        {
+          callSid: `CA${randomUUID().replaceAll('-', '')}`,
+          from: `+447700900${serial++}`,
+          to: business.businessPhone,
+        },
+        deps(),
+      );
+      expect(twiml).toContain('<Record ');
+      expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeGreaterThan(-1);
+      expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(twiml.indexOf('<Record '));
+    } finally {
+      await setTestSetting(t.db, business, 'call.ben_e164', BEN, now);
+    }
   });
 
   it('reads the line type before the missed-call text: a landline gets none', async () => {

@@ -16,6 +16,7 @@ export interface WorkingClock {
   readonly endHour: number;
   /** The working weekdays: 0 is Sunday, 6 is Saturday. */
   readonly days: readonly number[];
+  readonly excludes?: (instant: Date) => boolean;
 }
 
 /** Monday to Friday, 08:00 to 18:00. */
@@ -30,7 +31,12 @@ const MAX_ITERATIONS = 2_000;
 /** Whether an instant is inside the clock. */
 export function isWithinClock(instant: Date, clock: WorkingClock): boolean {
   const p = ukParts(instant);
-  return clock.days.includes(p.weekday) && p.hour >= clock.startHour && p.hour < clock.endHour;
+  return (
+    clock.days.includes(p.weekday) &&
+    p.hour >= clock.startHour &&
+    p.hour < clock.endHour &&
+    !clock.excludes?.(instant)
+  );
 }
 
 /**
@@ -42,7 +48,7 @@ export function nextWorkingSlot(from: Date, clock: WorkingClock): Date {
   let jumped = false;
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     const p = ukParts(new Date(t));
-    const working = clock.days.includes(p.weekday);
+    const working = clock.days.includes(p.weekday) && !clock.excludes?.(new Date(t));
     if (working && p.hour >= clock.startHour && p.hour < clock.endHour) {
       // A jump aims at the opening; across the spring clock change it lands an hour late, inside
       // the window, so step back to the opening hour.

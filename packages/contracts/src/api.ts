@@ -604,6 +604,12 @@ export const HeldException = z.object({
       outOfHours: z.boolean(),
       mediaCount: z.number().int().min(0),
       formFields: z.array(z.string()),
+      firstTurnId: id.optional(),
+      conversationId: id,
+      customerPartyId: id,
+      contact: z.array(z.object({ kind: z.string(), value: z.string() })),
+      message: z.string(),
+      media: z.array(z.object({ documentId: id, url: z.string().nullable() })),
     })
     .optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
@@ -1887,6 +1893,12 @@ export const API_ROUTES = {
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  deskLeadCall: {
+    path: '/v1/desk/conversations/:conversationId/calls',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    response: PlaceCallView,
+  },
   placeCall: {
     path: '/v1/jobs/:jobId/calls',
     method: 'POST',
