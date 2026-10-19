@@ -1,7 +1,7 @@
 /**
  * Contract 2 invariants: every send cites facts on the file; every fact has a source; no subject
- * is asked twice unanswered; the stage history is a walk through the seven stages; a held file
- * has a named approver; two parties never share a channel address; turns are append only.
+ * is asked twice unanswered; the stage history is a walk through the stages; a held file has a
+ * named approver; two parties never share a channel address; turns are append only.
  *
  * Lifted from handyservices-app `server/comms-v2/desk/case-file.test.ts`, with the shorthands of
  * its `case-file-test-helpers.ts` beside the tests that use them. The system-turn case went with
@@ -19,6 +19,7 @@ import {
   flagRefusedReply,
   holdItem,
   invariantViolations,
+  isClosed,
   isReady,
   itemsAnsweredBy,
   jobConfirmedOnConversation,
@@ -34,6 +35,7 @@ import {
   runsOf,
   setIntent,
   setStage,
+  STAGES,
   stageMoveAllowed,
   thanked,
   thanked as thank,
@@ -204,7 +206,7 @@ describe('turns', () => {
 });
 
 describe('stage', () => {
-  it('walks the seven stages only through the allowed moves, and ready needs type and location', () => {
+  it('walks the stages only through the allowed moves, and ready needs type and location', () => {
     const f = opened();
     expect(setStage(f, 'ready', 'x').ok).toBe(false);
     expect(setStage(f, 'scoping', 'first reply').ok).toBe(true);
@@ -227,6 +229,20 @@ describe('stage', () => {
     expect(stageMoveAllowed('ready', 'scoping')).toBe(true);
     expect(stageMoveAllowed('quoted', 'first_contact')).toBe(false);
     expect(stageMoveAllowed('scoping', 'done')).toBe(true);
+    expect(invariantViolations(f)).toEqual([]);
+  });
+
+  it('closes any open file as not serviceable, and nothing moves out of it', () => {
+    for (const from of ['first_contact', 'scoping', 'ready', 'quoted', 'accepted'] as const)
+      expect(stageMoveAllowed(from, 'not_serviceable'), from).toBe(true);
+    for (const from of ['booked', 'done'] as const)
+      expect(stageMoveAllowed(from, 'not_serviceable'), from).toBe(false);
+    for (const to of STAGES) expect(stageMoveAllowed('not_serviceable', to), to).toBe(false);
+    expect(stageMoveAllowed('booked', 'done')).toBe(true);
+    expect(isClosed('not_serviceable')).toBe(true);
+    const f = opened();
+    expect(setStage(f, 'not_serviceable', 'not work the business does').ok).toBe(true);
+    expect(setStage(f, 'done', 'x')).toMatchObject({ ok: false });
     expect(invariantViolations(f)).toEqual([]);
   });
 });

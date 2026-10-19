@@ -18,6 +18,7 @@ export * from './events';
 export * from './exceptions';
 export * from './host-marker';
 export * from './ids';
+export * from './lead-agent';
 export * from './money';
 export * from './production-env';
 export * from './public-error';

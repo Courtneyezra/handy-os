@@ -239,6 +239,7 @@ export const FACT: Census<Fact> = {
   source: { kind: 'nested', why: 'FACT_SOURCE' },
   at: { kind: 'value', why: 'a time' },
   by: { kind: 'authored', why: 'the lane that wrote it' },
+  confidence: { kind: 'value', why: 'a number from 0 to 1' },
 };
 
 const SOURCE_KIND = { kind: 'authored', why: 'the source kind' } as const;

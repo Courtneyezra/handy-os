@@ -8,7 +8,7 @@
  * Every call here is a pure function over the file's record: it returns a refusal or applies the
  * change in place. Turns are append only: what arrives late for a turn (a transcript, a restored
  * link) is an amendment linked to it (`amendTurn`), never an edit. A fact without a source is
- * refused, and a figure from a quote line that was not read live. The seven stages move only
+ * refused, and a figure from a quote line that was not read live. The stages move only
  * through `setStage`, the stale-quote reopen included. The ask ledger is keyed by turn; it refuses a
  * second ask of an unanswered subject and a second thank, and it is also where anything the desk
  * does once per thread is recorded, so a second attempt at it is refused by the same row (the
@@ -39,16 +39,32 @@ import { noteHold } from './trace-notes';
 
 // ---------------------------------------------------------------- the record
 
-export const STAGES = ['first_contact', 'scoping', 'ready', 'quoted', 'accepted', 'booked', 'done'] as const;
+/**
+ * The walk of a file, then `not_serviceable`, which is apart from it: a case closed as work the
+ * business does not do (PRD.md section 8), which the lead agent proposes and Ben approves.
+ */
+export const STAGES = [
+  'first_contact',
+  'scoping',
+  'ready',
+  'quoted',
+  'accepted',
+  'booked',
+  'done',
+  'not_serviceable',
+] as const;
 export type Stage = (typeof STAGES)[number];
 
 /**
- * The moves the seven stages allow: forward one step, back to scoping while nothing is quoted, and
- * done from anywhere. The walk is otherwise forward only; the single step back is the stale-quote
- * reopen, which `reopenStaleClosed` asks `setStage` for and `isStaleQuoteReopen` names.
+ * The moves the stages allow: forward one step, back to scoping while nothing is quoted, and done
+ * from anywhere but `not_serviceable`. Any open file may close as not serviceable, and nothing moves
+ * out of it. The walk is otherwise forward only; the single step back is the stale-quote reopen,
+ * which `reopenStaleClosed` asks `setStage` for and `isStaleQuoteReopen` names.
  */
 export function stageMoveAllowed(from: Stage, to: Stage): boolean {
   if (from === to) return false;
+  if (from === 'not_serviceable') return false;
+  if (to === 'not_serviceable') return !isClosed(from);
   if (to === 'done') return true;
   const i = STAGES.indexOf(from);
   const j = STAGES.indexOf(to);
@@ -58,15 +74,15 @@ export function stageMoveAllowed(from: Stage, to: Stage): boolean {
 }
 
 /**
- * The stages that close a file: the job is booked or done (answer 112; the page's `§state` "The
- * Conversation", X22). A closed file is never where a person's next turn lands (store.ts
+ * The stages that close a file: the job is booked or done, or the work is not the business's
+ * (answer 112; the page's `§state` "The Conversation", X22). A closed file is never where a person's next turn lands (store.ts
  * `newestOpenFor`), so a later message opens a new conversation, which starts from the Person
  * (person-context.ts): the closed one's job, quote and booking reach it as context, so after booking
  * the desk keeps talking (answers 156, 183). A file also closes after 30 days quoted with no
  * acceptance (file-close.ts, answer 125) and by hand (`closeByHand`). A booked file's clocks still
  * run (channels/live-clock.ts), because a hold on it is still Ben's.
  */
-export const CLOSED_STAGES: readonly Stage[] = ['booked', 'done'];
+export const CLOSED_STAGES: readonly Stage[] = ['booked', 'done', 'not_serviceable'];
 
 export function isClosed(stage: Stage): boolean {
   return CLOSED_STAGES.includes(stage);
@@ -342,6 +358,8 @@ export interface Fact {
   source: FactSource;
   at: string;
   by: string;
+  /** How sure the reader that wrote it was, 0 to 1: the lead agent's brief carries it (WP3). Absent elsewhere. */
+  confidence?: number;
 }
 
 /** The subjects the desk asks a customer about. The ledger also carries one-per-thread markers that are not questions. */
@@ -617,7 +635,7 @@ export interface Job {
 }
 
 export interface ModelCallRecord {
-  role: 'router' | 'specialist' | 'composer' | 'vision';
+  role: 'router' | 'specialist' | 'composer' | 'vision' | 'lead';
   model: string;
   /** The effort the call was asked for; Haiku 4.5 has no effort control, so it is the intent only. */
   effort: 'low' | 'medium' | 'high' | null;
@@ -1071,7 +1089,7 @@ export function answeredByReply(file: CaseFile, turnId: string): boolean {
 // ---------------------------------------------------------------- stage
 
 /**
- * Moves the stage and records why. Refuses a move the seven do not allow, and ready without type and
+ * Moves the stage and records why. Refuses a move the stages do not allow, and ready without type and
  * location. The one step back is the stale-quote reopen: asked for with `reopen`, it is allowed only
  * from a file the 30-day rule closed, to `quoted`, so every stage move goes through here (the page's
  * drift row 6.2).
@@ -1084,12 +1102,12 @@ export function setStage(
   opts: { reopen?: boolean; at?: string } = {},
 ): Outcome<StageChange> {
   const now = deps.now ?? (() => new Date());
-  if (!STAGES.includes(to)) return refuse(`${to} is not one of the seven stages`);
+  if (!STAGES.includes(to)) return refuse(`${to} is not one of the stages`);
   const reopen = !!opts.reopen;
   if (reopen && !(staleClosed(file) && to === 'quoted'))
     return refuse('only a file closed as a stale quote reopens, and only to quoted');
   if (!reopen && !stageMoveAllowed(file.stage, to))
-    return refuse(`the move ${file.stage} -> ${to} is not one the seven allow`);
+    return refuse(`the move ${file.stage} -> ${to} is not one the stages allow`);
   if (to === 'ready' && !(file.job.type && file.job.location))
     return refuse('ready needs the job type and the location');
   const change: StageChange = {
@@ -1191,7 +1209,7 @@ export function reopenStaleClosed(
 }
 
 /**
- * The one step back the walk through the seven allows, so `invariantViolations` admits it: a file the
+ * The one step back the walk through the stages allows, so `invariantViolations` admits it: a file the
  * 30-day stale quote rule closed, put back at `quoted` because that quote was taken up after all.
  * Both records must be there, the stale close it steps back from and the reopen itself, so every
  * other backward move stays refused. `stageMoveAllowed`, and with it `setStage`, is forward only:
@@ -1271,6 +1289,7 @@ export function recordFact(
     source: FactSource | null | undefined;
     by: string;
     liveQuoteRefs?: ReadonlySet<string>;
+    confidence?: number;
   },
   deps: CaseFileDeps = {},
 ): Outcome<Fact> {
@@ -1301,6 +1320,7 @@ export function recordFact(
     source,
     at: now().toISOString(),
     by: input.by,
+    ...(input.confidence !== undefined ? { confidence: Math.min(1, Math.max(0, input.confidence)) } : {}),
   };
   file.facts.push(fact);
   if (fact.key === 'job_type') file.job.type = fact.value;

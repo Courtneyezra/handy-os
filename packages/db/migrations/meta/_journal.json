@@ -421,6 +421,20 @@
       "when": 1792383826936,
       "tag": "0058_thread_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1792383826936,
+      "tag": "0059_state_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792383826937,
+      "tag": "0060_guard_state_config",
+      "breakpoints": true
     }
   ]
 }
