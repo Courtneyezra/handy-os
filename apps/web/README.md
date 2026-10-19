@@ -118,6 +118,20 @@ tracker and the web form:
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
+- **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
+  **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
+  Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy
+  shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
+  See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
+  for sampling, promotion rules and the pending enforcement integration.
+  [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
+  [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
+  Config is read-only and identifies unavailable configuration owners.
+  Exception cards offer **Take over** and **Release** when a thread is available; see
+  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect.
+  Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
+  card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
+  owns the accounting effect and separate bank recovery requirement.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
   in one step. The balance is said under the button. There is no pay-later option. Once booked, the
@@ -246,3 +260,9 @@ V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quo
 The handyman's Finish job tap signs off his work; independent customer confirmation uses the existing
 quote link. For validation, invoice collection and separate contractor-pay approval, see
 [the money guide](../../packages/money/README.md#the-balance-invoice).
+
+Exception thread coverage (PRD 26): the shared thread control resolves job-backed conversations with
+`deskJobThread` and displays the existing conversation viewer beside takeover. Payment failures,
+anomalies and held cards are covered by `DeskExceptions.test.tsx`.
+The read-only discount tier viewer shows the effective configuration from the API;
+`OpsConfig.test.tsx` covers its values and absence of editing controls.

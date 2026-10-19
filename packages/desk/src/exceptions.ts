@@ -18,8 +18,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import {
+  ESCALATION_RANK,
+  ESCALATION_URGENCY,
   EXCEPTION_CONTEXT,
   EXCEPTION_REASON,
+  REFUND_REASONS,
+  ROUTER_ESCALATIONS,
   EXCEPTION_URGENCY,
   exceptionKey,
   refundAssignee,
@@ -30,10 +34,16 @@ import {
   type ExceptionContext,
   type ExceptionKind,
   type ExceptionResolution,
+  type AnomalyCheck,
+  type FailedPaymentStage,
+  type RefundReason,
+  type RouterEscalation,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import { OPT_OUT_HOLD } from './case-file';
+import { OPT_OUT_HOLD, releaseItem } from './case-file';
+import { loadCaseFile, saveCaseFile } from './database-store';
+import { BEN } from './guards';
 
 const { events, exceptions, ledgerPostings } = schema;
 
@@ -174,7 +184,7 @@ export async function raiseException<K extends ExceptionKind>(
   const open = await findOpen(scope, input.key);
   if (open) {
     if (
-      input.kind === 'payout_failed' &&
+      (input.kind === 'payout_failed' || input.kind === 'anomaly') &&
       (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))
     ) {
       const [changes] = await scope.tx
@@ -247,6 +257,9 @@ export async function raiseException<K extends ExceptionKind>(
       ...(conversationId ? { conversationId } : {}),
       kind: input.kind,
       reason: input.reason,
+      ...(input.kind === 'escalation'
+        ? { escalations: (context as ExceptionContext<'escalation'>).escalations }
+        : {}),
       urgency,
       assignee,
     },
@@ -275,11 +288,27 @@ export async function raiseException<K extends ExceptionKind>(
  */
 export async function resolveException(
   scope: BusinessScope,
-  input: { key: string; resolution: ExceptionResolution; by: Actor; at?: Date; note?: string },
+  input: {
+    key: string;
+    resolution: ExceptionResolution;
+    by: Actor;
+    at?: Date;
+    note?: string;
+    /** Why a refund was given. A refund card raised with a reason word carries it when none is given. */
+    refundReason?: RefundReason;
+  },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key);
   if (!open) return null;
   const at = input.at ?? new Date();
+  const refundReason =
+    input.resolution !== 'refunded'
+      ? undefined
+      : ((open.kind === 'complaint' || open.kind === 'refund'
+          ? (toOpen(open) as OpenException<'complaint' | 'refund'>).context.refundAttempt?.reason
+          : undefined) ??
+        input.refundReason ??
+        (isRefundReason(open.reason) ? open.reason : undefined));
   await scope.tx
     .update(exceptions)
     .set({
@@ -293,11 +322,31 @@ export async function resolveException(
     type: 'exception.resolved',
     actor: input.by,
     subjectId: open.id,
-    payload: { resolution: input.resolution },
+    payload: { resolution: input.resolution, ...(refundReason ? { refundReason } : {}) },
     idempotencyKey: `exception.resolved:${open.id}`,
     occurredAt: at,
     ...(open.jobId ? { jobId: open.jobId } : {}),
   });
+  if (open.kind === 'escalation') {
+    const context = toOpen(open) as OpenException<'escalation'>;
+    if (context.context.caseFileId && context.context.itemId) {
+      const stored = await loadCaseFile(scope, context.context.caseFileId);
+      const item = stored?.file.held.find((held) => held.id === context.context.itemId);
+      if (stored && item) {
+        if (
+          !input.by.startsWith('party:') ||
+          item.approver.kind !== 'human' ||
+          (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
+        )
+          throw new TypeError('the held item still needs its named approver');
+        const released = releaseItem(stored.file, item.id, item.approver, input.note?.trim() || 'Done', {
+          now: () => at,
+        });
+        if (!released.ok) throw new TypeError(released.reason);
+        await saveCaseFile(scope, stored, { by: input.by, now: at });
+      }
+    }
+  }
   return toOpen(open);
 }
 
@@ -359,6 +408,9 @@ export async function reassignException(
   return toOpen({ ...open, assignee: input.to });
 }
 
+export const isRefundReason = (word: string): word is RefundReason =>
+  (REFUND_REASONS as readonly string[]).includes(word);
+
 /** A refund the provider may still confirm. Trying again asks after the same one, not a new one. */
 export const REFUND_PENDING = 'refund_pending';
 
@@ -385,6 +437,38 @@ async function refundFailures(scope: BusinessScope, exceptionId: string) {
  */
 export async function refundAttemptKey(scope: BusinessScope, exceptionId: string): Promise<string> {
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
+}
+
+export async function prepareRefundAttempt(
+  scope: BusinessScope,
+  input: { key: string; reason: RefundReason; by: Actor; at: Date },
+): Promise<string> {
+  await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, input.key)))
+    .for('update');
+  const open = await findOpen(scope, input.key);
+  if (!open || (open.kind !== 'refund' && open.kind !== 'complaint'))
+    throw new TypeError('refund attempt needs an open refund or complaint');
+  const attempt = await refundAttemptKey(scope, open.id);
+  const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
+  if (context.refundAttempt?.key === attempt) return attempt;
+  const updated = { ...context, refundAttempt: { key: attempt, reason: input.reason } };
+  await scope.tx
+    .update(exceptions)
+    .set({ context: updated })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
+  await appendEvent(scope, {
+    type: 'exception.refund_requested',
+    actor: input.by,
+    subjectId: open.id,
+    payload: { attempt, refundReason: input.reason },
+    idempotencyKey: `exception.refund_requested:${attempt}`,
+    occurredAt: input.at,
+    ...(open.jobId ? { jobId: open.jobId } : {}),
+  });
+  return attempt;
 }
 
 /**
@@ -522,10 +606,122 @@ export const raiseRefund = (
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'refund',
-    reason: input.reason ?? 'refund',
+    reason: input.reason ?? 'customer_request',
     context: { amountPence: input.amountPence },
     key: exceptionKey.refund(input.subjectId),
     assignee: refundAssignee(input.amountPence, input.refundedPence),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A message the case router sent to Ben first (PRD 2; WORK-PACKAGES WP1 escalation rule). The reason
+ * is the escalation with the most at stake (`ESCALATION_RANK`), and so is the urgency: safety and an
+ * urgent job above a complaint. Nothing here answers the customer: the acknowledgement is the desk's.
+ */
+export const raiseEscalation = (
+  scope: BusinessScope,
+  input: ExceptionAbout & {
+    /** The hold item, or the turn when no case holds it yet. */
+    subjectId: string;
+    escalations: readonly RouterEscalation[];
+    turnId?: string;
+    caseFileId?: string;
+    itemId?: string;
+    by: Actor;
+    at?: Date;
+  },
+) => {
+  const escalations = ESCALATION_RANK.filter((e) => input.escalations.includes(e));
+  if (!escalations.length) throw new TypeError('an escalation names what the router flagged');
+  const reason = escalations[0]!;
+  return raiseException(scope, {
+    jobId: input.jobId,
+    conversationId: input.conversationId,
+    kind: 'escalation',
+    reason,
+    urgency: ESCALATION_URGENCY[reason],
+    context: {
+      escalations,
+      ...(input.turnId ? { turnId: input.turnId } : {}),
+      ...(input.caseFileId ? { caseFileId: input.caseFileId } : {}),
+      ...(input.itemId ? { itemId: input.itemId } : {}),
+    },
+    key: exceptionKey.escalation(input.subjectId),
+    by: input.by,
+    at: input.at,
+  });
+};
+
+/** The escalations a hold's reason names (`router_escalation: urgent, complaint`), in the router's words. */
+export function escalationsInHold(reason: string | undefined): RouterEscalation[] {
+  const match = /^router_escalation:\s*(.*)$/.exec(reason ?? '');
+  if (!match) return [];
+  const named = match[1]!.split(/[,\s]+/);
+  return ROUTER_ESCALATIONS.filter((e) => named.includes(e));
+}
+
+/**
+ * A customer's payment failed after the checkout took it (Stripe's asynchronous failure, or the
+ * balance). One card per job and stage; a later success of the same stage clears it.
+ */
+export const raisePaymentFailed = (
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    stage: FailedPaymentStage;
+    amountPence: number;
+    paymentKey: string;
+    by: Actor;
+    at?: Date;
+  },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'payment_failed',
+    reason: `${input.stage}_failed`,
+    context: { stage: input.stage, amountPence: input.amountPence, paymentKey: input.paymentKey },
+    key: exceptionKey.paymentFailed(input.jobId, input.stage),
+    by: input.by,
+    at: input.at,
+  });
+
+/** The stage's payment went through after all: its failure card, if one is open, is cleared. */
+export const clearPaymentFailed = (
+  scope: BusinessScope,
+  input: { jobId: string; stage: FailedPaymentStage; by: Actor; at?: Date },
+) =>
+  resolveException(scope, {
+    key: exceptionKey.paymentFailed(input.jobId, input.stage),
+    resolution: 'cleared',
+    by: input.by,
+    at: input.at,
+  });
+
+/** An anomaly break on a job's money (`ANOMALY_CHECKS`). The check that broke is the reason. */
+export const raiseAnomaly = (
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    check: AnomalyCheck;
+    expectedPence: number;
+    actualPence: number;
+    payoutId?: string;
+    by: Actor;
+    at?: Date;
+  },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'anomaly',
+    reason: input.check,
+    context: {
+      check: input.check,
+      expectedPence: input.expectedPence,
+      actualPence: input.actualPence,
+      ...(input.payoutId ? { payoutId: input.payoutId } : {}),
+    },
+    key: exceptionKey.anomaly(input.check, input.jobId),
     by: input.by,
     at: input.at,
   });
@@ -840,6 +1036,13 @@ export async function raiseConversationHolds(
         by: input.by,
         at: input.at,
       });
+    if (released.itemId)
+      await resolveException(scope, {
+        key: exceptionKey.escalation(released.itemId),
+        resolution: 'cleared',
+        by: input.by,
+        at: input.at,
+      });
     if (released.itemId) {
       const related = await scope.tx
         .select({ key: exceptions.publicKey })
@@ -903,6 +1106,23 @@ export async function raiseConversationHolds(
             input.at,
           );
       }
+      continue;
+    }
+    const escalations = escalationsInHold(item.reason);
+    if (escalations.length && item.exception !== 'complaint' && item.exception !== 'refund') {
+      const key = exceptionKey.escalation(item.id);
+      if (!(await alreadyResolved(scope, key)))
+        await raiseEscalation(scope, {
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          subjectId: item.id,
+          escalations,
+          ...(item.turnId ? { turnId: item.turnId } : {}),
+          ...(input.caseFileId ? { caseFileId: input.caseFileId } : {}),
+          itemId: item.id,
+          by: input.by,
+          at: item.since ? new Date(item.since) : input.at,
+        });
       continue;
     }
     if (item.exception !== 'complaint' && item.exception !== 'refund') {

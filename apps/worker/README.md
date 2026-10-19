@@ -65,6 +65,11 @@ journeys
 | Post-call scoping is vetoed only by the handyman who holds that call's job. The brief's facts are stamped on the injected clock.                                                                                                                                                                  | `src/post-call.ts`                                           | `src/call-case-routing.test.ts`, `src/v1-call-first-lead.test.ts`                                                                        |
 | The brief is seeded from the transcript and the approved template sent within two minutes of `call.ended`.                                                                                                                                                                                        | `src/post-call.ts`                                           | the V1 journey `call-first-lead-reaches-chat-scoping` (`src/v1-call-first-lead.test.ts`, recorded Twilio and Deepgram, the door's clock) |
 
+The V1 door plays the [thread takeover contract](../../packages/desk/README.md#thread-takeover)
+through the `ben_take_thread` and `ben_release_thread` beats. The journey
+[ben-takes-thread-agent-muted-releases](../../packages/evals/v1/ben-takes-thread-agent-muted-releases.json)
+is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
+
 ## The quote agent lane (WP5)
 
 `draftWithQuoteAgent` (`src/quote-agent-lane.ts`) drafts a scoped job's quote with the quote agent.

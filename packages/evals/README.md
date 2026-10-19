@@ -2,27 +2,28 @@
 
 The specification, and the harness it is run under.
 
-| Here                                       | What it is                                                                                                                                   |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journeys/*.json`                          | The journey catalogue: fifteen whole customer journeys. The signed specification of the comms desk (decision Q6, 5 Oct 2026).                |
-| `journeys.signed.json`                     | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it.       |
-| `v1/*.json`                                | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.                  |
-| `src/journey-schema.ts`                    | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                              |
-| `src/player.ts`                            | Scores one beat's report against its checkpoints. Names no journey and calls no model.                                                       |
-| `src/rulings.ts`                           | The reader of `docs/rulings.md`, the captain's numbered answers the journeys cite.                                                           |
-| `src/spend-guard.ts`, `src/guarded-run.ts` | The spend cap and the one-run lock every live run is held to.                                                                                |
-| `src/sandbox-identity.ts`                  | The drama customer every signed journey is played as.                                                                                        |
-| `fixtures/<suite>/*.json`                  | The agent eval fixtures, one case per file: router, scoping, N+1, quote, gate, adversarial and simulated (EVALS.md section 3).               |
-| `src/fixtures.ts`, `src/graders/`          | The fixture schemas, and one pure code grader per assertion type (EVALS.md section 4), with the registry of which graders score which suite. |
-| `src/suite.ts`, `src/thresholds.ts`        | The suite runner (pass^k through an agent seam) and the thresholds each suite is held to (EVALS.md section 5).                               |
-| `promptfoo/*.yaml`, `src/promptfoo/`       | The Promptfoo PR gate: a config per suite, the provider, the test generator and the assertion that calls the code graders.                   |
-| `src/gate.ts`, `src/nightly.ts`            | `pnpm evals:gate` and `pnpm evals:nightly`.                                                                                                  |
-| `src/n1.ts`, `src/simulate.ts`             | The N+1 harness and the simulated users (coverage only).                                                                                     |
-| `recorded-tools/*.json`                    | The recorded tool outputs the agents run against in CI (invented samples until staging can be recorded from).                                |
-| `baselines.json`, `src/baselines.ts`       | The pre-production floors, replaced by the production baseline after the first 100 real cases.                                               |
-| `src/langfuse-export.ts`                   | The nightly export to Langfuse, configured by `LANGFUSE_*`.                                                                                  |
-| `src/decision-log.ts`                      | The `agent.decided` field list, the review verdict, and the autonomy ladder's metrics as a pure query.                                       |
-| `calibration/`                             | The judge calibration sets (empty: no judge grades anything yet).                                                                            |
+| Here                                        | What it is                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `journeys/*.json`                           | The journey catalogue: fifteen whole customer journeys. The signed specification of the comms desk (decision Q6, 5 Oct 2026).                                                                                                                                                                |
+| `journeys.signed.json`                      | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it.                                                                                                                                                       |
+| `v1/*.json`                                 | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.                                                                                                                                                                  |
+| `src/journey-schema.ts`                     | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                                                                                                                                                                              |
+| `src/player.ts`                             | Scores one beat's report against its checkpoints. Names no journey and calls no model.                                                                                                                                                                                                       |
+| `src/rulings.ts`                            | The reader of `docs/rulings.md`, the captain's numbered answers the journeys cite.                                                                                                                                                                                                           |
+| `src/spend-guard.ts`, `src/guarded-run.ts`  | The spend cap and the one-run lock every live run is held to.                                                                                                                                                                                                                                |
+| `src/sandbox-identity.ts`                   | The drama customer every signed journey is played as.                                                                                                                                                                                                                                        |
+| `fixtures/<suite>/*.json`                   | The agent eval fixtures, one case per file: router, scoping, N+1, quote, gate, adversarial and simulated (EVALS.md section 3).                                                                                                                                                               |
+| `src/fixtures.ts`, `src/graders/`           | The fixture schemas, and one pure code grader per assertion type (EVALS.md section 4), with the registry of which graders score which suite.                                                                                                                                                 |
+| `src/suite.ts`, `src/thresholds.ts`         | The suite runner (pass^k through an agent seam) and the thresholds each suite is held to (EVALS.md section 5).                                                                                                                                                                               |
+| `promptfoo/*.yaml`, `src/promptfoo/`        | The Promptfoo PR gate: a config per suite, the provider, the test generator and the assertion that calls the code graders.                                                                                                                                                                   |
+| `src/gate.ts`, `src/nightly.ts`             | `pnpm evals:gate` and `pnpm evals:nightly`.                                                                                                                                                                                                                                                  |
+| `src/n1.ts`, `src/simulate.ts`              | The N+1 harness and the simulated users (coverage only).                                                                                                                                                                                                                                     |
+| `recorded-tools/*.json`                     | The recorded tool outputs the agents run against in CI (invented samples until staging can be recorded from).                                                                                                                                                                                |
+| `baselines.json`, `src/baselines.ts`        | The pre-production floors, replaced by the production baseline after the first 100 real cases.                                                                                                                                                                                               |
+| `src/langfuse-export.ts`                    | The nightly export to Langfuse, configured by `LANGFUSE_*`.                                                                                                                                                                                                                                  |
+| `src/eval-history.ts`, `recorded-langfuse/` | The ops console's eval view (WP9): last live nightly run per suite and the ten-live-run trend, with label self-checks shown separately as no-model checks rather than evaluation evidence, read back from Langfuse; proved by `src/eval-history.test.ts` over invented recorded trace pages. |
+| `src/decision-log.ts`                       | The `agent.decided` field list, the review verdict, and the autonomy ladder's metrics (from `@handy-os/domain`) as a pure query.                                                                                                                                                             |
+| `calibration/`                              | The judge calibration sets (empty: no judge grades anything yet).                                                                                                                                                                                                                            |
 
 The conversation and call door lives in the worker. The payment and visit door lives in the API,
 where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
@@ -71,6 +72,8 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2) |
 | `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                            |
 | `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
+| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
+| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
@@ -125,6 +128,7 @@ operator, saw and when, and nothing else:
 | `handymanSeesDraft`                           | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                  |
 | `dateOptions`                                 | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                           |
 | `quoteVersion`, `quoteDiff`                   | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                   |
+| `threadHeld`                                  | a person holds their thread after the beat, so nothing automated reaches them (PRD.md requirement 11, WP9)                                                                            |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
@@ -284,8 +288,9 @@ changes on their scheduled turn and includes every revealed fact in every person
 (`src/simulate.test.ts`). `src/decision-log.ts` holds the
 joined reader output as a schema (see the [desk guide](../desk/README.md) for the storage and reader
 contract). Optional `eventId` supports review references; contact-detail checks apply to arguments
-only, because the rationale is erasable. It also holds the review verdict as a pure function and the
-autonomy ladder's metrics and promotion rule over a list of decisions.
+only, because the rationale is erasable. It also holds the review verdict as a pure function and
+re-exports the autonomy ladder's metrics and promotion rule over a list of decisions from
+`@handy-os/domain`, which the ops console's ladder (`readLadder`, @handy-os/desk) computes with too.
 
 ## The spend cap and the run lock
 
@@ -390,3 +395,6 @@ scoping set while the explicit Bramcote location remains supported
 (`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.
 
 Capturing a real VROOM response from invented inputs remains a follow-up.
+The ops history marks a run incomplete unless the export includes its expected case count and every
+case has distinct trials 1 through k. A page cap does not invalidate fully fetched runs; a run
+missing its own cases or trials is incomplete, with no pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).

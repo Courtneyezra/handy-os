@@ -55,6 +55,8 @@ change.
 | `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                  |
 | `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, verified webhooks and job-scoped refunds                         |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
+| `payout-reversal.ts`                              | `reversePayout`: a person undoes a paid payout with a reason, as the mirror of its entries                                                  |
+| `anomalies.ts`                                    | `checkJobMoney`: the anomaly breaks over a job's money, raised on Ben's queue                                                               |
 
 ## The rules
 
@@ -123,11 +125,29 @@ Nothing is reversed without a person. Proved by
 `payout-run.test.ts` and the V1 journeys `weekly-payout-run-reconciles-to-ledger` and
 `deduction-statement-issued` (played by `apps/api/src/v1-journeys.test.ts` with the recorded bank).
 
+**A paid payout is reversed only by a person, from the ops console** (PRD requirement 25 and section 6
+requirement 26; WP9). `reversePayout` (`payout-reversal.ts`) refuses any actor that is not a party,
+a payout that is not paid, and a reason off `PAYOUT_REVERSAL_REASONS`. It posts one
+`contractor_payout_reversed` entry through `postEntry` that mirrors the payout's due and paid
+entries, so every account the payout touched is back where it stood; the payout says `reversed`,
+cannot be paid again, and its paid date is cleared so the next issuance corrects the month's
+deduction statement. A second reversal posts nothing. It asks no bank for money back: the bank API is
+an open question (PRD section 11). Proved by `payout-reversal.test.ts` and
+`apps/api/src/ops/money.test.ts`.
+
+**Anomaly breaks** (`anomalies.ts`, `checkJobMoney`) put an `anomaly` card on Ben's queue when a
+refund is posted on a job whose handyman has been paid (`refund_after_payout`), or a payout is paid
+above what the customer has paid net of refunds (`payout_exceeds_receipts`). Checked by
+`refundCustomer` and `markPayoutPaid`; open cards retain their identity and raised time while their
+figures refresh through `exception.context_changed`. Nothing is reversed on its own. Proved by
+`payout-reversal.test.ts` ("anomaly breaks").
+
 **The deduction statement is issued within 14 days of the tax month.** The first run after the 5th
 issues each handyman paid under the scheme in the month his payment and deduction statement, due by
 the 19th, kept as issued with its words (`cis_statements`); he reads it under Statements in his app.
-A payment recorded later for an issued month produces a corrected version at the next issuance or
-weekly run. Original rows and text remain as issued; the highest version is current and earlier
+Changed payments for an issued month produce a corrected version at the next issuance or weekly
+run, including a reversal that removes its sole payment. Unchanged payment figures require no new
+statement or document facts (`payout-run.test.ts`, `payout-reversal.test.ts`). Original rows and text remain as issued; the highest version is current and earlier
 versions are labelled superseded in Statements. This correction policy needs the tax adviser's
 confirmation before payouts go live. Proved by `apps/api/src/cis-corrections.test.ts` (late manual
 and recovered bank payments) and `apps/web/src/screens/HandymanStatements.test.tsx`.
@@ -370,3 +390,7 @@ It must not be reused as a policy for recovering historical live pay. All new
 approvals persist the share; approved pay displays and payouts use the snapshot
 and never substitute the current setting. For cutover approved pay, see
 [the import guide](../../docs/cutover.md#approved-pay-at-import).
+
+Refunds, payout transitions and reversals serialize on the job row before locking payouts or
+posting money. The lock lasts through anomaly checks and the ops reversal’s card cleanup. Weekly
+pickup locks jobs in id order before payout transitions. Proved by `job-money-contention.test.ts`.

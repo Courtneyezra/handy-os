@@ -132,6 +132,8 @@ export interface Checkpoint {
   openCases?: number;
   /** Where their message belongs is on the business's record, with how sure that reading was (PRD.md requirement 1). */
   decisionRecorded?: boolean;
+  /** A person holds their thread after the beat, so nothing automated reaches them (true), or nobody does (false). PRD.md requirement 11. */
+  threadHeld?: boolean;
   /** What Ben can still read of the customer's personal records, in the database or the file store. */
   readable?: PersonalRecord[];
   /** What is gone for good: in no row and no stored file. */
@@ -224,7 +226,11 @@ export type Beat =
   /** Ben carries out the customer's request to be forgotten, saying how he knew it was them. */
   | (BeatBase & { do: 'ben_erase'; verifiedBy: ErasureVerification })
   /** The week's payout run goes, as the worker's clock runs it: approved payouts go to the bank and the statements that fell due are issued. */
-  | (BeatBase & { do: 'payout_run' });
+  | (BeatBase & { do: 'payout_run' })
+  /** Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it (PRD.md requirement 11). */
+  | (BeatBase & { do: 'ben_take_thread' })
+  /** Ben releases the thread he took: it goes back to the assigned handyman, or to the desk. */
+  | (BeatBase & { do: 'ben_release_thread' });
 
 /** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
 export const PERSONAL_RECORDS = [
@@ -293,6 +299,8 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_record_transfer',
   'ben_erase',
   'payout_run',
+  'ben_take_thread',
+  'ben_release_thread',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -425,6 +433,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'pressOneToConnect',
   'briefSeeded',
   'afterCallWithinSeconds',
+  'threadHeld',
   'readable',
   'erased',
   'eventRecordIntact',
@@ -701,6 +710,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             'recordingNotice',
             'pressOneToConnect',
             'briefSeeded',
+            'threadHeld',
           ] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

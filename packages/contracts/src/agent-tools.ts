@@ -80,3 +80,54 @@ export type DecisionVerdict = (typeof DECISION_VERDICTS)[number];
 /** The autonomy ladder's levels for an action (PRD.md section 8). */
 export const AUTONOMY_LEVELS = ['never', 'approve', 'auto'] as const;
 export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
+
+/**
+ * The autonomy ladder at launch (PRD.md section 8), per action an agent decides: scoping messages,
+ * call offers, nudges and business answers at auto; quote drafting at auto with the handyman as the
+ * approver; closing a case as `not_serviceable` at approve (Ben); a send outside the window, a price,
+ * a discount, an acceptance lock and a payment never agentic. An action not named here starts at
+ * approve. A `never` action can never be promoted (PRD.md section 7, non-negotiables 1, 2 and 8).
+ */
+export const LAUNCH_AUTONOMY = {
+  send_message: 'auto',
+  offer_call: 'auto',
+  nudge: 'auto',
+  business_facts: 'auto',
+  draft_quote: 'auto',
+  'transition.not_serviceable': 'approve',
+  send_outside_window: 'never',
+  'price.set': 'never',
+  'discount.apply': 'never',
+  'acceptance.lock': 'never',
+  'payment.take': 'never',
+} as const satisfies Record<string, AutonomyLevel>;
+export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
+
+/** The level an action starts at before anyone moves it. */
+export const launchAutonomy = (action: string): AutonomyLevel =>
+  (LAUNCH_AUTONOMY as Record<string, AutonomyLevel>)[action] ?? 'approve';
+
+/** The ladder's moves: a person promotes or demotes, and a regression demotes on its own. */
+export const AUTONOMY_CHANGE_CAUSES = ['promoted', 'demoted', 'auto_demoted'] as const;
+export type AutonomyChangeCause = (typeof AUTONOMY_CHANGE_CAUSES)[number];
+
+/** The `settings` key an action's level is kept under, per segment (`*` for every segment). */
+export const autonomySettingKey = (action: string, segment: string | null): string =>
+  `autonomy.level:${action}:${segment ?? '*'}`;
+
+/**
+ * What Ben can tag a reviewed decision with, after the fact (PRD.md confirmed tension 1; EVALS.md
+ * section 1 principle 5). Words from this list only, so a tag can sit in the event.
+ */
+export const REVIEW_TAGS = [
+  'asked_repeat_question',
+  'too_many_questions',
+  'missed_photo',
+  'wrong_category',
+  'invented_fact',
+  'should_have_escalated',
+  'should_have_offered_call',
+  'tone',
+  'other',
+] as const;
+export type ReviewTag = (typeof REVIEW_TAGS)[number];

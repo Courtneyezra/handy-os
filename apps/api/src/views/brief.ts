@@ -33,6 +33,9 @@ const PHRASE: Record<ExceptionKind, [string, string]> = {
   call_to_reconcile: ['1 call to reconcile', 'calls to reconcile'],
   below_paid: ['1 job priced below what was paid', 'jobs priced below what was paid'],
   payout_failed: ['1 handyman payment the bank did not make', 'handyman payments the bank did not make'],
+  escalation: ['1 message sent to you first', 'messages sent to you first'],
+  payment_failed: ['1 customer payment that failed', 'customer payments that failed'],
+  anomaly: ['1 job whose money does not add up', 'jobs whose money does not add up'],
   held: ['1 thing held for a person', 'things held for a person'],
 };
 

@@ -81,6 +81,8 @@ export interface BeatObservation {
     /** Each date tier on it, with how many suggested days carry a route reason. */
     dateOptions: Array<{ tier: string; daysWithReason: number }>;
   };
+  /** A person holds the customer's thread after the beat, when the door looks. */
+  threadHeld?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -347,6 +349,8 @@ export function scoreCheckpoint(
     fail(
       `they have ${observed.openCases ?? 'an unknown number of'} open cases, wanted ${checkpoint.openCases}`,
     );
+  if (checkpoint.threadHeld !== undefined && observed.threadHeld !== checkpoint.threadHeld)
+    fail(checkpoint.threadHeld ? 'nobody holds their thread' : 'a person still holds their thread');
   if (checkpoint.decisionRecorded !== undefined && observed.decisionRecorded !== checkpoint.decisionRecorded)
     fail(
       checkpoint.decisionRecorded

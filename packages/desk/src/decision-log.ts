@@ -22,8 +22,9 @@ import type {
   AutonomyLevel,
   DecisionVerdict,
   EventPayload,
+  ReviewTag,
 } from '@handy-os/contracts';
-import { DecisionRationale } from '@handy-os/contracts';
+import { DecisionRationale, isEventType } from '@handy-os/contracts';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
@@ -105,6 +106,7 @@ export async function recordAgentDecision(
 }
 
 export interface DecisionReview {
+  operationId?: string;
   caseFileId: string;
   /** The `agent.decided` event being judged. */
   decisionEventId: string;
@@ -112,18 +114,45 @@ export interface DecisionReview {
   /** The person judging: `party:<uuid>`. */
   by: Actor;
   at?: Date;
+  /** A failure that blocks promotion and demotes the action (EVALS.md section 5). */
+  highSeverity?: boolean;
+  /** What went wrong, from the closed review vocabulary. */
+  tags?: readonly ReviewTag[];
 }
 
 /** Record a person's verdict on a decision. A second verdict on the same decision is a new event. */
-export function reviewAgentDecision(scope: BusinessScope, review: DecisionReview): Promise<RecordedEvent> {
-  return appendEvent(scope, {
+export async function reviewAgentDecision(
+  scope: BusinessScope,
+  review: DecisionReview,
+): Promise<RecordedEvent & { replayed: boolean }> {
+  const idempotencyKey = `agent.decision_reviewed:${review.decisionEventId}:${review.by}:${review.operationId ?? randomUUID()}`;
+  await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, review.caseFileId)))
+    .for('update');
+  const [existing] = await scope.tx
+    .select({ id: events.id, seq: events.seq, type: events.type, recordedAt: events.recordedAt })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (existing) {
+    if (!isEventType(existing.type)) throw new InvalidEventError(`Unknown event type: ${existing.type}`);
+    return { ...existing, type: existing.type, replayed: true };
+  }
+  const recorded = await appendEvent(scope, {
     type: 'agent.decision_reviewed',
     actor: review.by,
     subjectId: review.caseFileId,
-    payload: { decisionEventId: review.decisionEventId, verdict: review.verdict },
-    idempotencyKey: `agent.decision_reviewed:${review.decisionEventId}:${review.verdict}:${review.by}`,
+    payload: {
+      decisionEventId: review.decisionEventId,
+      verdict: review.verdict,
+      ...(review.highSeverity ? { highSeverity: true } : {}),
+      ...(review.tags?.length ? { tags: [...new Set(review.tags)].sort() } : {}),
+    },
+    idempotencyKey,
     ...(review.at ? { occurredAt: review.at } : {}),
   });
+  return { ...recorded, replayed: false };
 }
 
 /**
@@ -145,6 +174,9 @@ export interface DecisionLogEntry {
   decidedAt: string;
   verdict: DecisionVerdict;
   reviewedAt: string | null;
+  /** From the latest review: whether it was marked high severity, and its tags. */
+  highSeverity: boolean;
+  tags: ReviewTag[];
 }
 
 /** The decisions on a case, oldest first, each with its rationale and its latest verdict. */
@@ -207,11 +239,11 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
         )
     : [];
   const words = new Map(rationales.map((row) => [row.id, row.redactedAt ? null : row.rationale]));
-  const verdicts = new Map<string, { verdict: DecisionVerdict; at: Date }>();
+  const verdicts = new Map<string, EventPayload<'agent.decision_reviewed'> & { at: Date }>();
   for (const row of rows)
     if (row.type === 'agent.decision_reviewed') {
       const review = row.payload as EventPayload<'agent.decision_reviewed'>;
-      verdicts.set(review.decisionEventId, { verdict: review.verdict, at: row.occurredAt });
+      verdicts.set(review.decisionEventId, { ...review, at: row.occurredAt });
     }
   return decided.map((row) => {
     const payload = row.payload as EventPayload<'agent.decided'>;
@@ -229,6 +261,8 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
       decidedAt: row.occurredAt.toISOString(),
       verdict: review?.verdict ?? 'unreviewed',
       reviewedAt: review ? review.at.toISOString() : null,
+      highSeverity: review?.highSeverity ?? false,
+      tags: review?.tags ?? [],
     };
   });
 }

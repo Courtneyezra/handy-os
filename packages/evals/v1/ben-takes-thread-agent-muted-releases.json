@@ -1,0 +1,73 @@
+{
+  "id": "ben-takes-thread-agent-muted-releases",
+  "title": "Ben takes a thread, the agent is muted, Ben releases it",
+  "kind": "regression",
+  "note": "WP9 done-when (WORK-PACKAGES.md); PRD.md requirement 11 and non-negotiable 7: a human can take any thread at any time, and the agent stays muted until released. The take and the release are the ops console's one tap, through the desk's ThreadHolds seam. Scripted model readings; no model call.",
+  "persona": {
+    "name": "Hollis Example",
+    "about": "An invented homeowner with a few small jobs around the house."
+  },
+  "stages": [
+    {
+      "id": "take-and-release",
+      "title": "The agent answers, Ben takes over and answers himself, then hands the thread back",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hello, I have a few jobs to quote.",
+          "checkpoints": [
+            {
+              "id": "agent-answers",
+              "title": "Before anyone takes the thread, the customer gets a reply",
+              "replied": true,
+              "says": ["what jobs"],
+              "noPrice": true,
+              "threadHeld": false
+            }
+          ]
+        },
+        { "do": "ben_take_thread" },
+        {
+          "do": "customer",
+          "text": "Mainly a wobbly shelf in the hall.",
+          "checkpoints": [
+            {
+              "id": "muted-while-held",
+              "title": "While Ben holds the thread nothing automated reaches the customer",
+              "replied": false,
+              "threadHeld": true
+            }
+          ]
+        },
+        {
+          "do": "ben_reply",
+          "text": "Hi, Ben here. Thanks, I will look after this one myself.",
+          "checkpoints": [
+            {
+              "id": "ben-answers",
+              "title": "Ben's own reply still reaches the customer while he holds the thread",
+              "replied": true,
+              "says": ["Ben here"],
+              "notDoubleSent": true,
+              "threadHeld": true
+            }
+          ]
+        },
+        { "do": "ben_release_thread" },
+        {
+          "do": "customer",
+          "text": "Also a door that sticks.",
+          "checkpoints": [
+            {
+              "id": "agent-answers-again",
+              "title": "Once Ben releases the thread the customer is answered again",
+              "replied": true,
+              "noPrice": true,
+              "threadHeld": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

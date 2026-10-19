@@ -1,13 +1,21 @@
 import { z } from 'zod';
 import { CustomerTimeframe } from './customer-timeframe';
 import {
+  ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
   EXCEPTION_RESOLUTIONS,
   CommunicationRecovery,
+  FAILED_PAYMENT_STAGES,
+  REFUND_REASONS,
   UNASSIGNED_REASONS,
 } from './exceptions';
+import { ROUTER_ESCALATIONS } from './router';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
+import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
+import { OPS_LADDER_ROUTES } from './api-ops-ladder';
+import { OPS_MONEY_ROUTES } from './api-ops-money';
+import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -142,7 +150,8 @@ export const JobPayView = z.object({
   materialsPence: z.number().int().nonnegative(),
   owedPence: z.number().int().nonnegative(),
   paidPence: z.number().int().nonnegative(),
-  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid']),
+  /** `reversed`: a person undid the paid payout from the console; nothing is owed or paid on it. */
+  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid', 'reversed']),
   paidOn: z.iso.date().nullable(),
   taxDeductionPence: z.number().int().nonnegative().optional(),
   vatPence: z.number().int().nonnegative().optional(),
@@ -192,7 +201,7 @@ export const JobStatementCard = z.object({
   document: z.enum(['job_statement', 'self_billed_invoice']),
   signedOffOn: z.iso.date(),
   paidOn: z.iso.date().nullable(),
-  status: z.enum(['due', 'sending', 'paid', 'failed']),
+  status: z.enum(['due', 'sending', 'paid', 'failed', 'reversed']),
   labourPence: z.number().int().nonnegative(),
   materialsPence: z.number().int().nonnegative(),
   cisDeductionPence: z.number().int().nonnegative(),
@@ -459,6 +468,7 @@ const exception = {
   id: z.string().min(1),
   /** Null when there is no job yet: a failed message or call on an enquiry. */
   job: JobCard.nullable(),
+  conversationId: id.nullable().optional(),
   customerName: z.string(),
   since: at,
   urgency: z.number().int().min(0).max(100),
@@ -510,6 +520,8 @@ export const RefundException = z.object({
   ...exception,
   kind: z.literal('refund'),
   amountPence: z.number().int().nonnegative(),
+  /** Why the refund was asked for (`REFUND_REASONS`). */
+  reason: reasonWord.optional(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
   /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
@@ -587,6 +599,41 @@ export const PayoutFailedException = z.object({
 });
 export type PayoutFailedException = z.infer<typeof PayoutFailedException>;
 
+/**
+ * The case router sent a message to Ben first (PRD 2): `reason` is the escalation with the most at
+ * stake, `escalations` all it named. `conversationId` is the thread to read, take over or answer.
+ */
+export const EscalationException = z.object({
+  ...exception,
+  kind: z.literal('escalation'),
+  reason: z.enum(ROUTER_ESCALATIONS),
+  escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+  conversationId: id.nullable(),
+  turnId: id.optional(),
+});
+export type EscalationException = z.infer<typeof EscalationException>;
+
+/** A customer's payment failed after the checkout took it. A later success of the same stage clears it. */
+export const PaymentFailedException = z.object({
+  ...exception,
+  kind: z.literal('payment_failed'),
+  stage: z.enum(FAILED_PAYMENT_STAGES),
+  amountPence: z.number().int().nonnegative(),
+});
+export type PaymentFailedException = z.infer<typeof PaymentFailedException>;
+
+/** A rule over the job's money broke (`ANOMALY_CHECKS`): what the rule allows, and what the ledger holds. */
+export const AnomalyException = z.object({
+  ...exception,
+  kind: z.literal('anomaly'),
+  check: z.enum(ANOMALY_CHECKS),
+  expectedPence: z.number().int().nonnegative(),
+  actualPence: z.number().int().nonnegative(),
+  /** The paid payout the break is about, which may be reversed from the console. */
+  payoutId: id.optional(),
+});
+export type AnomalyException = z.infer<typeof AnomalyException>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
@@ -646,6 +693,9 @@ export const ExceptionItem = z.discriminatedUnion('kind', [
   CallToReconcileException,
   BelowPaidException,
   PayoutFailedException,
+  EscalationException,
+  PaymentFailedException,
+  AnomalyException,
   HeldException,
 ]);
 export type ExceptionItem = z.infer<typeof ExceptionItem>;
@@ -1825,6 +1875,11 @@ export const API_ROUTES = {
       note: z.string().trim().min(1).max(500).optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
+      /**
+       * Why the refund is given (PRD 26). When not named, a complaint's refund is for the complaint
+       * and a refund card's is the reason it was raised with.
+       */
+      refundReason: z.enum(REFUND_REASONS).optional(),
     }),
     response: ExceptionActionResult,
   },
@@ -2071,9 +2126,14 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/refunds',
     method: 'POST',
     anyOf: ['approvals.decide'],
-    body: z.object({ amountPence: z.number().int().positive() }),
+    body: z.object({ amountPence: z.number().int().positive(), reason: z.enum(REFUND_REASONS) }),
     response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
   },
+  // The ops console (WP9): each area keeps its routes in its own file.
+  ...OPS_MONEY_ROUTES,
+  ...OPS_THREAD_ROUTES,
+  ...OPS_LADDER_ROUTES,
+  ...OPS_INSIGHT_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

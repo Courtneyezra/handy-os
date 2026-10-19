@@ -73,8 +73,30 @@ export {
   type GatePrecisionWindow,
 } from './gate';
 export {
+  AutonomyChangeRefusedError,
+  autonomyLevel,
+  demoteAction,
+  demoteOnRegression,
+  promoteAction,
+  readLadder,
+  readLadderDecisions,
+  type LadderChange,
+  type LadderEntry,
+  type LadderRung,
+} from './ladder';
+export {
+  readReviewSample,
+  readReviewThread,
+  recordReview,
+  REVIEW_SAMPLE,
+  ReviewRefusedError,
+  type ReviewInput,
+  type ReviewThread,
+} from './review-capture';
+export {
   JobStageRefusedError,
   transitionJobStage,
   type TransitionInput,
   type TransitionResult,
 } from './transition';
+export type { ThreadHoldChange, ThreadHoldResult, ThreadHoldState, ThreadHolds } from './thread-hold';

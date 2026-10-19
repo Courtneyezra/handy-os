@@ -68,7 +68,7 @@ import {
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
-  raiseException,
+  raiseEscalation,
   open,
   openCaseFilesOf,
   loadCaseFile,
@@ -670,13 +670,12 @@ async function prepare(
       const jobIds = openCases.map((c) => c.ref.slice(5));
       await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
       if (classification.escalations.length)
-        await raiseException(scope, {
-          kind: 'held',
-          key: `held:router_escalation:${row.id}`,
-          reason: 'router_escalation',
+        await raiseEscalation(scope, {
+          subjectId: row.id,
+          escalations: classification.escalations,
+          turnId: row.id,
           conversationId: row.conversationId,
           jobId: null,
-          context: {},
           by: DESK_INTAKE,
           at: now,
         });
@@ -803,8 +802,8 @@ async function prepare(
     jobId,
     by: DESK_INTAKE,
   });
-  // A new lead puts Ben's call on his desk (PRD.md requirement 5; WP2), unless call-first is off.
-  if (await callFirstOn(scope))
+  // Escalated leads already have Ben's card; only routine leads need a call task (PRD 5; WP2).
+  if (!classification?.escalations.length && (await callFirstOn(scope)))
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,

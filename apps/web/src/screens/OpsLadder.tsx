@@ -1,0 +1,114 @@
+/**
+ * The autonomy ladder (PRD.md requirement 27): per action and per segment, its recorded level,
+ * how often a person agreed with it, how long a review took and how often it was edited, read from
+ * the decision log. The founder promotes or demotes; the API refuses a promotion the log does not
+ * hold, and never moves an action that is never agentic. A regression demotes on its own.
+ */
+import type { LadderRungView } from '@handy-os/contracts';
+import { Button, Chip } from '@handy-os/ui';
+import { useState } from 'react';
+import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { Muted, PageTitle, Section } from '../ui/chrome';
+import { Empty, Failed, Loading } from '../ui/states';
+import { DeskTabs } from './DeskTabs';
+
+const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
+  auto: 'Auto recorded',
+  approve: 'Approval recorded',
+  never: 'Never agentic recorded',
+};
+
+const REFUSAL_WORDS: Record<string, string> = {
+  never_agentic: 'This action is never agentic.',
+  promotion_not_held: 'Promotion does not hold over the decision log yet.',
+  already_there: 'It is already there.',
+  capped_by_global: 'Capped by the business-wide level.',
+};
+
+const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);
+
+function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean }) {
+  const change = usePost('opsLadderChange', {}, ['opsLadder']);
+  const [refused, setRefused] = useState<string | null>(null);
+  const move = (direction: 'promote' | 'demote') => {
+    setRefused(null);
+    change.mutate(
+      { action: rung.action, segment: rung.segment, direction },
+      { onError: (error) => setRefused(refusalOf(error) ?? 'failed') },
+    );
+  };
+  const label = `${rung.action}${rung.segment ? ` in ${rung.segment}` : ''}`;
+  return (
+    <li className="hs-stack" aria-label={label}>
+      <p>
+        <strong>{rung.segment ?? 'Every segment'}</strong>{' '}
+        <Chip tone={rung.level === 'auto' ? undefined : 'a'}>{LEVEL_WORDS[rung.level]}</Chip>
+        {rung.level !== rung.launchLevel ? (
+          <span className="hs-tiny hs-mut"> (initially {LEVEL_WORDS[rung.launchLevel]})</span>
+        ) : null}
+      </p>
+      <Muted>
+        {rung.decisions} decisions, {rung.reviewed} reviewed · agreement {percent(rung.agreementRate)} ·
+        unedited {percent(rung.uneditedRate)} · edited {percent(rung.editRate)} · review time{' '}
+        {rung.approvalMinutesMedian === null ? '–' : `${Math.round(rung.approvalMinutesMedian)} min`}
+        {rung.highSeverityFailures ? ` · ${rung.highSeverityFailures} high severity` : ''}
+      </Muted>
+      <Muted>Promotion: {rung.promotion.reason}</Muted>
+      {canChange && rung.segment !== null ? (
+        <div className="hs-row">
+          <Button
+            size="sm"
+            block={false}
+            disabled={!rung.canPromote || change.isPending}
+            onClick={() => move('promote')}
+          >
+            Promote
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            block={false}
+            disabled={!rung.canDemote || change.isPending}
+            onClick={() => move('demote')}
+          >
+            Demote
+          </Button>
+        </div>
+      ) : null}
+      {refused ? <p role="alert">{REFUSAL_WORDS[refused] ?? 'That did not go through.'}</p> : null}
+    </li>
+  );
+}
+
+export function OpsLadder() {
+  const ladder = useRoute('opsLadder');
+  const me = useRoute('me');
+  const canChange = me.data?.capabilities.includes('business.manage') ?? false;
+  if (ladder.isPending) return <Loading label="Loading the ladder" />;
+  if (ladder.isError) return <Failed what="the ladder" onRetry={() => void ladder.refetch()} />;
+  const byAction = new Map<string, LadderRungView[]>();
+  for (const rung of ladder.data.rungs)
+    byAction.set(rung.action, [...(byAction.get(rung.action) ?? []), rung]);
+  return (
+    <div className="hs-stack hs-span">
+      <DeskTabs />
+      <PageTitle
+        title="Autonomy"
+        about="Recorded levels — enforced once the lead agent reads them. Promotion needs 90% unedited over 100 reviewed in a row."
+      />
+      {byAction.size ? (
+        [...byAction].map(([action, rungs]) => (
+          <Section key={action} title={action}>
+            <ul className="hs-stack">
+              {rungs.map((rung) => (
+                <RungRow key={`${rung.action}:${rung.segment ?? '*'}`} rung={rung} canChange={canChange} />
+              ))}
+            </ul>
+          </Section>
+        ))
+      ) : (
+        <Empty title="No actions on the ladder yet" />
+      )}
+    </div>
+  );
+}

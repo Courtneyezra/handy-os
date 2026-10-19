@@ -46,7 +46,7 @@ import {
 import { loadCurrentQuoteVersions, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
 import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
-import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
 const { assignments, documents, exceptions, invoices, jobCompletions, jobs, parties, payouts } = schema;
 
@@ -233,20 +233,24 @@ function payView(f: {
   materialsPence: number;
 }): JobPayView {
   const paid = f.payout?.status === 'paid';
+  // A reversed payout is neither owed nor paid (WP9): a person undid it in the books.
+  const reversed = f.payout?.status === 'reversed';
   return {
     approvedPayPence: f.payout ? f.payout.labourPence + f.payout.materialsPence : f.approvedPayPence,
     materialsPence: f.payout?.materialsPence ?? f.materialsPence,
-    owedPence: paid ? 0 : (f.payout?.netPence ?? f.approvedPayPence ?? 0),
+    owedPence: paid || reversed ? 0 : (f.payout?.netPence ?? f.approvedPayPence ?? 0),
     paidPence: paid ? f.payout!.netPence : 0,
     status: paid
       ? 'paid'
-      : f.payout
-        ? f.payout.status === 'sending'
-          ? 'sending'
-          : 'owed'
-        : f.approvedPayPence === null
-          ? 'not_approved'
-          : 'awaiting_sign_off',
+      : reversed
+        ? 'reversed'
+        : f.payout
+          ? f.payout.status === 'sending'
+            ? 'sending'
+            : 'owed'
+          : f.approvedPayPence === null
+            ? 'not_approved'
+            : 'awaiting_sign_off',
     paidOn: f.payout?.paidOn ?? null,
     taxDeductionPence: f.payout?.cisDeductionPence ?? 0,
     vatPence: f.payout?.vatPence ?? 0,
@@ -416,7 +420,7 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
       and(
         eq(jobs.businessId, scope.businessId),
         inArray(jobs.stage, ['verifying', 'done', 'closed']),
-        or(isNull(payouts.id), ne(payouts.status, 'paid')),
+        or(isNull(payouts.id), notInArray(payouts.status, ['paid', 'reversed'])),
       ),
     )
     .orderBy(asc(jobs.createdAt), asc(jobs.id));
@@ -427,7 +431,7 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
   const rows: DeskPayoutsView['jobs'] = [];
   for (const candidate of candidates) {
     const f = await facts(scope, candidate.jobId, now);
-    if (f.payout?.status === 'paid') continue;
+    if (f.payout?.status === 'paid' || f.payout?.status === 'reversed') continue;
     rows.push({
       jobId: candidate.jobId,
       title: records.get(candidate.jobId)?.card.title ?? 'Finished job',

@@ -185,7 +185,12 @@ describe('SMS and email are not conversational', () => {
     const card = open.find(
       (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
     );
-    expect(card).toMatchObject({ kind: 'held', reason: 'inbound_sms_email' });
+    expect(card).toMatchObject({
+      kind: 'held',
+      reason: 'inbound_sms_email',
+      jobId: null,
+      conversationId: first.conversationId,
+    });
 
     await writesIn(phone, 'Are you there?', 'sms');
     await workDeskQueue(t.db, business, worker(client));
@@ -266,6 +271,13 @@ describe('routing a message to a case', () => {
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: urgent']);
+    // WP9: the hold is an escalation card on Ben's queue, ranked by what is at stake.
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      cards
+        .filter((e) => e.conversationId === arrived.conversationId)
+        .map((e) => ({ kind: e.kind, reason: e.reason, urgency: e.urgency })),
+    ).toEqual([{ kind: 'escalation', reason: 'urgent', urgency: 95 }]);
     const [decision] = await decisionsOn(stored.file.id);
     expect(decision!.payload.arguments).toMatchObject({
       urgency: 'urgent',
@@ -407,7 +419,7 @@ it.each([
   expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
-      (e) => e.kind === 'held' && e.reason === 'communication_unresolved_hold' && e.jobId === held.jobId,
+      (e) => e.kind === 'escalation' && e.context.escalations.includes('complaint') && e.jobId === held.jobId,
     ),
   ).toBe(true);
 });
@@ -463,7 +475,11 @@ it('acknowledges an ambiguous complaint without asking which job', async () => {
   expect(decision!.rationale).toContain('to Ben first');
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
-      (e) => e.reason === 'router_escalation' && e.conversationId === turn.conversationId,
+      (e) =>
+        e.kind === 'escalation' &&
+        e.reason === 'complaint' &&
+        e.context.escalations.includes('complaint') &&
+        e.conversationId === turn.conversationId,
     ),
   ).toBe(true);
   expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);

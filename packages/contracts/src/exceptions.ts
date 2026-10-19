@@ -9,6 +9,7 @@
  * not see. The customer's price stays on the quote; this record says that something needs a person.
  */
 import { z } from 'zod';
+import { ROUTER_ESCALATIONS } from './router';
 
 /**
  * What can need a person at the desk:
@@ -24,6 +25,10 @@ import { z } from 'zod';
  *   call_to_reconcile    a call is waiting to be reconciled
  *   below_paid           accepted extra work would bring the job below what the customer paid
  *   payout_failed        the bank refused a handyman's payout, or what it sent is not what the ledger holds
+ *   escalation           the case router sent a message to Ben before any reply beyond an acknowledgement:
+ *                        low confidence, a complaint, safety or legal content, or an urgent job (PRD 2)
+ *   payment_failed       a customer's card or bank payment failed after they paid at the checkout
+ *   anomaly              the money on a job broke a rule no single posting can see (`ANOMALY_CHECKS`)
  *   held                 something else the desk held for a person
  */
 export const EXCEPTION_KINDS = [
@@ -38,6 +43,9 @@ export const EXCEPTION_KINDS = [
   'call_to_reconcile',
   'below_paid',
   'payout_failed',
+  'escalation',
+  'payment_failed',
+  'anomaly',
   'held',
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -57,6 +65,9 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   paid_without_date: 70,
   below_paid: 70,
   payout_failed: 70,
+  escalation: 85,
+  payment_failed: 75,
+  anomaly: 70,
   unassigned: 60,
   outside_guardrails: 50,
   message_unsent: 40,
@@ -79,8 +90,62 @@ export const EXCEPTION_RESOLUTIONS = [
   'sent',
   'reconciled',
   'cleared',
+  'reversed',
 ] as const;
 export type ExceptionResolution = (typeof EXCEPTION_RESOLUTIONS)[number];
+
+/**
+ * Why a refund is given, as the console records it (PRD 23 and 26): every refund carries one. A
+ * closed word, so it may sit on the event record; what Ben wrote about it stays in the card's note.
+ */
+export const REFUND_REASONS = [
+  /** The customer asked for it in the conversation, and the desk raised the card. */
+  'customer_request',
+  'complaint',
+  'work_not_done',
+  'quality',
+  'cancelled',
+  'overcharged',
+  'goodwill',
+  'duplicate_payment',
+] as const;
+export type RefundReason = (typeof REFUND_REASONS)[number];
+
+/** Why a paid payout is reversed (PRD 25: nothing reverses without a human). A closed word. */
+export const PAYOUT_REVERSAL_REASONS = [
+  'paid_in_error',
+  'wrong_amount',
+  'job_refunded',
+  'returned_by_bank',
+  'duplicate_payout',
+] as const;
+export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
+
+/**
+ * The anomaly checks: rules over a job's money that no single posting can see.
+ *
+ *   refund_after_payout      the customer was refunded on a job whose handyman has been paid
+ *   payout_exceeds_receipts  a handyman was paid more for a job than the customer has paid for it, net of refunds
+ */
+export const ANOMALY_CHECKS = ['refund_after_payout', 'payout_exceeds_receipts'] as const;
+export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
+
+/** Which payment a `payment_failed` card is about. */
+export const FAILED_PAYMENT_STAGES = ['deposit', 'balance'] as const;
+export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
+
+/**
+ * The order an escalation's reason is picked in, when the router gave more than one: the most at
+ * stake first. Safety and an urgent job rank the card above a complaint.
+ */
+export const ESCALATION_RANK = ['safety', 'urgent', 'legal', 'complaint', 'low_confidence'] as const;
+export const ESCALATION_URGENCY: Record<(typeof ROUTER_ESCALATIONS)[number], number> = {
+  safety: 95,
+  urgent: 95,
+  legal: 88,
+  complaint: 88,
+  low_confidence: 85,
+};
 
 /** A reason word: `offers_ran_out`, never a sentence someone wrote. */
 export const EXCEPTION_REASON = /^[a-z][a-z0-9_]*$/;
@@ -136,9 +201,14 @@ export const EXCEPTION_CONTEXT = {
    * `refundFailed`: why the provider did not confirm the last refund tried on it. `pendingPence`: the
    * amount of a refund the provider may still confirm; a retry asks after that one, for that amount.
    */
-  complaint: z.strictObject({ refundFailed: reasonWord.optional(), pendingPence: pence.optional() }),
+  complaint: z.strictObject({
+    refundFailed: reasonWord.optional(),
+    pendingPence: pence.optional(),
+    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
+  }),
   refund: z.strictObject({
     amountPence: pence,
+    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
   }),
@@ -175,6 +245,27 @@ export const EXCEPTION_CONTEXT = {
     failure: reasonWord,
     sentPence: pence.optional(),
     postedPence: pence.optional(),
+  }),
+  /** What the router flagged, and the held turn and case it is on. */
+  escalation: z.strictObject({
+    escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+    turnId: id.optional(),
+    caseFileId: id.optional(),
+    /** The case file's hold item, so releasing that hold closes the card. */
+    itemId: z.string().min(1).max(200).optional(),
+  }),
+  /** `paymentKey`: the provider's id for the payment that failed. */
+  payment_failed: z.strictObject({
+    stage: z.enum(FAILED_PAYMENT_STAGES),
+    amountPence: pence,
+    paymentKey: z.string().min(1).max(200),
+  }),
+  /** `expectedPence` is what the rule allows, `actualPence` what the ledger holds. */
+  anomaly: z.strictObject({
+    check: z.enum(ANOMALY_CHECKS),
+    payoutId: id.optional(),
+    expectedPence: pence,
+    actualPence: pence,
   }),
   held: z.strictObject({
     recovery: CommunicationRecovery.optional(),
@@ -233,4 +324,9 @@ export const exceptionKey = {
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
   /** Ben's call to a new lead (PRD requirement 5): one open task per conversation. */
   callTask: (conversationId: string) => `call_task:${conversationId}`,
+  /** One card per hold item (or per turn, before a case holds it). */
+  escalation: (subjectId: string) => `escalation:${subjectId}`,
+  /** One card per job and payment stage: a later failure of the same stage is the same card. */
+  paymentFailed: (jobId: string, stage: FailedPaymentStage) => `payment_failed:${jobId}:${stage}`,
+  anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
 } as const;

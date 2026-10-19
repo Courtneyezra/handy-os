@@ -111,28 +111,35 @@ describe('the ladder', () => {
     expect(ladderMetrics(decisions, { action: 'nothing' }).agreementRate).toBeNull();
   });
 
-  it('promotion needs 100 consecutive reviewed decisions at 90% unedited and no high-severity failure', () => {
-    expect(promotionHolds(decisions, { action: 'scoping_message' })).toMatchObject({
+  it('promotion needs 100 consecutive reviewed cases at 90% unedited and no high-severity failure', () => {
+    expect(promotionHolds(decisions, { action: 'scoping_message', segment: base.segment })).toMatchObject({
       holds: false,
-      reason: '5 of 100 consecutive reviewed decisions',
+      reason: '1 of 100 consecutive reviewed cases',
     });
     const many = Array.from({ length: 100 }, (_, i) =>
       recordVerdict(
-        AgentDecision.parse({ ...base, decisionId: `m${i}` }),
+        AgentDecision.parse({ ...base, decisionId: `m${i}`, caseId: `case-${i}` }),
         i < 92 ? 'approved' : 'edited',
         at(i),
       ),
     );
-    expect(promotionHolds(many, { action: 'scoping_message' }).holds).toBe(true);
+    expect(promotionHolds(many, { action: 'scoping_message', segment: base.segment }).holds).toBe(true);
     const slipped = [
       ...many.slice(0, 99),
-      recordVerdict(AgentDecision.parse({ ...base, decisionId: 'z' }), 'rejected', at(200), true),
+      recordVerdict(
+        AgentDecision.parse({ ...base, decisionId: 'z', caseId: 'case-99' }),
+        'rejected',
+        at(200),
+        true,
+      ),
     ];
-    expect(promotionHolds(slipped, { action: 'scoping_message' }).reason).toBe(
+    expect(promotionHolds(slipped, { action: 'scoping_message', segment: base.segment }).reason).toBe(
       '1 high-severity failures in the window',
     );
-    const edited = many.map((d, i) => (i < 85 ? d : { ...d, verdict: 'edited' as const }));
-    expect(promotionHolds(edited, { action: 'scoping_message' }).reason).toBe('unedited 85%, under 90%');
+    const edited = many.map((d, i) => (i < 89 ? d : { ...d, verdict: 'edited' as const }));
+    expect(promotionHolds(edited, { action: 'scoping_message', segment: base.segment }).reason).toBe(
+      'unedited 89%, under 90%',
+    );
   });
 
   it('demotion is due on a rejection or a high-severity failure after promotion', () => {

@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import type { ReviewCaseView, ReviewSampleView } from '@handy-os/contracts';
+import { meAs } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const caseFileId = '00000000-0000-4000-8000-000000000501';
+const conversationId = '00000000-0000-4000-8000-000000000503';
+const eventId = '00000000-0000-4000-8000-000000000502';
+
+const sample: ReviewSampleView = {
+  sample: 50,
+  threads: [
+    {
+      caseFileId,
+      jobId: null,
+      firstDecidedAt: '2026-10-05T09:00:00.000Z',
+      decisions: 1,
+      reviewed: 0,
+      failures: 0,
+      segment: 'plumbing_minor',
+    },
+  ],
+};
+
+const thread: ReviewCaseView = {
+  caseFileId,
+  conversationId,
+  jobId: null,
+  decisions: [
+    {
+      eventId,
+      agent: 'lead',
+      action: 'send_message',
+      tool: 'send_message',
+      rationale: 'The tap type is unknown; one question asks for a photo.',
+      autonomyLevel: 'auto',
+      decidedAt: '2026-10-05T09:00:00.000Z',
+      verdict: 'unreviewed',
+      reviewedAt: null,
+      highSeverity: false,
+      tags: [],
+    },
+  ],
+};
+
+it("lets Ben read a thread's decisions after the fact and record a tagged verdict", async () => {
+  const { calls } = renderApp({
+    at: '/desk/review',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsReview', sample),
+      ...answer('opsReviewCase', thread, { caseFileId }),
+      ...answer(
+        'deskThread',
+        {
+          conversationId,
+          jobId: null,
+          control: 'desk',
+          held: false,
+          by: null,
+          since: null,
+          messages: [
+            {
+              id: 'turn-1',
+              at: '2026-10-05T09:00:00.000Z',
+              direction: 'inbound',
+              body: 'My tap keeps dripping.',
+            },
+            {
+              id: 'turn-2',
+              at: '2026-10-05T09:01:00.000Z',
+              direction: 'outbound',
+              body: 'Can you send a photo of the tap?',
+            },
+          ],
+        },
+        { conversationId },
+      ),
+      ...answer('opsReviewDecision', { reviewEventId: eventId, demoted: true }, { eventId }),
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /plumbing_minor · 0 of 1 reviewed/ }));
+  const decision = await screen.findByRole('listitem', { name: 'send_message at 2026-10-05T09:00:00.000Z' });
+  expect(decision).toHaveTextContent('The tap type is unknown; one question asks for a photo.');
+  expect(decision).toHaveTextContent('Not reviewed');
+  expect(await screen.findByText('My tap keeps dripping.')).toBeVisible();
+  expect(await screen.findByText('Can you send a photo of the tap?')).toBeVisible();
+  await userEvent.click(within(decision).getByRole('checkbox', { name: 'too many questions' }));
+  await userEvent.click(within(decision).getByRole('checkbox', { name: 'High severity' }));
+  await userEvent.click(within(decision).getByRole('button', { name: 'Wrong' }));
+  expect(await within(decision).findByRole('status')).toHaveTextContent(
+    'The action was moved down the ladder.',
+  );
+  expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+    path: expect.stringContaining(`/v1/ops/review/decisions/${eventId}`),
+    body: { verdict: 'rejected', highSeverity: true, tags: ['too_many_questions'] },
+  });
+});
+
+it('says when there is nothing to review yet', async () => {
+  renderApp({
+    at: '/desk/review',
+    answers: { ...answer('me', meAs('operator')), ...answer('opsReview', { sample: 50, threads: [] }) },
+  });
+  expect(await screen.findByText('No threads to review yet')).toBeInTheDocument();
+});

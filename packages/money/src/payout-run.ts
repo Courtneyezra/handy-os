@@ -7,6 +7,7 @@ import { BankAdapterNotBuiltError, type BankTransfer, type PayoutProvider } from
 import { latestCisVerification } from './cis-verification-store';
 import { issueCisStatements, type IssuedStatements } from './cis-statements';
 import { addDays, isoDate, ukDate } from './dates';
+import { lockJobMoney } from './job-lock';
 import { payoutRecipientFor } from './payout-recipients';
 import { markPayoutFailed, markPayoutPaid, markPayoutSending } from './payouts';
 
@@ -116,7 +117,7 @@ export async function runWeeklyPayouts(
       };
     const run =
       existing ?? (await startRun(scope, { provider: provider.name, weekEndingOn, now: input.now, by }));
-    const due = await scope.tx
+    const dueQuery = scope.tx
       .select()
       .from(payouts)
       .where(
@@ -125,8 +126,10 @@ export async function runWeeklyPayouts(
           or(inArray(payouts.status, ['due', 'failed']), eq(payouts.status, 'sending')),
         ),
       )
-      .orderBy(asc(payouts.statementNumber))
-      .for('update');
+      .orderBy(asc(payouts.statementNumber));
+    const jobIds = [...new Set((await dueQuery).map((payout) => payout.jobId))].sort();
+    for (const jobId of jobIds) await lockJobMoney(scope, jobId);
+    const due = (await dueQuery).filter((payout) => jobIds.includes(payout.jobId));
     const candidates: Candidate[] = [];
     const skipped: SkippedPayout[] = [];
     for (const payout of due) {

@@ -7,7 +7,7 @@
  * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
  * no address, so there is none here to show.
  */
-import type { JobSheet as Sheet, OfferTrail } from '@handy-os/contracts';
+import type { JobSheet as Sheet, OfferTrail, RefundReason } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, Chip, Photos } from '@handy-os/ui';
 import { useState } from 'react';
@@ -28,6 +28,7 @@ import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
 import { JobDay } from './JobDay';
 import { JobFacts } from './JobFacts';
+import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
 import { ScopeChecks } from './ScopeChecks';
 
@@ -71,6 +72,7 @@ function ForBen({ jobId }: { jobId: string }) {
   const complaint = usePost('raiseJobComplaint', { jobId }, ['deskExceptions']);
   const refund = usePost('raiseJobRefund', { jobId }, ['deskExceptions']);
   const [pounds, setPounds] = useState('');
+  const [reason, setReason] = useState<RefundReason | ''>('');
   const [said, setSaid] = useState<string | null>(null);
   const amount = poundsToPence(pounds);
   const busy = complaint.isPending || refund.isPending;
@@ -102,16 +104,17 @@ function ForBen({ jobId }: { jobId: string }) {
             className="hs-field"
           />
         </label>
+        <RefundReasonPicker value={reason} onChange={setReason} />
         <div>
           <Button
             variant="dark"
             block={false}
-            disabled={busy || amount === null}
+            disabled={busy || amount === null || !reason}
             onClick={() => {
-              if (amount === null) return;
+              if (amount === null || !reason) return;
               setSaid(null);
               void refund
-                .mutateAsync({ amountPence: amount })
+                .mutateAsync({ amountPence: amount, reason })
                 .then((answer) =>
                   setSaid(
                     answer.assignee === 'founder'

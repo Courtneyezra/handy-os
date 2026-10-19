@@ -1061,7 +1061,12 @@ describe('POST /v1/desk/exceptions', () => {
     expect(unconfigured.status).toBe(503);
     payments.failRefunds('insufficient_funds');
     try {
-      const failed = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+      const failed = await post(
+        'resolveException',
+        key,
+        { resolution: 'refunded', refundReason: 'complaint' },
+        { as: 'operator' },
+      );
       expect(failed.status).toBe(502);
       expect(await failed.json()).toEqual({ error: 'refund_failed' });
     } finally {
@@ -1073,8 +1078,20 @@ describe('POST /v1/desk/exceptions', () => {
       kind: 'refund',
       refundFailed: 'insufficient_funds',
     });
-    const resolved = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+    const resolved = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded', refundReason: 'goodwill' },
+      { as: 'operator' },
+    );
     expect(resolved.status).toBe(200);
+    expect(
+      await t.admin(
+        `select e.payload from events e join exceptions x on x.business_id = e.business_id and x.id = e.subject_id
+        where x.public_key = $1 and e.type = 'exception.resolved'`,
+        [key],
+      ),
+    ).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
     expect(await taken(jobId)).toBe(before - 2_500);
     expect((await read('deskExceptions', { as: 'operator' })).items.map((item) => item.id)).not.toContain(
       key,
@@ -1149,14 +1166,18 @@ describe('POST /v1/desk/exceptions', () => {
         return { ...(await payments.refundPayment(request)), amountPence: 9_000 };
       },
     };
-    const refund = (amountPence: number, refunds: PaymentProvider) =>
+    const refund = (
+      amountPence: number,
+      refunds: PaymentProvider,
+      refundReason: 'goodwill' | 'complaint' = 'complaint',
+    ) =>
       post(
         'resolveException',
         key,
-        { resolution: 'refunded', amountPence, note: 'Arranged a no-charge return visit.' },
+        { resolution: 'refunded', amountPence, refundReason, note: 'Arranged a no-charge return visit.' },
         { as: 'operator', refunds },
       );
-    expect((await refund(10_000, lost)).status).toBe(502);
+    expect((await refund(10_000, lost, 'goodwill')).status).toBe(502);
     expect((await refund(5_000, confirming)).status).toBe(400);
     expect((await refund(30_000, confirming)).status).toBe(400);
     expect((await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' })).status).toBe(
@@ -1175,6 +1196,13 @@ describe('POST /v1/desk/exceptions', () => {
     expect((await refund(10_000, confirming)).status).toBe(200);
     expect(asked).toEqual([10_000, 10_000]);
     expect(await taken(jobId)).toBe(before - 9_000);
+    expect(
+      await t.admin(
+        `select e.payload from events e join exceptions x on x.business_id = e.business_id and x.id = e.subject_id
+          where x.public_key = $1 and e.type = 'exception.resolved'`,
+        [key],
+      ),
+    ).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
   });
 
   it('keeps the card open as pending when the provider’s answer never comes, and a retry asks after the same refund', async () => {
@@ -1284,7 +1312,7 @@ describe('POST /v1/desk/exceptions', () => {
     const raised = await ask(pathOf('raiseJobRefund', jobId), {
       method: 'POST',
       as: 'operator',
-      body: { amountPence: 10_000 },
+      body: { amountPence: 10_000, reason: 'goodwill' },
     });
     expect(await raised.json()).toEqual({
       id: exceptionKey.refund(`raised:${jobId}:10000`),
@@ -1385,10 +1413,15 @@ describe('POST /v1/desk/exceptions', () => {
     const again = await ask(pathOf('raiseJobComplaint', jobId), { method: 'POST', as: 'operator', body: {} });
     expect(await again.json()).toEqual(opened);
 
+    // WP9 (PRD 26): a refund is asked for with its reason, a closed word, or not at all.
+    for (const body of [{ amountPence: 30_000 }, { amountPence: 30_000, reason: 'felt like it' }]) {
+      const refused = await ask(pathOf('raiseJobRefund', jobId), { method: 'POST', as: 'operator', body });
+      expect(refused.status).toBe(400);
+    }
     const refund = await ask(pathOf('raiseJobRefund', jobId), {
       method: 'POST',
       as: 'operator',
-      body: { amountPence: 30_000 },
+      body: { amountPence: 30_000, reason: 'work_not_done' },
     });
     expect(await refund.json()).toEqual({
       id: exceptionKey.refund(`raised:${jobId}:30000`),

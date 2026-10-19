@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { Muted, Section } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
+import { ReversePayout } from './PayoutReversal';
 
 export function PayAmounts({ pay }: { pay: JobPayView }) {
   return (
@@ -23,6 +24,7 @@ export function PayAmounts({ pay }: { pay: JobPayView }) {
       {!!pay.vatPence && <Muted>VAT added {formatPence(pay.vatPence)}</Muted>}
       {pay.status === 'sending' && <Muted>Bank payment awaiting confirmation.</Muted>}
       {pay.paidOn && <Muted>Paid on {pay.paidOn}</Muted>}
+      {pay.status === 'reversed' && <Muted>This payout was reversed.</Muted>}
     </div>
   );
 }
@@ -167,6 +169,10 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               Paid on {money.paidOn}. Reference: {money.transferReference}
             </p>
           )}
+          {money.status === 'paid' && money.payoutId && canDecide && (
+            <ReversePayout payoutId={money.payoutId} netPence={money.paidPence} changes={changed} />
+          )}
+          {money.status === 'reversed' && <p>This payout was reversed. Nothing is owed or paid on it.</p>}
           {said && <p role="status">{said}</p>}
         </div>
       </Card>

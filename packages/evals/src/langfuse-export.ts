@@ -81,6 +81,7 @@ export function eventsFor(report: SuiteReport, runName: string, c: SuiteReport['
           fixtureId: c.id,
           trial: t.trial,
           k: report.k,
+          expectedCases: report.stopped ? null : report.cases.length,
           error: t.error ?? null,
           spentPence: t.spentPence,
         },

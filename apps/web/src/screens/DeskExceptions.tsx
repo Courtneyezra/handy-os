@@ -11,6 +11,8 @@ import {
   type ExceptionItem,
   type ExceptionKind,
   type ExceptionResolution,
+  type RefundReason,
+  type RouterEscalation,
 } from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
@@ -33,7 +35,9 @@ import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
+import { ThreadControl } from './ThreadControl';
 import { OfferChain } from './JobSheet';
+import { RefundReasonPicker, ReversePayout } from './PayoutReversal';
 
 const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['kind'] }> = {
   unassigned: { label: 'Unassigned', edge: 'unassigned' },
@@ -47,6 +51,9 @@ const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['ki
   call_to_reconcile: { label: 'Call to reconcile', edge: 'quality' },
   below_paid: { label: 'Below what was paid', edge: 'unassigned' },
   payout_failed: { label: 'Payment not made', edge: 'unassigned' },
+  escalation: { label: 'Sent to you first', edge: 'complaint' },
+  payment_failed: { label: 'Customer payment failed', edge: 'unassigned' },
+  anomaly: { label: 'Money does not add up', edge: 'quality' },
   held: { label: 'Held', edge: 'complaint' },
 };
 
@@ -58,6 +65,14 @@ interface Context {
 }
 
 const poundsLabel = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+
+const ESCALATION_WORDS: Record<RouterEscalation, string> = {
+  safety: 'a safety matter',
+  urgent: 'an urgent job',
+  legal: 'a legal matter',
+  complaint: 'a complaint',
+  low_confidence: 'the router was not sure what it was',
+};
 
 function contextOf(item: ExceptionItem, now: Date): Context {
   switch (item.kind) {
@@ -214,6 +229,49 @@ function contextOf(item: ExceptionItem, now: Date): Context {
                   'Fix the bank account or balance; the next run tries again',
                   'Record a bank transfer by hand',
                 ],
+      };
+    case 'escalation':
+      return {
+        happened: (
+          <p>
+            The router sent a message to you before any reply but an acknowledgement:{' '}
+            {item.escalations.map((word) => ESCALATION_WORDS[word]).join(', ')}.
+          </p>
+        ),
+        stopped:
+          'The customer has had the acknowledgement alone. Nothing more is sent until a person answers.',
+        options: [
+          'Take the thread over and answer the customer yourself',
+          'Release it to the desk once it is safe to carry on, and mark it done',
+        ],
+      };
+    case 'payment_failed':
+      return {
+        happened: (
+          <p>
+            The customer’s {item.stage} payment of {poundsLabel(item.amountPence)} failed after they paid at
+            the checkout.
+          </p>
+        ),
+        stopped:
+          item.stage === 'deposit'
+            ? 'The date they chose has been given back. Nothing is booked until they pay.'
+            : 'The balance is still owed.',
+        options: ['Contact the customer to pay again', 'It clears itself when a payment goes through'],
+      };
+    case 'anomaly':
+      return {
+        happened: (
+          <p>
+            {item.check === 'refund_after_payout'
+              ? `The customer had ${poundsLabel(item.actualPence)} back after the handyman was paid for the job.`
+              : `The handyman was sent ${poundsLabel(item.actualPence)} for the job, more than the ${poundsLabel(item.expectedPence)} the customer has paid.`}
+          </p>
+        ),
+        stopped: 'Nothing is reversed or held back on its own. A person decides.',
+        options: item.payoutId
+          ? ['Reverse the payout if it should not stand', 'Mark it done if it stands']
+          : ['Check the job’s money and mark it done'],
       };
     case 'below_paid':
       return {
@@ -580,17 +638,24 @@ export function ExceptionCard({
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
   const [refundPounds, setRefundPounds] = useState('');
+  const [refundReason, setRefundReason] = useState<RefundReason | ''>('');
   const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
   const refundPence = item.kind === 'complaint' ? (pendingPence ?? poundsToPence(refundPounds)) : null;
   const canRefundComplaint =
     item.kind === 'complaint' && item.job !== null && (item.assignee !== 'founder' || canManage);
   const given = { note: note.trim(), handyman };
+  // A refund names why it is given when Ben picks a reason; otherwise the card's own is recorded.
+  const withReason = (body: Record<string, unknown>) =>
+    refundReason && body.resolution === 'refunded' ? { ...body, refundReason } : body;
   const bodyOf = (next: Action) =>
     next.needs === 'note'
-      ? { ...next.body, note: given.note }
+      ? withReason({ ...next.body, note: given.note })
       : next.needs === 'handyman'
         ? { contractorPartyId: given.handyman }
-        : next.body;
+        : withReason(next.body);
+  const offersRefund =
+    canRefundComplaint ||
+    actions.some((next) => 'resolution' in next.body && next.body.resolution === 'refunded');
   const label = item.kind === 'held' ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}` : kind.label;
   return (
     <QueueCard
@@ -611,6 +676,15 @@ export function ExceptionCard({
       }
     >
       {item.job && <JobFacts job={item.job} />}
+      {item.job ? (
+        <ThreadControl jobId={item.job.jobId} />
+      ) : item.conversationId ? (
+        <ThreadControl conversationId={item.conversationId} />
+      ) : item.kind === 'held' && item.recovery ? (
+        <ThreadControl conversationId={item.recovery.conversationId} />
+      ) : item.kind === 'held' && item.callTask ? (
+        <ThreadControl conversationId={item.callTask.conversationId} />
+      ) : null}
       <div className="hs-stack" style={{ marginTop: 12 }}>
         <div>
           <Eyebrow>What happened</Eyebrow>
@@ -657,6 +731,14 @@ export function ExceptionCard({
                 ))}
               </select>
             </label>
+          )}
+          {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
+          {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
+            <ReversePayout
+              payoutId={item.payoutId}
+              {...(item.check === 'payout_exceeds_receipts' ? { netPence: item.actualPence } : {})}
+              changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
+            />
           )}
           {canRefundComplaint && (
             <label className="hs-stack">
@@ -715,7 +797,12 @@ export function ExceptionCard({
                       .mutateAsync({
                         key: 'resolveException',
                         exceptionId: item.id,
-                        body: { resolution: 'refunded', amountPence: refundPence, note: given.note },
+                        body: {
+                          resolution: 'refunded',
+                          amountPence: refundPence,
+                          note: given.note,
+                          ...(refundReason ? { refundReason } : {}),
+                        },
                       })
                       .catch(() => setFailed(true));
                   }}

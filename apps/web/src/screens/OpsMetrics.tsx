@@ -1,0 +1,85 @@
+/**
+ * The ops console's metrics (PRD.md section 10): the last closed London week, each figure with what
+ * it counts and the PRD's target, then the weeks before it. A figure the record cannot count yet
+ * says why rather than showing a number.
+ */
+import type { OpsMetric, OpsMetricsView } from '@handy-os/contracts';
+import { Kpi } from '@handy-os/ui';
+import { useRoute } from '../api/hooks';
+import { minutesLabel, percentLabel, spanDates } from '../lib/format';
+import { Muted, PageTitle } from '../ui/chrome';
+import { Failed, Loading } from '../ui/states';
+import { DeskTabs } from './DeskTabs';
+
+/** A metric's value in its own unit: working time, a percentage, a count or a mean per case. */
+export function metricValue(unit: OpsMetric['unit'], value: number | null): string {
+  if (value === null) return '—';
+  if (unit === 'working_minutes') return minutesLabel(Math.round(value));
+  if (unit === 'share') return percentLabel(value);
+  if (unit === 'per_case') return value.toFixed(1);
+  return String(value);
+}
+
+function noteOf(metric: OpsMetric): string {
+  if (!metric.available) return metric.reason ?? 'Not available';
+  if (metric.detail) return metric.detail;
+  if (metric.unit === 'share' && metric.denominator !== null)
+    return `${metric.numerator ?? 0} of ${metric.denominator}`;
+  if (metric.denominator !== null) return `over ${metric.denominator}`;
+  return metric.target;
+}
+
+const WEEK_OF = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+/** A week by its Monday: "5 Oct". */
+const weekOf = (from: string) => WEEK_OF.format(new Date(`${from}T12:00:00Z`));
+
+function Trend({ view }: { view: OpsMetricsView }) {
+  return (
+    <section aria-label="Week by week" className="hs-card hs-stack">
+      <b>Week by week</b>
+      {view.metrics.map((metric) => (
+        <div key={metric.key}>
+          <div className="hs-tiny">{metric.label}</div>
+          <Muted>
+            {view.trend
+              .map(
+                (week) =>
+                  `${weekOf(week.from)}: ${metricValue(metric.unit, week.values[metric.key] ?? null)}`,
+              )
+              .join(' · ')}
+          </Muted>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function OpsMetrics() {
+  const view = useRoute('opsMetrics');
+  if (view.isPending) return <Loading label="Loading the metrics" />;
+  if (view.isError) return <Failed what="the metrics" onRetry={() => void view.refetch()} />;
+  const { week, metrics } = view.data;
+  return (
+    <div className="hs-stack hs-span">
+      <DeskTabs />
+      <PageTitle
+        title="Metrics"
+        about={`The week of ${spanDates(week.from, week.to)}, counted from the event record.`}
+      />
+      <ul aria-label="Metrics" className="hs-kpis">
+        {metrics.map((metric) => (
+          <li key={metric.key} aria-label={metric.label}>
+            <Kpi
+              label={metric.label}
+              value={metric.available ? metricValue(metric.unit, metric.value) : 'Not yet'}
+              note={noteOf(metric)}
+              hot={metric.key === 'time_to_quote_sent'}
+            />
+            <Muted>Target: {metric.target}</Muted>
+          </li>
+        ))}
+      </ul>
+      <Trend view={view.data} />
+    </div>
+  );
+}

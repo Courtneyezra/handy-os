@@ -44,6 +44,7 @@ import {
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
+  type RefundReason,
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty } from '@handy-os/compliance';
@@ -137,6 +138,8 @@ import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from '.
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
+import { mountOpsConsole } from './ops';
+import type { EvalRunSource } from '@handy-os/evals';
 
 export interface AppOptions {
   auth: Auth;
@@ -184,6 +187,11 @@ export interface AppOptions {
    * ahead of the login middleware: a provider has no session.
    */
   channels?: Omit<ChannelRouteDeps, 'db'>;
+  /**
+   * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
+   * Langfuse when `LANGFUSE_*` is set, or none.
+   */
+  evalRuns?: EvalRunSource | null;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -269,19 +277,20 @@ async function sendLink(
   });
 }
 
-export function createApp({
-  auth,
-  exceptionSources = [],
-  draftQuotes = jobsWithDraftQuotes,
-  calls,
-  quotePage,
-  providers,
-  notices = null,
-  photos = objectStoreFromEnv(),
-  delivery,
-  payments,
-  channels,
-}: AppOptions): Hono<Env> {
+export function createApp(options: AppOptions): Hono<Env> {
+  const {
+    auth,
+    exceptionSources = [],
+    draftQuotes = jobsWithDraftQuotes,
+    calls,
+    quotePage,
+    providers,
+    notices = null,
+    photos = objectStoreFromEnv(),
+    delivery,
+    payments,
+    channels,
+  } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
 
@@ -687,10 +696,11 @@ export function createApp({
   });
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence } = body as {
+    const { resolution, note, amountPence, refundReason } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
       amountPence?: number;
+      refundReason?: RefundReason;
     };
     return resolveDeskException(
       auth.db,
@@ -703,6 +713,7 @@ export function createApp({
       delivery ?? null,
       amountPence,
       payments ?? null,
+      refundReason,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
@@ -727,6 +738,7 @@ export function createApp({
                 jobId,
                 (parsed.data as { amountPence: number }).amountPence,
                 now,
+                (parsed.data as { reason: RefundReason }).reason,
               );
         return c.json(route.response.parse(answer));
       } catch (error) {
@@ -941,6 +953,8 @@ export function createApp({
   command('jobExtraWorkDecline', (principal, jobId, request) =>
     postExtraDecline(commands, principal, jobId, request),
   );
+
+  mountOpsConsole(app, { ...options, photos, notices });
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error, c) => {

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type MonthlyCisStatementDocument } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
-import { addDays, taxMonthOf, type DateSpan } from './dates';
+import { addDays, taxMonthOf, withinSpan, type DateSpan } from './dates';
 import { cisReturn, monthlyCisStatement, type CisReturn } from './documents';
 import { renderDocument } from './render';
 import { loadIssuer, loadSubcontractor, payoutRecords } from './statements';
@@ -37,7 +37,8 @@ export interface IssuedStatements {
  * Issue every statement that is due: for each handyman paid under the scheme in a tax month that
  * ended before the current tax month, issue an initial or corrected version when its payment
  * figures differ from the latest issued version. Nothing is issued for the month still running,
- * and a month with no scheme payment to him gets no statement.
+ * and a month with no scheme payment to him gets no initial statement. Previously issued months
+ * are corrected even when reversals leave no payments; unchanged payments require no new document facts.
  */
 export async function issueCisStatements(
   scope: BusinessScope,
@@ -58,6 +59,19 @@ export async function issueCisStatements(
   const months = new Map<string, { partyId: string; taxMonth: DateSpan }>();
   for (const row of paid) {
     const taxMonth = taxMonthOf(row.paidOn!);
+    months.set(`${row.partyId}:${taxMonth.startsOn}`, { partyId: row.partyId, taxMonth });
+  }
+  const issued = await scope.tx
+    .select({ partyId: cisStatements.partyId, startsOn: cisStatements.taxMonthStartsOn })
+    .from(cisStatements)
+    .where(
+      and(
+        eq(cisStatements.businessId, scope.businessId),
+        lt(cisStatements.taxMonthStartsOn, current.startsOn),
+      ),
+    );
+  for (const row of issued) {
+    const taxMonth = taxMonthOf(row.startsOn);
     months.set(`${row.partyId}:${taxMonth.startsOn}`, { partyId: row.partyId, taxMonth });
   }
   const result: IssuedStatements = { issued: [], alreadyIssued: 0 };
@@ -85,22 +99,35 @@ export async function issueCisStatements(
       )
       .orderBy(desc(cisStatements.version))
       .limit(1);
-    const document = monthlyCisStatement(
-      issuer,
-      await loadSubcontractor(scope, partyId),
-      await payoutRecords(scope, partyId),
-      taxMonth.startsOn,
-    );
+    const records = await payoutRecords(scope, partyId);
+    // Compare payment state before requiring the facts needed to issue a new document.
+    const payments = records
+      .filter((p) => p.cisInScope && p.paidOn !== null && withinSpan(taxMonth, p.paidOn))
+      .map((p) => ({
+        payoutId: p.payoutId,
+        jobId: p.jobId,
+        statementNumber: p.statementNumber,
+        paidOn: p.paidOn!,
+        grossPence: p.labourPence + p.materialsPence,
+        materialsPence: p.materialsPence,
+        deductedPence: p.cisDeductionPence,
+      }));
     if (
       held &&
       isDeepStrictEqual(
         [...held.document.payments].sort((a, b) => a.payoutId.localeCompare(b.payoutId)),
-        [...document.payments].sort((a, b) => a.payoutId.localeCompare(b.payoutId)),
+        payments.sort((a, b) => a.payoutId.localeCompare(b.payoutId)),
       )
     ) {
       result.alreadyIssued += 1;
       continue;
     }
+    const document = monthlyCisStatement(
+      issuer,
+      await loadSubcontractor(scope, partyId),
+      records,
+      taxMonth.startsOn,
+    );
     const version = (held?.version ?? 0) + 1;
     const dueOn = statementDueOn(taxMonth);
     const statementId = randomUUID();

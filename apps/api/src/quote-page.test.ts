@@ -36,6 +36,7 @@ import {
   signFakeWebhook,
   type FakeDocumentStore,
   type FakePaymentProvider,
+  type PaymentProvider,
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
@@ -893,6 +894,24 @@ describe('the payment provider’s webhook', () => {
     expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
 
     const balanceReference = referenceOf(presented.payUrl!);
+    const failedBody = JSON.stringify({
+      id: `evt_failed_${balanceReference}`,
+      type: 'payment.failed',
+      reference: balanceReference,
+      amountPence: (await payments.getPayment(balanceReference))!.amountPence,
+      occurredAt: now.toISOString(),
+    });
+    const failed = { rawBody: failedBody, signature: signFakeWebhook(SECRET, failedBody, now) };
+    const deliverFailure = () =>
+      routes(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: failed.rawBody,
+          headers: { [PAYMENT_SIGNATURE_HEADER]: failed.signature },
+        }),
+      );
+    expect((await deliverFailure()).status).toBe(200);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'payment_failed', stage: 'balance' }]);
     payments.settlePayment(balanceReference, now);
     expect(
       (await webhook(balanceReference, { businessId: seeded.second.businessId, secret: SECRET })).status,
@@ -906,6 +925,10 @@ describe('the payment provider’s webhook', () => {
       ]),
     ).toEqual({ count: 1 });
     expect((await page(token)).booking?.balancePence).toBe(0);
+    expect((await deliverFailure()).status).toBe(200);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
+    await Promise.all([deliverFailure(), webhook(balanceReference)]);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
   });
 
   it('offers Book again only once the job is done, and through the web form when there is no WhatsApp', async () => {
@@ -1061,9 +1084,16 @@ describe('the payment provider’s webhook', () => {
     });
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
 
+    // WP9 (PRD 26): the failed payment is on Ben's queue, and a payment that then goes through clears it.
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'payment_failed', stage: 'deposit' }]);
+
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
     const retry = await checkout(token, DEPOSIT);
     expect(referenceOf(retry.payUrl)).not.toBe(reference);
+    payments.settlePayment(referenceOf(retry.payUrl), minutesOn(3));
+    now = minutesOn(4);
+    expect(await (await webhook(referenceOf(retry.payUrl))).json()).toMatchObject({ ok: true });
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
   });
 
   it('books nothing for a payment that lands after the price lock lapsed: the money is held for the desk', async () => {
@@ -1777,6 +1807,80 @@ describe('a concern about a paid job, and the trust line', () => {
     const complaints = (await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint');
     expect(complaints).toMatchObject([{ reason: 'not_right' }]);
     expect(errors).toEqual([]);
+  });
+
+  it('keeps the first refund reason through pending retries and webhook completion', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    expect((await webhook(reference)).status).toBe(200);
+    expect((await post(path('concern', token), { reason: 'not_happy' })).status).toBe(200);
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'complaint')!;
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    let completed = false;
+    let request: Parameters<PaymentProvider['refundPayment']>[0] | undefined;
+    const provider: PaymentProvider = {
+      ...payments,
+      async refundPayment(input) {
+        request = input;
+        const result = await payments.refundPayment(input);
+        return completed ? result : { ...result, status: 'pending', succeededAt: null };
+      },
+      readWebhook(delivery) {
+        const event = payments.readWebhook(delivery);
+        if (!event || event === 'ignored') return event;
+        if (!request) return null;
+        return { ...event, type: 'payment.refunded', refundRequest: request };
+      },
+    };
+    for (const reason of ['goodwill', 'complaint'] as const)
+      await expect(
+        resolveDeskException(
+          t.db,
+          ben,
+          card.id,
+          'refunded',
+          now,
+          'Agreed a goodwill refund.',
+          null,
+          null,
+          500,
+          provider,
+          reason,
+        ),
+      ).rejects.toMatchObject({ status: 502, code: 'refund_failed' });
+    completed = true;
+    const refundRoutes = createQuotePageRoutes({
+      db: t.db,
+      documents,
+      payments: provider,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    const delivery = payments.webhookFor(reference, SECRET, now);
+    const settled = await refundRoutes(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    expect(await settled.json()).toEqual({ ok: true, outcome: 'refunded' });
+    expect((await exceptionsOf(jobId)).find((item) => item.id === card.id)).toBeUndefined();
+    const resolved = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.type, 'exception.resolved'), eq(schema.events.jobId, jobId))),
+    );
+    expect(resolved).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
   });
 
   it('prints the trust line only from settings the business has set', async () => {

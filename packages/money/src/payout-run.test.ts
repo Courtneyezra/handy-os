@@ -31,6 +31,7 @@ import { setPayoutRecipient } from './payout-recipients';
 import { setMoneySetting } from './settings';
 import { nextRunOn, runAt, runWeeklyPayouts } from './payout-run';
 import { approvePayout, markPayoutPaid } from './payouts';
+import { reversePayout } from './payout-reversal';
 import { BLINDS_LINES, REPAIR_LINES, signedOffJob, TEST, useVat } from './test-support';
 
 let t: TestDatabase;
@@ -38,9 +39,10 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
-  await withBusiness(t.db, seeded.first, (scope) =>
-    setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST),
-  );
+  for (const business of [seeded.first, seeded.second])
+    await withBusiness(t.db, business, (scope) =>
+      setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST),
+    );
 }, 180_000);
 afterAll(() => t.close());
 
@@ -448,6 +450,45 @@ describe('the deduction statement', () => {
         'subcontractor,utr,verification_number,total_payments_pence,cost_of_materials_pence,total_deducted_pence',
       );
       expect(monthly.totals.deductedPence).toBeGreaterThanOrEqual(1000);
+    });
+  });
+
+  it('supersedes an issued month after its sole payout is reversed', async () => {
+    await first(async (scope) => {
+      const handyman = seeded.first.parties.contractor;
+      const original = (await cisStatementsFor(scope, handyman)).find(
+        (statement) => statement.current && statement.taxMonthStartsOn === '2026-10-06',
+      )!;
+      expect(original.document.payments).toHaveLength(1);
+      await reversePayout(scope, {
+        payoutId: original.document.payments[0]!.payoutId,
+        reason: 'paid_in_error',
+        by: partyActor(seeded.first.parties.operator),
+        at: new Date('2026-11-20T08:00:00Z'),
+      });
+      const input = { asOf: '2026-11-20', at: new Date('2026-11-20T09:00:00Z'), by: TEST };
+      const issued = await issueCisStatements(scope, input);
+      expect(issued.issued).toContainEqual(
+        expect.objectContaining({
+          partyId: handyman,
+          taxMonth: { startsOn: '2026-10-06', endsOn: '2026-11-05' },
+        }),
+      );
+      const statements = (await cisStatementsFor(scope, handyman)).filter(
+        (statement) => statement.taxMonthStartsOn === '2026-10-06',
+      );
+      expect(statements[0]).toMatchObject({
+        current: true,
+        version: original.version + 1,
+        payments: 0,
+        grossPence: 0,
+        deductedPence: 0,
+      });
+      expect(statements.find((statement) => statement.id === original.id)).toMatchObject({
+        current: false,
+        payments: 1,
+      });
+      expect((await issueCisStatements(scope, input)).issued).toEqual([]);
     });
   });
 
