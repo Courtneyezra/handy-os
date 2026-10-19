@@ -258,7 +258,7 @@ export function quote(
       const out = await quoteThrough(conn, file, turn, party, route, client, deps);
       return { ...out, toolCalls: conn.calls };
     } catch (error) {
-    rethrowObsoleteWork(error);
+      rethrowObsoleteWork(error);
       const match = error instanceof Error ? error.message : String(error);
       return {
         specialist: 'quoting',
