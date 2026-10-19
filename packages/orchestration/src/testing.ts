@@ -118,6 +118,7 @@ export async function addTestHandyman(
 }
 
 export interface TestJob {
+  id?: string;
   customerPartyId: string;
   postcode?: string;
   priced?: boolean;
@@ -165,7 +166,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
     });
     await record('objective.created', objectiveId);
 
-    const jobId = randomUUID();
+    const jobId = job.id ?? randomUUID();
     await tx.insert(schema.jobs).values({
       id: jobId,
       businessId,

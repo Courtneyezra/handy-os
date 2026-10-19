@@ -25,12 +25,11 @@ import {
   capacityOverDays,
   dayFits,
   SLOT_CAPACITY_MIN,
-  SLOT_TIMES,
   ukDay,
   type DayCapacity,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { minuteOf, shapeOf, workOnDays, type DayWorkJob } from './day';
+import { shapeOf, workOnDays, type DayWorkJob } from './day';
 import { readDayPlanSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 import type { VroomJob, VroomProblem, VroomSolver, VroomVehicle } from './vroom';
@@ -265,27 +264,26 @@ export async function suggestSlots(
 
   const settings = await readDayPlanSettings(scope);
   const feasible = candidates.flatMap((candidate) => {
-    const score = insertionScore(
-      candidate.stops,
-      {
-        id: NEW,
-        district: input.place.postcode ? postcodeDistrict(input.place.postcode) : null,
-        durationMinutes: minutes,
-        payPence: 0,
-        kept: false,
-      },
-      table,
-      settings,
-      shapeOf(candidate.capacity, now),
-    );
-    if (!score.fits) return [];
-    const placed = score.plan.stops.find((stop) => stop.id === NEW);
-    if (!placed) return [];
-    const pmStart = minuteOf(SLOT_TIMES.pm.start);
-    const amEnd = minuteOf(SLOT_TIMES.am.end);
-    const slot: SuggestedSlot['slot'] =
-      placed.endMinute <= amEnd ? 'am' : placed.startMinute >= pmStart ? 'pm' : 'full_day';
-    return [{ ...candidate, slot }];
+    const slots: SuggestedSlot['slot'][] = minutes <= SLOT_CAPACITY_MIN.am ? ['am', 'pm'] : ['full_day'];
+    for (const slot of slots) {
+      if (slot !== 'full_day' && candidate.capacity.freeMinutes[slot] < minutes) continue;
+      const score = insertionScore(
+        candidate.stops,
+        {
+          id: NEW,
+          district: input.place.postcode ? postcodeDistrict(input.place.postcode) : null,
+          durationMinutes: minutes,
+          payPence: 0,
+          kept: false,
+          withinHalf: slot === 'full_day' ? undefined : slot,
+        },
+        table,
+        settings,
+        shapeOf(candidate.capacity, now),
+      );
+      if (score.fits) return [{ ...candidate, slot }];
+    }
+    return [];
   });
   if (!feasible.length) return empty;
 

@@ -136,7 +136,7 @@ export function ukWallToUtc(day: string, minuteOfDay: number): Date {
   return new Date(guess);
 }
 
-export const minuteOf = (time: string): number => {
+const minuteOf = (time: string): number => {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 };

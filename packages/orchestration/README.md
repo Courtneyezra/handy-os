@@ -10,7 +10,7 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 
 - **Only days the one resolver offers.** Capacity is read through `capacityOverDays`; a day it does
   not offer, or one without room for the job beside his work already on it, is never suggested.
-  The day planner checks insertion against booked halves and packed work; the inserted placement determines the suggested slot.
+  The day planner checks insertion against booked halves and packed work; short jobs are checked within AM then PM, while only longer jobs receive a full-day slot.
   Proved in `src/suggest-slots.test.ts`.
 - **The routing sidecar orders them.** With `HANDY_VROOM_URL` set (`configuredVroom`), one VROOM
   problem covers the window: two routes a day, his day as it stands and his day with this job, and

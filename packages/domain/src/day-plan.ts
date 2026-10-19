@@ -112,6 +112,7 @@ export interface DayStop {
   kept: boolean;
   /** The part of the day a booking holds it to (`day` for both halves). Nothing else is put there. */
   half?: 'am' | 'pm' | 'day' | null;
+  withinHalf?: 'am' | 'pm';
 }
 
 /** Directed drive minutes between two stops. Null when the drive is not known. The same stop is 0. */
@@ -231,6 +232,7 @@ function placeInHalf(
 ): { start: number; end: number } | null {
   const half = stop.half ?? null;
   const periods = HALVES.flatMap((name) => {
+    if (stop.withinHalf && stop.withinHalf !== name) return [];
     if (half !== null) {
       if (half !== 'day' && half !== name) return [];
       return [FULL_WORKING_DAY[name]!];
