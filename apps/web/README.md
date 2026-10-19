@@ -134,16 +134,26 @@ tracker and the web form:
   owns the accounting effect and separate bank recovery requirement.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
-  in one step. The balance is said under the button. There is no pay-later option. Once booked, the
-  same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
-  work is accepted or declined, then the finished work and the balance. Beside the price and on the
-  finished job, one short note explains what booking through the business means: the job and payment
-  on one record, the no-charge put-right within 12 months, a revised quote accepted before extra work,
-  and legal rights still applying. A trust line is shown only when the business has set one, and
-  insurance details only from the `insurance.policy` setting (`packages/money/README.md`). The web form (`/enquire/:businessId`) starts an enquiry: the postcode
-  and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
-  email, and the success view does not read her number back. `docs/personas.md` says who each
-  screen is for.
+  in one step.
+  - The page leads with the quote's plain-English explanation, where the quote has one.
+  - The customer approves or declines each line, and the last line cannot be declined.
+  - Where the quote offers date tiers, the customer picks Pick a Day, Flex (Most popular, the default)
+    or Relax, then that tier's days.
+  - The price shown is the API's for the lines kept at that tier. Their place is held while they pay,
+    and the deposit confirms it.
+  - Once booked, the job status reads approved, booked, on the way and complete. "Message us" asks the
+    business to WhatsApp them from its own number.
+  - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are
+    in [the API guide](../api/README.md#the-customers-choices-wp7). The balance is said under the button. There is no pay-later option. Once booked, the
+    same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
+    work is accepted or declined, then the finished work and the balance. Beside the price and on the
+    finished job, one short note explains what booking through the business means: the job and payment
+    on one record, the no-charge put-right within 12 months, a revised quote accepted before extra work,
+    and legal rights still applying. A trust line is shown only when the business has set one, and
+    insurance details only from the `insurance.policy` setting (`packages/money/README.md`). The web form (`/enquire/:businessId`) starts an enquiry: the postcode
+    and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
+    email, and the success view does not read her number back. `docs/personas.md` says who each
+    screen is for.
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
   month against the one before. A figure this record cannot count says it is not available. A refund
   that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
