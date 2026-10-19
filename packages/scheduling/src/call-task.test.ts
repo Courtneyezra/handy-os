@@ -151,6 +151,51 @@ describe('the call task on Ben’s list', () => {
     ).toHaveLength(1);
   });
 
+  it('retains every coalesced lead and burst turn after the task is resolved', async () => {
+    const conversationId = await conversation();
+    const key = exceptionKey.callTask(conversationId);
+    const resolve = () =>
+      withBusiness(t.db, business, (scope) =>
+        resolveException(scope, { key, resolution: 'cleared', by: systemActor('test') }),
+      );
+    await resolve();
+    const first = randomUUID();
+    const second = randomUUID();
+    const photo = randomUUID();
+    const raise = (firstTurnId: string, turnIds: string[] = []) =>
+      withBusiness(t.db, business, (scope) =>
+        raiseCallTask(scope, {
+          conversationId,
+          jobId: null,
+          firstTurnId,
+          turnIds,
+          mediaCount: 0,
+          at: at('2026-10-06T09:00:00Z'),
+        }),
+      );
+    const original = await raise(first);
+    expect(await raise(second)).toEqual(original);
+    expect(await raise(second, [second, photo])).toEqual(original);
+    const open = (await withBusiness(t.db, business, listOpenExceptions)).filter((row) => row.key === key);
+    expect(open).toHaveLength(1);
+    expect(open[0]!.context).toMatchObject({
+      callTask: { firstTurnId: first, turnIds: [first, second, photo] },
+    });
+    await resolve();
+    const rows = () =>
+      t.admin(
+        'select id, context, resolved_at from exceptions where business_id=$1 and conversation_id=$2 order by id',
+        [business.businessId, conversationId],
+      );
+    const before = await rows();
+    expect(await raise(second)).toEqual(original);
+    expect(await raise(photo)).toEqual(original);
+    expect(await rows()).toEqual(before);
+    expect((await withBusiness(t.db, business, listOpenExceptions)).filter((row) => row.key === key)).toEqual(
+      [],
+    );
+  });
+
   it('takes the business’s own target in working minutes (call.callback_target_minutes)', async () => {
     await setTestSetting(t.db, other, 'call.callback_target_minutes', 30);
     const [row] = await t.admin<{ id: string }>(

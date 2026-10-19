@@ -23,3 +23,6 @@ the business's own target, and accumulation across Christmas closing time) and t
 A lead's recorded first turn and opening-burst turns remain deduplicated after its callback task
 is resolved. Replays return the original deadline; a distinct new lead may raise another task.
 Proved by `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts`.
+
+Coalesced leads retain all their opening turns on the callback task after resolution, proved by
+`src/call-task.test.ts`.

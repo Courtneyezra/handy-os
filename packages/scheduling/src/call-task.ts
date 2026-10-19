@@ -8,7 +8,7 @@
  * connecting closes it (the call bridge).
  */
 import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { loadCallSettings } from '@handy-os/comms';
 import { raiseException } from '@handy-os/desk';
@@ -47,9 +47,10 @@ export async function raiseCallTask(
   },
 ): Promise<{ dueAt: Date; outOfHours: boolean }> {
   const firstTurnId = input.firstTurnId ?? input.turnIds?.[0];
+  let taskId: string | undefined;
   if (firstTurnId) {
     const [prior] = await scope.tx
-      .select({ context: schema.exceptions.context })
+      .select({ id: schema.exceptions.id })
       .from(schema.exceptions)
       .where(
         and(
@@ -64,35 +65,65 @@ export async function raiseCallTask(
         ),
       )
       .limit(1);
-    if (prior) {
-      const task = EXCEPTION_CONTEXT.held.parse(prior.context).callTask!;
-      return { dueAt: new Date(task.dueAt), outOfHours: task.outOfHours };
-    }
+    taskId = prior?.id;
   }
-  const settings = await loadCallSettings(scope);
-  const outOfHours = outOfCallHours(input.at);
-  const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
-  await raiseException(scope, {
-    kind: 'held',
-    reason: 'call_task',
-    key: exceptionKey.callTask(input.conversationId),
-    conversationId: input.conversationId,
-    jobId: input.jobId,
-    urgency: outOfHours ? CALL_TASK_URGENCY.morning : CALL_TASK_URGENCY.now,
-    context: {
-      callTask: {
-        dueAt: dueAt.toISOString(),
-        outOfHours,
-        ...(firstTurnId ? { firstTurnId } : {}),
-        ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
-        mediaCount: input.mediaCount,
-        formFields: [...new Set(input.formFields ?? [])].filter((field) =>
-          /^[a-z][a-z0-9_]{0,39}$/.test(field),
-        ),
+  if (!taskId) {
+    const settings = await loadCallSettings(scope);
+    const outOfHours = outOfCallHours(input.at);
+    const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
+    const raised = await raiseException(scope, {
+      kind: 'held',
+      reason: 'call_task',
+      key: exceptionKey.callTask(input.conversationId),
+      conversationId: input.conversationId,
+      jobId: input.jobId,
+      urgency: outOfHours ? CALL_TASK_URGENCY.morning : CALL_TASK_URGENCY.now,
+      context: {
+        callTask: {
+          dueAt: dueAt.toISOString(),
+          outOfHours,
+          ...(firstTurnId ? { firstTurnId } : {}),
+          ...(input.turnIds ? { turnIds: [...new Set(input.turnIds)] } : {}),
+          mediaCount: input.mediaCount,
+          formFields: [...new Set(input.formFields ?? [])].filter((field) =>
+            /^[a-z][a-z0-9_]{0,39}$/.test(field),
+          ),
+        },
       },
-    },
-    by: input.by ?? CALL_TASK,
-    at: input.at,
-  });
-  return { dueAt, outOfHours };
+      by: input.by ?? CALL_TASK,
+      at: input.at,
+    });
+    taskId = raised.id;
+  }
+  const [row] = await scope.tx
+    .select()
+    .from(schema.exceptions)
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, taskId)))
+    .for('update');
+  const context = EXCEPTION_CONTEXT.held.parse(row!.context);
+  const task = context.callTask!;
+  const turnIds = [
+    ...new Set([
+      ...(task.firstTurnId ? [task.firstTurnId] : []),
+      ...(task.turnIds ?? []),
+      ...(firstTurnId ? [firstTurnId] : []),
+      ...(input.turnIds ?? []),
+    ]),
+  ];
+  if (turnIds.some((id) => !task.turnIds?.includes(id))) {
+    await scope.tx
+      .update(schema.exceptions)
+      .set({ context: { ...context, callTask: { ...task, turnIds } } })
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, taskId)));
+    await appendEvent(scope, {
+      type: 'exception.context_changed',
+      actor: input.by ?? CALL_TASK,
+      subjectId: taskId,
+      payload: {},
+      idempotencyKey: `exception.context_changed:call_task:${taskId}:${turnIds.length}`,
+      occurredAt: input.at,
+      ...(row!.jobId ? { jobId: row!.jobId } : {}),
+    });
+  }
+  return { dueAt: new Date(task.dueAt), outOfHours: task.outOfHours };
 }
