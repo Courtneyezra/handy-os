@@ -1452,7 +1452,7 @@ describe('what the provider reports afterwards', () => {
 });
 
 it.each(
-  (['system.notification', 'system.quote', 'agent.desk'] as const).flatMap((sender) =>
+  (['system.notification', 'system.quote'] as const).flatMap((sender) =>
     (['sms', 'whatsapp'] as const).map((channel) => ({ sender, channel })),
   ),
 )(
@@ -1461,7 +1461,6 @@ it.each(
     const customer = await whatsappCustomer();
     await receiveSms(customer.phone);
     const fake = createFakeProviders();
-    if (sender === 'agent.desk') await setTestSetting(t.db, seeded.first, senderSwitchKey(sender), true, NOW);
     if (channel === 'sms' && sender !== 'system.notification') {
       fake.messaging.failNext('whatsapp', customer.phone, 63003);
       fake.messaging.lineTypes.set(customer.phone, 'landline');
@@ -1473,7 +1472,7 @@ it.each(
           channel: 'whatsapp',
           body: inboundHoldingBody(seeded.first.businessPhone),
           runId: 'lookup-evidence',
-          approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('quote'),
+          approver: systemActor('quote'),
         }),
         { providers: fake, now: () => NOW },
       );
@@ -1503,10 +1502,7 @@ it.each(
         channel,
         body: inboundHoldingBody(seeded.first.businessPhone),
         runId: 'lookup-race',
-        approver:
-          sender === 'agent.desk'
-            ? agentActor('desk')
-            : systemActor(sender === 'system.quote' ? 'quote' : 'notification'),
+        approver: systemActor(sender === 'system.quote' ? 'quote' : 'notification'),
       }),
       { providers: fake, now: () => NOW },
     );
@@ -1542,4 +1538,52 @@ it('records implicit human-reply takeover in the shared hold and allows release'
   expect(
     await withBusiness(t.db, seeded.first, (scope) => threadHolds.state(scope, conversationId)),
   ).toMatchObject({ held: false, control: 'desk' });
+});
+
+it('keeps the agent transfer lock through SMS fallback IO while takeover is queued', async () => {
+  const customer = await whatsappCustomer();
+  await receiveSms(customer.phone);
+  await setTestSetting(t.db, seeded.first, senderSwitchKey('agent.desk'), true, NOW);
+  const conversation = await withBusiness(t.db, seeded.first, (scope) =>
+    conversationOf(scope, customer.partyId),
+  );
+  const fake = createFakeProviders();
+  fake.messaging.failNext('whatsapp', customer.phone, 63003);
+  const order: string[] = [];
+  let takeover: Promise<unknown> | undefined;
+  const lookup = fake.messaging.lineType;
+  fake.messaging.lineType = async (phone) => {
+    takeover = withBusiness(t.db, seeded.first, (scope) =>
+      takeThread(scope, {
+        conversationId: conversation!.conversationId,
+        by: operator,
+        idempotencyKey: randomUUID(),
+      }),
+    ).then(() => {
+      order.push('takeover');
+    });
+    return lookup(phone);
+  };
+  const sendSms = fake.messaging.sendSms;
+  fake.messaging.sendSms = async (input) => {
+    order.push('provider');
+    return sendSms(input);
+  };
+  const result = await sendMessage(
+    t.db,
+    seeded.first,
+    reply(customer.partyId, {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      channel: 'whatsapp',
+      body: inboundHoldingBody(seeded.first.businessPhone),
+      runId: 'agent-transfer-io',
+    }),
+    { providers: fake, now: () => NOW },
+  );
+  expect(takeover).toBeDefined();
+  await takeover;
+  expect(result.outcome).toBe('sent');
+  expect(fake.messaging.sent.map((message) => message.channel)).toEqual(['sms']);
+  expect(order).toEqual(['provider', 'takeover']);
 });

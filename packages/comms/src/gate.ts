@@ -29,7 +29,8 @@ import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. Delivery re-checks contact ownership immediately before each provider attempt;
- * authorization transactions finish before provider IO to keep pending-notice reads available.
+ * Agent and assigned-handyman delivery retain their transfer lock through provider IO; other
+ * automated senders finish authorization transactions before IO and re-check before each attempt.
  * A refusal is an event too. A send retried with the same idempotency key is answered from
  * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
@@ -836,15 +837,15 @@ async function guardedDelivery(
   plan: Plan,
   providers: Providers,
 ): Promise<Delivery> {
+  if (plan.entry.kind === 'agent' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
+    return withBusiness(db, context, (scope) =>
+      deliver(plan, providers, () => contactMayDeliver(scope, plan)),
+    );
   return deliver(plan, providers, () => mayDeliver(db, context, plan));
 }
 
 async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
-  if (
-    !plan.postCallFollowup &&
-    plan.entry.kind !== 'agent' &&
-    !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
-  ) {
+  if (!plan.postCallFollowup) {
     const authorized = await withBusiness(db, context, async (scope) => {
       await scope.tx
         .select({ id: schema.conversations.id })
@@ -864,91 +865,92 @@ async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): P
     });
     return authorized;
   }
-  return withBusiness(db, context, async (scope) => {
-    await lockContact(scope, plan.partyId, plan.jobId);
-    await scope.tx
-      .select({ id: schema.conversations.id })
-      .from(schema.conversations)
+  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan));
+}
+
+async function contactMayDeliver(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  await lockContact(scope, plan.partyId, plan.jobId);
+  await scope.tx
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(
+      and(
+        eq(schema.conversations.businessId, scope.businessId),
+        eq(schema.conversations.id, plan.conversationId),
+      ),
+    )
+    .for('update');
+  if (
+    plan.entry.actor.is === 'party' &&
+    plan.entry.actor.assignedToCustomer &&
+    !(await approverMaySend(scope, plan.entry, plan.approver, plan.partyId, plan.jobId ?? undefined))
+  )
+    return false;
+  const contact = await conversationControl(scope, plan.conversationId);
+  if (contact.humanHoldsThread && plan.entry.kind !== 'person') return false;
+  if (!(await remainsUnanswered(scope, plan))) return false;
+  if (
+    plan.postCallFollowup &&
+    contact.control === 'handyman' &&
+    (await handymanHolds(scope, plan.partyId, plan.jobId))
+  )
+    return false;
+  if (
+    contact.control === 'human' &&
+    (plan.entry.kind !== 'person' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
+  )
+    return false;
+  if (plan.entry.kind === 'agent') {
+    const [recorded] = await scope.tx
+      .select({ seq: events.seq })
+      .from(events)
       .where(
         and(
-          eq(schema.conversations.businessId, scope.businessId),
-          eq(schema.conversations.id, plan.conversationId),
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, plan.turnId),
+          eq(events.type, 'turn.recorded'),
+        ),
+      );
+    const [changed] = await scope.tx
+      .select({ seq: events.seq })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, plan.conversationId),
+          eq(events.type, 'conversation.control_changed'),
         ),
       )
-      .for('update');
-    if (
-      plan.entry.actor.is === 'party' &&
-      plan.entry.actor.assignedToCustomer &&
-      !(await approverMaySend(scope, plan.entry, plan.approver, plan.partyId, plan.jobId ?? undefined))
-    )
-      return false;
-    const contact = await conversationControl(scope, plan.conversationId);
-    if (contact.humanHoldsThread && plan.entry.kind !== 'person') return false;
-    if (!(await remainsUnanswered(scope, plan))) return false;
-    if (
-      plan.postCallFollowup &&
-      contact.control === 'handyman' &&
-      (await handymanHolds(scope, plan.partyId, plan.jobId))
-    )
-      return false;
-    if (
-      contact.control === 'human' &&
-      (plan.entry.kind !== 'person' ||
-        (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
-    )
-      return false;
-    if (plan.entry.kind === 'agent') {
-      const [recorded] = await scope.tx
-        .select({ seq: events.seq })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            eq(events.subjectId, plan.turnId),
-            eq(events.type, 'turn.recorded'),
-          ),
-        );
-      const [changed] = await scope.tx
-        .select({ seq: events.seq })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            eq(events.subjectId, plan.conversationId),
-            eq(events.type, 'conversation.control_changed'),
-          ),
-        )
-        .orderBy(desc(events.seq))
-        .limit(1);
-      if (changed && recorded && changed.seq > recorded.seq) return false;
-      if (contact.control === 'handyman') {
-        const assigned = await liveJobsOf(scope, plan.partyId);
-        const [job] = plan.jobId
-          ? await scope.tx
-              .select({ stage: jobs.stage })
-              .from(jobs)
-              .where(
-                and(
-                  eq(jobs.businessId, scope.businessId),
-                  eq(jobs.id, plan.jobId),
-                  eq(jobs.customerPartyId, plan.partyId),
-                ),
-              )
-          : [];
-        if (
-          !job ||
-          (assigned.some((job) => job.jobId === plan.jobId) &&
-            !(
-              plan.sender === 'agent.desk' &&
-              ((await leadOwnsQuote(scope, plan.jobId!)) ||
-                (plan.datePicker && ['scheduled', 'in_progress'].includes(job.stage)))
-            ))
-        )
-          return false;
-      }
+      .orderBy(desc(events.seq))
+      .limit(1);
+    if (changed && recorded && changed.seq > recorded.seq) return false;
+    if (contact.control === 'handyman') {
+      const assigned = await liveJobsOf(scope, plan.partyId);
+      const [job] = plan.jobId
+        ? await scope.tx
+            .select({ stage: jobs.stage })
+            .from(jobs)
+            .where(
+              and(
+                eq(jobs.businessId, scope.businessId),
+                eq(jobs.id, plan.jobId),
+                eq(jobs.customerPartyId, plan.partyId),
+              ),
+            )
+        : [];
+      if (
+        !job ||
+        (assigned.some((job) => job.jobId === plan.jobId) &&
+          !(
+            plan.sender === 'agent.desk' &&
+            ((await leadOwnsQuote(scope, plan.jobId!)) ||
+              (plan.datePicker && ['scheduled', 'in_progress'].includes(job.stage)))
+          ))
+      )
+        return false;
     }
-    return true;
-  });
+  }
+  return true;
 }
 
 /**
