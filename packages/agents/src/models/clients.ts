@@ -22,14 +22,24 @@ import { computeCostPence } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 import {
   emptyRecord,
+  type AgentMessage,
+  type AgentStepCall,
+  type AgentStepResult,
+  type AgentToolUse,
   type Effort,
   type ModelClient,
   type StructuredCall,
   type StructuredResult,
 } from './shape';
+import { cannotRunToolLoop } from './layer';
 
 export { emptyRecord, recordFromUsage, supportsEffort, audioExtFor, withContext } from './shape';
 export type {
+  AgentMessage,
+  AgentStepCall,
+  AgentStepResult,
+  AgentToolResult,
+  AgentToolUse,
   CallContext,
   Effort,
   ModelClient,
@@ -42,11 +52,13 @@ export type {
   TranscribeCall,
   TranscribeResult,
 } from './shape';
-export { AnthropicModelClient, failureKindOf, modelLayer } from './layer';
+export { AnthropicModelClient, cannotRunToolLoop, failureKindOf, modelLayer, NO_TOOL_LOOP } from './layer';
 
 export const ROUTER_MODEL = 'claude-haiku-5-5';
 export const SPECIALIST_MODEL = 'claude-sonnet-5-5';
 export const COMPOSER_MODEL = 'claude-sonnet-5-5';
+/** The lead agent, whose turn loop calls the tools and gives the closing answer, on Sonnet 5.5 (decision 6). */
+export const LEAD_MODEL = 'claude-sonnet-5-5';
 /** The quote agent (WP5). Opus 5.5 when the quote-edit eval justifies it (decision 6). */
 export const QUOTE_MODEL = 'claude-sonnet-5-5';
 
@@ -180,9 +192,43 @@ export class FaultModelClient implements ModelClient {
     }
     return this.inner.structured(call);
   }
+  /**
+   * The lead agent's round under the same switch: `provider` refuses it as the provider would, and
+   * `router_and_fallback` fails it as it fails every call on the turn. The faults aimed at one role
+   * of the old pipeline leave it alone, and so does the composer script.
+   */
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const f = this.fault();
+    const record = emptyRecord(call.role, call.model, call.effort, 0, call.context);
+    if (f === 'provider')
+      return {
+        toolUses: [],
+        output: null,
+        text: null,
+        record,
+        refused: false,
+        error: PROVIDER_REFUSED_ERROR,
+        failure: 'provider',
+      };
+    if (f === 'router_and_fallback')
+      return {
+        toolUses: [],
+        output: null,
+        text: null,
+        record,
+        refused: false,
+        error: `the door's fault switch made the ${call.role} call fail`,
+        failure: 'output',
+      };
+    return this.inner.step ? this.inner.step(call) : cannotRunToolLoop(call);
+  }
 }
 
-/** A scripted client for tests: one handler per role, or a queue of outputs. A handler's `{ error }` is a provider failure. */
+/**
+ * A scripted client for tests: one handler per role, or a queue of outputs. A handler's `{ error }` is a provider failure.
+ * The `lead` handler scripts the lead agent's rounds: `{ tools: [...] }` asks for tools, `{ final }` is
+ * the closing answer, and `{ refused: true }` and `{ error }` are as for a structured call.
+ */
 export class FakeModelClient implements ModelClient {
   readonly calls: Array<{
     role: ModelCallRecord['role'];
@@ -201,6 +247,8 @@ export class FakeModelClient implements ModelClient {
           system: string;
           tools?: StructuredCall<unknown>['tools'];
           n: number;
+          /** The turn so far, on a lead agent's round only. */
+          messages?: AgentMessage[];
         }) => unknown | { refused: true } | { error: string }
       >
     >,
@@ -218,15 +266,7 @@ export class FakeModelClient implements ModelClient {
     });
     const n = this.calls.filter((c) => c.role === call.role).length;
     const h = this.handlers[call.role];
-    const record = {
-      ...emptyRecord(call.role, call.model, call.effort, 1, call.context),
-      inputTokens: 100,
-      outputTokens: 50,
-      costPence: computeCostPence(
-        { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 },
-        call.model,
-      ),
-    };
+    const record = this.fakeRecord(call.role, call.model, call.effort, call.context);
     if (!h)
       return {
         output: null,
@@ -259,5 +299,77 @@ export class FakeModelClient implements ModelClient {
         raw: JSON.stringify(out),
       };
     return { output: parsed.data, record, refused: false, error: null };
+  }
+
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const last = call.messages.at(-1);
+    const user = JSON.stringify(last ?? null);
+    this.calls.push({
+      role: call.role,
+      model: call.model,
+      effort: call.effort,
+      system: call.system,
+      user,
+      tools: call.tools,
+    });
+    const n = this.calls.filter((c) => c.role === 'lead').length;
+    const h = this.handlers['lead'];
+    const record = this.fakeRecord(call.role, call.model, call.effort, call.context);
+    const failed = (error: string, failure: 'provider' | 'output'): AgentStepResult<T> => ({
+      toolUses: [],
+      output: null,
+      text: null,
+      record,
+      refused: false,
+      error,
+      failure,
+    });
+    if (!h) return failed('no fake handler for lead', 'provider');
+    const out = (await h({ user, system: call.system, tools: call.tools, n, messages: call.messages })) as {
+      tools?: Array<{ name: string; input: Record<string, unknown>; id?: string }>;
+      final?: unknown;
+      refused?: boolean;
+      error?: unknown;
+    } | null;
+    if (out?.refused)
+      return {
+        toolUses: [],
+        output: null,
+        text: null,
+        record,
+        refused: true,
+        error: 'the model declined the request',
+      };
+    if (typeof out?.error === 'string') return failed(out.error, 'provider');
+    if (Array.isArray(out?.tools)) {
+      const toolUses: AgentToolUse[] = out.tools.map((t, i) => ({
+        id: t.id ?? `toolu_fake_${n}_${i}`,
+        name: t.name,
+        input: t.input,
+      }));
+      return { toolUses, output: null, text: null, record, refused: false, error: null };
+    }
+    const parsed = call.final.safeParse(out?.final);
+    if (!parsed.success)
+      return failed(`fake output does not fit the schema: ${parsed.error.message}`, 'output');
+    return { toolUses: [], output: parsed.data, text: null, record, refused: false, error: null };
+  }
+
+  /** The record every scripted call leaves: a small, priced call, the same for each shape. */
+  private fakeRecord(
+    role: ModelCallRecord['role'],
+    model: string,
+    effort: Effort,
+    context: StructuredCall<unknown>['context'],
+  ): ModelCallRecord {
+    return {
+      ...emptyRecord(role, model, effort, 1, context),
+      inputTokens: 100,
+      outputTokens: 50,
+      costPence: computeCostPence(
+        { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        model,
+      ),
+    };
   }
 }

@@ -19,6 +19,8 @@ import {
 } from '@handy-os/telemetry';
 import { computeCallCostPence, webSearchRequestsOf, cacheWriteTtlOf } from './cost';
 import type {
+  AgentStepCall,
+  AgentStepResult,
   DescribeCall,
   DescribeResult,
   ModelClient,
@@ -32,6 +34,8 @@ import type {
 /** How many web searches a call ran, beside the conventions. */
 export const ATTR_HANDY_WEB_SEARCH_REQUESTS = 'handy.web_search_requests';
 export const ATTR_HANDY_STOP_REASON = 'handy.stop_reason';
+/** The tools a round of the lead agent's loop asked to run, by name, in the order it asked. */
+export const ATTR_HANDY_TOOL_USES = 'handy.tool_uses';
 
 /** Which provider served a road of the layer: the gateway, or Anthropic directly (the default road and its standby). */
 const providerOf = (route: string | null | undefined): string =>
@@ -77,9 +81,62 @@ export function tracedStructured<T>(
   );
 }
 
+/**
+ * One round of the lead agent's tool loop, traced like a structured call: the same counts and road,
+ * and beside them the names of the tools the model asked for. The span's words are the system
+ * prompt and the turn's messages in, as a structured span carries its prompt, and out either the
+ * closing answer or the tool calls; each tool's own run is a span of the loop's.
+ */
+export function tracedStep<T>(
+  call: AgentStepCall<T>,
+  run: () => Promise<AgentStepResult<T>>,
+): Promise<AgentStepResult<T>> {
+  if (!tracing()) return run();
+  return span(
+    'model',
+    modelSpanName('chat', call.model),
+    async (s) => {
+      const res = await run();
+      const r = res.record;
+      const attributes: ModelCallAttributes = {
+        operation: 'chat',
+        provider: providerOf(r?.route),
+        requestModel: call.model,
+        responseModel: (r as { reportedModel?: string | null } | undefined)?.reportedModel ?? null,
+        inputTokens: r?.inputTokens ?? 0,
+        outputTokens: r?.outputTokens ?? 0,
+        cacheReadTokens: r?.cacheReadTokens ?? 0,
+        cacheWriteTokens: r?.cacheWriteTokens ?? 0,
+        costPence: r?.costPence ?? null,
+        role: call.role,
+        route: r?.route ?? null,
+        effort: call.effort,
+        refused: res.refused,
+        failure: res.failure ?? null,
+        durationMs: r?.durationMs ?? null,
+      };
+      s.set({
+        output: res.toolUses.length ? { toolUses: res.toolUses } : (res.output ?? null),
+        metadata: {
+          ...modelCallAttributes(attributes),
+          [ATTR_HANDY_TOOL_USES]: res.toolUses.map((t) => t.name),
+        },
+        error: res.refused ? 'the model declined the request' : res.error,
+      });
+      return res;
+    },
+    { input: { system: call.system, messages: call.messages, tools: call.tools.map((t) => t.name) } },
+  );
+}
+
 /** A client whose structured calls are traced; the door wraps a scripted client in it, the layer traces its own. */
 export function tracedModelClient(inner: ModelClient): ModelClient {
-  return { structured: (call) => tracedStructured(call, () => inner.structured(call)) };
+  const step = inner.step?.bind(inner);
+  return {
+    structured: (call) => tracedStructured(call, () => inner.structured(call)),
+    // A client with no tool loop is handed on without one, so the lead agent's caller can tell.
+    ...(step ? { step: <T>(call: AgentStepCall<T>) => tracedStep(call, () => step(call)) } : {}),
+  };
 }
 
 /** A photo or video description, traced. */

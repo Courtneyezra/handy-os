@@ -20,6 +20,10 @@
  *                store nor train on the call is NOT an outage and never reaches the standby: it
  *                takes the desk's existing refusal path (answer 199), which would be pointless if
  *                the same words then went down a route the policy had just refused.
+ *   step         One round of the lead agent's tool loop (TECHNICAL-DECISIONS.md 5), always on
+ *                Anthropic's Messages API: the gateway carries no tool loop yet, so with the switch
+ *                on a step goes to the direct standby. A text route with no step cannot run the
+ *                lead agent, and says so in our shape rather than throwing.
  *   describe     A photo or video, in words, through an injected `ModelLayerRoutes.describe`.
  *                Without a route, description is refused and the turn is read without it.
  *                `docs/object-storage.md` owns production wiring and provider routing.
@@ -42,6 +46,10 @@ import {
   emptyRecord,
   recordFromUsage,
   supportsEffort,
+  type AgentMessage,
+  type AgentStepCall,
+  type AgentStepResult,
+  type AgentToolUse,
   type DescribeCall,
   type DescribeResult,
   type ModelClient,
@@ -58,7 +66,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
-import { tracedDescribe, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
+import { tracedDescribe, tracedStep, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 /** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
@@ -174,13 +182,7 @@ export class AnthropicModelClient implements ModelClient {
         };
       return { output, record, refused: false, error: null };
     } catch (err) {
-      const thrown = (err as { message?: unknown } | null | undefined)?.message;
-      const error = typeof thrown === 'string' ? thrown : String(thrown ?? err);
-      const failure = await failureKindOf(err);
-      // The one account the desk cannot do without: an Anthropic key with no credit is the
-      // standby gone too (ruling 198), so the sink is told whenever the failure reads as one.
-      if (failure === 'provider' && readsAsDryAccount(error))
-        tell(this.balance, { source: 'anthropic', dry: true, detail: error.slice(0, 300) });
+      const { error, failure } = await this.caught(err);
       return {
         output: null,
         record: {
@@ -194,6 +196,164 @@ export class AnthropicModelClient implements ModelClient {
       };
     }
   }
+
+  /**
+   * One round of the lead agent's tool loop, on the same SDK path as `structured`: the strict tools
+   * the model may call, the turn so far in the provider's own message shape, and the closing
+   * answer's schema as the output format. The model either asks for tools, which come back as
+   * `toolUses` for the loop to run, or calls none and gives its closing answer, which is parsed.
+   */
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const t0 = Date.now();
+    const effort = supportsEffort(call.model) ? call.effort : null;
+    let misfit: string | null = null;
+    try {
+      const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
+      const client = await this.get();
+      // The SDK parses every text block with the format, words beside a tool call included, so a
+      // misfit is only an unusable answer when the model called no tool (below).
+      const format = neverThrowing(
+        zodOutputFormat(call.final as unknown as Parameters<typeof zodOutputFormat>[0]),
+        (reason) => {
+          misfit = reason;
+        },
+      );
+      beforeProviderCall();
+      const res = await client.messages.parse(
+        {
+          model: call.model,
+          max_tokens: call.maxTokens ?? 4000,
+          // The system prompt and the tools are the stable prefix of every round and every turn, so
+          // both sit under the one-hour breakpoint (decision 8): the last tool closes the prefix.
+          system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          tools: call.tools.map((tool, i) => ({
+            ...tool,
+            ...(i === call.tools.length - 1
+              ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } }
+              : {}),
+          })),
+          tool_choice: { type: 'auto' },
+          messages: providerMessages(call.messages),
+          output_config: { format, ...(effort ? { effort } : {}) },
+        },
+        providerSpendGuardActive() ? { maxRetries: 0 } : undefined,
+      );
+      const usage = usageOf(res.usage);
+      const { cacheWriteTtl, ...tokens } = usage;
+      const record = {
+        ...recordFromUsage(call.role, call.model, call.effort, usage, Date.now() - t0, call.context),
+        route: this.route,
+      };
+      noteModelCall({
+        provider: 'anthropic',
+        model: call.model,
+        shape: 'agent loop',
+        usage: tokens,
+        cacheWriteTtl,
+        response: res,
+      });
+      tell(this.balance, { source: 'anthropic', dry: false, detail: 'a direct call was paid for' });
+      const toolUses: AgentToolUse[] = [];
+      const words: string[] = [];
+      for (const block of res.content) {
+        if (block.type === 'tool_use')
+          toolUses.push({
+            id: block.id,
+            name: block.name,
+            input: (block.input ?? {}) as Record<string, unknown>,
+          });
+        else if (block.type === 'text') words.push(block.text);
+      }
+      const text = words.length ? words.join('\n') : null;
+      if (res.stop_reason === 'refusal')
+        return {
+          toolUses: [],
+          output: null,
+          text,
+          record,
+          refused: true,
+          error: 'the model declined the request',
+        };
+      if (toolUses.length || res.stop_reason === 'tool_use')
+        return { toolUses, output: null, text, record, refused: false, error: null };
+      if (misfit)
+        return {
+          toolUses: [],
+          output: null,
+          text,
+          record,
+          refused: false,
+          error: `Failed to parse structured output: ${misfit}`,
+          failure: 'output',
+        };
+      const output = (res.parsed_output ?? null) as T | null;
+      if (output == null)
+        return {
+          toolUses: [],
+          output: null,
+          text,
+          record,
+          refused: false,
+          error: `no parseable output (stop_reason ${res.stop_reason ?? 'none'})`,
+          failure: 'output',
+        };
+      return { toolUses: [], output, text, record, refused: false, error: null };
+    } catch (err) {
+      const { error, failure } = await this.caught(err);
+      return {
+        toolUses: [],
+        output: null,
+        text: null,
+        record: {
+          ...emptyRecord(call.role, call.model, call.effort, Date.now() - t0, call.context),
+          route: this.route,
+        },
+        refused: false,
+        error,
+        failure,
+      };
+    }
+  }
+
+  /** A throw from the client, in one line and with where it came from. */
+  private async caught(err: unknown): Promise<{ error: string; failure: 'provider' | 'output' }> {
+    const thrown = (err as { message?: unknown } | null | undefined)?.message;
+    const error = typeof thrown === 'string' ? thrown : String(thrown ?? err);
+    const failure = await failureKindOf(err);
+    // The one account the desk cannot do without: an Anthropic key with no credit is the
+    // standby gone too (ruling 198), so the sink is told whenever the failure reads as one.
+    if (failure === 'provider' && readsAsDryAccount(error))
+      tell(this.balance, { source: 'anthropic', dry: true, detail: error.slice(0, 300) });
+    return { error, failure };
+  }
+}
+
+/**
+ * The turn so far in the provider's message shape: what the model asked for is an assistant
+ * message of its words and its tool calls, and what the tools said back is a user message of
+ * results, each answering its call by id and marked when it was a refusal or a failure.
+ */
+export function providerMessages(messages: AgentMessage[]): Anthropic.MessageParam[] {
+  return messages.map((m): Anthropic.MessageParam => {
+    if (m.role === 'user') return { role: 'user', content: m.text };
+    if (m.role === 'assistant')
+      return {
+        role: 'assistant',
+        content: [
+          ...(m.text ? [{ type: 'text' as const, text: m.text }] : []),
+          ...m.toolUses.map((t) => ({ type: 'tool_use' as const, id: t.id, name: t.name, input: t.input })),
+        ],
+      };
+    return {
+      role: 'user',
+      content: m.results.map((r) => ({
+        type: 'tool_result' as const,
+        tool_use_id: r.toolUseId,
+        content: r.content,
+        is_error: r.isError,
+      })),
+    };
+  });
 }
 
 /**
@@ -317,6 +477,10 @@ export class GatewayFirstClient implements ModelClient {
       record: { ...fallback.record, durationMs: fallback.record.durationMs + (out.record?.durationMs ?? 0) },
     };
   }
+  // The gateway carries no tool loop yet, so the lead agent's rounds go to the direct standby.
+  step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    return this.standby.step ? this.standby.step(call) : Promise.resolve(cannotRunToolLoop(call));
+  }
 }
 
 // ---------------------------------------------------------------- describe and transcribe: routes handed in
@@ -338,6 +502,20 @@ export interface ModelLayerRoutes {
 
 const NO_DESCRIBE_ROUTE = 'no description route is configured';
 const NO_TRANSCRIBE_ROUTE = 'no transcription route is configured';
+export const NO_TOOL_LOOP = 'the text route cannot run a tool loop';
+
+/** A step asked of a client that has none: a provider failure in our shape, so the lead agent's caller takes its fallback. */
+export function cannotRunToolLoop<T>(call: AgentStepCall<T>): AgentStepResult<T> {
+  return {
+    toolUses: [],
+    output: null,
+    text: null,
+    record: emptyRecord(call.role, call.model, call.effort, 0, call.context),
+    refused: false,
+    error: NO_TOOL_LOOP,
+    failure: 'provider',
+  };
+}
 
 // ---------------------------------------------------------------- the layer
 
@@ -357,6 +535,10 @@ class TranslatingModelLayer implements ModelLayer {
   // Each route is a span of the desk's trace where one is being taken (./traced.ts); otherwise the call goes straight through.
   structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     return tracedStructured(call, () => this.text.structured(call));
+  }
+  step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const text = this.text;
+    return tracedStep(call, async () => (text.step ? text.step(call) : cannotRunToolLoop(call)));
   }
   describe(call: DescribeCall): Promise<DescribeResult> {
     const route = this.routes.describe;
