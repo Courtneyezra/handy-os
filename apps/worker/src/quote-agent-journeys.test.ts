@@ -220,9 +220,13 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
       // Only the customer has a number here: the door's handymen are reached through the fake notifier.
       const toCustomer = providers.messaging.sent.slice(before);
       return {
-        received: toCustomer.map((m) => m.body ?? m.template?.id ?? ''),
+        received: toCustomer.map((m) => m.body),
         channel: toCustomer.length ? 'whatsapp' : null,
-        template: toCustomer.length ? (toCustomer[0]!.template?.id ?? false) : null,
+        template: toCustomer.length
+          ? toCustomer[0]!.channel === 'whatsapp'
+            ? (toCustomer[0]!.template?.id ?? false)
+            : false
+          : null,
         elapsedMs: Date.now() - started,
         quote: !version ? 'none' : version.status === 'approved' && link ? 'sent' : 'draft',
         booked: false,
@@ -264,7 +268,7 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
                   },
                 ],
               },
-              { llm: createFakeModel(), runner: createFakeRunner(), quoteAgent },
+              { llm: createFakeModel(), runner: createFakeRunner(async () => {}), quoteAgent },
             );
           const ran = await worker.runDue();
           if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
