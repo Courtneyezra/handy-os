@@ -21,7 +21,10 @@ import { FakeModelClient } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -604,3 +607,88 @@ async function openCaseOf(phone: string): Promise<string> {
   if (!row) throw new Error(`no case for ${phone}`);
   return row.id;
 }
+
+it('reads only the last approved and sent figures when a draft replaces it mid-turn', async () => {
+  const isolated = await createTestDatabase();
+  try {
+    const seeded = (await seedTestBusinesses(isolated.db)).first;
+    const held = await withBusiness(isolated.db, seeded, (scope) => loadCaseFile(scope, seeded.caseFileId));
+    if (!held) throw new Error('missing case');
+    const c: LeadCase = {
+      caseId: held.file.id,
+      jobId: seeded.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: { ref: seeded.quoteId, status: 'sent' },
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ports = leadAgentFor(isolated.db, seeded, now).ports(held.file, c);
+    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    const approved = await approveOrEditQuote(isolated.db, seeded, {
+      versionId: seeded.quoteVersionId,
+      byPartyId: seeded.parties.contractor,
+    });
+    expect(approved.status).toBe('approved');
+    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    expect(
+      await deliverApprovedQuote(isolated.db, seeded, {
+        jobId: seeded.jobId,
+        quoteId: seeded.quoteId,
+        versionId: approved.versionId,
+        providers: createFakeProviders(),
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: now(),
+      }),
+    ).toBe(true);
+    const sent = await ports.readQuote!(seeded.quoteId);
+    expect(sent).not.toBeNull();
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('quoted')!,
+      ports,
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scopeVersion: 2 })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: systemActor('test'),
+        subjectId: seeded.jobId,
+        payload: { scopeVersion: 2 },
+        idempotencyKey: 'test:replacement-scope',
+        jobId: seeded.jobId,
+      });
+      await priceTestJob(scope, seeded.jobId, 180);
+    });
+    const draft = await withBusiness(isolated.db, seeded, (scope) => loadQuoteForJob(scope, seeded.jobId));
+    expect(draft?.current?.status).toBe('draft');
+    expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
+    const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
+    expect(read.refused).toBeUndefined();
+    expect(read.result).toEqual(sent);
+    const text = `The total is £${(sent!.totalPence / 100).toFixed(2)}, with a £${(sent!.depositPence! / 100).toFixed(2)} deposit.`;
+    expect(
+      (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,
+    ).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
+    expect(ctx.state.quotePence).not.toContain(draft!.current!.totalPence);
+  } finally {
+    await isolated.close();
+  }
+});

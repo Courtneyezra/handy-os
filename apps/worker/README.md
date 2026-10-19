@@ -184,3 +184,7 @@ Working-hours recovery waits again through the same workflow (`src/dbos/lead-nud
 
 The [lead-agent tests](src/lead-agent.test.ts) prove that `this_week`, `next_week` and `two_weeks`
 select Europe/London calendar windows before filtering diary capacity (PRD requirement 12).
+
+The lead quote reader selects the latest approved version with confirmed outbound delivery, including
+an approved version superseded by a draft. Unsent approvals and drafts supply no customer-facing
+figures. The mid-turn replacement regression is covered by [lead-agent tests](src/lead-agent.test.ts).

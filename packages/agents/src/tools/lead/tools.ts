@@ -627,6 +627,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (!ctx.ports.readQuote) return refuse('no quote reader is configured');
     const summary = await ctx.ports.readQuote(quote.ref);
     if (!summary) return refuse('the quote could not be read; flag it for Ben');
+    if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
       summary.totalPence,

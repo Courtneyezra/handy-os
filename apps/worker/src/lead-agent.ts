@@ -17,7 +17,7 @@ import {
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   loadCaseFile,
   messagesOf,
@@ -33,9 +33,9 @@ import {
   transitionJobStage,
   type CaseFile,
 } from '@handy-os/desk';
-import { loadQuoteForJob, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
+import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, inArray, count } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -64,6 +64,25 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   return done;
 }
 
+async function lastSentQuote(scope: BusinessScope, quoteId: string) {
+  const versions = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.quoteId, quoteId),
+        isNotNull(schema.quoteVersions.approvedAt),
+        isNotNull(schema.quoteVersions.approvedBy),
+        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo));
+  for (const version of versions)
+    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
+  return null;
+}
+
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
 async function readQuote(
   db: Database,
@@ -77,7 +96,7 @@ async function readQuote(
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
     if (!quote) return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
-    const version = job?.current;
+    const version = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!version) return null;
     const [link] = await scope.tx
       .select({ token: schema.quoteLinks.token })
@@ -91,7 +110,7 @@ async function readQuote(
       );
     return {
       ref: quoteId,
-      status: version.status === 'draft' ? 'draft' : 'sent',
+      status: 'sent',
       lines: version.lines.map((l) => ({
         id: l.lineKey,
         label: l.description,
@@ -214,9 +233,8 @@ export function leadAgentFor(
           .from(schema.jobs)
           .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
         const quote = await loadQuoteForJob(scope, jobId);
-        const version = quote?.current ?? null;
-        const sent =
-          version && version.status !== 'draft' ? await quoteLinkWasSent(scope, version.id) : false;
+        const version = quote ? await lastSentQuote(scope, quote.quoteId) : null;
+        const sent = version !== null;
         const stage = job?.stage;
         const state =
           stage === 'not_serviceable'

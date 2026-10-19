@@ -887,3 +887,25 @@ it('normalizes the strict provider representation of an omitted address line', a
     postcode: 'NG1 1AA',
   });
 });
+
+it('never authorizes a draft summary’s figures or link', async () => {
+  const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+    ports: {
+      facts: () => [],
+      readQuote: async () => ({
+        ref: 'q1',
+        status: 'draft',
+        lines: [{ id: 'l1', label: 'Repair', pence: 9900, status: null }],
+        totalPence: 9900,
+        depositPence: 2500,
+        link: 'https://quotes.invalid/q1',
+      }),
+    },
+  });
+  expect((await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx)).refused).toMatch(/draft/);
+  expect(ctx.state.quotePence).toEqual([]);
+  expect(ctx.state.quoteLink).toBeNull();
+  expect(
+    (await runLeadTool('send_message', { text: 'The total is £99.', template: null }, ALL, ctx)).refused,
+  ).toBeDefined();
+});
