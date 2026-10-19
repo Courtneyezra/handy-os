@@ -3,6 +3,7 @@
  * fire on; the escalation rule; the confidence floor; and a reading that fails. Scripted models only.
  */
 import { describe, expect, it } from 'vitest';
+import type { UrgencyLevel } from '@handy-os/contracts';
 import { FakeModelClient } from '../../models/clients';
 import { attachCase, caseBelts, escalationsOf, routeCase, type CaseRouterInput, type OpenCase } from '.';
 
@@ -544,7 +545,7 @@ describe('routeCase', () => {
     });
   });
 
-  it.each([
+  it.each<[string, UrgencyLevel, UrgencyLevel, (string | null)?]>([
     [
       'Two fence panels came down in the wind last night, need replacing. Bramcote.',
       'urgent',
@@ -581,7 +582,7 @@ describe('routeCase', () => {
     ['The fence panels are down and the back door will not lock', 'none', 'urgent'],
     ['The fence is leaning over the path and about to fall', 'none', 'emergency'],
     ['The garden wall is damaged and leaning over the pavement, about to fall.', 'urgent', 'emergency'],
-  ] as const)(
+  ])(
     'ordinary fence damage holds an urgent reading at none; danger keeps it: "%s" read %s',
     async (text, read, urgency, location) => {
       const client = new FakeModelClient({
