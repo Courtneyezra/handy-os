@@ -32,6 +32,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
           runId: message.runId,
           ...(message.contactRevision ? { contactRevision: message.contactRevision } : {}),
           ...(message.jobId ? { jobId: message.jobId } : {}),
+          ...(message.template ? { template: message.template } : {}),
         },
         deps,
       );

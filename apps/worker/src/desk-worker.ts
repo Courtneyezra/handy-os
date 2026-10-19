@@ -29,6 +29,8 @@ import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
+import type { LeadNudges } from './dbos/lead-nudges';
+import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 
 export interface DeskWorkerDeps {
@@ -62,6 +64,13 @@ export interface DeskWorkerDeps {
    * with the one holding reply. The production worker switches it on.
    */
   holdingReply?: boolean;
+  /**
+   * The lead agent (WP3; ./lead-agent.ts) answers each customer turn past the desk's deterministic
+   * stops, in place of the desk's own lanes and composer. The production worker switches it on.
+   */
+  leadAgent?: boolean;
+  /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
+  leadNudges?: LeadNudges;
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -119,6 +128,9 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
     quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
+    ...(deps.leadAgent
+      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges) }
+      : {}),
     threadHold: async (_file, partyId) =>
       (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
         held: false,
@@ -166,7 +178,8 @@ export async function workDeskQueue(
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
                 channel: 'whatsapp',
-                body: kind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack,
+                body:
+                  kind === 'question' ? DEFAULT_FIXED_LINES.which_job : DEFAULT_FIXED_LINES.escalation_ack,
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               { providers: deps.providers, now: deps.now },

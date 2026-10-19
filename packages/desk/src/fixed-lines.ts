@@ -67,7 +67,8 @@ export type FixedLineKind =
   | 'missed_call'
   | 'bridge_ben_missed'
   | 'bridge_customer_missed'
-  | 'escalation_ack';
+  | 'escalation_ack'
+  | 'which_job';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable:
@@ -106,6 +107,9 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
   // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.
   escalation_ack: "Thanks, I've got your message and I'm looking at it now.",
+  // The one question the case router asks when a message could belong to more than one open case
+  // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
+  which_job: 'Which job is this about?',
 };
 
 /** The five whose words are Ben's to review; a default for one of these sends in dry run only. The other kinds are Goal 1 wording and send live. */

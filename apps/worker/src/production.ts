@@ -36,6 +36,8 @@ import {
   documentStoreFromObjectStore,
 } from '@handy-os/money';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
+import { registerLeadNudges } from './dbos/lead-nudges';
+import { leadNudgeDue } from './lead-agent';
 import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
@@ -44,7 +46,7 @@ import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { postcodeLocations } from './postcode-locations';
-import { workDeskQueue } from './desk-worker';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -169,6 +171,24 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   // of this version resumed before the queue is worked.
   configureDbos({ pool: system });
   registerCaseLifecycle({ db: handle.db });
+  // The lead agent's nudges (WP3): a nudge that falls due runs the desk's nudge turn.
+  const context = { businessId: config.businessId };
+  const deskDeps: DeskWorkerDeps = {
+    providers,
+    locatePostcode,
+    media,
+    desk: { scoping },
+    publicBaseUrl: config.webBaseUrl,
+    bridge,
+    caseRouter: true,
+    holdingReply: true,
+    leadAgent: true,
+    onError: (error, { turnId, attempts, gaveUp }) =>
+      reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
+  };
+  deskDeps.leadNudges = registerLeadNudges({
+    due: leadNudgeDue(handle.db, context, () => deskFor(handle.db, context, deskDeps)),
+  });
   await launchDbos();
   const worker = createWorker({
     db: handle.db,
@@ -202,23 +222,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'prompt cache pre-warm' }, error),
     );
   const desk = startDeskLoop((draining) =>
-    workDeskQueue(
-      handle.db,
-      { businessId: config.businessId },
-      {
-        providers,
-        locatePostcode,
-        media,
-        desk: { scoping },
-        publicBaseUrl: config.webBaseUrl,
-        bridge,
-        draining,
-        caseRouter: true,
-        holdingReply: true,
-        onError: (error, { turnId, attempts, gaveUp }) =>
-          reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
-      },
-    ).then(
+    workDeskQueue(handle.db, context, { ...deskDeps, draining }).then(
       () => undefined,
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
