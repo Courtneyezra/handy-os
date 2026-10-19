@@ -451,6 +451,27 @@ describe('the guards', () => {
     });
   });
 
+  it.each(['job_type', 'postcode'] as const)(
+    'refuses ready without the conversation prerequisite %s',
+    async (missing) => {
+      const fields = {
+        job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+        tap_type: { value: 'mixer', confidence: 0.9, evidence: 1 },
+        under_sink_access: { value: true, confidence: 0.9, evidence: 1 },
+      };
+      const remaining = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== missing));
+      const ctx = toolContext(
+        leadCase({ brief: { category: 'tap_replacement', fields: remaining, questions: [] } }),
+        { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } },
+      );
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
+        missing === 'postcode' ? /location\/postcode/ : /job type/,
+      );
+      expect(ctx.effects).toEqual([]);
+    },
+  );
+
   it('moves a case to ready only when the gate passes, proposes not_serviceable for Ben, and refuses the rest', async () => {
     const tools = ALL;
     const noGate = toolContext();
@@ -463,7 +484,7 @@ describe('the guards', () => {
     expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, failing)).refused).toMatch(
       /missing tap_type/,
     );
-    const passing = toolContext(leadCase(), {
+    const passing = toolContext(leadCase({ jobType: 'replace tap', location: 'NG9 2AB' }), {
       ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) },
     });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, passing)).refused).toBeUndefined();

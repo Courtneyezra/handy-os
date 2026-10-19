@@ -154,6 +154,46 @@ describe('the lead agent on the desk', () => {
     },
   );
 
+  it('holds a refused conversation move for a person', async () => {
+    const onReady = vi.fn(async () => {});
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 },
+                ],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+          ],
+        },
+        final('silent'),
+      ],
+      {
+        onReady,
+        ports: (file) => ({
+          facts: () => [],
+          gate: () => ({ pass: true, missing: [] }),
+          transitionStage: async () => {
+            file.stage = 'quoted';
+          },
+        }),
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Replace tap. NG9 2AB' });
+    expect(file.stage).toBe('quoted');
+    expect(
+      file.held.some((item) => /did not move to ready.*not one the stages allow/.test(item.reason)),
+    ).toBe(true);
+    expect(onReady).not.toHaveBeenCalled();
+  });
+
   it('hands a deferred multi-task quote to Ben instead of stranding the ready case', async () => {
     const draft = vi.fn(async () => {
       throw new Error('a deferred intake must not draft');

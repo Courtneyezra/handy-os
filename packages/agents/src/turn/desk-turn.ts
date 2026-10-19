@@ -146,7 +146,7 @@ function applyEffect(
         return true;
       }
       // The job and where it is, as the brief holds them, are the record's job and location.
-      file.job.type ??= briefWords(leadCase, 'job_type') ?? leadCase.brief.category;
+      file.job.type ??= briefWords(leadCase, 'job_type');
       file.job.location ??= briefWords(leadCase, 'postcode') ?? briefWords(leadCase, 'location');
       // A first contact is scoped before it is ready: the stages walk forward one at a time.
       if (file.stage === 'first_contact')
@@ -157,8 +157,11 @@ function applyEffect(
         'the lead agent moved the case on: the gate passed',
         hooks.fileDeps,
       );
-      if (!moved.ok) hooks.log(`lead agent: the case did not move to ready (${moved.reason})`);
-      if (!moved.ok || ready) return false;
+      if (!moved.ok) {
+        hooks.hold('lead_turn_failed', `the case did not move to ready: ${moved.reason}`, true);
+        return true;
+      }
+      if (ready) return false;
       hooks.hold(
         'ready_to_quote',
         'the brief passed the gate and the case is ready to quote; no quote agent is wired, so draft it by hand',

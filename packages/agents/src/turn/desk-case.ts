@@ -101,6 +101,8 @@ export function leadCaseOf(
   return {
     caseId: file.id,
     jobId: opts.jobId,
+    jobType: file.job.type,
+    location: file.job.location,
     state: leadStateOf(file.stage),
     thread: messages,
     channel,

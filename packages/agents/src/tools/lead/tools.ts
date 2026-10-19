@@ -456,6 +456,16 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)
         return refuse(`the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`);
+      const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+      const missing = [
+        ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
+        ...(!words(c.brief.fields.postcode?.value) &&
+        !words(c.brief.fields.location?.value) &&
+        !words(c.location)
+          ? ['location/postcode']
+          : []),
+      ];
+      if (missing.length) return refuse(`ready needs ${missing.join(' and ')}`);
     }
     ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
     return ok(

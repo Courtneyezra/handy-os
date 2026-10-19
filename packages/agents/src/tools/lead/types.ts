@@ -68,6 +68,8 @@ export interface LeadCase {
   jobId: string | null;
   state: LeadState;
   jobStage?: JobStage;
+  jobType?: string | null;
+  location?: string | null;
   thread: LeadMessage[];
   /** The channel of the turn being answered. */
   channel: LeadChannel;

@@ -159,7 +159,8 @@ below names the test or journey that proves it.
   [`loop.test.ts`](src/turn/loop.test.ts) and
   [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
-  `@handy-os/domain`, including every required field and its confidence threshold. A ready case
+  `@handy-os/domain`, including every required field and its confidence threshold. The transition tool also requires
+  the conversation’s job type and location; a refused conversation move is held for a person. A ready case
   whose quote is deferred or unavailable lands on Ben's list. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
   low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.
