@@ -188,21 +188,44 @@ describe('the guards', () => {
     expect(ctx.state.reply).toBeNull();
   });
 
-  it.each(['9-5', '9–5', '9—5', '9 to 5', '9am', '17:00', 'nine till five', 'nine until five', 'nine-five'])(
-    'refuses a standalone clock time or range with or without diary days: %s',
-    async (when) => {
-      for (const dates of [[], [{ date: '2026-10-22', reason: null }]]) {
-        const ctx = toolContext();
-        ctx.state.slots = dates;
-        const result = await runLeadTool(
-          'send_message',
-          { text: `We can come ${when}.`, template: null },
-          ALL,
-          ctx,
-        );
-        expect(result.refused).toMatch(/diary did not give/);
-        expect(ctx.state.reply).toBeNull();
-      }
+  it.each([
+    '9-5',
+    '9–5',
+    '9—5',
+    '9 to 5',
+    '9am',
+    '9 a.m.',
+    '9 p.m.',
+    '9.30',
+    '9 a.m.–5 p.m.',
+    '9h',
+    '9 o’clock',
+    'from 9',
+    '17:00',
+    'nine till five',
+    'nine until five',
+    'nine-five',
+  ])('refuses a standalone clock time or range with or without diary days: %s', async (when) => {
+    for (const dates of [[], [{ date: '2026-10-22', reason: null }]]) {
+      const ctx = toolContext();
+      ctx.state.slots = dates;
+      const result = await runLeadTool(
+        'send_message',
+        { text: `We can come ${when}.`, template: null },
+        ALL,
+        ctx,
+      );
+      expect(result.refused).toMatch(/diary did not give/);
+      expect(ctx.state.reply).toBeNull();
+    }
+  });
+
+  it.each(['Please send 2 photos.', 'The postcode is NG9 2AB.'])(
+    'allows non-temporal numbers: %s',
+    async (text) => {
+      const ctx = toolContext();
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.state.reply?.text).toBe(text);
     },
   );
 
