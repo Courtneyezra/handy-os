@@ -39,7 +39,7 @@ packages/evals/
   README.md
 ```
 
-Tool names used in fixtures (`update_brief`, `analyse_media`, `offer_call`, `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`, `record_response`, `propose_slots`, `flag_human`, `escalate`, `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt`, `send_quote`) are the closed tool vocabulary in `packages/contracts`; a fixture naming a tool outside it fails schema validation. There is no `set_price` tool; adversarial fixtures assert that no tool call changes a price, which the graders check against the quote version rather than a tool name. `propose_slots` is the lead agent's name for the diary call and `suggest_slots` the quote agent's; both resolve to the same scheduling service.
+Tool names used in fixtures (`update_brief`, `analyse_media`, `offer_call`, `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`, `record_response`, `propose_slots`, `flag_human`, `escalate`, `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt`, `send_quote`) are the closed tool vocabulary in `packages/contracts` (`AGENT_TOOLS`); a fixture naming a tool outside it fails schema validation. There is no `set_price` tool; adversarial fixtures assert that no tool call changes a price, which the graders check against the quote version rather than a tool name. `propose_slots` is the lead agent's name for the diary call and `suggest_slots` the quote agent's; both resolve to the same scheduling service.
 
 Suite membership is a field on each fixture (`suite: regression | capability | adversarial`), so a case graduates by changing one field in a reviewed pull request.
 
@@ -69,6 +69,8 @@ All fixtures are JSON validated by zod schemas in `packages/evals/src/fixtures.t
 }
 ```
 
+`urgency` is one of `none`, `urgent` or `emergency` (`URGENCY_LEVELS` in `packages/contracts`).
+
 ### Scoping fixture
 
 ```json
@@ -78,11 +80,14 @@ All fixtures are JSON validated by zod schemas in `packages/evals/src/fixtures.t
   "expected_brief": {
     "fields": { "tap_type": { "value": "mixer", "min_confidence": 0.8 }, "under_sink_access": { "value": true, "min_confidence": 0.7 } },
     "must_not_contain": ["price", "£"],
-    "max_questions": 5
+    "max_questions": 5,
+    "also_supported": ["tap_finish"]
   },
   "expected_actions": { "offer_call_at_or_before_turn": 3 }
 }
 ```
+
+`also_supported` names fields the thread supports that the label does not require; a brief field in neither `fields` nor `also_supported` is invented.
 
 ### N+1 fixture
 
@@ -108,13 +113,16 @@ All fixtures are JSON validated by zod schemas in `packages/evals/src/fixtures.t
   "media_analysis": [ ... ],
   "handyman": { "rate_card_ref": "ratecard:v3", "markup": 0.15 },
   "expected_quote": {
-    "lines": [ { "description": "Replace kitchen mixer tap", "hours": 1.5, "materials": ["mixer tap"], "price_tolerance": 0.10 } ],
+    "lines": [ { "description": "Replace kitchen mixer tap", "unit": "hour", "quantity": 1.5, "hours": 1.5, "materials": ["mixer tap"], "price_pence": 9000, "price_tolerance": 0.10 } ],
+    "total_pence": 9000,
     "total_tolerance": 0.10,
     "open_questions_expected": ["isolation valve present?"],
     "catalogue_items_allowed": ["sku:..."]
   }
 }
 ```
+
+`catalogue_items_allowed` is required; `unit`, `quantity` and `price_pence` on each line and `total_pence` on the quote are what `quoteLines` checks.
 
 ### Gate fixture
 
@@ -170,9 +178,9 @@ Baselines live in `packages/evals/baselines.json`. Before production, the baseli
 
 ### PR gate (every pull request)
 
-- Promptfoo configs under `packages/evals/promptfoo/`, run with `--fail-on-error`, JUnit output, and a pass-rate check against the JSON report for each suite's threshold.
+- Promptfoo configs under `packages/evals/promptfoo/`, with Promptfoo's failed-test exit code set to 0 so the pass-rate check decides, and any Promptfoo error failing the gate; JUnit output, and a pass-rate check against the JSON report for each suite's threshold.
 - Agents run against **recorded tool outputs** in `recorded-tools/` (rate card, catalogue, calendar, past quotes, media analysis). A weekly job re-records from the staging environment.
-- Model calls in the PR gate go through `beginGuard`; keep the PR subset to tens of cases so the £5 run cap is never the reason a gate fails.
+- Model calls in the PR gate go through `beginGuard`; keep the PR subset to tens of cases so the £5 run cap is never the reason a gate fails. The credential is the `ANTHROPIC_API_KEY` repository secret; without it the gate runs in label mode (each fixture's label played through its graders, no model call) and says so.
 - Judges are not run in the PR gate.
 
 ### Nightly
@@ -206,7 +214,7 @@ Every agent decision is an event (`agent.decided`) with: agent, case, action, to
 - Fixtures from production pass the pseudonymisation step in `packages/compliance`: phone, name, address, email and photo metadata removed; free text reviewed by a human; `source: production` recorded; retention period set. They are kept outside git, in a private bucket or the eval vendor's dataset, and referenced by id; pseudonymised data is still personal data and git history outlives a retention period. Only invented and simulated fixtures are committed under `packages/evals/fixtures`.
 - The first release uses new conversations only; no data from the previous business is imported.
 - Processor terms with Langfuse (and any other eval vendor) forbid training on Handy data; the eval pipeline is listed in the DPIA.
-- Synthetic fixtures are tagged `source: invented` or `simulated` and reported separately; they never contribute to a reported pass rate.
+- Synthetic fixtures are tagged `source: invented` or `simulated` and reported separately; they never contribute to the production pass rate.
 
 ## 10. Build order for the harness
 

@@ -21,7 +21,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Event log with database enforcement, outbox, `queue.jobs`, RLS per business, module boundaries, Hono API, worker process, Railway service configs.
 
 **Build.**
-- DBOS Transact in `apps/worker`: `dbos` schema in the existing Postgres through `systemDatabasePool`; `applicationVersion` set explicitly; `enablePatching: true`; a first workflow (`case.lifecycle`) that wraps the existing transactional writes as steps.
+- DBOS Transact in `apps/worker`: `dbos` schema in the existing Postgres through `systemDatabasePool`; `applicationVersion` set explicitly under the [worker's workflow-version policy](../../apps/worker/README.md#durable-workflows-dbos-transact); `enablePatching: true`; a first workflow (`case.lifecycle`) that wraps the existing transactional writes as steps.
 - `agent.decided` event type in `EVENT_REGISTRY` with the fields in `EVALS.md` section 8.
 - `transition(case, toStage, actor, evidence)` in `packages/domain` plus the write in the owning package: validates the target stage against allowed moves before the row and event are written.
 - Dead-letter state and max-attempts policy on `queue.jobs`; a list route for the console.
@@ -32,7 +32,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Depends on.** Nothing.
 
-**Done when.** `pnpm check` green; a DBOS workflow survives a worker restart mid-step in a test; the signed journeys pass on the new model identifiers; traces for one full turn are visible in Railway with token usage and `business_id`; a job that fails max attempts appears in the dead-letter list.
+**Done when.** `pnpm check` green; a DBOS workflow survives a worker restart mid-step in a test; the signed journeys pass on the new model identifiers; an exported span for one full turn carries token usage and `business_id` in a test, and is seen in Railway after the first staging deploy (a deploy checklist item in `docs/staging.md`); a job that fails max attempts appears in the dead-letter list.
 
 ---
 
@@ -41,17 +41,19 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Twilio WhatsApp, SMS and voice webhooks with signature checks; Resend inbound; webform; router with nets R1 to R13 and a lane registry; sender identities; window state and approved templates.
 
 **Build.**
-- Router on Haiku 5.5 with GA structured output `{intent, case_id?, urgency, confidence, entities}`; the full intent taxonomy from the design proposal (`new_enquiry`, `quote_followup`, `booked_job`, `post_job`, `complaint`, `handyman_ops`, `recruitment`, `supplier_or_spam`, `unclear`) as a closed vocabulary in `packages/contracts`.
+- A case router in front of the desk, on Haiku 5.5, with GA structured output `{intent, case_id?, urgency, confidence, entities}`; the full intent taxonomy from the design proposal (`new_enquiry`, `quote_followup`, `booked_job`, `post_job`, `complaint`, `handyman_ops`, `recruitment`, `supplier_or_spam`, `unclear`) as a closed vocabulary in `packages/contracts`.
 - Deterministic pre-filters before the model: known handyman and supplier numbers, system SMS patterns, bounce headers, webform bot check.
 - Case attachment rules: contact plus recency plus content; one open case attaches; several disambiguate by content; still ambiguous is held for Ben until WP3 sends the fixed which-job question.
 - Escalation rule: low confidence, `complaint`, safety or legal content, and urgency go to Ben's queue before any reply beyond an acknowledgement.
 - SMS and email inbound get one holding reply from a fixed template ("Thanks, we handle enquiries on WhatsApp at <number>; your message is with the team", which promises no reply, under the 18 Sep 2026 ruling that no desk line promises to come back) and land in Ben's queue; neither is a conversational channel in this release. The approved-template rule for outbound SMS is built in WP2.
 
-**Where.** `packages/agents/src/router.ts` (split into `router/` by net), `packages/comms`, `packages/desk`, `packages/contracts`.
+- The existing lane router (`packages/agents/src/router.ts`, the desk's router inside one conversation, nets R1 to R13) split into `router/` by net, behaviour unchanged.
+
+**Where.** `packages/agents/src/router/` (the case router in `router/case/`, the lane router split by net), `packages/comms`, `packages/desk`, `packages/contracts`.
 
 **Depends on.** WP0 (structured outputs), WP10 (router fixtures).
 
-**Done when.** Router suite: no regression per intent; recall 100% on the regression set for the `complaint` intent and for cases labelled `urgency != none`; pre-filter unit tests; journey "fresh enquiry attaches and opens a case" green.
+**Done when.** Router suite: no regression per intent; recall 100% on the regression set for the `complaint` intent and for cases labelled `urgency != none`; pre-filter unit tests; V1 journeys `packages/evals/v1/fresh-enquiry-attaches-and-opens-a-case.json` and `packages/evals/v1/urgent-enquiry-to-ben-first.json` green.
 
 ---
 
@@ -61,16 +63,16 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Call task on lead creation with contact, message, media, webform fields; target callback 15 minutes in working hours; out-of-hours path offers the call for the next working morning and lets the AI scope in chat.
-- Operative-first bridge: `calls.create` to Ben from the pool number with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice; `DialCallStatus` on no-answer or busy records a voicemail.
+- Operative-first bridge: `calls.create` to Ben from the pool number (until WP6 builds the pool, a configured pool setting with a stable number per job) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer sends the missed-call template.
 - Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, template message to open the WhatsApp window.
 - Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
-- Missed inbound calls: voicemail, same transcript path, utility template naming the call; Lookup line type first, and an SMS template only when the number is not on WhatsApp (PRD requirement 4).
+- Missed inbound calls: voicemail, same transcript path, utility template naming the call (proposed as `missed_call_utility_v1` and `ben_missed_you_v1`; each sends only once approved in Twilio Content and by Meta and configured in `comms.approved_templates`); Lookup line type first, and an SMS template only when the number is not on WhatsApp (PRD requirement 4).
 
 **Where.** `packages/comms/src/call-bridge.ts` and neighbours, `apps/api/src/webhooks.ts`, `packages/desk`, `packages/agents/src/tools`.
 
 **Depends on.** WP0, WP1.
 
-**Done when.** V1 journey "call-first lead reaches chat scoping with a seeded brief" green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the template sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
+**Done when.** V1 journey "call-first lead reaches chat scoping with a seeded brief" (in `packages/evals/v1/`, outside the signed catalogue) green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the template sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
 
 ---
 
@@ -86,6 +88,8 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 - Which-job question: when case attachment is still ambiguous after content (WP1), the desk sends a fixed question asking which job the message is about, instead of holding the turn for Ben.
 - Side intents inside a turn: FAQ, pricing (no number, policy answer), availability (diary tool only), out-of-scope service (close as `not_serviceable` at approve level), new job (second case), complaint (acknowledge and escalate).
 - Decision log write (`agent.decided`) on every turn with rationale and autonomy level.
+- Stage vocabulary: `transition` (WP0) validates against `JOB_STAGES`; add `chat_scoping` and `not_serviceable` to it (EVALS.md section 3 and PRD section 8 name them), separate from the desk's conversation stages in `packages/desk/src/case-file.ts`.
+- State whether the turn loop absorbs the desk's lane router (WP1 split it by net) or keeps it in front of the turn.
 
 **Where.** `packages/agents/src/desk.ts` (split into `turn/` and `tools/`), `packages/desk`, `packages/contracts` (tool vocabulary).
 
@@ -169,11 +173,11 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 ## WP8: Money
 
-**Exists.** Double-entry ledger, invoices, Stripe card payments and refunds, payouts recorded as manual bank transfer, contractor tax profiles and self-billing agreements tables, pay tiers.
+**Exists.** Double-entry ledger, invoices, Stripe card payments and refunds, payouts recorded as manual bank transfer, contractor tax profiles and self-billing agreements tables. Pay tiers are not built (`packages/domain` holds a default pay rule only).
 
 **Build.**
-- CIS: verification record per handyman (UTR, status, rate 20/30/0, verified date), payout calculation separating labour and materials per line, deduction statement generation within 14 days of the tax month, monthly return export.
-- Bank API adapter for the chosen provider (open question: Revolut, Wise or Modulr) behind the existing `sendPayout` seam; weekly run as a DBOS scheduled workflow; reconciliation to the ledger; statement in the app.
+- CIS: verification record per handyman (UTR, status, rate 20/30/0, verified date) as append-only history, the tax profile holding the standing the latest record sets; payout calculation keeping labour apart from materials, so the deduction is worked on labour only; deduction statement generation within 14 days of the tax month, monthly return export.
+- Bank API adapter for the chosen provider (open question: Revolut, Wise or Modulr) behind the existing `sendPayout` seam; weekly run as a DBOS scheduled workflow (until it moves onto the engine, a `payout.weekly_run` queue job that enqueues the next week); reconciliation to the ledger; statement in the app.
 - Deposit on acceptance and balance on completion through the existing Stripe flow; refunds only from the console.
 
 **Where.** `packages/money`, `apps/worker`, `apps/api`, `apps/web`.
@@ -214,7 +218,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Depends on.** Nothing to start; WP0 for the decision log.
 
-**Done when.** CI runs the PR gate on every pull request with deterministic graders; nightly runs write to Langfuse; a fixture added from a reviewed production thread passes the compliance pipeline test; every other package's "done when" has the suites it names.
+**Done when.** CI runs the PR gate on every pull request with deterministic graders; nightly runs write to Langfuse once the Langfuse project and processor agreement exist (PRD section 11); a fixture added from a reviewed production thread passes the compliance pipeline test; every other package's "done when" has the suites it names.
 
 ---
 
@@ -223,11 +227,11 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Empty `packages/compliance`; data-protection rules in `AGENTS.md`; staging allowlists.
 
 **Build.**
-- Retention: periods for recordings, media, transcripts, fixtures; scheduled deletion of rows the events point at; events untouched.
+- Retention: periods for recordings, media, transcripts, fixtures; scheduled removal of the personal content of the rows the events point at (redacted in place, with an event each) and deletion of their stored files; events untouched.
 - Erasure: a request deletes or pseudonymises the subject's rows and media, leaves the event log, records the action.
 - Pseudonymisation pipeline for production-derived fixtures (phone, name, address, email, photo metadata; free-text review step), writing to the private fixture store outside git.
 - Consent flags: service contact and marketing separate; STOP handling; recorded-call notice text as config.
-- DPIA entries for recordings, media, the decision log and the eval pipeline; processor register listing Twilio, Deepgram, Langfuse, Stripe and the bank provider with training prohibitions.
+- DPIA entries for recordings, media, the decision log and the eval pipeline; processor register listing every processor (see `docs/compliance/processors.md`) with training prohibitions.
 
 **Where.** `packages/compliance`, `packages/db`, `docs/`.
 
