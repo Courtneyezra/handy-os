@@ -34,7 +34,7 @@ import {
   type LadderMetrics,
 } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, sql } from 'drizzle-orm';
 
 const { caseFiles, events, quoteLines, quoteVersions, quotes, settings } = schema;
 
@@ -190,6 +190,21 @@ export class AutonomyChangeRefusedError extends Error {
 
 const RANK: Record<AutonomyLevel, number> = { never: 0, approve: 1, auto: 2 };
 
+export async function lockAutonomy(
+  scope: BusinessScope,
+  action: string,
+  segment: string | null,
+): Promise<void> {
+  const all = `${scope.businessId}:${autonomySettingKey(action, null)}`;
+  if (segment === null) {
+    await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${all}, 0))`);
+  } else {
+    await scope.tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${all}, 0))`);
+    const key = `${scope.businessId}:${autonomySettingKey(action, segment)}`;
+    await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+  }
+}
+
 async function writeLevel(
   scope: BusinessScope,
   change: {
@@ -269,6 +284,7 @@ export async function promoteAction(
   checkSegment(change.segment);
   if (launchAutonomy(change.action) === 'never')
     throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
+  await lockAutonomy(scope, change.action, change.segment);
   const from = await autonomyLevel(scope, change.action, change.segment);
   if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
   const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
@@ -289,6 +305,7 @@ export async function demoteAction(
   change: LadderChange,
 ): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
   checkSegment(change.segment);
+  await lockAutonomy(scope, change.action, change.segment);
   const from = await autonomyLevel(scope, change.action, change.segment);
   if (from === 'never') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at never`);
   const to = AUTONOMY_LEVELS[RANK[from] - 1]!;
@@ -307,6 +324,7 @@ export async function demoteOnRegression(
   at?: Date,
 ): Promise<boolean> {
   if (!isRegression(decision)) return false;
+  await lockAutonomy(scope, decision.action, decision.segment);
   const from = await autonomyLevel(scope, decision.action, decision.segment);
   if (from !== 'auto') return false;
   await writeLevel(scope, {

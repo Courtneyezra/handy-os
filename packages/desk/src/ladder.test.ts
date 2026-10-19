@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { openConversation } from './testing';
+import { createCaseFile, openEnquiryJob } from './database-store';
 /**
  * The autonomy ladder as a query over the decision log (WP9 done-when: "ladder promotion is a query
  * over the decision log with a test"; PRD.md requirement 27 and section 10; EVALS.md sections 5 and
@@ -36,14 +39,39 @@ const founder = () => partyActor(seeded.first.parties.owner);
 /** Decisions on the seeded case, each reviewed half an hour after it was made. */
 async function decide(
   scope: BusinessScope,
-  o: { count: number; action?: string; segment: string; verdicts: (i: number) => DecisionVerdict },
+  o: {
+    count: number;
+    action?: string;
+    segment: string;
+    verdicts: (i: number) => DecisionVerdict;
+    distinct?: boolean;
+  },
 ): Promise<string[]> {
   const ids: string[] = [];
   for (let i = 0; i < o.count; i++) {
     n += 1;
     const at = new Date(start + n * 2 * minute);
+    let caseFileId = seeded.first.caseFileId;
+    if (o.distinct) {
+      const { file } = openConversation(
+        { personId: seeded.first.parties.tenant, text: 'A leaking tap.' },
+        { newId: () => randomUUID() },
+      );
+      const { jobId } = await openEnquiryJob(scope, {
+        customerPartyId: seeded.first.parties.tenant,
+        by: ben(),
+      });
+      const stored = await createCaseFile(scope, {
+        file,
+        jobId,
+        conversationId: seeded.first.conversationId,
+        partyId: seeded.first.parties.tenant,
+        by: ben(),
+      });
+      caseFileId = stored.file.id;
+    }
     const decided = await recordAgentDecision(scope, {
-      caseFileId: seeded.first.caseFileId,
+      caseFileId,
       agent: 'lead',
       action: o.action ?? ACTION,
       arguments: { category: o.segment },
@@ -56,7 +84,7 @@ async function decide(
     const verdict = o.verdicts(i);
     if (verdict !== 'unreviewed')
       await reviewAgentDecision(scope, {
-        caseFileId: seeded.first.caseFileId,
+        caseFileId,
         decisionEventId: decided.id,
         verdict,
         by: ben(),
@@ -76,10 +104,11 @@ describe('the autonomy ladder, read from the decision log', () => {
     });
   });
 
-  it('refuses promotion until 100 consecutive reviewed decisions are unedited at 90%', async () => {
+  it('refuses promotion until 100 consecutive reviewed cases are unedited at 90%', async () => {
     await inFirst((scope) =>
       decide(scope, {
         count: 99,
+        distinct: true,
         segment: 'plumbing_minor',
         verdicts: (i) => (i % 20 === 0 ? 'edited' : 'approved'),
       }),
@@ -88,11 +117,11 @@ describe('the autonomy ladder, read from the decision log', () => {
       inFirst((scope) => promoteAction(scope, { action: ACTION, segment: 'plumbing_minor', by: founder() })),
     ).rejects.toMatchObject({
       code: 'promotion_not_held',
-      reason: '99 of 100 consecutive reviewed decisions',
+      reason: '99 of 100 consecutive reviewed cases',
     });
 
     await inFirst((scope) =>
-      decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'approved' }),
+      decide(scope, { count: 1, distinct: true, segment: 'plumbing_minor', verdicts: () => 'approved' }),
     );
     const rung = (await inFirst(readLadder)).find(
       (r) => r.action === ACTION && r.segment === 'plumbing_minor',
@@ -105,7 +134,7 @@ describe('the autonomy ladder, read from the decision log', () => {
       uneditedRate: 0.95,
       editRate: 0.05,
       approvalMinutesMedian: 30,
-      promotion: { holds: true, reason: 'unedited 95% over the last 100 reviewed' },
+      promotion: { holds: true, reason: 'unedited 95% over the last 100 reviewed cases' },
       canPromote: true,
     });
 
@@ -148,6 +177,7 @@ describe('the autonomy ladder, read from the decision log', () => {
     await inFirst((scope) =>
       decide(scope, {
         count: 100,
+        distinct: true,
         segment: 'tv_mounting',
         verdicts: (i) => (i < 15 ? 'edited' : 'approved'),
       }),
@@ -270,17 +300,17 @@ describe('the autonomy ladder, read from the decision log', () => {
 describe("Ben's review of the first 50 threads", () => {
   it('lists the threads the agents worked with how much of each is reviewed, and reads one', async () => {
     const sample = await inFirst(readReviewSample);
-    expect(sample).toHaveLength(1);
+    expect(sample).toHaveLength(50);
     expect(sample[0]).toMatchObject({
       caseFileId: seeded.first.caseFileId,
       jobId: seeded.first.jobId,
       // The seed's own decision, unreviewed, and the 203 above, all reviewed.
-      decisions: 204,
-      reviewed: 203,
+      decisions: 4,
+      reviewed: 3,
       failures: 3,
     });
     const thread = await inFirst((scope) => readReviewThread(scope, seeded.first.caseFileId));
-    expect(thread?.decisions).toHaveLength(204);
+    expect(thread?.decisions).toHaveLength(4);
     expect(await inFirst((scope) => readReviewThread(scope, seeded.second.caseFileId))).toBeNull();
   });
 
@@ -328,4 +358,13 @@ it('keeps deliberate re-reviews latest and deduplicates a retry of an earlier op
     expect(log).toMatchObject({ verdict: 'approved', tags: [] });
     expect(ladder).toMatchObject({ verdict: 'approved' });
   });
+});
+
+it('does not promote a single case with one hundred approved decisions', async () => {
+  await inFirst((scope) =>
+    decide(scope, { count: 100, action: 'single_case', segment: 'fencing', verdicts: () => 'approved' }),
+  );
+  await expect(
+    inFirst((scope) => promoteAction(scope, { action: 'single_case', segment: 'fencing', by: founder() })),
+  ).rejects.toMatchObject({ code: 'promotion_not_held', reason: '1 of 100 consecutive reviewed cases' });
 });

@@ -13,7 +13,7 @@ import type { Actor, DecisionVerdict, ReviewTag } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { readDecisionLog, reviewAgentDecision, type DecisionLogEntry } from './decision-log';
-import { demoteOnRegression, readLadderDecisions } from './ladder';
+import { demoteOnRegression, lockAutonomy, readLadderDecisions } from './ladder';
 
 const { caseFiles, events } = schema;
 
@@ -124,6 +124,8 @@ export async function recordReview(
   if (!decided) throw new ReviewRefusedError('not_found');
   if (decided.type !== 'agent.decided' || decided.subjectTable !== 'case_files')
     throw new ReviewRefusedError('not_reviewable');
+  const entry = (await readLadderDecisions(scope)).find((d) => d.eventId === input.decisionEventId);
+  if (entry) await lockAutonomy(scope, entry.action, entry.segment);
   const review = await reviewAgentDecision(scope, {
     caseFileId: decided.subjectId,
     ...(input.operationId ? { operationId: input.operationId } : {}),
@@ -135,7 +137,13 @@ export async function recordReview(
     ...(input.tags?.length ? { tags: input.tags } : {}),
   });
   if (review.replayed) return { reviewEventId: review.id, demoted: false };
-  const entry = (await readLadderDecisions(scope)).find((d) => d.eventId === input.decisionEventId);
-  const demoted = entry ? await demoteOnRegression(scope, entry, input.by, input.at) : false;
+  const demoted = entry
+    ? await demoteOnRegression(
+        scope,
+        { ...entry, verdict: input.verdict, highSeverity: input.highSeverity ?? false },
+        input.by,
+        input.at,
+      )
+    : false;
   return { reviewEventId: review.id, demoted };
 }

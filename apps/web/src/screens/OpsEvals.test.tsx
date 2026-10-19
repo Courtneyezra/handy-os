@@ -44,7 +44,7 @@ it('shows the last nightly run per suite with reported and synthetic apart, and 
   expect(router).toHaveTextContent('2026-10-14');
   expect(router).toHaveTextContent('reported 0 of 1 (0%)');
   expect(router).toHaveTextContent('synthetic 2 of 2 (100%)');
-  expect(router).toHaveTextContent('Trend over 2 runs: 100% · 0%');
+  expect(router).toHaveTextContent('Trend over 2 runs: production 100% · production 0%');
   expect(within(suites).getByRole('listitem', { name: 'Quote' })).toHaveTextContent('No live runs yet.');
   expect(screen.getByText('Read from Langfuse')).toBeInTheDocument();
 });
@@ -102,7 +102,7 @@ it('keeps label self-checks separate from live evidence, including a label-only 
     },
   });
   const router = await screen.findByRole('listitem', { name: 'Router' });
-  expect(router).toHaveTextContent('Trend over 1 run: 0%');
+  expect(router).toHaveTextContent('Trend over 1 run: production 0%');
   expect(router).toHaveTextContent(
     'Label self-check · 2026-10-14 · No model calls; not evaluation evidence.',
   );
@@ -112,4 +112,22 @@ it('keeps label self-checks separate from live evidence, including a label-only 
   expect(quote).toHaveTextContent('Label self-check');
   expect(quote).not.toHaveTextContent('Trend over');
   expect(quote).not.toHaveTextContent('pass^');
+});
+
+it('labels every entry in a mixed synthetic and production history', async () => {
+  const trend = [run('2026-10-13', [0, 0], [2, 2]), run('2026-10-14', [1, 2], [2, 2])];
+  renderApp({
+    at: '/desk/evals',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsEvals', {
+        source: 'langfuse',
+        reason: null,
+        suites: [{ suite: 'router', lastRun: trend[1]!, latestLabelRun: null, trend }],
+      }),
+    },
+  });
+  expect(await screen.findByRole('listitem', { name: 'Router' })).toHaveTextContent(
+    'Trend over 2 runs: synthetic 100% · production 50%',
+  );
 });

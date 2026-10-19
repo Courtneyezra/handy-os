@@ -19,7 +19,7 @@ const rung = (over: Partial<LadderRungView>): LadderRungView => ({
   rejectRate: null,
   approvalMinutesMedian: null,
   highSeverityFailures: 0,
-  promotion: { holds: false, reason: '0 of 100 consecutive reviewed decisions' },
+  promotion: { holds: false, reason: '0 of 100 consecutive reviewed cases' },
   canPromote: false,
   canDemote: true,
   ...over,

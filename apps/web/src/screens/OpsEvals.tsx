@@ -63,11 +63,10 @@ export function OpsEvals() {
                     {suite.trend
                       .map((run) =>
                         run.complete
-                          ? percentLabel(run.reported.cases ? run.reported.passRate : run.synthetic.passRate)
+                          ? `${run.reported.cases ? 'production' : 'synthetic'} ${percentLabel(run.reported.cases ? run.reported.passRate : run.synthetic.passRate)}`
                           : 'Incomplete',
                       )
                       .join(' · ')}
-                    {suite.trend.every((run) => !run.reported.cases) ? ' (synthetic only)' : ''}
                   </Muted>
                 </>
               ) : (

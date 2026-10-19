@@ -2,7 +2,7 @@
  * The autonomy ladder's arithmetic (EVALS.md sections 5 and 8; PRD.md section 10): an action's
  * agreement rate, unedited rate, edit rate and approval time over the decisions in a window, per
  * segment; whether promotion to auto holds (unedited 90% over the last 100 consecutive reviewed
- * decisions, no high-severity failure among them); and whether a regression makes demotion due.
+ * cases, no high-severity failure among them); and whether a regression makes demotion due.
  *
  * Pure: the decisions come from the decision log (`readLadderDecisions` in @handy-os/desk), and the
  * harness reads the same functions through @handy-os/evals. One implementation for both.
@@ -13,6 +13,7 @@ export type LadderVerdict = 'approved' | 'edited' | 'rejected' | 'unreviewed';
 
 /** What the ladder reads of one decision. */
 export interface LadderDecision {
+  caseId: string;
   action: string;
   /** The segment the ladder reads per: a job category, a channel, or null. */
   segment: string | null;
@@ -79,7 +80,7 @@ export function ladderMetrics(
 export const PROMOTION = { uneditedRate: 0.9, consecutiveReviewed: 100 } as const;
 
 /**
- * Promotion to auto holds when the last `consecutiveReviewed` reviewed decisions of the action in
+ * Promotion to auto holds when the last `consecutiveReviewed` reviewed cases of the action in
  * the segment were unedited at or above the rate, with no high-severity failure among them.
  */
 export function promotionHolds(
@@ -89,19 +90,33 @@ export function promotionHolds(
   holds: boolean;
   reason: string;
 } {
-  const reviewed = decisions
-    .filter(
-      (d) =>
-        d.action === o.action &&
-        (o.segment === undefined || d.segment === o.segment) &&
-        d.verdict !== 'unreviewed',
+  const cases = new Map<
+    string,
+    { caseId: string; reviewedAt: string; verdict: LadderVerdict; highSeverity: boolean }
+  >();
+  for (const d of decisions) {
+    if (
+      d.action !== o.action ||
+      (o.segment !== undefined && d.segment !== o.segment) ||
+      d.verdict === 'unreviewed'
     )
-    .sort((a, b) => Date.parse(a.reviewedAt!) - Date.parse(b.reviewedAt!))
+      continue;
+    const previous = cases.get(d.caseId);
+    cases.set(d.caseId, {
+      caseId: d.caseId,
+      reviewedAt: previous && previous.reviewedAt > d.reviewedAt! ? previous.reviewedAt : d.reviewedAt!,
+      verdict:
+        d.verdict === 'approved' && (!previous || previous.verdict === 'approved') ? 'approved' : 'rejected',
+      highSeverity: d.highSeverity || (previous?.highSeverity ?? false),
+    });
+  }
+  const reviewed = [...cases.values()]
+    .sort((a, b) => a.reviewedAt.localeCompare(b.reviewedAt) || a.caseId.localeCompare(b.caseId))
     .slice(-PROMOTION.consecutiveReviewed);
   if (reviewed.length < PROMOTION.consecutiveReviewed)
     return {
       holds: false,
-      reason: `${reviewed.length} of ${PROMOTION.consecutiveReviewed} consecutive reviewed decisions`,
+      reason: `${reviewed.length} of ${PROMOTION.consecutiveReviewed} consecutive reviewed cases`,
     };
   const severe = reviewed.filter((d) => d.highSeverity).length;
   if (severe) return { holds: false, reason: `${severe} high-severity failures in the window` };
@@ -109,7 +124,7 @@ export function promotionHolds(
   return unedited >= PROMOTION.uneditedRate
     ? {
         holds: true,
-        reason: `unedited ${Math.round(unedited * 100)}% over the last ${reviewed.length} reviewed`,
+        reason: `unedited ${Math.round(unedited * 100)}% over the last ${reviewed.length} reviewed cases`,
       }
     : {
         holds: false,
