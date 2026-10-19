@@ -956,8 +956,23 @@ const pence = z.number().int().nonnegative();
 const day = z.iso.date();
 const slot = z.enum(DIARY_SLOTS);
 
+/**
+ * The customer's answer to one line of the quote (PRD requirement 20): the line's standing in
+ * `quote_lines.status` (WP5) as the page reads it. Accepted lines are the job; a declined one is
+ * left for another visit.
+ */
+export const QUOTE_LINE_ANSWERS = ['accepted', 'declined'] as const;
+export type QuoteLineAnswer = (typeof QUOTE_LINE_ANSWERS)[number];
+
+/** A line's key, as the page names it back: the line's identity across the versions of one quote. */
+const lineKey = z.string().min(1).max(80);
+
 /** One job on the quote, as the customer reads it. */
 export const QuotePageLine = z.object({
+  /** The line's key, which the page names when the customer declines it. */
+  key: lineKey,
+  /** The customer's answer, once recorded. Null until then. */
+  answer: z.enum(QUOTE_LINE_ANSWERS).nullable(),
   description: z.string(),
   /** What the customer pays for the line, VAT included. The lines add up to the total. */
   pricePence: pence,
@@ -986,6 +1001,43 @@ export const DateChangeConfirmation = z.strictObject({
   acceptedFeePence: z.union([z.literal(0), z.literal(1500)]),
 });
 
+/**
+ * Who picks the day within a tier: the customer picks one date (`exact_date`), offers up to
+ * `maxDates` and the route picks one (`up_to_dates`), or leaves the window to the business, which
+ * confirms the day `confirmNoticeHours` ahead (`business_picks`).
+ */
+export const DATE_TIER_CHOOSERS = ['exact_date', 'up_to_dates', 'business_picks'] as const;
+export type DateTierChooser = (typeof DATE_TIER_CHOOSERS)[number];
+
+/**
+ * One date tier as the page offers it (PRD requirement 21): its rule from config and its price for
+ * the whole quote, worked out by the price writer, never on the page. The tier's id is the quote's
+ * own (`pick_a_day`, `flex`, `relax`); the page names it back and decides nothing from it.
+ */
+export const QuoteDateTier = z.object({
+  tier: z.string().min(1).max(40),
+  label: z.string(),
+  summary: z.string(),
+  chooser: z.enum(DATE_TIER_CHOOSERS),
+  /** Off the price, in basis points. Pick a Day's is 0. */
+  discountBps: z.number().int().min(0).max(10_000),
+  /** How many days the customer may offer: one, unless the route picks among them. */
+  maxDates: z.number().int().min(1),
+  /** The days the job may land in, from the first bookable day. */
+  windowDays: z.number().int().min(1),
+  /** For `business_picks`: how far ahead the chosen day is confirmed. */
+  confirmNoticeHours: z.number().int().nonnegative(),
+  popular: z.boolean(),
+  /** The quote at this tier with every line in it, VAT included, and what it saves. */
+  totalPence: pence,
+  discountPence: pence,
+  /** The deposit at this tier with every line in it. */
+  depositPence: pence,
+  /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
+  days: z.array(z.object({ day, slots: z.array(slot).min(1), reason: z.string().nullable() })),
+});
+export type QuoteDateTier = z.infer<typeof QuoteDateTier>;
+
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   state: z.enum(QUOTE_PAGE_STATES),
@@ -1003,6 +1055,21 @@ export const QuotePageView = z.object({
   /** Null only when the page is `unavailable`. */
   quote: z
     .object({
+      /**
+       * The plain-English explanation the page leads with: what the work is and why it costs what it
+       * does (PRD requirement 20). Null where none was written.
+       */
+      explanation: z.string().nullable(),
+      /**
+       * Whether the customer may decline lines here: the business records line answers and none is
+       * recorded yet. Once answered, each line's `answer` says how.
+       */
+      answerable: z.boolean(),
+      /**
+       * The date tiers on offer, Pick a Day first (PRD requirement 21). Empty where the quote offers
+       * none: the customer then picks from `dates`, at the price above.
+       */
+      dateTiers: z.array(QuoteDateTier),
       /** The words the pricing engine wrote for this customer. Null where it wrote none. */
       headline: z.string().nullable(),
       message: z.string().nullable(),
@@ -1131,13 +1198,52 @@ export const QuoteConcernRequest = z.strictObject({
 });
 export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
-/** Book and pay in one step: the date, the part of the day, and the deposit or all of it. */
-export const QuoteCheckoutRequest = z.strictObject({
-  day,
-  slot,
-  paymentOption: z.enum(PAYMENT_OPTIONS),
-});
+/**
+ * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
+ *
+ * Where the quote offers date tiers, `tier` names one: Pick a Day takes `day` and `slot`; Flex takes
+ * the `days` the customer offers, and the route picks one; Relax takes no day, and the business
+ * picks one in its window. `declined` names the lines the customer leaves out (PRD requirements 20
+ * and 21). Without them, every line, at the quote's own price, on `day` and `slot`.
+ */
+export const QuoteCheckoutRequest = z
+  .strictObject({
+    day: day.optional(),
+    slot: slot.optional(),
+    paymentOption: z.enum(PAYMENT_OPTIONS),
+    tier: z.string().min(1).max(40).optional(),
+    days: z.array(day).min(1).max(14).optional(),
+    declined: z.array(lineKey).max(50).optional(),
+  })
+  .refine((request) => request.tier !== undefined || (request.day && request.slot), {
+    message: 'a date and a part of the day, or a tier',
+  });
 export type QuoteCheckoutRequest = z.infer<typeof QuoteCheckoutRequest>;
+
+/** What the quote comes to for a choice: the lines the customer keeps and the tier, before they book. */
+export const QuoteChoicePriceRequest = z.strictObject({
+  tier: z.string().min(1).max(40).optional(),
+  declined: z.array(lineKey).max(50).default([]),
+});
+export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
+
+/** The price of a choice, as the price writer works it out and the charge would take it. */
+export const QuoteChoicePrice = z.object({
+  totalPence: pence,
+  /** What the tier takes off the lines kept. */
+  discountPence: pence,
+  vatPence: pence,
+  deposit: z.object({ duePence: pence, balancePence: pence }),
+});
+export type QuoteChoicePrice = z.infer<typeof QuoteChoicePrice>;
+
+/** "Message us" was asked for: whether the business's WhatsApp went to the customer, and its number. */
+export const QuoteMessageUsSent = z.object({
+  sent: z.boolean(),
+  /** The business's WhatsApp number in E.164, which the page opens. Null when it has none. */
+  whatsapp: z.string().nullable(),
+});
+export type QuoteMessageUsSent = z.infer<typeof QuoteMessageUsSent>;
 
 /** Where the customer pays, what for, and until when their date is kept. */
 export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: pence, holdExpiresAt: at });
@@ -1152,6 +1258,9 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   already_accepted  it is already paid for
  *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
  *                     paid, refused, cancelled, or its window (the time the date is held) ends
+ *   tier_unavailable  the tier is not on offer, or the days chosen are not its days
+ *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
+ *                     are settled and cannot be changed here
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -1160,6 +1269,8 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'already_accepted',
   'payment_in_progress',
   'service_address_required',
+  'tier_unavailable',
+  'lines_fixed',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 
@@ -1192,6 +1303,10 @@ export const QUOTE_PAGE_ROUTES = {
   concern: '/public/v1/quotes/:token/concern',
   holdDateChange: '/public/v1/quotes/:token/date-change/hold',
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
+  /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
+  price: '/public/v1/quotes/:token/price',
+  /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
+  messageUs: '/public/v1/quotes/:token/message-us',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
