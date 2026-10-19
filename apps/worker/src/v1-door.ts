@@ -1389,6 +1389,10 @@ export function createV1Door(
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
       case 'run': {
+        // This fresh enquiry starts on wall time. Pricing queues its work on that clock too;
+        // slow inbound IO must not leave the disposable worker behind an already-created offer.
+        if (journey.id === 'fresh-enquiry-job-pack')
+          clock.ms = Math.max(clock.ms, Date.now());
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
         if (
