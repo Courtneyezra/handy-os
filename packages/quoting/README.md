@@ -10,9 +10,10 @@ writer.
   typed price could go in through the normal quote commands. The cutover-only
   `recordImportedQuote` preserves the old app's charged price as version 1 through the same writer;
   it does not reprice it, and an operator stands behind a price already sent.
-- **One engine.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
+- **Engine pricing.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
   and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
-  same arithmetic for a quote a person has edited; it takes no model, so it cannot call one.
+  same arithmetic for an engine quote a person has edited; it takes no model, so it cannot call one.
+  Agent quotes use the [rate-card pricing contract](#the-quote-agents-draft-wp5).
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
@@ -23,8 +24,9 @@ writer.
   SKU. The engine adds the margin on a price-list row; a receipt is what he paid.
 - **The estimator never prices.** Its output has no price field and its belt refuses a submission
   that carries one, in a field or in words.
-- **A version is never edited.** A change of time, materials or lines is a new version the engine
-  prices, which supersedes the old one.
+- **Scope and price changes create a version.** A change of time, materials or lines is a new
+  priced version, which supersedes the old one. Flex date refreshes update the version's date
+  options through the [WP5 contract](#the-quote-agents-draft-wp5).
 
 ## From a scoped job to an approved quote
 
@@ -132,10 +134,82 @@ share is taken of the labour net of VAT: the VAT is Handy's as the seller. A rec
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
 
+## The quote agent's draft (WP5)
+
+Where a business's `quoting.drafter` setting is `quote_agent`, a scoped job's draft is the quote
+agent's (`packages/agents/src/quoting/quote-agent.ts`) instead of the estimator's. The agent
+proposes time, materials, open questions and an explanation. This package prices them and stores
+them.
+
+```
+draftAgentQuote           the agent's lines -> the handyman's rate card -> a draft version, or a redraft that supersedes
+recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
+```
+
+- **Priced at his rate card.** Each line costs its hours at his hourly rate, plus each price-list
+  material at cost with his markup, and the job is topped up to his minimum charge.
+  - The card is his `contractor_rate_cards` row, or the business default (`quoting.rate_card`).
+  - The arithmetic is `priceAtRateCard` in `@handy-os/domain`. No model sees a figure.
+  - Approval and edit previews resolve the live assignee; a different assignee creates a version priced at his card.
+  - Proved by `src/agent-quote.test.ts` and `packages/domain/src/rate-card.test.ts`.
+  - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
+    `tools/evals/agents.test.ts`.
+- **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
+- **Nothing off the price list.** A material is cited as `sku:<code>`, and one that is not on the
+  list is refused. Proved by `src/agent-quote.test.ts`.
+- **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
+  with the version, whether he approves it as it stands, edits it, or the operator approves it from
+  his queue. Customer acceptance and decline commands are deferred to WP7. Each approval writes a
+  `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+- **A new version says what changed.** Every version that supersedes another stores a `diff` against
+  it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
+  with time, labour, materials and total.
+  - A redraft after the handyman's answer supersedes the draft, so version 2 carries that diff
+    (PRD requirement 14).
+  - Queue retries name that source version, return the same successor, and cannot replace another predecessor.
+  - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
+  - Proved by `src/agent-quote.test.ts` and the journey `handyman-clarifies-and-redraft`.
+- **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
+  of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
+  - its rule: who picks the day, the window, and how many days the customer may offer;
+  - its total at the tier's discount, rounded to the pound when `roundToWholePounds` is enabled
+    (a tier without a discount keeps the full total), and
+    the deposit on that total;
+  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
+
+  Duration edits and both reissues first filter inherited days through the scheduling resolver,
+  then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
+  day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
+  `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
+  date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
+  status, including after a newer held edit is declined. Pending refreshes, including those queued
+  on approval, follow successor versions created before they run.
+
+  An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
+  for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
+  A tier list without Pick a Day at full price is refused. This is what the customer's date choice
+  (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
+  `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
+  `draft-quote-flex-dates-reach-handyman`.
+
+First reissues and renewals retain the agent's questions, explanation and pricing identity,
+recompute tier prices from the reissued total, and record the diff. Proved by
+`src/agent-quote.test.ts`.
+
+- **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
+  `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
+  Proved by `src/price-writer.test.ts` and `src/agent-quote.test.ts`.
+
+The tier defaults, booking-choice rules, legacy provenance and unsigned assumptions are owned by
+[`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
+a business can override them through `quoting.flex_tiers`.
+
 ## Settings
 
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
-does not hold a valid value is ignored, its default stands, and the read reports the key.
+does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
+agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
+`quoting.rate_card` and `quoting.flex_tiers`, validated the same way.
 
 ## VAT
 

@@ -106,3 +106,25 @@ export {
   type TravelTimeProvider,
 } from './travel';
 export { confirmCustomerCompletion, revalidateCustomerCompletion } from './customer-completion';
+export {
+  suggestSlots,
+  vroomIds,
+  windowProblem,
+  type SuggestedSlot,
+  type SuggestedSlots,
+  type SuggestSlotsInput,
+  type SuggestSlotsOptions,
+} from './suggest-slots';
+export {
+  configuredVroom,
+  readVroomSolution,
+  vroomRouting,
+  VroomError,
+  type VroomFetch,
+  type VroomJob,
+  type VroomProblem,
+  type VroomRouteResult,
+  type VroomSolution,
+  type VroomSolver,
+  type VroomVehicle,
+} from './vroom';

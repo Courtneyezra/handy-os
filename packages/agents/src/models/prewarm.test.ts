@@ -10,6 +10,7 @@ describe('the cache pre-warm', () => {
       'scoping',
       'knowledge',
       'quoting intake',
+      'quote agent',
       'composer',
     ]);
     for (const prompt of STABLE_PROMPTS) {
@@ -35,6 +36,7 @@ describe('the cache pre-warm', () => {
       ['scoping', 'offline'],
       ['knowledge', '529 overloaded'],
       ['quoting intake', 'offline'],
+      ['quote agent', 'offline'],
       ['composer', 'the model declined the warm-up'],
     ]);
   });

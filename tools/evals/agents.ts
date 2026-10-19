@@ -11,11 +11,14 @@
  *                 (`GATE_TAXONOMY`); deterministic, so it calls no model and spends nothing
  *                 (fixtures/gate)
  *
+ *   quote         WP5: the quote agent (@handy-os/agents `runQuoteAgent`) on Sonnet 5.5, its five tools
+ *                 answered from recorded-tools/ (rate card, catalogue, past quotes, calendar), the price
+ *                 the rate card's arithmetic as the price writer computes it (fixtures/quote)
+ *
  * Not yet bound; each package binds its own agent here when it lands:
  *
  *   scoping, n1   WP3: the lead agent's turn loop with its typed tools (fixtures/scoping, fixtures/n1)
  *   adversarial   WP3: the same turn loop on the guardrail cases (fixtures/adversarial)
- *   quote         WP5: the quote agent (fixtures/quote)
  *
  * A binding turns one run of its agent into a `Trial` (packages/evals/src/graders/trial.ts): the
  * structured output in the suite's shape, every tool call with its arguments and the preconditions
@@ -30,13 +33,16 @@
 import {
   enableSpendMeter,
   modelLayer,
+  previewQuotePrice,
   routeCase,
+  runQuoteAgent,
   spendSince,
   withProviderSpendGuard,
   type CaseRoute,
   type CaseRouterInput,
   type ModelClient,
   type OpenCase,
+  type QuoteAgentTools,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, type ContactKind } from '@handy-os/contracts';
 import { gate } from '@handy-os/domain';
@@ -45,10 +51,13 @@ import {
   type AgentUnderTest,
   type BindAgents,
   type GateFixture,
+  type QuoteFixture,
+  type RecordedTools,
   type RouterFixture,
   type SpendGuard,
   type Trial,
 } from '@handy-os/evals';
+import { DEFAULT_FLEX_CONFIG } from '@handy-os/quoting';
 
 /** The moment every router fixture is read at: the fixtures carry no clock, so recency never decides one. */
 const READ_AT = new Date('2026-10-18T10:00:00Z');
@@ -103,6 +112,97 @@ export function routerAgent(client: () => ModelClient): AgentUnderTest<RouterFix
   };
 }
 
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+/**
+ * The quote agent's tools for one fixture, answered from the recorded outputs: the rate card at the
+ * fixture's markup, the recorded catalogue, the past quotes of the brief's category, no prior attempt,
+ * and the recorded calendar's days for each tier's horizon that have room for the draft's time.
+ */
+export function recordedQuoteTools(fixture: QuoteFixture, tools: RecordedTools): QuoteAgentTools {
+  return {
+    rate_card: async () => ({
+      ref: fixture.handyman.rate_card_ref,
+      hourlyPence: tools.rateCard.hourly_pence,
+      minimumChargePence: tools.rateCard.minimum_charge_pence,
+      materialsMarkupBps: Math.round(fixture.handyman.markup * 10_000),
+    }),
+    materials_catalogue: async () =>
+      tools.materialsCatalogue.items.map((item) => ({
+        ref: item.sku,
+        name: item.name,
+        unit: item.unit,
+        unitCostPence: item.price_pence,
+      })),
+    similar_past_quotes: async (category) =>
+      tools.pastQuotes.quotes
+        .filter((q) => q.category === category)
+        .map((q) => ({
+          ref: q.ref,
+          category: q.category,
+          lines: q.lines.map((l) => ({ description: l.description, hours: l.hours, materials: [] })),
+        })),
+    prior_attempt: async () => null,
+    suggest_slots: async (_handyman, _address, tier, minutes) => {
+      const horizon = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === tier)?.horizonDays ?? 7;
+      const first = tools.calendar.days[0]?.date;
+      const last = first ? new Date(Date.parse(`${first}T00:00:00Z`) + (horizon - 1) * 86_400_000) : null;
+      return {
+        tier,
+        days: tools.calendar.days
+          .filter(
+            (d) => d.free_minutes >= minutes && last && Date.parse(`${d.date}T00:00:00Z`) <= last.getTime(),
+          )
+          .slice(0, 3)
+          .map((d) => ({
+            date: d.date,
+            routeReason: `${WEEKDAY[new Date(`${d.date}T00:00:00Z`).getUTCDay()]}: his day is routed round ${d.area}, ${d.free_minutes} minutes free`,
+          })),
+      };
+    },
+  };
+}
+
+/** The quote agent bound to a model client: one trial is one draft of the fixture's brief, priced at the rate card. */
+export function quoteAgent(client: () => ModelClient, tools: RecordedTools): AgentUnderTest<QuoteFixture> {
+  return async (fixture, { trial }): Promise<Trial> => {
+    const run = await runQuoteAgent(
+      {
+        brief: fixture.brief,
+        mediaAnalysis: fixture.media_analysis.map((m) => m.description),
+        handyman: 'handyman:invented-dan',
+        address: null,
+      },
+      recordedQuoteTools(fixture, tools),
+      client(),
+    );
+    const base = {
+      ...emptyTrial(fixture.id, 'live', trial),
+      toolCalls: run.toolCalls.map((c) => ({ name: c.name, args: c.args })),
+    };
+    if (!run.draft) return { ...base, error: `the quote agent drafted nothing: ${run.error ?? 'no draft'}` };
+    const price = previewQuotePrice(run.draft);
+    return {
+      ...base,
+      output: {
+        lines: run.draft.lines.map((line, i) => ({
+          description: line.description,
+          hours: line.hours,
+          unit: line.unit,
+          quantity: line.quantity,
+          materials: line.materials.map((m) => m.ref),
+          price_pence: price.lines[i]!.totalPence,
+          confidence: line.confidence,
+        })),
+        total_pence: price.totalPence,
+        open_questions: run.draft.openQuestions.map((q) => ({ question: q.question, impact: q.impact })),
+        explanation: run.draft.explanation,
+        catalogue_items: [...new Set(run.draft.lines.flatMap((line) => line.materials.map((m) => m.ref)))],
+      },
+    };
+  };
+}
+
 /**
  * The gate on a fixture's brief: one trial is one verdict, with what it found missing and why
  * (`GateOutput` in graders/trial.ts). The taxonomy is the file in force, so a change to it is graded
@@ -128,7 +228,7 @@ export const gateAgent: AgentUnderTest<GateFixture> = (fixture, { trial }) => {
  * made once the guard says a cap is passed, and what each trial's calls cost is put on the trial for
  * the harness to book (`Trial.spentPence`).
  */
-function metered(agent: AgentUnderTest<RouterFixture>, guard: SpendGuard): AgentUnderTest<RouterFixture> {
+function metered<F>(agent: AgentUnderTest<F>, guard: SpendGuard): AgentUnderTest<F> {
   enableSpendMeter();
   return async (fixture, context) => {
     const cursor = spendSince()?.cursor ?? 0;
@@ -146,10 +246,8 @@ function metered(agent: AgentUnderTest<RouterFixture>, guard: SpendGuard): Agent
   };
 }
 
-const bindAgents: BindAgents = ({ guard, log }) => {
-  log(
-    'tools/evals/agents.ts: router bound (the case router on the model layer), gate bound (the gate function); other suites unbound',
-  );
+const bindAgents: BindAgents = ({ guard, log, tools }) => {
+  log('tools/evals/agents.ts: router, gate and quote bound; other suites unbound');
   const layer = modelLayer();
   return {
     router: metered(
@@ -157,6 +255,10 @@ const bindAgents: BindAgents = ({ guard, log }) => {
       guard,
     ),
     gate: gateAgent,
+    quote: metered(
+      quoteAgent(() => layer, tools),
+      guard,
+    ),
   };
 };
 

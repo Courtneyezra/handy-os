@@ -23,6 +23,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
+import { configuredVroom } from '@handy-os/orchestration';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
@@ -142,6 +143,7 @@ export function workerComposition(
       invoicePdf: { documents, publicBaseUrl: config.publicBaseUrl },
       completionEvidence: objects,
       bridge,
+      quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     }),
   };
 }

@@ -1,0 +1,462 @@
+/**
+ * The Quoting specialist. Once a job is scoped it turns the whole thread into quote lines: one for
+ * every job the customer described, each with the assumptions and what is not included, and no
+ * figure. The pricing engine prices those lines through the one price writer, and the draft waits
+ * for the assigned handyman. Nothing here writes a price or a sentence for the customer.
+ *
+ * The intake is one structured call, then at most one more. The second names any job the
+ * conversation's own job list still has that no line covers (job-coverage.ts). A job still uncovered
+ * after that becomes a line in the customer's words, flagged for the handyman. A line the second
+ * look dropped is kept.
+ *
+ * Before that draft, when the intake named more than one job or the customer is still sending, the
+ * desk asks once whether that is everything (answer 187). The draft follows the reply, or two quiet
+ * hours on the clock. A turn that cannot carry a question records the ask and does not put one in
+ * the reply.
+ *
+ * The lane runs only when a drafter is handed in. Drafting is not a tool: the servers are
+ * read-only, and the price is written only by the quoting package.
+ */
+import { z } from 'zod';
+import { jobListState } from './job-list';
+import { JOB_CATEGORIES } from '@handy-os/contracts';
+import {
+  JOB_LIST_SUBJECT,
+  ask,
+  scopedReady,
+  recordedScope,
+  isTurnOf,
+  messagesOf,
+  turnsAsRead,
+  type CaseFile,
+  type Fact,
+  type CaseFileDeps,
+  type Party,
+  type Proposal,
+  type SpecialistReturn,
+  type Turn,
+} from '@handy-os/desk';
+import type { IntakeLine } from '@handy-os/quoting';
+import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
+import { traceSpecialist } from '../trace-views';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from '../job-coverage';
+import { ToolConnection, isRefusal } from '../tools/connection';
+import { laneSharedContext } from '../tools/shared-server';
+import { frozenCopy } from '../tools/servers';
+
+/** A `missing` label saying the work is not the quote's: withdrawn, or gas or asbestos. */
+const RE_NOT_A_LINE = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped|gas|asbestos)\b/i;
+
+/** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
+export const SENT_STAGES: ReadonlySet<string> = new Set(['quoted', 'accepted', 'booked', 'done']);
+
+export const intakeOutputSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(400),
+        category: z.enum(JOB_CATEGORIES).nullable(),
+        qty: z.number().int().min(1).max(99),
+        detail: z.string().max(1000).nullable(),
+        assumptions: z.array(z.string().min(1).max(400)).max(12),
+        notIncluded: z.array(z.string().min(1).max(400)).max(12),
+      }),
+    )
+    .min(1)
+    .max(16),
+  /** Work the customer asked for that is not a line: withdrawn, or gas or asbestos. Never a figure. */
+  missing: z.array(z.string().min(1).max(300)).max(12),
+});
+export type IntakeOutput = z.infer<typeof intakeOutputSchema>;
+
+const clamp = (s: string, n: number): string => {
+  const t = s.trim();
+  return t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`;
+};
+
+/**
+ * The lengths the prompt asks for, applied after the parse so a long answer is trimmed, never lost.
+ * Every line is kept: a line cut here would be a job the customer described dropped from the quote.
+ */
+export function clampIntake(out: IntakeOutput): IntakeOutput {
+  return {
+    missing: out.missing.map((m) => clamp(m, 40)).slice(0, 6),
+    lines: out.lines.map((l) => ({
+      title: clamp(l.title, 120),
+      category: l.category,
+      qty: l.qty,
+      detail: l.detail ? clamp(l.detail, 160) : null,
+      assumptions: l.assumptions.map((a) => clamp(a, 120)).slice(0, 4),
+      notIncluded: l.notIncluded.map((n) => clamp(n, 80)).slice(0, 4),
+    })),
+  };
+}
+
+const INTAKE_SYSTEM = [
+  'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
+  'lines: one per piece of work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
+  'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
+  'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
+  'Gas work (a boiler, a combi, a gas hob, fire or appliance) and asbestos work are never a line: we do not take them on. Quote only the other work they asked for; artex is work we do.',
+  'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>" or "gas or asbestos: <the work>". Nothing else; empty when there is none.',
+  'Reply with the JSON object only.',
+].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
+export const QUOTING_INTAKE_SYSTEM = INTAKE_SYSTEM;
+
+/** What the desk hands the lane. The drafter prices; this package never opens a table. */
+export interface DraftInput {
+  /** Confirmed facts in this turn, before the durable case file save. */
+  caseFile?: CaseFile;
+  /** Persist before pricing queues the offer, even while the desk is still composing. */
+  customerTimeframeFact?: Fact;
+  jobId: string;
+  lines: IntakeLine[];
+  /** Titles the coverage belt added after the intake left them out. Absent when it added none. */
+  added?: string[];
+}
+
+export interface DraftedLines {
+  quoteId: string;
+  versionId: string;
+  created: boolean;
+  /** Why the estimator fell back, when it did. The draft was still written. */
+  estimatorFailed: string | null;
+  lines: Array<{
+    lineKey: string;
+    description: string;
+    aiMinutes: number | null;
+    minutes: number;
+    timeSource: string;
+  }>;
+}
+
+export interface QuoteDrafter {
+  draft(input: DraftInput): Promise<DraftedLines>;
+}
+
+export interface QuotingLane {
+  /** The job this conversation was opened for, or null when none is. */
+  jobIdOf(file: CaseFile): Promise<string | null> | string | null;
+  draft: QuoteDrafter;
+  now?: () => Date;
+}
+
+export interface QuotingDeps {
+  lane: QuotingLane;
+  /** The job the turn already knows. Null or absent, and the lane looks it up. */
+  jobId?: string | null;
+  now?: () => Date;
+  file?: CaseFileDeps;
+}
+
+/** The route fields this lane reads. A full route is assignable to it. */
+export interface QuoteRoute {
+  intent: string | null;
+  turnKind: string;
+  asks: ReadonlyArray<{ intent: string; asked?: string }>;
+}
+
+const QUIET_TURN = new Set(['promise_of_more', 'not_ready', 'short_pause']);
+
+function emptyProposal(ready = false): Proposal {
+  return {
+    nextQuestion: null,
+    offerCall: false,
+    mentionPhotos: false,
+    thankForMedia: false,
+    ready,
+    holds: [],
+  };
+}
+
+/** The whole thread. A job named on the first turn of a long thread is still owed a line. */
+function threadFor(file: CaseFile, turn: Turn): string {
+  return turnsAsRead(file)
+    .map((t) => {
+      const media = t.media.length
+        ? ` [${t.media.map((m) => (m.description ? `${m.kind}: ${m.description.description}` : m.kind)).join('; ')}]`
+        : '';
+      const who = t.direction === 'inbound' ? 'customer' : 'desk';
+      return `${isTurnOf(t, turn) ? '>> ' : ''}${who}: ${t.body}${media}`;
+    })
+    .join('\n');
+}
+
+function stillSending(file: CaseFile, turn: Turn, route: QuoteRoute): boolean {
+  if (route.turnKind === 'promise_of_more') return true;
+  const ids = new Set(messagesOf(turn));
+  return file.facts.some(
+    (f) =>
+      f.key === 'promise_of_more' &&
+      /^(true|yes)$/i.test(f.value) &&
+      f.source.kind === 'thread' &&
+      ids.has(f.source.turnId),
+  );
+}
+
+function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): IntakeLine[] {
+  const out: IntakeLine[] = lines.map((l, i) => {
+    const qty = l.qty > 1 ? `Quantity: ${l.qty}.` : '';
+    const detail = [l.detail, qty].filter(Boolean).join(' ').trim();
+    return {
+      lineId: `line_${i + 1}`,
+      title: l.title,
+      detail: detail || null,
+      category: l.category,
+      assumptions: l.assumptions,
+      notIncluded: l.notIncluded,
+    };
+  });
+  for (const title of added) {
+    out.push({
+      lineId: `line_${out.length + 1}`,
+      title,
+      detail: null,
+      category: null,
+      assumptions: [],
+      notIncluded: [],
+      addedFromThread: true,
+    });
+  }
+  return out;
+}
+
+function quotingConnection(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  deps: QuotingDeps,
+): Promise<ToolConnection> {
+  return ToolConnection.open('quoting', {
+    quoting: { file: (id) => (id === file.id ? frozenCopy(file) : null) },
+    shared: laneSharedContext(() => file, {
+      turn: frozenCopy(turn),
+      party: frozenCopy(party),
+      now: deps.now ?? deps.lane.now,
+    }),
+  });
+}
+
+/**
+ * Draft a quote for the assigned handyman, or say why this turn does not. Never prose.
+ * A job without a current supported task/category/time assessment and confirmed full postcode is not drafted.
+ */
+export function quote(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  route: QuoteRoute,
+  client: ModelClient,
+  deps: QuotingDeps,
+): Promise<SpecialistReturn> {
+  return traceSpecialist('quoting', turn, async () => {
+    let conn: ToolConnection | null = null;
+    try {
+      conn = await quotingConnection(file, turn, party, deps);
+      const out = await quoteThrough(conn, file, turn, party, route, client, deps);
+      return { ...out, toolCalls: conn.calls };
+    } catch (error) {
+      const match = error instanceof Error ? error.message : String(error);
+      return {
+        specialist: 'quoting',
+        factIds: [],
+        calls: [],
+        toolCalls: conn?.calls ?? [],
+        proposal: { ...emptyProposal(true), holds: [{ reason: 'draft_failed', match }] },
+        notes: [{ kind: 'quote_draft_failed' }],
+        note: `quoting: draft failed (${match})`,
+        error: match,
+      };
+    } finally {
+      await conn?.close();
+    }
+  });
+}
+
+async function quoteThrough(
+  conn: ToolConnection,
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  route: QuoteRoute,
+  client: ModelClient,
+  deps: QuotingDeps,
+): Promise<SpecialistReturn> {
+  const calls: SpecialistReturn['calls'] = [];
+  const now = deps.now ?? deps.lane.now ?? (() => new Date());
+  const fileDeps: CaseFileDeps = { now, ...deps.file };
+  const base = (over: Partial<SpecialistReturn> & Pick<SpecialistReturn, 'proposal'>): SpecialistReturn => ({
+    specialist: 'quoting',
+    factIds: [],
+    calls,
+    error: null,
+    notes: [],
+    note: null,
+    ...over,
+  });
+  const failed = (match: string): SpecialistReturn =>
+    base({
+      proposal: { ...emptyProposal(true), holds: [{ reason: 'draft_failed', match }] },
+      notes: [{ kind: 'quote_draft_failed' }],
+      note: `quoting: draft failed (${match})`,
+      error: match,
+    });
+
+  if (SENT_STAGES.has(file.stage)) {
+    return base({
+      proposal: emptyProposal(),
+      notes: [{ kind: 'quote_unreadable' }],
+      note: 'quoting: the quote could not be read',
+    });
+  }
+  if (file.job.quoteRef) {
+    return base({
+      proposal: { ...emptyProposal(true) },
+      notes: [{ kind: 'quote_unpriced', drafted: true }],
+      note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
+    });
+  }
+  if (!scopedReady(file)) {
+    return base({
+      proposal: emptyProposal(),
+      note: 'quoting: the job is not ready to draft',
+    });
+  }
+  const jobList = jobListState(file, now());
+  const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
+  if (jobList === 'waiting' && !priceRequested) {
+    return base({
+      proposal: emptyProposal(),
+      note: 'quoting: asked whether that is everything; the draft waits for the reply or two quiet hours',
+    });
+  }
+
+  const given = deps.jobId;
+  const jobId = given ? given : await deps.lane.jobIdOf(file);
+  if (!jobId) return failed('no job is open for this conversation');
+
+  const user = [
+    `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
+    `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
+    'Thread, oldest first (the newest turn is marked >>):',
+    threadFor(file, turn),
+  ].join('\n');
+  const res = await client.structured({
+    role: 'specialist',
+    model: SPECIALIST_MODEL,
+    effort: 'medium',
+    system: INTAKE_SYSTEM,
+    user,
+    schema: intakeOutputSchema,
+    maxTokens: 1500,
+  });
+  calls.push(res.record);
+  if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
+
+  let out = clampIntake(res.output);
+  if (
+    !priceRequested &&
+    jobList === 'not_asked' &&
+    (out.lines.length > 1 || stillSending(file, turn, route))
+  ) {
+    ask(file, JOB_LIST_SUBJECT, fileDeps);
+    const why = out.lines.length > 1 ? `${out.lines.length} jobs named` : 'the customer is still sending';
+    const quiet = QUIET_TURN.has(route.turnKind);
+    return base({
+      proposal: quiet
+        ? emptyProposal()
+        : { ...emptyProposal(), nextQuestion: { subject: JOB_LIST_SUBJECT, unknowns: [] } },
+      notes: quiet ? [] : [{ kind: 'job_list_check' }],
+      note: quiet
+        ? `quoting: the draft waits; asked whether that is everything (${why}) without a question on this turn`
+        : `quoting: asked once whether that is everything (${why}); the draft follows the reply or two quiet hours`,
+    });
+  }
+
+  const named = await jobsFromTool(conn, file);
+  let uncovered = uncoveredJobs(named, out.lines);
+  if (uncovered.length) {
+    const again = [
+      user,
+      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of work they asked for is a line: add one for each, or name it in the title or detail of the line that already covers it. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>".`,
+    ].join('\n');
+    const retry = await client.structured({
+      role: 'specialist',
+      model: SPECIALIST_MODEL,
+      effort: 'medium',
+      system: INTAKE_SYSTEM,
+      user: again,
+      schema: intakeOutputSchema,
+      maxTokens: 1500,
+    });
+    calls.push(retry.record);
+    if (retry.output) {
+      const second = clampIntake(retry.output);
+      const merged = { ...second, lines: [...second.lines, ...lostLines(out.lines, second.lines)] };
+      const still = uncoveredJobs(named, merged.lines);
+      if (still.length <= uncovered.length) {
+        out = merged;
+        uncovered = still;
+      }
+    }
+  }
+  const added = uncovered
+    .filter(
+      (job) => !out.missing.some((m) => RE_NOT_A_LINE.test(m) && lineCovers({ title: m, detail: null }, job)),
+    )
+    .map(lineTitleFor);
+  const assessedLines = recordedScope(file)?.assessment.lines ?? [];
+  const intakeLines = toIntakeLines(out.lines, added);
+  const matches = intakeLines.map((line) => {
+    const words = jobWords(line.title);
+    return assessedLines.filter((supported) => {
+      const taskWords = jobWords(supported.task);
+      return (
+        (intakeLines.length === 1 && assessedLines.length === 1 && line.category === supported.category) ||
+        (words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word)))
+      );
+    });
+  });
+  for (const supported of assessedLines.filter((line) => line.assumptions.length > 0)) {
+    const candidates = matches.filter((tasks) => tasks.includes(supported));
+    if (candidates.length !== 1 || candidates[0]!.length !== 1)
+      return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
+  }
+  const lines = intakeLines.map((line, index) => ({
+    ...line,
+    assumptions: [
+      ...new Set([
+        ...(line.assumptions ?? []),
+        ...matches[index]!.flatMap((supported) => supported.assumptions),
+      ]),
+    ],
+  }));
+  const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
+  try {
+    const drafted = await deps.lane.draft.draft({
+      jobId,
+      caseFile: file,
+      ...(customerTimeframeFact ? { customerTimeframeFact } : {}),
+      lines,
+      ...(added.length ? { added } : {}),
+    });
+    file.job.quoteRef = drafted.quoteId;
+    const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
+    return base({
+      proposal: { ...emptyProposal(true) },
+      notes: [{ kind: 'quote_unpriced', drafted: true }],
+      note: `quoting: drafted ${drafted.quoteId} for the assigned handyman${fellBack}`,
+    });
+  } catch (error) {
+    const match = error instanceof Error ? error.message : String(error);
+    return failed(match);
+  }
+}
+
+/** The jobs the quoting server names, or the same reading locally when the call is refused. */
+async function jobsFromTool(conn: ToolConnection, file: CaseFile): Promise<string[]> {
+  const out = await conn.call<{ jobs?: string[] }>('named_jobs', { caseFileId: file.id });
+  if (!isRefusal(out) && Array.isArray(out.jobs)) return out.jobs;
+  return jobsNamed(file);
+}

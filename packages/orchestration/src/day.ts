@@ -136,7 +136,7 @@ export function ukWallToUtc(day: string, minuteOfDay: number): Date {
   return new Date(guess);
 }
 
-const minuteOf = (time: string): number => {
+export const minuteOf = (time: string): number => {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 };
@@ -145,7 +145,7 @@ const minuteOf = (time: string): number => {
  * The day as the resolver reads it: each half cut to his working window, and whether it is free.
  * Today starts no earlier than now.
  */
-function shapeOf(day: DayCapacity, now: Date): DayShape {
+export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
   const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
   const open = Math.max(earliest, minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start));
@@ -666,4 +666,51 @@ export async function suggestedDay(
     maxDriveMinutes: settings.maxDriveMinutes,
     stops,
   };
+}
+
+/** A job already on one of his days, as `workOnDays` places it. Area and location only, never the door. */
+export interface DayWorkJob {
+  jobId: string;
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  durationMinutes: number;
+}
+
+/**
+ * The work already on each of these days of his diary, placed as his suggested day places it: a
+ * booked job on its booked days, the rest of his open offers and lead jobs where they fit best.
+ * `used` is the minutes of unbooked work packed onto a day, which the resolver does not know about.
+ * `except` is the job being suggested days for. Read only: nothing is measured into the cache.
+ */
+export async function workOnDays(
+  scope: BusinessScope,
+  partyId: string,
+  diary: readonly DayCapacity[],
+  now: Date,
+  options: Pick<DayOptions, 'provider' | 'deadline'> & { except?: string } = {},
+): Promise<Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[]; order: string[] }>> {
+  const settings = await readDayPlanSettings(scope);
+  const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence, options.except);
+  const byDay = new Map<string, { jobs: DayWorkJob[]; used: number; stops: DayStop[]; order: string[] }>();
+  if (!work.length) return byDay;
+  const drive = await driveMinutes(scope, placesOf(work), {
+    provider: options.provider,
+    persist: false,
+    deadline: options.deadline,
+  });
+  for (const packed of pack(work, diary, drive, settings, now))
+    byDay.set(packed.day, {
+      used: packed.used,
+      stops: packed.jobs.map(toStop),
+      order: packed.plan.stops.map((stop) => stop.id),
+      jobs: packed.jobs.map((job) => ({
+        jobId: job.jobId,
+        postcode: job.postcode,
+        latitude: job.latitude,
+        longitude: job.longitude,
+        durationMinutes: job.durationMinutes,
+      })),
+    });
+  return byDay;
 }

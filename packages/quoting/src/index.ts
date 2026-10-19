@@ -19,6 +19,8 @@
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
  *   deliverApprovedQuote     the quote link, through the outbound gate, once a version is approved
+ *   draftAgentQuote          the quote agent's draft (WP5), priced at the handyman's rate card, with
+ *                            the date tiers' prices from config and, on a redraft, a diff
  *   recordImportedQuote      a price the current app already charged, stored as version 1 at cutover.
  *                            The engine does not recompute it. A draft can be repriced when someone
  *                            approves it; a price that was already sent stays, stood behind by a person
@@ -214,3 +216,47 @@ export {
 } from './sku';
 
 export { payOf } from './pay';
+export {
+  draftAgentQuote,
+  setQuoteFlexDays,
+  retainQuoteFlexDays,
+  QUOTE_AGENT,
+  recordQuoteClarification,
+  type ClarificationInput,
+  type AgentDraftInput,
+  type AgentDraftLine,
+} from './price-writer';
+export {
+  materialsCatalogue,
+  openQuestionsOf,
+  priorAttempt,
+  similarPastQuotes,
+  skuCodeOf,
+  skuRef,
+  type CatalogueEntry,
+  type PastQuoteRead,
+  type PriorAttemptRead,
+} from './agent-reads';
+export {
+  flexDaysOf,
+  flexOptionsFor,
+  type FlexDay,
+  type FlexDays,
+  type FlexOption,
+  type FlexOptions,
+} from './flex-options';
+export {
+  DEFAULT_FLEX_CONFIG,
+  DEFAULT_RATE_CARD,
+  FlexConfigSchema,
+  loadDefaultRateCard,
+  loadFlexConfig,
+  loadQuoteDrafter,
+  QUOTE_DRAFTERS,
+  QuotingSettingError,
+  setQuotingSetting,
+  type QuoteDrafter,
+  type QuotingSettingKey,
+} from './quote-agent-settings';
+export { rateCardFor, setHandymanRateCard, type RateCardRead } from './rate-cards';
+export { priceLinesAtRateCard, type RateCardLine } from './rate-card-pricing';

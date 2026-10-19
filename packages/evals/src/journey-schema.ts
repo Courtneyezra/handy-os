@@ -157,6 +157,14 @@ export interface Checkpoint {
   judge?: string;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
+  /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
+  handymanSeesDraft?: boolean;
+  /** The date tiers his draft offers, each with at least one suggested day and the reason it suits his route (WP5). */
+  dateOptions?: Array<'pick_a_day' | 'flex' | 'relax'>;
+  /** The number of the quote version that stands after the beat (WP5). */
+  quoteVersion?: number;
+  /** The quote that stands says what changed from the one before it (true), or carries no change (false) (WP5). */
+  quoteDiff?: boolean;
 }
 
 interface BeatBase {
@@ -189,6 +197,8 @@ export type Beat =
   | (BeatBase & { do: 'change_date'; daysAhead: number })
   /** The handyman answers the offer in front of him. The customer sees nothing; the result is on the next beat. */
   | (BeatBase & { do: 'handyman_respond'; response: 'accepted' | 'declined' })
+  /** The handyman answers the draft quote's questions in his own words and sends it back to be drafted again (WP5). */
+  | (BeatBase & { do: 'handyman_clarify'; text: string })
   /** The assigned handyman approves the quote, or changes a line's time first. `line` matches the line's label. */
   | (BeatBase & { do: 'handyman_approve'; lines?: Array<{ line: string; minutes: number }> })
   /** Ben decides a quote the handyman could not approve himself. */
@@ -247,6 +257,8 @@ export const JOURNEY_FIXTURES = [
   'accepted-contact',
   /** A customer with a finished job and a history: messages, a recorded call, a photo, an invoice. */
   'compliance',
+  /** A job the customer described, scoped and placed, waiting for its quote to be drafted (WP5). */
+  'scoped-job',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -268,6 +280,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'change_date',
   'handyman_respond',
   'handyman_approve',
+  'handyman_clarify',
   'ben_decide',
   'handyman_message',
   'handyman_progress',
@@ -417,6 +430,10 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'eventRecordIntact',
   'judge',
   'rulings',
+  'handymanSeesDraft',
+  'dateOptions',
+  'quoteVersion',
+  'quoteDiff',
 ]);
 
 /**
@@ -605,6 +622,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_message needs text`);
+      if (b.do === 'handyman_clarify' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: handyman_clarify needs his answer as text`);
       if (
         b.do === 'ben_record_transfer' &&
         (typeof b.reference !== 'string' ||
@@ -659,6 +678,20 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
                 c[f].some((r: unknown) => !(PERSONAL_RECORDS as readonly unknown[]).includes(r)))
             )
               problems.push(`${cat}: ${f} must name records from ${PERSONAL_RECORDS.join(', ')}`);
+          if (
+            c.dateOptions !== undefined &&
+            (!Array.isArray(c.dateOptions) ||
+              !c.dateOptions.length ||
+              c.dateOptions.some(
+                (tier: unknown) => !['pick_a_day', 'flex', 'relax'].includes(tier as string),
+              ))
+          )
+            problems.push(`${cat}: dateOptions must name tiers from pick_a_day, flex, relax`);
+          if (c.quoteVersion !== undefined && (!Number.isInteger(c.quoteVersion) || c.quoteVersion < 1))
+            problems.push(`${cat}: quoteVersion must be a whole number from 1`);
+          for (const f of ['handymanSeesDraft', 'quoteDiff'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
           for (const f of [
             'eventRecordIntact',
             'caseOpened',

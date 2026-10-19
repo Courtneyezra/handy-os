@@ -14,6 +14,7 @@ export interface EnquiryWork {
   lineId: string;
   title: string;
   detail?: string | null;
+  category?: string | null;
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
@@ -193,6 +194,7 @@ export async function projectEnquiry(
         summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
         lines: work.map((line) => ({
           lineId: line.lineId,
+          category: line.category ?? null,
           title: line.title,
           detail: line.detail ?? null,
           assumptions: line.assumptions ?? [],

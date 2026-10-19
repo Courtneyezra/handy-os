@@ -10,6 +10,7 @@
 import type { ZodType } from 'zod';
 import { COMPOSER_SYSTEM, composerOutputSchema } from '../composer';
 import { QUOTING_INTAKE_SYSTEM, intakeOutputSchema } from '../quoting-specialist';
+import { QUOTE_AGENT_SYSTEM, quoteAgentOutputSchema } from '../quoting/quote-agent';
 import { CASE_ROUTER_SYSTEM, ROUTER_SYSTEM, caseReadingSchema, routerOutputSchema } from '../router';
 import {
   SCOPING_KB_PICK_SYSTEM,
@@ -71,6 +72,14 @@ export const STABLE_PROMPTS: readonly StablePrompt[] = [
     effort: 'medium',
     schema: intakeOutputSchema,
     system: QUOTING_INTAKE_SYSTEM,
+  },
+  {
+    role: 'specialist',
+    name: 'quote agent',
+    model: QUOTE_MODEL,
+    effort: 'medium',
+    schema: quoteAgentOutputSchema,
+    system: QUOTE_AGENT_SYSTEM,
   },
   {
     role: 'composer',

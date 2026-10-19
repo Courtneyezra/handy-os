@@ -1,0 +1,218 @@
+/**
+ * What the quote agent's read tools answer from this business's rows (WP5): `materials_catalogue`
+ * (the price list's materials), `similar_past_quotes` (approved quotes of the same category, by their
+ * time and materials) and `prior_attempt` (the job's quote as it stands, for a redraft). Every one is
+ * a read. A catalogue item is cited as `sku:<code>`, which is what the price writer resolves.
+ * Proved by `agent-quote.test.ts`.
+ */
+import type { JobCategory, OpenQuestionImpact } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { loadQuoteVersion } from './quotes';
+
+const { jobs, quoteLines, quoteLineMaterials, quoteVersions, quotes, skus } = schema;
+
+export const skuRef = (code: string): string => `sku:${code}`;
+export const skuCodeOf = (ref: string): string | null => (ref.startsWith('sku:') ? ref.slice(4) : null);
+
+export interface CatalogueEntry {
+  ref: string;
+  name: string;
+  unit: string;
+  unitCostPence: number;
+  category: JobCategory;
+}
+
+/** The price list's active materials, those of the category first. */
+export async function materialsCatalogue(
+  scope: BusinessScope,
+  category: string | null,
+): Promise<CatalogueEntry[]> {
+  const rows = await scope.tx
+    .select()
+    .from(skus)
+    .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)));
+  return rows
+    .map((row) => ({
+      ref: skuRef(row.code),
+      name: row.name,
+      unit: row.unitLabel ?? 'item',
+      unitCostPence: row.unitCostPence ?? 0,
+      category: row.category,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.category === category) - Number(a.category === category) || a.ref.localeCompare(b.ref),
+    );
+}
+
+export interface PastQuoteRead {
+  ref: string;
+  category: string;
+  lines: Array<{ description: string; hours: number; materials: string[] }>;
+}
+
+/** The latest approved quotes with a line of this category: their time and materials, never their price. */
+export async function similarPastQuotes(
+  scope: BusinessScope,
+  category: string | null,
+  options: { limit?: number; excludeJobId?: string } = {},
+): Promise<PastQuoteRead[]> {
+  if (!category) return [];
+  const versions = await scope.tx
+    .selectDistinct({ id: quoteVersions.id, createdAt: quoteVersions.createdAt, jobId: quotes.jobId })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(
+      quoteLines,
+      and(
+        eq(quoteLines.businessId, quoteVersions.businessId),
+        eq(quoteLines.quoteVersionId, quoteVersions.id),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.status, 'approved'),
+        eq(quoteLines.category, category as JobCategory),
+      ),
+    )
+    .orderBy(desc(quoteVersions.createdAt))
+    .limit((options.limit ?? 3) + 1);
+  const chosen = versions.filter((v) => v.jobId !== options.excludeJobId).slice(0, options.limit ?? 3);
+  if (!chosen.length) return [];
+  const lines = await scope.tx
+    .select({
+      versionId: quoteLines.quoteVersionId,
+      lineId: quoteLines.id,
+      description: quoteLines.description,
+      minutes: quoteLines.minutes,
+      position: quoteLines.position,
+    })
+    .from(quoteLines)
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        inArray(
+          quoteLines.quoteVersionId,
+          chosen.map((v) => v.id),
+        ),
+      ),
+    );
+  const materials = lines.length
+    ? await scope.tx
+        .select({ lineId: quoteLineMaterials.quoteLineId, code: skus.code })
+        .from(quoteLineMaterials)
+        .innerJoin(
+          skus,
+          and(eq(skus.businessId, quoteLineMaterials.businessId), eq(skus.id, quoteLineMaterials.skuId)),
+        )
+        .where(
+          and(
+            eq(quoteLineMaterials.businessId, scope.businessId),
+            inArray(
+              quoteLineMaterials.quoteLineId,
+              lines.map((l) => l.lineId),
+            ),
+          ),
+        )
+    : [];
+  return chosen.map((v) => ({
+    ref: `quote:${v.id}`,
+    category,
+    lines: lines
+      .filter((l) => l.versionId === v.id)
+      .sort((a, b) => a.position - b.position)
+      .map((l) => ({
+        description: l.description,
+        hours: Math.round((l.minutes / 60) * 4) / 4,
+        materials: materials.filter((m) => m.lineId === l.lineId).map((m) => skuRef(m.code)),
+      })),
+  }));
+}
+
+export interface PriorAttemptRead {
+  versionId: string;
+  versionNo: number;
+  lines: Array<{
+    lineKey: string;
+    description: string;
+    category: JobCategory;
+    assumptions: string[];
+    notIncluded: string[];
+    hours: number;
+    materials: Array<{ ref: string; quantity: number }>;
+  }>;
+  openQuestions: Array<{ question: string; impact: OpenQuestionImpact }>;
+  clarification: string | null;
+}
+
+/** The job's quote as it stands (draft or approved), for the agent to redraft from; null when it has none. */
+export async function priorAttempt(
+  scope: BusinessScope,
+  jobId: string,
+  sourceVersionId?: string,
+): Promise<PriorAttemptRead | null> {
+  const [current] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        sourceVersionId
+          ? eq(quoteVersions.id, sourceVersionId)
+          : inArray(quoteVersions.status, ['draft', 'approved']),
+      ),
+    );
+  if (!current) return null;
+  const version = await loadQuoteVersion(scope, current.id);
+  if (!version) return null;
+  return {
+    versionId: version.id,
+    versionNo: version.versionNo,
+    lines: version.lines.map((line) => ({
+      lineKey: line.lineKey,
+      description: line.description,
+      category: line.category,
+      assumptions: line.assumptions as string[],
+      notIncluded: line.notIncluded as string[],
+      hours: Math.round((line.minutes / 60) * 4) / 4,
+      materials: line.materials
+        .filter((m) => m.skuCode)
+        .map((m) => ({ ref: skuRef(m.skuCode as string), quantity: m.quantity })),
+    })),
+    openQuestions: openQuestionsOf(version.openQuestions),
+    // His answer kept on the draft, else what the caller was told.
+    clarification: version.clarification,
+  };
+}
+
+/** The open questions a version stored, read defensively: a row is data, not a promise of its shape. */
+export function openQuestionsOf(
+  value: unknown,
+): Array<{ question: string; impact: OpenQuestionImpact; field?: string | null }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((q) =>
+    q && typeof q === 'object' && typeof (q as { question?: unknown }).question === 'string'
+      ? [
+          {
+            question: (q as { question: string }).question,
+            impact: (['high', 'medium', 'low'].includes((q as { impact?: string }).impact ?? '')
+              ? (q as { impact: OpenQuestionImpact }).impact
+              : 'medium') as OpenQuestionImpact,
+            field:
+              typeof (q as { field?: unknown }).field === 'string' ? (q as { field: string }).field : null,
+          },
+        ]
+      : [],
+  );
+}

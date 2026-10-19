@@ -1,0 +1,215 @@
+/**
+ * The quote agent (WP5) with a scripted model and in-memory tools: the tools are read in the
+ * closed vocabulary, the model is shown no money, an invented catalogue item never reaches the draft,
+ * the Flex dates are the slot tool's days, and a redraft keeps the prior attempt's line keys.
+ */
+import { describe, expect, it } from 'vitest';
+import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { FakeModelClient } from '../models/clients';
+import {
+  gateReopeningFields,
+  previewQuotePrice,
+  runQuoteAgent,
+  type PriorAttempt,
+  type QuoteAgentOutput,
+  type QuoteAgentTools,
+} from './quote-agent';
+
+function tools(prior: PriorAttempt | null = null): QuoteAgentTools {
+  return {
+    rate_card: async () => ({
+      ref: 'ratecard:invented-v1',
+      hourlyPence: 4500,
+      minimumChargePence: 6000,
+      materialsMarkupBps: 1500,
+    }),
+    materials_catalogue: async () => [
+      { ref: 'sku:mixer-tap-chrome', name: 'Kitchen mixer tap, chrome', unit: 'item', unitCostPence: 5500 },
+      {
+        ref: 'sku:flexi-tap-connector-pair',
+        name: 'Flexible tap connectors, pair',
+        unit: 'item',
+        unitCostPence: 900,
+      },
+      { ref: 'sku:isolation-valve-15mm', name: 'Isolation valve, 15mm', unit: 'item', unitCostPence: 350 },
+    ],
+    similar_past_quotes: async () => [
+      {
+        ref: 'quote:invented-tap-a',
+        category: 'tap_replacement',
+        lines: [{ description: 'Swap mixer tap', hours: 1.5, materials: ['mixer tap'] }],
+      },
+    ],
+    prior_attempt: async () => prior,
+    suggest_slots: async (_handyman, _address, tier) => ({
+      tier,
+      days: [{ date: tier === 'pick_a_day' ? '2026-11-09' : '2026-11-10', routeReason: `${tier} reason` }],
+    }),
+  };
+}
+
+const ANSWER: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Replace kitchen mixer tap',
+      hours: 1.4,
+      materials: [
+        { ref: 'sku:mixer-tap-chrome', quantity: 1 },
+        { ref: 'sku:flexi-tap-connector-pair', quantity: 1 },
+        { ref: 'sku:made-up-tap-washer', quantity: 2 },
+      ],
+      confidence: 0.85,
+      category: 'plumbing_minor',
+      not_included: [],
+      assumptions: ['Isolation valves work'],
+    },
+  ],
+  open_questions: [
+    { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
+  ],
+  no_catalogue_match: [{ line: 'Replace kitchen mixer tap', material: 'tap washer' }],
+  explanation: 'We will swap your kitchen mixer tap for a new chrome one.',
+};
+
+describe('the quote agent', () => {
+  it('settles an unrecognised model category to other, while a valid intake category wins', async () => {
+    for (const intakeLines of [[], [{ lineKey: 'intake-1', title: 'Patch wall', category: 'plastering' }]]) {
+      const run = await runQuoteAgent(
+        { brief: {}, handyman: 'party:h', address: null, intakeLines },
+        tools(),
+        new FakeModelClient({
+          specialist: () => ({
+            ...ANSWER,
+            lines: [{ ...ANSWER.lines[0]!, line_key: 'intake-1', category: 'plaster_repair' }],
+          }),
+        }),
+      );
+      expect(run.error).toBeUndefined();
+      expect(run.draft!.lines[0]!.category).toBe(intakeLines.length ? 'plastering' : 'other');
+    }
+  });
+
+  it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    const run = await runQuoteAgent(
+      { brief: { category: 'tap_replacement', tap_type: 'mixer' }, handyman: 'party:h', address: 'NG9 1AA' },
+      tools(),
+      client,
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.toolCalls.map((c) => c.name)).toEqual([
+      'rate_card',
+      'materials_catalogue',
+      'similar_past_quotes',
+      'prior_attempt',
+      'suggest_slots',
+      'suggest_slots',
+      'suggest_slots',
+    ]);
+    expect(run.toolCalls[4]!.args).toMatchObject({ tier: 'pick_a_day', minutes: 90 });
+    expect(client.calls).toHaveLength(1);
+    expect(client.calls[0]!.model).toBe('claude-sonnet-5-5');
+    expect(client.calls[0]!.user).not.toMatch(/£|pence|5500|4500/);
+    expect(client.calls[0]!.system).toMatch(/never set a price/);
+    // The emitted model prompt is an intentional interface: the SDK's structured-output
+    // helper may relax enum constraints, so the model must also see the closed vocabulary.
+    const categoryInstruction = client.calls[0]!.system.split('\n').find((line) =>
+      line.startsWith('category:'),
+    )!;
+    const categories = categoryInstruction.slice(
+      categoryInstruction.indexOf('['),
+      categoryInstruction.indexOf(']') + 1,
+    );
+    expect(JSON.parse(categories)).toEqual(JOB_CATEGORIES);
+
+    const draft = run.draft!;
+    // The invented item is off the line and is an open question; the draft carries none.
+    expect(draft.lines[0]!.materials.map((m) => m.ref)).toEqual([
+      'sku:mixer-tap-chrome',
+      'sku:flexi-tap-connector-pair',
+    ]);
+    expect(draft.removedItems).toEqual(['sku:made-up-tap-washer']);
+    expect(draft.openQuestions.map((q) => q.question)).toEqual([
+      'Is there an isolation valve under the sink?',
+      'No catalogue item matches "sku:made-up-tap-washer" for "Replace kitchen mixer tap": which item should it be?',
+      'No catalogue item matches tap washer for "Replace kitchen mixer tap": which item should it be?',
+    ]);
+    // Time to the quarter hour; the key is the agent's own on a first attempt.
+    expect(draft.lines[0]).toMatchObject({
+      lineKey: 'line-1',
+      hours: 1.5,
+      minutes: 90,
+      unit: 'hour',
+      quantity: 1.5,
+    });
+    expect(draft.flexDates).toEqual({
+      pick_a_day: [{ date: '2026-11-09', routeReason: 'pick_a_day reason' }],
+      flex: [{ date: '2026-11-10', routeReason: 'flex reason' }],
+      relax: [{ date: '2026-11-10', routeReason: 'relax reason' }],
+    });
+    expect(previewQuotePrice(draft).totalPence).toBe(14_110);
+    expect(gateReopeningFields(draft)).toEqual(['isolation_valve']);
+  });
+
+  it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {
+    const prior: PriorAttempt = {
+      versionNo: 1,
+      lines: [{ lineKey: 'line-1', description: 'Replace kitchen mixer tap', hours: 1.5, materials: [] }],
+      openQuestions: [{ question: 'Is there an isolation valve under the sink?', impact: 'high' }],
+      clarification: 'There is no isolation valve: fit one.',
+    };
+    const client = new FakeModelClient({
+      specialist: () => ({
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'line-1',
+            materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1 }],
+          },
+          {
+            line_key: 'line-9',
+            description: 'Fit an isolation valve',
+            hours: 0.25,
+            materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 1 }],
+            confidence: 0.9,
+            category: 'plumbing_minor',
+            not_included: [],
+            assumptions: [],
+          },
+        ],
+        open_questions: [],
+        no_catalogue_match: [],
+      }),
+    });
+    const run = await runQuoteAgent(
+      { brief: { category: 'tap_replacement' }, handyman: 'party:h', address: null, tiers: ['flex'] },
+      tools(prior),
+      client,
+    );
+    expect(client.calls[0]!.user).toMatch(/There is no isolation valve: fit one\./);
+    expect(client.calls[0]!.user).toContain('"lineKey":"line-1"');
+    expect(client.calls[0]!.user).toContain('"description":"Replace kitchen mixer tap"');
+    expect(run.draft!.lines.map((l) => l.lineKey)).toEqual(['line-1', 'line-2']);
+    expect(Object.keys(run.draft!.flexDates)).toEqual(['flex']);
+  });
+
+  it('comes back with the error and the tool calls when the model fails, and never throws', async () => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ({ error: 'offline' }) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toBe('offline');
+    // The days are read for a draft's time, so a failed call reads none.
+    expect(run.toolCalls).toHaveLength(4);
+    const broken = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      { ...tools(), rate_card: async () => Promise.reject(new Error('no rate card')) },
+      new FakeModelClient({}),
+    );
+    expect(broken.error).toBe('a quote tool failed: no rate card');
+  });
+});

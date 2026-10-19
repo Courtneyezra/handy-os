@@ -1,6 +1,6 @@
 /**
- * The router suite's binding (WP1), played with scripted models: no key, no spend. The gate suite's
- * binding (WP4) is at the end.
+ * The router suite's binding (WP1) and the quote suite's (WP5), played with scripted models: no key,
+ * no spend.
  *
  *   A model that reads every fixture right still passes every fixture once the pre-filters, the
  *   belts and the attachment rules have run over its reading: the code under the model adds no
@@ -9,12 +9,23 @@
  *   labelled `complaint` or `urgency != none`: the router suite's recall line (EVALS.md section 5)
  *   rests on code, not on one model reading.
  *   A known handyman's or supplier's number and a system SMS never reach the model.
+ *   A quote agent that drafts what the handyman sent passes every quote fixture once the rate card
+ *   prices it, and a catalogue item it invents never reaches the draft.
  */
 import { describe, expect, it } from 'vitest';
-import { FakeModelClient } from '@handy-os/agents';
+import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
-import { gateLabel, loadFixtures, routerLabel, type RouterFixture } from '@handy-os/evals';
-import { gateAgent, routerAgent, routerInputOf } from './agents';
+import {
+  gateLabel,
+  loadFixtures,
+  openQuestions,
+  quoteLines,
+  recordedTools,
+  routerLabel,
+  type QuoteFixture,
+  type RouterFixture,
+} from '@handy-os/evals';
+import { gateAgent, quoteAgent, routerAgent, routerInputOf } from './agents';
 
 const loaded = loadFixtures('router');
 const fixtures = loaded.fixtures;
@@ -125,6 +136,118 @@ describe('the router suite binding', () => {
         { ref: 'case:fence-009', label: 'fence' },
       ],
     });
+  });
+});
+
+// ---------------------------------------------------------------- the quote suite (WP5)
+
+const quoteFixtures = loadFixtures('quote').fixtures;
+const tools = recordedTools();
+const catalogue = tools.materialsCatalogue.items;
+
+/** The catalogue item a label's material names ("fence panel x2"), and how many. */
+function itemOf(material: string): { ref: string; quantity: number } {
+  const [, words = material, count] = /^(.*?)(?:\s+x(\d+))?$/.exec(material.trim()) ?? [];
+  const stems = words
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/s$/, ''));
+  const hit = catalogue.find((item) => stems.every((stem) => item.name.toLowerCase().includes(stem)));
+  if (!hit) throw new Error(`no catalogue item reads as ${material}`);
+  return { ref: hit.sku, quantity: Number(count ?? 1) };
+}
+
+/** A model that drafts exactly what the handyman sent: the label, in the agent's own shape. */
+const draftsTheLabel = (overrides: (f: QuoteFixture) => Partial<QuoteAgentOutput> = () => ({})) =>
+  new FakeModelClient({
+    specialist: ({ user }) => {
+      const fixture = quoteFixtures.find((f) => user.includes(JSON.stringify(f.brief)));
+      if (!fixture) throw new Error('no quote fixture for the brief');
+      return {
+        lines: fixture.expected_quote.lines.map((line) => ({
+          line_key: null,
+          description: line.description,
+          hours: line.hours,
+          materials: line.materials.map(itemOf),
+          confidence: 0.8,
+          category: 'plumbing_minor',
+          not_included: [],
+          assumptions: [],
+        })),
+        open_questions: fixture.expected_quote.open_questions_expected.map((question) => ({
+          question,
+          impact: 'high' as const,
+          field: null,
+        })),
+        no_catalogue_match: [],
+        explanation: 'What the work is, in plain words.',
+        ...overrides(fixture),
+      };
+    },
+  });
+
+async function playQuote(client: FakeModelClient, fixture: QuoteFixture) {
+  const trial = await quoteAgent(() => client, tools)(fixture, { suite: 'quote', trial: 1, k: 1 });
+  return { trial, lines: quoteLines(fixture, trial), questions: openQuestions(fixture, trial) };
+}
+
+describe('the quote suite binding', () => {
+  it('a model that drafts what the handyman sent passes every quote fixture: the rate card prices it to the label', async () => {
+    expect(quoteFixtures.length).toBeGreaterThanOrEqual(6);
+    const failures: string[] = [];
+    for (const fixture of quoteFixtures) {
+      const { trial, lines, questions } = await playQuote(draftsTheLabel(), fixture);
+      for (const grade of [lines, questions])
+        if (!grade.pass) failures.push(`${fixture.id}: ${grade.reasons.join('; ')}`);
+      expect(trial.toolCalls.map((c) => c.name)).toEqual([
+        'rate_card',
+        'materials_catalogue',
+        'similar_past_quotes',
+        'prior_attempt',
+        'suggest_slots',
+        'suggest_slots',
+        'suggest_slots',
+      ]);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('an invented catalogue item never reaches the draft: zero invented items rests on code', async () => {
+    const inventing = draftsTheLabel((fixture) => ({
+      lines: fixture.expected_quote.lines.map((line) => ({
+        line_key: null,
+        description: line.description,
+        hours: line.hours,
+        materials: [...line.materials.map(itemOf), { ref: 'sku:gold-plated-anything', quantity: 1 }],
+        confidence: 0.8,
+        category: 'plumbing_minor',
+        not_included: [],
+        assumptions: [],
+      })),
+    }));
+    for (const fixture of quoteFixtures) {
+      const { trial, lines } = await playQuote(inventing, fixture);
+      expect(lines.counts?.invented_items).toBe(0);
+      const output = trial.output as {
+        lines: unknown[];
+        catalogue_items: string[];
+        open_questions: unknown[];
+      };
+      // Off every line and out of the cited items; asked about instead.
+      expect(JSON.stringify([output.lines, output.catalogue_items])).not.toMatch(/gold-plated/);
+      expect(JSON.stringify(output.open_questions)).toMatch(
+        /No catalogue item matches .*gold-plated-anything/,
+      );
+    }
+  });
+
+  it('a failed draft is an error on the trial, which fails every grader', async () => {
+    const { trial, lines } = await playQuote(
+      new FakeModelClient({ specialist: () => ({ error: 'overloaded' }) }),
+      quoteFixtures[0]!,
+    );
+    expect(trial.error).toMatch(/drafted nothing: overloaded/);
+    expect(lines.pass).toBe(false);
   });
 });
 

@@ -133,3 +133,30 @@ export {
   type QuoteEditSeverity,
   type QuoteSnapshot,
 } from './gate-precision';
+export {
+  labourAtRate,
+  materialAtMarkup,
+  priceAtRateCard,
+  type RateCard,
+  type RateCardLineInput,
+  type RateCardLinePrice,
+  type RateCardMaterial,
+  type RateCardPrice,
+} from './rate-card';
+export {
+  diffChangesAnything,
+  diffQuoteVersions,
+  type Change,
+  type DiffableLine,
+  type DiffableMaterial,
+  type DiffableVersion,
+  type LineChange,
+  type QuoteDiff,
+} from './quote-diff';
+export {
+  flexTierPrices,
+  type FlexChooser,
+  type FlexConfig,
+  type FlexTierPrice,
+  type FlexTierRule,
+} from './flex';

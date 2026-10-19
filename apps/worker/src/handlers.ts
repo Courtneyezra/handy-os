@@ -34,6 +34,7 @@ import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
+import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -58,6 +59,8 @@ export interface HandlerDependencies {
   offerChain?: OfferChainOptions;
   /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
   bridge?: BridgeDeps;
+  /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
+  quoteAgent?: QuoteAgentLaneDeps;
 }
 
 export function queueHandlers({
@@ -72,6 +75,7 @@ export function queueHandlers({
   recordings,
   invoicePdf,
   completionEvidence,
+  quoteAgent,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -88,6 +92,28 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         startDraftOfferChain(scope, work.payload, now, offerChain),
       ),
+    'quote.refresh_flex': (work, now) =>
+      refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
+    'quote.flex_refresh': (work, now) =>
+      refreshQuoteFlex(
+        db,
+        { businessId: work.businessId },
+        work.payload.versionId,
+        quoteAgent ?? {},
+        now,
+        true,
+      ),
+    'quote.redraft': async (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      const result = await draftWithQuoteAgent(
+        db,
+        { businessId: work.businessId },
+        { jobId: work.payload.jobId, sourceVersionId: work.payload.versionId },
+        { ...quoteAgent, now: () => now },
+      );
+      if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);
+      return { versionId: result.drafted.versionId, created: result.drafted.created };
+    },
     'offer.notify': (work, now) => offers['offer.notify'](work, now),
     'offer.expire': (work, now) => offers['offer.expire'](work, now),
     'assignment.review': (work, now) =>

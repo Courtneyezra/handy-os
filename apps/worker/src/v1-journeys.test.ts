@@ -60,7 +60,8 @@ describe('the V1 journeys on the stub door', () => {
         journey.fixture !== 'quote-page' &&
         journey.fixture !== 'rebooking' &&
         journey.fixture !== 'manual-quote' &&
-        journey.fixture !== 'compliance',
+        journey.fixture !== 'compliance' &&
+        journey.fixture !== 'scoped-job',
     );
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
 

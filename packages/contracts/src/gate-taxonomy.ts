@@ -15,14 +15,10 @@
  */
 import { z } from 'zod';
 import source from './gate-taxonomy.json' with { type: 'json' };
-import { JOB_CATEGORIES } from './vocabulary';
+import { JOB_CATEGORIES, OPEN_QUESTION_IMPACTS } from './vocabulary';
 
 export const GATE_EVIDENCE_TYPES = ['photo', 'measurement', 'answer'] as const;
 export type GateEvidenceType = (typeof GATE_EVIDENCE_TYPES)[number];
-
-/** How much an open question on a draft quote matters to its price; WP5's quote agent tags each one. */
-export const OPEN_QUESTION_IMPACTS = ['high', 'medium', 'low'] as const;
-export type OpenQuestionImpact = (typeof OPEN_QUESTION_IMPACTS)[number];
 
 const slug = z.string().regex(/^[a-z][a-z0-9_]*$/, 'a lower-case snake_case slug');
 const confidence = z.number().min(0).max(1);

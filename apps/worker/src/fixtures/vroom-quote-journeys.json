@@ -1,0 +1,371 @@
+{
+  "provenance": "invented",
+  "created_on": "2026-10-19",
+  "note": "Capturing a real VROOM response remains a follow-up. Invented vroom-express-shaped answers for the WP5 journeys (quote-agent-journeys.test.ts): one handyman who works Mondays and Wednesdays from the middle of Nottingham, a job about 8 minutes' drive away (the estimate matrix, 480 seconds each way), and no other work in his diary. A window is one problem: two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts), his day as it stands, which has no jobs and so no route, and his day with the new job. Keyed by vehicle count and the job's service seconds: 4 vehicles is Flex's seven days (two working days), 8 is the fourteen days of Pick a Day and Relax (four); 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25.",
+  "responses": {
+    "4x5400": {
+      "request_shape": {
+        "vehicles": 4,
+        "jobs": 2,
+        "service": 5400
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 1920,
+          "duration": 1920,
+          "service": 10800,
+          "unassigned": 0
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 1000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 3000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "4x8100": {
+      "request_shape": {
+        "vehicles": 4,
+        "jobs": 2,
+        "service": 8100
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 1920,
+          "duration": 1920,
+          "service": 16200,
+          "unassigned": 0
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 1000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 3000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "8x5400": {
+      "request_shape": {
+        "vehicles": 8,
+        "jobs": 4,
+        "service": 5400
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 3840,
+          "duration": 3840,
+          "service": 21600,
+          "unassigned": 0
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 1000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 3000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 5,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 5000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 7,
+            "cost": 960,
+            "duration": 960,
+            "service": 5400,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 7000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 6360,
+                "duration": 960
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "8x8100": {
+      "request_shape": {
+        "vehicles": 8,
+        "jobs": 4,
+        "service": 8100
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 3840,
+          "duration": 3840,
+          "service": 32400,
+          "unassigned": 0
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 1000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 3000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 5,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 5000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          },
+          {
+            "vehicle": 7,
+            "cost": 960,
+            "duration": 960,
+            "service": 8100,
+            "steps": [
+              {
+                "type": "start",
+                "arrival": 0,
+                "duration": 0
+              },
+              {
+                "type": "job",
+                "job": 7000,
+                "arrival": 480,
+                "duration": 480
+              },
+              {
+                "type": "end",
+                "arrival": 9060,
+                "duration": 960
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

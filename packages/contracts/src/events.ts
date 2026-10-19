@@ -22,6 +22,7 @@ import {
   JOB_CATEGORIES,
   JOB_STAGES,
   PROGRESS_STEPS,
+  QUOTE_LINE_STATUSES,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   MESSAGE_CHANNELS,
@@ -85,6 +86,7 @@ export const DOMAIN_TABLES = [
   'offers',
   'assignments',
   'contractor_profiles',
+  'contractor_rate_cards',
   'availability_patterns',
   'availability_exceptions',
   'blocked_dates',
@@ -363,6 +365,17 @@ export const EVENT_REGISTRY = {
     subject: 'contractor_profiles',
     version: 1,
     payload: z.strictObject({ partyId: id }),
+  },
+  /** A handyman's rates: what the price writer prices his quotes at (WP5). */
+  'contractor.rate_card_set': {
+    subject: 'contractor_rate_cards',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      hourlyPence: pence,
+      minimumChargePence: pence,
+      materialsMarkupBps: z.number().int().min(0).max(10_000),
+    }),
   },
   'availability.pattern_set': {
     subject: 'availability_patterns',
@@ -878,6 +891,27 @@ export const EVENT_REGISTRY = {
       floorPence: pence.nullable(),
       ceilingPence: pence.nullable(),
       vatRateBps: z.number().int().min(0),
+    }),
+  },
+  /** The handyman sent the draft back with his answer to its open questions; a redraft follows (WP5). */
+  'quote.clarified': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
+  },
+  'quote.flex_options_set': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
+  },
+  /** One line's standing moved: approved with its version, or accepted or declined by the customer (WP5). */
+  'quote.line_status_set': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      from: z.enum(QUOTE_LINE_STATUSES),
+      to: z.enum(QUOTE_LINE_STATUSES),
     }),
   },
   'quote.line_material_priced': {
