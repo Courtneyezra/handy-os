@@ -138,7 +138,15 @@ do not drop retained evidence or restore the old raw held-reason writer. Recover
 0042; the additive fencing claim-token migration follows as 0043. Further parallel migrations must
 retain that order when rebased after recovery lands.
 
-Delayed SMS fallback rechecks the original send's event sequence, job scope version,
+SMS eligibility remains governed by the [channel policy](../packages/comms/README.md#sms-and-email-are-not-conversational-srcinbound-holdingts).
+The signed-callback tests in `apps/api/src/fallback-currentness.test.ts` distinguish
+an approved invoice producer's single SMS fallback from quote, desk-reply and
+approval copy without an approved SMS template. Those messages retain their original
+words on the failed outbound turn and one desk-owned `message_unsent` exception,
+including after duplicate callbacks and caller replay. Policy refusal alone does
+not prove that a currentness check ran.
+
+Eligible delayed SMS fallback rechecks the original send's event sequence, job scope version,
 quote version (for quote links and approval notices), ownership and consent before
 reserving the attempt and again under the transport locks. A newer relevant input
 or an unprovable quote commitment leaves the failed receipt and existing recovery
@@ -176,7 +184,7 @@ available. A missing version event cannot certify freshness.
 | Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                                                                                                                  |
 | Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                                                                                                                         |
 | Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                                                                                                                          |
-| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls                                                                                                                                                                                                     |
+| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, approved invoice fallback, non-template holds and duplicate receipts; `delivery-uncertainty.test.ts`: eligible fallback transport/settlement controls                                                                                                         |
 | Message preparation-to-transport                           | `claim-fencing.test.ts`: real queued correction/claim loss, zero transport, failed receipt and no aged unknown recovery; `delivery-uncertainty.test.ts`: guarded accepted/unknown and post-ack settlement controls                                                                                             |
 | Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call                                                                                                                                                                                                    |
 | Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                                                                                                                      |
