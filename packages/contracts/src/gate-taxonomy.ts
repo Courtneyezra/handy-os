@@ -104,12 +104,10 @@ const BriefReopen = z
   .strictObject({
     fields: z.array(GateField).min(1),
     at_revision: z.number().int().min(0),
-    questions_asked_at: z.number().int().min(0),
   })
   .transform((r) => ({
     fields: r.fields,
     atRevision: r.at_revision,
-    questionsAskedAt: r.questions_asked_at,
   }));
 
 /** The brief as the gate reads it (`GateBriefInput` in @handy-os/domain). */

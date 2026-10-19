@@ -9,9 +9,9 @@
  * reason, the next step, how many fields are missing and the keys reopened. The rationale is its
  * erasable row, as for every decision.
  *
- * `readGatePrecision` computes the metric from the record alone: each pass from the decision log,
+ * `readGatePrecision` computes the metric from the decision and quote records: each pass from the decision log,
  * and what became of its quote from the quote's own events on the same job (the engine's draft
- * against the version the handyman approved). The line keys it compares are the lines' categories.
+ * against the version the handyman approved). The line keys it compares are the lines' stable identities.
  *
  * Seam: the lead agent's turn loop (WP3) calls the gate and records it; the quote agent (WP5)
  * supplies the open questions. Until they land, nothing in production calls these.
@@ -27,10 +27,10 @@ import {
   type QuoteSnapshot,
 } from '@handy-os/domain';
 import { schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
-import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { recordAgentDecision } from './decision-log';
 
-const { caseFiles, events } = schema;
+const { caseFiles, events, quoteLines } = schema;
 
 export const GATE_ACTIONS = ['gate.pass', 'gate.fail', 'gate.reopen'] as const;
 export type GateAction = (typeof GATE_ACTIONS)[number];
@@ -122,6 +122,7 @@ export async function readGatePrecision(
       jobId: sql<string | null>`coalesce(${events.jobId}, ${caseFiles.jobId})`,
       subjectId: events.subjectId,
       seq: events.seq,
+      occurredAt: events.occurredAt,
     })
     .from(events)
     .leftJoin(caseFiles, and(eq(caseFiles.businessId, events.businessId), eq(caseFiles.id, events.subjectId)))
@@ -130,8 +131,6 @@ export async function readGatePrecision(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'agent.decided'),
         inArray(sql`${events.payload}->>'action'`, [...GATE_ACTIONS]),
-        ...(window.from ? [gte(events.occurredAt, window.from)] : []),
-        ...(window.to ? [lt(events.occurredAt, window.to)] : []),
       ),
     )
     .orderBy(asc(events.seq));
@@ -150,20 +149,32 @@ export async function readGatePrecision(
           and(
             eq(events.businessId, scope.businessId),
             inArray(events.jobId, jobIds),
-            inArray(events.type, ['quote.version_drafted', 'quote.version_approved', 'quote.line_priced']),
+            inArray(events.type, ['quote.version_drafted', 'quote.version_approved']),
           ),
         )
         .orderBy(asc(events.seq))
     : [];
 
+  const versionIds = [...new Set(quoteRows.map((r) => r.subjectId))];
+  const lines = versionIds.length
+    ? await scope.tx.select({
+        versionId: quoteLines.quoteVersionId,
+        key: quoteLines.lineKey,
+      }).from(quoteLines).where(and(
+        eq(quoteLines.businessId, scope.businessId),
+        inArray(quoteLines.quoteVersionId, versionIds),
+      ))
+    : [];
   const lineKeys = new Map<string, string[]>();
-  for (const r of quoteRows)
-    if (r.type === 'quote.line_priced') {
-      const p = r.payload as EventPayload<'quote.line_priced'>;
-      const keys = lineKeys.get(p.quoteVersionId) ?? [];
-      keys.push(p.category);
-      lineKeys.set(p.quoteVersionId, keys);
-    }
+  for (const line of lines) {
+    const keys = lineKeys.get(line.versionId) ?? [];
+    keys.push(line.key);
+    lineKeys.set(line.versionId, keys);
+  }
+  const selected = new Set(decided.filter((r) =>
+    (!window.from || r.occurredAt >= window.from) &&
+    (!window.to || r.occurredAt < window.to)
+  ).map((r) => r.seq));
   const snapshot = (versionId: string, totalPence: number): QuoteSnapshot => ({
     totalPence,
     lineKeys: lineKeys.get(versionId) ?? [],
@@ -172,22 +183,25 @@ export async function readGatePrecision(
   const passes: GatePassOutcome[] = [];
   const byJob = new Map<string, Row[]>();
   for (const r of [...decided, ...quoteRows]) {
-    if (!r.jobId) continue;
-    const list = byJob.get(r.jobId) ?? [];
+    const key = r.jobId ?? r.subjectId;
+    const list = byJob.get(key) ?? [];
     list.push(r);
-    byJob.set(r.jobId, list);
+    byJob.set(key, list);
   }
   for (const rows of byJob.values()) {
     rows.sort((a, b) => a.seq - b.seq);
     // The pass that stands: the latest one not yet followed by a reopen or the quote's approval.
-    let open: { category: string } | null = null;
+    let open: { category: string; selected: boolean } | null = null;
     let draft: QuoteSnapshot | null = null;
     for (const r of rows) {
       if (r.type === 'agent.decided') {
         const p = r.payload as EventPayload<'agent.decided'>;
-        if (p.action === 'gate.pass') open = { category: String(p.arguments.category ?? 'none') };
+        if (p.action === 'gate.pass') {
+          if (open?.selected) passes.push({ category: open.category, outcome: { kind: 'pending' } });
+          open = { category: String(p.arguments.category ?? 'none'), selected: selected.has(r.seq) };
+        }
         else if (p.action === 'gate.reopen' && open) {
-          passes.push({ category: open.category, outcome: { kind: 'reopened' } });
+          if (open.selected) passes.push({ category: open.category, outcome: { kind: 'reopened' } });
           open = null;
         }
       } else if (r.type === 'quote.version_drafted') {
@@ -196,7 +210,7 @@ export async function readGatePrecision(
       } else if (r.type === 'quote.version_approved' && open) {
         const p = r.payload as EventPayload<'quote.version_approved'>;
         const sent = snapshot(r.subjectId, p.totalPence);
-        passes.push({
+        if (open.selected) passes.push({
           category: open.category,
           outcome: {
             kind: 'sent',
@@ -206,14 +220,7 @@ export async function readGatePrecision(
         open = null;
       }
     }
-    if (open) passes.push({ category: open.category, outcome: { kind: 'pending' } });
+    if (open?.selected) passes.push({ category: open.category, outcome: { kind: 'pending' } });
   }
-  // A pass on a case with no job yet is pending until the job and its quote exist.
-  for (const r of decided)
-    if (!r.jobId) {
-      const p = r.payload as EventPayload<'agent.decided'>;
-      if (p.action === 'gate.pass')
-        passes.push({ category: String(p.arguments.category ?? 'none'), outcome: { kind: 'pending' } });
-    }
   return gatePrecision(passes);
 }

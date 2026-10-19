@@ -3,9 +3,8 @@
  * only, the quoter's high-impact questions reopen the gate with only their fields remaining, and
  * gate precision is read back from the decision log and the quote's own events.
  */
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GATE_TAXONOMY, type EventPayload } from '@handy-os/contracts';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -14,6 +13,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { gate, reopenGate, type GateBriefInput } from '@handy-os/domain';
+import { approveOrEditQuote } from '@handy-os/quoting';
 import { readDecisionLog } from './decision-log';
 import { readGatePrecision, recordGateDecision } from './gate';
 
@@ -41,9 +41,10 @@ const precisionNow = () =>
     readGatePrecision(scope, { minorEditMaxTotalChange: GATE_TAXONOMY.minorEditMaxTotalChange }),
   );
 
-const verdict = (scope: BusinessScope, brief: GateBriefInput, key: string) =>
+const verdict = (scope: BusinessScope, brief: GateBriefInput, key: string, at?: Date) =>
   recordGateDecision(scope, {
     kind: 'verdict',
+    ...(at ? { at } : {}),
     caseFileId: business.caseFileId,
     jobId: business.jobId,
     result: gate(GATE_TAXONOMY, brief),
@@ -54,9 +55,9 @@ const verdict = (scope: BusinessScope, brief: GateBriefInput, key: string) =>
 
 describe('gate reopens on quoter questions', () => {
   it('records a pass, a reopen with only the quoter fields, then a pass once they are answered', async () => {
-    const first = await withBusiness(t.db, business, (scope) => verdict(scope, tapBrief, 'gate:1'));
+    const first = await withBusiness(t.db, business, (scope) => verdict(scope, tapBrief, 'gate:1', new Date('2026-10-12T08:00:00Z')));
     expect(first.type).toBe('agent.decided');
-    expect(await precisionNow()).toMatchObject({ overall: { passes: 1, pending: 1, precision: null } });
+    expect(await precisionNow()).toMatchObject({ overall: { passes: 1, pending: 1, precision: 0 } });
 
     // The quote agent's draft carries one high-impact question and one low one.
     const { brief: reopened, reopened: fields } = reopenGate(
@@ -77,6 +78,7 @@ describe('gate reopens on quoter questions', () => {
     await withBusiness(t.db, business, (scope) =>
       recordGateDecision(scope, {
         kind: 'reopen',
+        at: new Date('2026-10-13T08:00:00Z'),
         caseFileId: business.caseFileId,
         jobId: business.jobId,
         category: 'tap_replacement',
@@ -90,14 +92,14 @@ describe('gate reopens on quoter questions', () => {
     const failing = gate(GATE_TAXONOMY, reopened);
     expect(failing).toMatchObject({ verdict: 'fail', next: 'ask', reopened: true });
     expect(failing.missing.map((m) => m.key)).toEqual(['isolation_valve']);
-    await withBusiness(t.db, business, (scope) => verdict(scope, reopened, 'gate:2'));
+    await withBusiness(t.db, business, (scope) => verdict(scope, reopened, 'gate:2', new Date('2026-10-13T09:00:00Z')));
 
     const answered: GateBriefInput = {
       ...reopened,
       fields: { ...reopened.fields, isolation_valve: { value: true, confidence: 0.9, revision: 4 } },
       questionsAsked: 3,
     };
-    await withBusiness(t.db, business, (scope) => verdict(scope, answered, 'gate:3'));
+    await withBusiness(t.db, business, (scope) => verdict(scope, answered, 'gate:3', new Date('2026-10-14T08:00:00Z')));
 
     const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, business.caseFileId));
     const gateLog = log.filter((d) => d.action.startsWith('gate.'));
@@ -129,23 +131,8 @@ describe('gate reopens on quoter questions', () => {
   });
 
   it('counts a pass as precise when the handyman approves the draft with a minor edit', async () => {
-    // The handyman edits the seeded draft's times: a second version, the same lines, 5% more.
-    const editedId = randomUUID();
+    const editedId = business.quoteVersionId;
     await withBusiness(t.db, business, async (scope) => {
-      const lines = await scope.tx.query.events.findMany({
-        where: (e, { and, eq }) => and(eq(e.type, 'quote.line_priced'), eq(e.jobId, business.jobId)),
-      });
-      for (const line of lines) {
-        const p = line.payload as EventPayload<'quote.line_priced'>;
-        await appendEvent(scope, {
-          type: 'quote.line_priced',
-          actor: 'system:test',
-          subjectId: randomUUID(),
-          payload: { ...p, quoteVersionId: editedId },
-          idempotencyKey: `test:line:${editedId}:${p.position}`,
-          jobId: business.jobId,
-        });
-      }
       await appendEvent(scope, {
         type: 'quote.version_approved',
         actor: 'system:test',
@@ -167,8 +154,64 @@ describe('gate reopens on quoter questions', () => {
       pending: 0,
       sent: 1,
       precise: 1,
-      precision: 1,
+      precision: 1 / 2,
     });
+  });
+
+  it('retains later reopens and replacement passes outside either window boundary', async () => {
+    for (const window of [
+      { to: new Date('2026-10-13T00:00:00Z') },
+      { from: new Date('2026-10-12T00:00:00Z'), to: new Date('2026-10-13T00:00:00Z') },
+    ]) {
+      const result = await withBusiness(t.db, business, (scope) =>
+        readGatePrecision(scope, { ...window, minorEditMaxTotalChange: 0.1 }),
+      );
+      expect(result.overall).toMatchObject({ passes: 1, reopened: 1, sent: 0, precision: 0 });
+    }
+    const later = await withBusiness(t.db, business, (scope) =>
+      readGatePrecision(scope, { from: new Date('2026-10-14T00:00:00Z'), minorEditMaxTotalChange: 0.1 }),
+    );
+    expect(later.overall).toMatchObject({ passes: 1, sent: 1, precise: 1, precision: 1 });
+  });
+
+  it('treats replacing a line in the same category as major, using persisted line identities', async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(db.db)).first;
+      await withBusiness(db.db, seeded, (scope) => recordGateDecision(scope, {
+        kind: 'verdict',
+        caseFileId: seeded.caseFileId,
+        jobId: seeded.jobId,
+        result: gate(GATE_TAXONOMY, tapBrief),
+        rationale: 'The brief is ready for pricing.',
+        autonomy: 'auto',
+        idempotencyKey: 'replacement:pass',
+      }));
+      const edited = await approveOrEditQuote(db.db, seeded, {
+        versionId: seeded.quoteVersionId,
+        byPartyId: seeded.parties.operator,
+        edit: { lines: [
+          { lineKey: 'line_1', remove: true },
+          { lineKey: 'replacement', add: { skuCode: 'TAP-CARTRIDGE-01', unitCount: 1 } },
+        ] },
+      });
+      expect(edited.status).toBe('approved');
+      const versions = await withBusiness(db.db, seeded, async (scope) => {
+        const lines = await scope.tx.query.quoteLines.findMany({
+          where: (l, { inArray }) => inArray(l.quoteVersionId, [seeded.quoteVersionId, edited.versionId]),
+        });
+        return [seeded.quoteVersionId, edited.versionId].map((id) =>
+          lines.filter((l) => l.quoteVersionId === id).map((l) => l.category).sort(),
+        );
+      });
+      expect(versions[0]).toEqual(versions[1]);
+      const result = await withBusiness(db.db, seeded, (scope) =>
+        readGatePrecision(scope, { minorEditMaxTotalChange: 100 }),
+      );
+      expect(result.overall).toMatchObject({ passes: 1, sent: 1, precise: 0, precision: 0 });
+    } finally {
+      await db.close();
+    }
   });
 
   it('reads only the passes in the window', async () => {

@@ -6,8 +6,7 @@
  *
  * An edit is minor when no line was added or removed and the total moved by no more than the
  * taxonomy's `minorEditMaxTotalChange` (a fraction of the draft's total). A pass whose quote has
- * not been sent yet is pending and counts toward neither side; a pass the quoter reopened is
- * counted apart, because the quote that was sent belongs to the later pass.
+ * not been sent yet is pending; every pass counts in the denominator, including reopened passes.
  *
  * Pure: `readGatePrecision` in @handy-os/desk reads the passes from the decision log and the quote
  * versions from the event record, and hands them here.
@@ -16,7 +15,7 @@
 /** A quote version as the metric compares it: its total, and one key per line. */
 export interface QuoteSnapshot {
   totalPence: number;
-  /** One key per line, such as its category; a key added or removed is a line added or removed. */
+  /** One key per line, stable across versions; a key added or removed is a line added or removed. */
   lineKeys: readonly string[];
 }
 
@@ -55,7 +54,7 @@ export interface GatePrecisionTally {
   sent: number;
   /** Sent with no edit or a minor one. */
   precise: number;
-  /** `precise / sent`; null until a quote has been sent. */
+  /** `precise / passes`; null when there are no passes. */
   precision: number | null;
 }
 
@@ -81,7 +80,7 @@ function add(t: GatePrecisionTally, o: GatePassOutcome['outcome']): void {
     t.sent++;
     if (o.severity !== 'major') t.precise++;
   }
-  t.precision = t.sent ? t.precise / t.sent : null;
+  t.precision = t.precise / t.passes;
 }
 
 /** Gate precision per category and overall. */

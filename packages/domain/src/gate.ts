@@ -12,7 +12,7 @@
  * The quoter's feedback reopens the gate (`reopenGate`): the quote agent's high-impact open
  * questions put back only the fields they are about, and the gate then asks for nothing else. A
  * reopened field is met only by evidence recorded after the reopen (a later brief revision), so
- * the answer that left the quoter unsure cannot close it again. A reopen starts its own budget.
+ * the answer that left the quoter unsure cannot close it again. A reopen keeps the case's remaining budget.
  *
  * The rules are data: the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned file
  * reviewed like code). The shapes here are structural because this package imports nothing.
@@ -57,8 +57,6 @@ export interface GateBriefField {
 export interface GateReopen {
   fields: readonly GateFieldRule[];
   atRevision: number;
-  /** The brief's `questionsAsked` when the gate reopened: the reopen's budget counts from here. */
-  questionsAskedAt: number;
 }
 
 /** What the gate reads from a case's brief. */
@@ -93,7 +91,7 @@ export interface GateResult {
   taxonomyVersion: number;
   /** In the taxonomy's order. Empty on a pass. */
   missing: GateMissingField[];
-  /** Questions left in this round's budget, never below zero. */
+  /** Questions left in the case's budget, never below zero. */
   questionsRemaining: number;
   /** True when the gate was judged on a reopen's fields only. */
   reopened: boolean;
@@ -112,7 +110,7 @@ function fieldMet(rule: GateFieldRule, field: GateBriefField | undefined, after:
 /** The gate's verdict on a brief. */
 export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
   const reopen = brief.reopened ?? null;
-  const asked = Math.max(0, brief.questionsAsked - (reopen ? reopen.questionsAskedAt : 0));
+  const asked = Math.max(0, brief.questionsAsked);
   const questionsRemaining = Math.max(0, rules.questionBudget - asked);
   const base = {
     category: brief.category,
@@ -207,7 +205,6 @@ export function reopenGate(
       reopened: {
         fields: [...fields.values()],
         atRevision: at.revision,
-        questionsAskedAt: brief.questionsAsked,
       },
     },
     reopened,

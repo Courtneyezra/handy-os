@@ -30,10 +30,10 @@ decision's one-line rationale in its own erasable `decision_rationales` row that
 `src/gate.ts` puts the gate on that log (WP4): `recordGateDecision` records a verdict as
 `gate.pass` or `gate.fail` by the lead agent and a quoter reopen as `gate.reopen` by the quote agent,
 with ids and short identifiers only (category, taxonomy version, reason, next step, the reopened
-keys). `readGatePrecision` computes gate precision (PRD.md section 10) from the record alone: each
+keys). `readGatePrecision` computes gate precision (PRD.md section 10) from the decision and quote records: each
 pass from the decision log against its quote's own events on the job, the engine's draft against
-the version the handyman approved; a pass the quoter reopened is counted apart and one with no
-approved quote is pending. [Gate tests](src/gate.test.ts) ("gate reopens on quoter questions")
+the version the handyman approved, comparing stable line identities; all passes count in the denominator, including reopened passes and passes with no
+approved quote, which are pending. [Gate tests](src/gate.test.ts) ("gate reopens on quoter questions")
 prove the pass, reopen, fail and pass sequence on the log, that only the quoter's field remains,
 and the metric's pending, reopened and minor-edit counts. The gate is not called in production
 until WP3's turn loop calls it.

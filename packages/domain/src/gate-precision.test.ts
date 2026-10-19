@@ -17,6 +17,7 @@ describe('quote edit severity', () => {
   });
 
   it('is major when a line was added or removed', () => {
+    expect(quoteEditSeverity(draft, { ...draft, lineKeys: ['replacement', 'general_fixing'] }, 0.1)).toBe('major');
     expect(quoteEditSeverity(draft, { ...draft, lineKeys: ['plumbing_minor'] }, 0.1)).toBe('major');
     expect(quoteEditSeverity(draft, { ...draft, lineKeys: [...draft.lineKeys, 'general_fixing'] }, 0.1)).toBe(
       'major',
@@ -25,7 +26,7 @@ describe('quote edit severity', () => {
 });
 
 describe('gate precision', () => {
-  it('is the share of sent quotes with at most minor edits, per category; pending and reopened passes apart', () => {
+  it('is the share of all passes sent with at most minor edits, per category', () => {
     const result = gatePrecision([
       { category: 'tap_replacement', outcome: { kind: 'sent', severity: 'none' } },
       { category: 'tap_replacement', outcome: { kind: 'sent', severity: 'minor' } },
@@ -39,10 +40,10 @@ describe('gate precision', () => {
       reopened: 1,
       sent: 3,
       precise: 2,
-      precision: 2 / 3,
+      precision: 2 / 4,
     });
-    expect(result.perCategory.shelving).toMatchObject({ passes: 1, pending: 1, precision: null });
-    expect(result.overall).toMatchObject({ passes: 5, sent: 3, precise: 2, precision: 2 / 3 });
+    expect(result.perCategory.shelving).toMatchObject({ passes: 1, pending: 1, precision: 0 });
+    expect(result.overall).toMatchObject({ passes: 5, sent: 3, precise: 2, precision: 2 / 5 });
     expect(gatePrecision([]).overall.precision).toBeNull();
   });
 });

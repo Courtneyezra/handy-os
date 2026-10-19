@@ -159,9 +159,13 @@ describe('the gate reopened on the quoter questions', () => {
     expect(gate(RULES, answered)).toMatchObject({ verdict: 'pass', reason: 'fields_met', reopened: true });
   });
 
-  it('starts its own budget at the reopen', () => {
+  it('keeps the remaining case budget across repeated reopens', () => {
     const { brief } = reopenGate(RULES, tapBrief({ questionsAsked: 5 }), questions, { revision: 3 });
-    expect(gate(RULES, brief)).toMatchObject({ next: 'ask', questionsRemaining: 5 });
+    expect(gate(RULES, brief)).toMatchObject({ next: 'offer_call_or_visit', questionsRemaining: 0 });
+    const again = reopenGate(RULES, brief, questions, { revision: 4 }).brief;
+    expect(gate(RULES, again)).toMatchObject({ next: 'offer_call_or_visit', questionsRemaining: 0 });
+    const remaining = reopenGate(RULES, tapBrief({ questionsAsked: 2 }), questions, { revision: 3 }).brief;
+    expect(gate(RULES, remaining)).toMatchObject({ next: 'ask', questionsRemaining: 3 });
     expect(gate(RULES, { ...brief, questionsAsked: 10 })).toMatchObject({
       reason: 'budget_exhausted',
       next: 'offer_call_or_visit',

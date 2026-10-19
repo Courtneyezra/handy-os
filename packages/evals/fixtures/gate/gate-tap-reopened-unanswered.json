@@ -35,8 +35,7 @@
           "min_confidence": 0.7
         }
       ],
-      "at_revision": 3,
-      "questions_asked_at": 2
+      "at_revision": 3
     }
   },
   "expected": "fail",
