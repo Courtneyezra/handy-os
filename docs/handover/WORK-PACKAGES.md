@@ -21,7 +21,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Event log with database enforcement, outbox, `queue.jobs`, RLS per business, module boundaries, Hono API, worker process, Railway service configs.
 
 **Build.**
-- DBOS Transact in `apps/worker`: `dbos` schema in the existing Postgres through `systemDatabasePool`; `applicationVersion` set explicitly (from `HANDY_APPLICATION_VERSION`, which the compose deploy sets to the image tag, or Railway's `RAILWAY_GIT_COMMIT_SHA`; the worker refuses to start with neither); `enablePatching: true`; a first workflow (`case.lifecycle`) that wraps the existing transactional writes as steps.
+- DBOS Transact in `apps/worker`: `dbos` schema in the existing Postgres through `systemDatabasePool`; `applicationVersion` set explicitly under the [worker's workflow-version policy](../../apps/worker/README.md#durable-workflows-dbos-transact); `enablePatching: true`; a first workflow (`case.lifecycle`) that wraps the existing transactional writes as steps.
 - `agent.decided` event type in `EVENT_REGISTRY` with the fields in `EVALS.md` section 8.
 - `transition(case, toStage, actor, evidence)` in `packages/domain` plus the write in the owning package: validates the target stage against allowed moves before the row and event are written.
 - Dead-letter state and max-attempts policy on `queue.jobs`; a list route for the console.
