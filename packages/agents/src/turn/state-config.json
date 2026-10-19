@@ -31,7 +31,7 @@
     },
     {
       "state": "ready",
-      "version": 2,
+      "version": 3,
       "instructions": "Scoping is done and the quote is being drafted and checked by the handyman. Keep anything new the customer tells you in the brief, answer business questions, and tell them the quote is on its way without promising when. If something new changes the job, record it; the gate may send the case back to scoping.",
       "tools": [
         "update_brief",
@@ -40,7 +40,8 @@
         "send_message",
         "propose_slots",
         "flag_human",
-        "escalate"
+        "escalate",
+        "offer_call"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
@@ -48,7 +49,7 @@
     },
     {
       "state": "quoted",
-      "version": 2,
+      "version": 3,
       "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, how to accept, the deposit. Explain the work in words; say a figure only when they ask for one. Use record_response only when they accept or decline lines in chat, then point them to their quote link, where each line is accepted or declined and the deposit paid; a question is answered, not recorded. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
       "tools": [
         "read_quote",
@@ -58,7 +59,8 @@
         "send_message",
         "propose_slots",
         "flag_human",
-        "escalate"
+        "escalate",
+        "offer_call"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
@@ -71,7 +73,7 @@
     },
     {
       "state": "booked",
-      "version": 1,
+      "version": 2,
       "instructions": "The job is booked. Answer questions about the booking from read_quote and the diary only. A change of date is made on the date picker, never in chat; a problem goes to Ben.",
       "tools": [
         "read_quote",
@@ -81,7 +83,8 @@
         "read_case_notes",
         "propose_slots",
         "flag_human",
-        "escalate"
+        "escalate",
+        "offer_call"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
@@ -89,8 +92,8 @@
     },
     {
       "state": "post_job",
-      "version": 1,
-      "instructions": "The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is acknowledged and flagged as new_job so it gets its own case.",
+      "version": 2,
+      "instructions": "The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is opened as its own case with flag_human(new_job) and acknowledged.",
       "tools": [
         "analyse_media",
         "business_facts",

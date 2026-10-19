@@ -4,6 +4,7 @@
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
  * availability resolver, the gate); and its decisions written to the decision log.
  */
+import { createHash } from 'node:crypto';
 import {
   approvedFacts,
   loadBusinessFacts,
@@ -18,13 +19,16 @@ import { systemActor, type LeadState } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   loadCaseFile,
+  open,
+  openEnquiryJob,
+  createCaseFile,
   recordAgentDecision,
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
   type CaseFile,
 } from '@handy-os/desk';
-import { loadQuoteForJob, quoteLinkWasSent } from '@handy-os/quoting';
+import { loadQuoteForJob, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { LeadNudgeDue, LeadNudges } from './dbos/lead-nudges';
@@ -65,6 +69,16 @@ async function readQuote(
     const job = await loadQuoteForJob(scope, quote.jobId);
     const version = job?.current;
     if (!version) return null;
+    const [link] = await scope.tx
+      .select({ token: schema.quoteLinks.token })
+      .from(schema.quoteLinks)
+      .where(and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)));
+    const [origin] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+      );
     return {
       ref: quoteId,
       status: version.status === 'draft' ? 'draft' : 'sent',
@@ -76,7 +90,7 @@ async function readQuote(
       })),
       totalPence: version.totalPence,
       depositPence: version.depositPence,
-      link: null,
+      link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
     };
   });
 }
@@ -112,8 +126,8 @@ async function proposeSlots(
       now,
     );
     return days
-      .filter((d) => d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0)
       .slice(within === 'next_week' ? 7 : 0)
+      .filter((d) => d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0)
       .map((d) => ({ date: d.day, reason: null }));
   });
 }
@@ -193,6 +207,55 @@ export function leadAgentFor(
           proposeSlots(db, context, jobId ?? file.contactJobId ?? null, within, now()),
         gate: (brief) => seamGate(brief),
       };
+    },
+    async openCase(file, turn, note) {
+      await withBusiness(db, context, async (scope) => {
+        const [source] = await scope.tx
+          .select({ conversationId: schema.caseFiles.conversationId })
+          .from(schema.caseFiles)
+          .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)))
+          .for('update');
+        if (!source) throw new Error('the source case is missing');
+        const hex = createHash('sha256').update(`${file.id}:${turn.id}:new_job`).digest('hex');
+        const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+        if (await loadCaseFile(scope, id)) return;
+        const party = file.parties.find((p) => p.personId === turn.partyId);
+        if (!party) throw new Error('the customer is missing');
+        const by = systemActor('lead-new-case');
+        const opened = open(
+          {
+            identity: {
+              ok: true,
+              personId: party.personId,
+              customerId: null,
+              role: party.role,
+              isNew: false,
+              canonical: party.canonical,
+              propertyId: null,
+              landlordId: null,
+              name: party.name,
+            },
+            channel: turn.channel,
+            address: party.canonical.slice(party.canonical.indexOf(':') + 1),
+            firstTurn: { at: turn.at, channel: turn.channel, kind: 'text', body: turn.body, media: [] },
+          },
+          {
+            now,
+            newId: (prefix) => (prefix === 'case' ? id : prefix === 'turn' ? turn.id : `${prefix}_${id}`),
+          },
+        );
+        if (!opened.ok) throw new Error(opened.reason);
+        const { jobId } = await openEnquiryJob(scope, { customerPartyId: party.personId, by });
+        opened.value.contactJobId = jobId;
+        opened.value.job.type = note;
+        await createCaseFile(scope, {
+          file: opened.value,
+          conversationId: source.conversationId,
+          partyId: party.personId,
+          jobId,
+          by,
+        });
+      });
     },
     async recordDecisions(file, turn, decisions) {
       await withBusiness(db, context, async (scope) => {

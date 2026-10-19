@@ -428,8 +428,8 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       (assigned.some((job) => job.jobId === addressed.id) &&
         !(
           message.sender === 'agent.desk' &&
-          message.datePicker &&
-          ['scheduled', 'in_progress'].includes(addressed.stage)
+          ((await leadOwnsQuote(scope, addressed.id)) ||
+            (message.datePicker && ['scheduled', 'in_progress'].includes(addressed.stage)))
         ))
     )
       return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
@@ -891,8 +891,8 @@ async function guardedDelivery(
           (assigned.some((job) => job.jobId === plan.jobId) &&
             !(
               plan.sender === 'agent.desk' &&
-              plan.datePicker &&
-              ['scheduled', 'in_progress'].includes(job.stage)
+              ((await leadOwnsQuote(scope, plan.jobId!)) ||
+                (plan.datePicker && ['scheduled', 'in_progress'].includes(job.stage)))
             ))
         )
           return { attempts: [], sent: null };
@@ -1559,4 +1559,36 @@ async function fallbackPlan(
     approver: turn.approver as Actor,
     datePicker: recorded.datePicker,
   };
+}
+
+export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [version] = await scope.tx
+    .select({ id: schema.quoteVersions.id, stage: jobs.stage })
+    .from(jobs)
+    .innerJoin(
+      schema.quotes,
+      and(eq(schema.quotes.businessId, jobs.businessId), eq(schema.quotes.jobId, jobs.id)),
+    )
+    .innerJoin(
+      schema.quoteVersions,
+      and(
+        eq(schema.quoteVersions.businessId, schema.quotes.businessId),
+        eq(schema.quoteVersions.quoteId, schema.quotes.id),
+      ),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(schema.quoteVersions.status, 'approved'),
+      ),
+    )
+    .limit(1);
+  if (!version || !['enquiry', 'scoping', 'quoted'].includes(version.stage)) return false;
+  const statuses = await sendStatuses(scope, [
+    `quote.link:${version.id}`,
+    `quote.link:${version.id}:template`,
+    `quote.link:${version.id}:email`,
+  ]);
+  return statuses.some((s) => s === 'sent' || s === 'delivered');
 }

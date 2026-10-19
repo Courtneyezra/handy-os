@@ -992,15 +992,6 @@ export class Desk implements DeskLike {
       );
     }
 
-    // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
-    if (this.deps.lead) {
-      if (turn.media.some((m) => !m.description))
-        calls.push(
-          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
-        );
-      return this.leadTurn(file, turn, party, client, ctx, calls);
-    }
-
     if (this.deps.reviewCustomerMedia) {
       const descriptions = await Promise.all(
         file.turns
@@ -1026,6 +1017,78 @@ export class Desk implements DeskLike {
           },
         );
       }
+    }
+
+    // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
+    if (this.deps.lead) {
+      if (dateChangeMatch(turn.body)) {
+        await this.deps.lead.recordDecisions(
+          file,
+          { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+          [
+            {
+              action: 'turn.date_picker',
+              tool: null,
+              arguments: {},
+              autonomy: 'auto',
+              rationale: 'the customer requested a change of booked date',
+              step: 1,
+            },
+          ],
+        );
+        const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+        if (picked) return picked;
+        if (ctx.pickerOnly)
+          return this.nothing(file, party.personId, runId, calls, 'no date picker is available');
+      }
+      const offerDeps = (await this.callOfferSwitch()).deps;
+      const offer = file.callOffer;
+      if (offerDeps && offer?.state === 'offered') {
+        const answer = readOfferAnswer(turn.body, offer, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        });
+        if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
+        else if (answer) {
+          await this.deps.lead.recordDecisions(
+            file,
+            { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+            [
+              {
+                action: 'turn.call_answer',
+                tool: null,
+                arguments: { answer: answer.kind },
+                autonomy: 'auto',
+                rationale: 'the customer accepted the call offer',
+                step: 1,
+              },
+            ],
+          );
+          const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
+            answer,
+            scoping: null,
+            turnKind: 'acknowledgement',
+            stillListing: false,
+            busy: false,
+          });
+          if (taken.line)
+            return this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              taken.line,
+              this.nothing(file, party.personId, runId, calls, taken.note ?? 'call offer answered'),
+            );
+        }
+      }
+
+      if (turn.media.some((m) => !m.description))
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.leadTurn(file, turn, party, client, ctx, calls);
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -1257,107 +1320,10 @@ export class Desk implements DeskLike {
       route.exceptions.every((e) => e === 'date_change') &&
       route.asks.every((a) => a.intent === 'changing_booked_date' || a.intent === 'booking')
     ) {
-      const picker = await this.deps.dateChange(file, ctx.jobId, this.now());
-      if (picker) {
-        const choice = chooseChannel(party, turn, this.now());
-        if (!choice.ok) return this.nothing(file, party.personId, runId, calls, choice.reason, 'hold');
-        const window = windowOf(party, choice.channel, this.now());
-        const text = `Choose a new date from your handyman's diary: ${picker.url}\n\n${picker.feePence ? 'Moving inside 24 hours adds £15 to your invoice.' : ''}\n\nYour booking stays until you confirm.`;
-        const factIds: string[] = [];
-        for (const [key, value] of [
-          ['date_change_fee', picker.feePence ? '£15' : '£0'],
-          ['date_change_window', '24 hours'],
-        ] as const) {
-          const fact = recordFact(
-            file,
-            {
-              key,
-              value,
-              source: {
-                kind: 'customer_record',
-                customerId: party.personId,
-                field: `${RECORD_READ_FIELD_PREFIX}${key}`,
-              },
-              by: DESK_APPROVER,
-            },
-            this.fileDeps(),
-          );
-          if (fact.ok) factIds.push(fact.value.id);
-        }
-        const guards = runGuards({
-          file,
-          party,
-          turn,
-          // The link is ours, not words: its random token can read as a figure or a day ("-6p").
-          reply: text.replace(picker.url, ''),
-          factIds,
-          lookedUp: factIds,
-          kbIds: [],
-          kbRows: [],
-          fixedLines: [],
-          proposedSubject: null,
-          liveQuoteRefs: new Set(),
-          composed: null,
-          shape: null,
-        });
-        if (!guards.ok)
-          return this.heldSilently(
-            file,
-            party.personId,
-            turn,
-            ctx,
-            calls,
-            `date picker failed guards: ${guards.failures.join('; ')}`,
-            'send_refused',
-            0,
-            guards,
-          );
-        const rendered = render(choice.channel, text, { name: party.name });
-        if (!rendered.ok)
-          return this.nothing(
-            file,
-            party.personId,
-            runId,
-            calls,
-            'date picker could not be rendered',
-            'hold',
-          );
-        const sent = await this.send(file, party, {
-          channel: choice.channel,
-          window,
-          bubbles: rendered.bubbles,
-          runId,
-          key: `${ctx.turnId}:date-change`,
-          datePicker: true,
-          lines: [],
-          factIds,
-          kbIds: [],
-          calls,
-          answers: messagesOf(turn),
-        });
-        const result = this.nothing(
-          file,
-          party.personId,
-          runId,
-          calls,
-          'date change answered with the diary picker (rulings 136, 230, 252)',
-        );
-        return sent.ok
-          ? {
-              ...result,
-              decision: 'send',
-              factIds,
-              guards: guards.guards,
-              channel: sent.channel,
-              windowState: window.state,
-              bubbles: sent.bubbles,
-              approver: DESK_APPROVER,
-              delivered: true,
-              landedTurnId: sent.turnId,
-            }
-          : { ...result, decision: 'hold', note: sent.reason };
-      }
+      const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+      if (picked) return picked;
     }
+
     if (ctx.pickerOnly)
       return this.nothing(
         file,
@@ -2838,6 +2804,112 @@ export class Desk implements DeskLike {
   }
 
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
+  private async datePickerTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+  ): Promise<DeskResult | null> {
+    const runId = ctx.runId;
+    if (!this.deps.dateChange) return null;
+    const picker = await this.deps.dateChange(file, ctx.jobId, this.now());
+    if (picker) {
+      const choice = chooseChannel(party, turn, this.now());
+      if (!choice.ok) return this.nothing(file, party.personId, runId, calls, choice.reason, 'hold');
+      const window = windowOf(party, choice.channel, this.now());
+      const text = `Choose a new date from your handyman's diary: ${picker.url}\n\n${picker.feePence ? 'Moving inside 24 hours adds £15 to your invoice.' : ''}\n\nYour booking stays until you confirm.`;
+      const factIds: string[] = [];
+      for (const [key, value] of [
+        ['date_change_fee', picker.feePence ? '£15' : '£0'],
+        ['date_change_window', '24 hours'],
+      ] as const) {
+        const fact = recordFact(
+          file,
+          {
+            key,
+            value,
+            source: {
+              kind: 'customer_record',
+              customerId: party.personId,
+              field: `${RECORD_READ_FIELD_PREFIX}${key}`,
+            },
+            by: DESK_APPROVER,
+          },
+          this.fileDeps(),
+        );
+        if (fact.ok) factIds.push(fact.value.id);
+      }
+      const guards = runGuards({
+        file,
+        party,
+        turn,
+        // The link is ours, not words: its random token can read as a figure or a day ("-6p").
+        reply: text.replace(picker.url, ''),
+        factIds,
+        lookedUp: factIds,
+        kbIds: [],
+        kbRows: [],
+        fixedLines: [],
+        proposedSubject: null,
+        liveQuoteRefs: new Set(),
+        composed: null,
+        shape: null,
+      });
+      if (!guards.ok)
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `date picker failed guards: ${guards.failures.join('; ')}`,
+          'send_refused',
+          0,
+          guards,
+        );
+      const rendered = render(choice.channel, text, { name: party.name });
+      if (!rendered.ok)
+        return this.nothing(file, party.personId, runId, calls, 'date picker could not be rendered', 'hold');
+      const sent = await this.send(file, party, {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId,
+        key: `${ctx.turnId}:date-change`,
+        datePicker: true,
+        lines: [],
+        factIds,
+        kbIds: [],
+        calls,
+        answers: messagesOf(turn),
+      });
+      const result = this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'date change answered with the diary picker (rulings 136, 230, 252)',
+      );
+      return sent.ok
+        ? {
+            ...result,
+            decision: 'send',
+            factIds,
+            guards: guards.guards,
+            channel: sent.channel,
+            windowState: window.state,
+            bubbles: sent.bubbles,
+            approver: DESK_APPROVER,
+            delivered: true,
+            landedTurnId: sent.turnId,
+          }
+        : { ...result, decision: 'hold', note: sent.reason };
+    }
+
+    return null;
+  }
+
   private async leadTurn(
     file: CaseFile,
     turn: Turn,
@@ -2851,7 +2923,31 @@ export class Desk implements DeskLike {
       file,
       turn,
       party,
-      this.deps.lead!,
+      {
+        ...this.deps.lead!,
+        ...(this.deps.lead!.onReady || !this.deps.quoting
+          ? {}
+          : {
+              onReady: async () => {
+                const drafted = await quote(
+                  file,
+                  turn,
+                  party,
+                  { intent: 'quote_request', turnKind: 'acknowledgement', asks: [] },
+                  client,
+                  {
+                    lane: this.deps.quoting!,
+                    jobId: ctx.jobId,
+                    now: this.now,
+                    file: this.fileDeps(),
+                    gatePassed: true,
+                  },
+                );
+                calls.push(...drafted.calls);
+                if (drafted.error) throw new Error(drafted.error);
+              },
+            }),
+      },
       {
         now: this.now(),
         runId: ctx.runId,

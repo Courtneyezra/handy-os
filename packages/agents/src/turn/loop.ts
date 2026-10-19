@@ -27,7 +27,13 @@ import {
 import { type ModelCallRecord } from '@handy-os/desk';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
-import type { AgentMessage, AgentToolResult, CallContext, ModelClient } from '../models/shape';
+import type {
+  AgentMessage,
+  AgentToolResult,
+  AgentStepResult,
+  CallContext,
+  ModelClient,
+} from '../models/shape';
 import { DAILY_REPLY_CAP, leadToolDefinitions, runLeadTool, type LeadToolCall } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
@@ -90,18 +96,27 @@ const DECIDING: ReadonlySet<LeadTool> = new Set<LeadTool>([
   'escalate',
 ]);
 
-const ARGUMENT_VALUE = /^[a-z0-9][a-z0-9_.:-]{0,79}$/i;
-const ARGUMENT_NAME = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
+  offer_call: ['when'],
+  send_message: ['template'],
+  transition: ['to_stage'],
+  record_response: ['response'],
+  flag_human: ['reason'],
+  escalate: ['target', 'reason'],
+  business_facts: ['topic'],
+  propose_slots: ['within'],
+};
 
-/** A tool's arguments as the decision log may hold them: flags, numbers and short identifiers; never words. */
 export function decisionArguments(call: LeadToolCall): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(call.args)) {
-    if (!ARGUMENT_NAME.test(key)) continue;
-    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) out[key] = value;
-    else if (typeof value === 'string' && ARGUMENT_VALUE.test(value)) out[key] = value;
-    else if (Array.isArray(value)) out[`${key}_count`.slice(0, 40)] = value.length;
+  for (const key of DECISION_FIELDS[call.name as LeadTool] ?? []) {
+    const value = call.args[key];
+    if (typeof value === 'string') out[key] = value;
   }
+  if (call.name === 'update_brief' && Array.isArray(call.args.fields))
+    out.fields_count = call.args.fields.length;
+  if (call.name === 'record_response' && Array.isArray(call.args.line_ids))
+    out.line_ids_count = call.args.line_ids.length;
   if (call.name === 'send_message' && typeof call.args.text === 'string') out.chars = call.args.text.length;
   return out;
 }
@@ -183,7 +198,11 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       rationale: said,
       outcome: reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
       declined,
-      decisions: exit === 'error' ? [] : decisionsOf(toolCalls, reply ? 'replied' : outcome, said),
+      decisions: decisionsOf(
+        exit === 'error' ? [] : toolCalls,
+        exit === 'error' ? 'failed' : reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
+        said,
+      ),
       calls,
       error,
     };
@@ -199,16 +218,21 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
-    const res = await input.client.step({
-      role: 'lead',
-      model: input.model ?? LEAD_MODEL,
-      effort: 'medium',
-      system,
-      messages,
-      tools,
-      final: LeadTurnAnswer,
-      context: input.context,
-    });
+    let res: AgentStepResult<LeadTurnAnswer>;
+    try {
+      res = await input.client.step({
+        role: 'lead',
+        model: input.model ?? LEAD_MODEL,
+        effort: 'medium',
+        system,
+        messages,
+        tools,
+        final: LeadTurnAnswer,
+        context: input.context,
+      });
+    } catch {
+      return finish('error', 'silent', 'the model failed', 'the provider failed the turn');
+    }
     calls.push(res.record);
     if (res.refused) return finish('error', 'silent', 'the model declined', 'the model declined the turn');
     if (res.error) return finish('error', 'silent', 'the model failed', res.error);

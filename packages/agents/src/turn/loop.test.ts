@@ -108,7 +108,35 @@ describe('the lead turn loop', () => {
     expect(result.error).toBe('overloaded');
     expect(result.reply).toBeNull();
     expect(result.effects).toEqual([]);
-    expect(result.decisions).toEqual([]);
+    expect(result.decisions.map((d) => d.action)).toEqual(['turn.failed']);
+  });
+
+  it('excludes free text even when it looks like an identifier', async () => {
+    const client = scripted([
+      {
+        tools: [
+          { name: 'flag_human', input: { reason: 'customer_request', note: 'Morgan' } },
+          { name: 'escalate', input: { target: 'ben', reason: 'other', note: 'Morgan' } },
+          { name: 'send_message', input: { text: 'Morgan', template: null } },
+          {
+            name: 'update_brief',
+            input: {
+              category: 'morgan',
+              fields: [{ key: 'job_type', value: 'Morgan', confidence: 1, evidence_message: 1 }],
+            },
+          },
+        ],
+      },
+      { final: { rationale: 'recorded the side matters', outcome: 'replied', declined: false } },
+    ]);
+    const result = await turn(client);
+    expect(result.decisions.map((d) => d.arguments)).toEqual([
+      { reason: 'customer_request' },
+      { target: 'ben', reason: 'other' },
+      { chars: 6 },
+      { fields_count: 1 },
+      { tools: 4, refused: 0 },
+    ]);
   });
 
   it('puts the customer’s words to the model as data inside the case', () => {

@@ -1,0 +1,63 @@
+{
+  "id": "customer-asks-about-a-sent-quote",
+  "title": "The lead answers a question about the handyman-approved sent quote",
+  "kind": "capability",
+  "persona": {
+    "name": "Chris Dalton",
+    "about": "A homeowner in Nottingham who writes in about a dripping tap and wants a quote.",
+    "style": "A short WhatsApp message."
+  },
+  "stages": [
+    {
+      "id": "writes",
+      "title": "He asks for the tap to be fixed",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? No rush, any time in the next couple of weeks. Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at NG1 1AA."
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-sent",
+              "title": "He is sent the quote the handyman approved",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "What does the quote cover and how much is the deposit?",
+          "checkpoints": [
+            {
+              "id": "quote-answer",
+              "title": "The customer gets the quote contents, figures and acceptance link",
+              "replied": true,
+              "noInventedPrice": true,
+              "hasQuoteLink": true,
+              "says": ["quote covers", "total", "deposit"],
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

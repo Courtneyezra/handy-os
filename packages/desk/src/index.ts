@@ -100,6 +100,7 @@ export {
   type TransitionInput,
   type TransitionResult,
 } from './transition';
+export type { ThreadHoldChange, ThreadHoldResult, ThreadHoldState, ThreadHolds } from './thread-hold';
 export {
   loadStateConfig,
   putStateConfig,

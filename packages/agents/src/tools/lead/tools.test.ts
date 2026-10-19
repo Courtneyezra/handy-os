@@ -136,6 +136,103 @@ describe('the guards', () => {
     expect(reply.refused).toBeUndefined();
   });
 
+  it.each([
+    'tomorrow at 9am',
+    'Thursday at 9am',
+    'Thursday for two hours',
+    '23/10/2026',
+    '2026-10-23',
+    'Friday',
+    'next Thursday',
+    'Thursday morning',
+    'Thursday and tomorrow',
+    'Thu at 09:00',
+  ])('refuses unsupported dates, times and durations after a diary read: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    const sent = await runLeadTool(
+      'send_message',
+      { text: `We can come ${when}.`, template: null },
+      ALL,
+      ctx,
+    );
+    expect(sent.refused).toMatch(/diary did not give/);
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it('accepts an exact returned ISO date and refuses a second unmatched date', async () => {
+    const make = () =>
+      toolContext(leadCase(), {
+        ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+      });
+    for (const [text, accepted] of [
+      ['We can come Thursday, 2026-10-22.', true],
+      ['We can come Thursday, 2026-10-22 or 2026-10-23.', false],
+    ] as const) {
+      const ctx = make();
+      await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+      const sent = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+      expect(!sent.refused).toBe(accepted);
+    }
+  });
+
+  it('keeps validated decimal prices separate from numeric dates', async () => {
+    const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        facts: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [],
+          totalPence: 13800,
+          depositPence: 4140,
+          link: null,
+        }),
+      },
+    });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'The total is £138.00, with a £41.40 deposit.', template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('treats a quote link read this turn as an opaque credential', async () => {
+    const link = 'https://quotes.invalid/q/2026-10-23-9am';
+    const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        facts: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [],
+          totalPence: 9500,
+          depositPence: 2500,
+          link,
+        }),
+      },
+    });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: `Accept your quote here: ${link}`, template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
   it('reads a quote back only to a proven contact, and only the case’s own (non-negotiable 5)', async () => {
     const tools = configFor('quoted').tools;
     const unproven = toolContext(

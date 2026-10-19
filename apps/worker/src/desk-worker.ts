@@ -161,6 +161,7 @@ export async function workDeskQueue(
         now: deps.now ?? (() => new Date()),
       }),
     desk: deskFor(db, context, deps),
+    leadAgent: deps.leadAgent,
     now: deps.now,
     quietMs: deps.quietMs,
     media: deps.media,

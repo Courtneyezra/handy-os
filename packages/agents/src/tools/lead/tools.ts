@@ -86,12 +86,37 @@ function weekdayOf(date: string): string {
 
 /** What a reply says about dates and times that the diary did not give this turn, or null. */
 export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
-  const said = RE_DATE_TIME_DURATION.exec(text)?.[0] ?? null;
-  if (!said) return null;
-  if (!ctx.state.slots.length) return said;
-  const allowed = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
-  const named = WEEKDAYS.filter((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
-  return named.find((d) => !allowed.has(d)) ?? null;
+  let remaining = text.replace(new RegExp(RE_FIGURE.source, 'gi'), '');
+  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  remaining = remaining.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => (allowed.has(date) ? '' : date));
+  remaining = remaining.replace(/\b(?:today|tomorrow)\b/gi, (word) => {
+    const date = new Date(
+      `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ctx.now)}T12:00:00Z`,
+    );
+    if (word.toLowerCase() === 'tomorrow') date.setUTCDate(date.getUTCDate() + 1);
+    return allowed.has(date.toISOString().slice(0, 10)) ? '' : word;
+  });
+  const qualified = /\b(?:next|this|following|last)\s+(?:sun|mon|tues?|wednes|thurs?|fri|satur)day\b/i.exec(
+    remaining,
+  );
+  if (qualified) return qualified[0];
+  const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  remaining = remaining.replace(
+    /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
+    (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
+  );
+  const time =
+    /\b(?:at|by|from|around|about)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\bo'?clock\b|\b(?:half an hour|fortnight|midday|lunchtime|weekends?|mornings?|afternoons?|evenings?)\b/i.exec(
+      remaining,
+    );
+  if (time) return time[0];
+  return (
+    RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
+    /\b(?:\d{4}-\d{2}-\d{2}|today|\d{1,2}:\d{2}|morning|afternoon|evening|noon|midnight|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{1,2}(?:st|nd|rd|th)|\d{1,2}[/.]\d{1,2})\b/i.exec(
+      remaining,
+    )?.[0] ??
+    null
+  );
 }
 
 /** A brief value as the customer would mean it: yes and no are flags, the rest is words. */
@@ -233,12 +258,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'a reply never carries a phone number or an email address; contact runs through the business number',
       );
-    const figures = figuresIn(text).filter((p) => !ctx.state.quotePence.includes(p));
+    const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
+    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
-    const date = undiariedDate(text, ctx);
+    const date = undiariedDate(checked, ctx);
     if (date)
       return refuse(
         `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
@@ -383,13 +409,13 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Put something on Ben’s list without stopping the conversation: a question only he can answer, a fact not yet approved, a second job the customer mentioned (new_job), a photo to look at.',
+    'Record a side matter without stopping current scoping: new_job opens a separate case with the job description in note; other reasons put a question or photo on Ben’s list.',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
     if (!note) return refuse('say in a few words what Ben needs to look at');
     ctx.effects.push({ kind: 'flag_human', reason: args.reason, note });
-    return ok({ flagged: args.reason });
+    return ok(args.reason === 'new_job' ? { new_case: 'staged' } : { flagged: args.reason });
   },
 };
 

@@ -50,6 +50,7 @@ import {
   routeHeldTurn,
   linkConversationJob,
   liveJobsOf,
+  leadOwnsQuote,
   openFileOfUnendedJob,
   repeatJobIdOf,
   turnWords,
@@ -169,6 +170,7 @@ export interface IntakeDeps {
    * reads every burst unrouted.
    */
   caseRouter?: CaseRouterDeps;
+  leadAgent?: boolean;
   /**
    * SMS and email are not conversational (PRD.md requirement 4; WP1): with this handed in, a
    * customer's SMS or email the desk would read goes on Ben's queue instead, and this sends the one
@@ -293,13 +295,13 @@ export async function handleInboundTurn(
   if (!deps.caseRouter) {
     const routed = await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
-      return routeOrHold(scope, turnId, now(), quietMs);
+      return routeOrHold(scope, turnId, now(), quietMs, deps.leadAgent);
     });
     if (routed) return routed;
   }
   const prepared = await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
-    return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter);
+    return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
   });
   if (!prepared.go) {
     if (prepared.routerReply && deps.routerReply)
@@ -506,6 +508,7 @@ async function prepare(
   quietMs: number,
   mediaDeps?: CustomerMediaDeps,
   router?: CaseRouterDeps,
+  leadAgent = false,
 ): Promise<Prepared> {
   const [row] = await scope.tx
     .select()
@@ -580,7 +583,7 @@ async function prepare(
     handed.handedAt = now.toISOString();
     await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
-    const route = await routeOf(scope, standing, live, handed.turnIds);
+    const route = await routeOf(scope, standing, live, handed.turnIds, leadAgent);
     const classification = router
       ? await classifyBurst(
           scope,
@@ -775,7 +778,7 @@ async function prepare(
           selected: !!router,
         });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
-    const route = await routeOf(scope, standing, live, wait.turnIds);
+    const route = await routeOf(scope, standing, live, wait.turnIds, leadAgent);
 
     return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
   }
@@ -815,7 +818,7 @@ async function prepare(
       at: first.occurredAt,
       by: DESK_INTAKE,
     });
-  const route = await routeOf(scope, held, live, wait.turnIds);
+  const route = await routeOf(scope, held, live, wait.turnIds, leadAgent);
 
   return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
 }
@@ -873,9 +876,11 @@ async function routeOf(
   standing: StoredCaseFile,
   live: { jobId: string; contractorPartyId: string }[],
   turnIds: string[],
+  leadAgent = false,
 ): Promise<HandymanRoute | null> {
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
+  if (leadAgent && (await leadOwnsQuote(scope, job.jobId))) return null;
   const rows = await scope.tx
     .select({ jobId: turns.jobId, body: turns.body })
     .from(turns)
@@ -902,6 +907,7 @@ async function routeOrHold(
   turnId: string,
   now: Date,
   quietMs: number,
+  leadAgent = false,
 ): Promise<IntakeOutcome | null> {
   const [row] = await scope.tx
     .select()
@@ -917,6 +923,10 @@ async function routeOrHold(
   if (!from) return null;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return null;
   const live = await liveJobsOf(scope, from.partyId);
+  if (leadAgent) {
+    const target = row.jobId ?? (live.length === 1 ? live[0]!.jobId : null);
+    if (target && (await leadOwnsQuote(scope, target))) return null;
+  }
   // Close a file whose job has ended before choosing, including when the message is then held.
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   // Repeat work belongs to the desk rather than an unrelated live visit: it opens its own enquiry,

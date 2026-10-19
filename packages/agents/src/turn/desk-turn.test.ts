@@ -4,7 +4,7 @@
  * Ben's list, its decisions to the decision log; a failed turn is held and sends nothing; a muted
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor } from '../testing';
 import { stateConfigMap } from './config';
@@ -23,6 +23,14 @@ function leadDoor(steps: Step[], over: Partial<LeadDeskDeps> = {}, held = () => 
   const decisions: LeadDecision[][] = [];
   const configs = stateConfigMap();
   const door = new StubDoor({
+    callOffer: {
+      enabled: async () => null,
+      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+      acts: {
+        ringNow: async () => ({ ok: true, bridgeId: 'bridge-test' }),
+        bookSlot: async () => ({ ok: true }),
+      },
+    },
     now: () => new Date('2026-10-20T10:00:00Z'),
     models: { lead: ({ n }) => steps[n - 1] ?? final('silent') },
     threadHold: async () => ({
@@ -75,7 +83,7 @@ describe('the lead agent on the desk', () => {
     expect(file.job).toMatchObject({ type: 'replace kitchen tap', location: 'NG9 2AB' });
     expect(file.facts.filter((f) => f.by === 'agent:lead').map((f) => [f.key, f.confidence])).toEqual([
       ['job_type', 0.9],
-      ['postcode', 0.95],
+      ['location', 0.95],
       ['category', 1],
     ]);
     expect(decisions[0]!.map((d) => d.action)).toEqual([
@@ -115,7 +123,7 @@ describe('the lead agent on the desk', () => {
   });
 
   it('holds a turn whose model failed and sends nothing', async () => {
-    const { door } = leadDoor([
+    const { door, decisions } = leadDoor([
       { tools: [{ name: 'send_message', input: { text: 'Thanks.', template: null } }] },
       { error: 'overloaded' },
     ]);
@@ -124,6 +132,96 @@ describe('the lead agent on the desk', () => {
     expect(result.decision).toBe('hold');
     expect(door.gate.sent).toHaveLength(0);
     expect(file.held[0]!.reason).toMatch(/turn failed \(overloaded\)/);
+    expect(decisions[0]?.map((d) => d.action)).toEqual(['turn.failed']);
+  });
+
+  it('holds an unsent reply when its send tool was refused', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'We can come tomorrow at 9am.', template: null } }] },
+      final(),
+    ]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'When can you come?' });
+    expect(result.delivered).toBe(false);
+    expect(file.held.some((h) => h.reason.includes('lead reply was refused'))).toBe(true);
+  });
+
+  it('records missing config before holding the turn', async () => {
+    const { door, decisions } = leadDoor([], { config: () => null });
+    const { result } = await door.message({ from: DRAMA_PHONE, text: 'Tap drips' });
+    expect(result.delivered).toBe(false);
+    expect(decisions[0]?.map((d) => d.action)).toEqual(['turn.missing_config']);
+  });
+
+  it('fails the turn when decision persistence fails, before sending', async () => {
+    const { door } = leadDoor(
+      [{ tools: [{ name: 'send_message', input: { text: 'Thanks.', template: null } }] }, final()],
+      {
+        recordDecisions: async () => {
+          throw new Error('decision store unavailable');
+        },
+      },
+    );
+    await expect(door.message({ from: DRAMA_PHONE, text: 'Tap drips' })).rejects.toThrow(
+      'decision store unavailable',
+    );
+    expect(door.gate.sent).toHaveLength(0);
+  });
+
+  it('records the offered call and rings through the existing acceptance handler', async () => {
+    const { door, decisions } = leadDoor([
+      {
+        tools: [
+          { name: 'offer_call', input: { when: 'now' } },
+          { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
+        ],
+      },
+      final(),
+    ]);
+    const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Now please' });
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+    expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
+    expect(door.models.calls).toHaveLength(2);
+    expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
+  });
+
+  it('opens a second case for separate work while continuing the current brief', async () => {
+    const openCase = vi.fn<NonNullable<LeadDeskDeps['openCase']>>(async () => {});
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [{ key: 'tap_type', value: 'mixer', confidence: 1, evidence_message: 1 }],
+              },
+            },
+            { name: 'flag_human', input: { reason: 'new_job', note: 'repair separate garden gate' } },
+            {
+              name: 'send_message',
+              input: {
+                text: "I've opened a separate case for the gate. Can you get under the sink?",
+                template: null,
+              },
+            },
+          ],
+        },
+        final(),
+      ],
+      { openCase },
+    );
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'It is a mixer; I also have a separate garden gate to repair',
+    });
+    expect(openCase).toHaveBeenCalledOnce();
+    expect(openCase.mock.calls[0]?.[2]).toBe('repair separate garden gate');
+    expect(file.facts.some((f) => f.key === 'tap_type' && f.value === 'mixer')).toBe(true);
+    expect(file.held).toHaveLength(0);
+    expect(result.delivered).toBe(true);
   });
 
   it('calls no model while a person holds the thread', async () => {

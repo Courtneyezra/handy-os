@@ -112,7 +112,8 @@ export function leadCaseOf(
       .filter((m) => m.from === 'agent')
       .reduce((n, m) => n + questionsIn(m.text).length, 0),
     callOffered: party.callOffered || !!file.callOffer,
-    prefersText: party.prefersText,
+    prefersText:
+      party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
     spokeToPerson: party.alreadyRung || messages.some((m) => m.from === 'call'),
     quote: file.job.quoteRef
       ? {
@@ -151,7 +152,7 @@ export function recordLeadBrief(
     return 0;
   };
   for (const [key, field] of Object.entries(brief.fields))
-    put(key, String(field.value), field.evidence, field.confidence);
+    put(key === 'postcode' ? 'location' : key, String(field.value), field.evidence, field.confidence);
   const lastCustomer = [...thread].reverse().find((m) => m.from === 'customer');
   if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
   return refused;

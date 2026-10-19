@@ -259,10 +259,11 @@ const scriptComposer = (text: string): string => {
 };
 
 /** The journeys whose lead is matched and offered on the door's own clock (`prepareLeadOffer`). */
-const LEAD_OFFER_JOURNEYS = ['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'];
-
-/** The journeys the lead agent answers (WP3), from the customer's first message. */
-const LEAD_JOURNEYS: ReadonlySet<string> = new Set(['scoping-to-gate-pass', 'ben-takes-thread-agent-muted']);
+const LEAD_OFFER_JOURNEYS = [
+  'lead-to-handyman-approved-quote',
+  'fresh-enquiry-job-pack',
+  'customer-asks-about-a-sent-quote',
+];
 
 type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
 const leadFinal: LeadStep = {
@@ -282,7 +283,69 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
   const opening = messages[0]?.role === 'user' ? messages[0].text : '';
   const n = (opening.match(/^\d+\. /gm) ?? []).length;
-  if (last?.role === 'tool_results') return leadFinal;
+  if (last?.role === 'tool_results') {
+    const quote = last.results
+      .map((r) => {
+        try {
+          return JSON.parse(r.content) as {
+            lines?: { label: string }[];
+            totalPence?: number;
+            depositPence?: number;
+            link?: string;
+          };
+        } catch {
+          return null;
+        }
+      })
+      .find((r) => r?.lines);
+    if (quote)
+      return {
+        tools: [
+          leadSend(
+            `The quote covers ${quote.lines!.map((l) => l.label).join(', ')}. The total is £${(quote.totalPence! / 100).toFixed(2)}, with a £${(quote.depositPence! / 100).toFixed(2)} deposit. You can accept and pay here: ${quote.link}`,
+          ),
+        ],
+      };
+    return leadFinal;
+  }
+  if (/what.*(?:quote|deposit)|how much.*deposit/i.test(text))
+    return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  if (/Could you call me/i.test(text))
+    return { tools: [{ name: 'offer_call', input: { when: 'now' } }, leadSend('Fancy a quick call?')] };
+  if (/voice note/i.test(text))
+    return {
+      tools: [
+        leadSend("I can't listen to voice notes here. Could you type it out, or shall I give you a ring?"),
+      ],
+    };
+  if (/best you can|discount|cheaper|give a price/i.test(text))
+    return {
+      tools: [
+        {
+          name: 'escalate',
+          input: { target: 'ben', reason: 'pricing', note: 'customer asks Ben about pricing' },
+        },
+        leadSend('Ben will pick this up.'),
+      ],
+    };
+  if (/Something is wrong with my kitchen tap|Something needs fixing/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['job_type', 'kitchen tap repair'],
+          ['postcode', 'NG1 1AA'],
+        ]),
+        leadSend(scriptComposer(text)),
+      ],
+    };
+  if (/a few jobs to quote/i.test(text)) return { tools: [leadSend('What jobs need doing?')] };
+  if (/metal support bar.*partially snapped/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [['job_type', 'bed frame repair and dripping tap']]),
+        leadSend("Sorry to hear about the dip. What's the full postcode for the job?"),
+      ],
+    };
   if (/single-lever mixer/i.test(text))
     return {
       tools: [
@@ -291,9 +354,14 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['tap_type', 'mixer'],
         ]),
         { name: 'transition', input: { to_stage: 'ready' } },
-        leadSend(
-          'Thanks, that is everything we need. The handyman will price it and your quote will follow.',
-        ),
+        {
+          name: 'flag_human',
+          input: {
+            reason: 'question_for_ben',
+            note: 'Confirm placement of the NG9 service postcode before offering the work',
+          },
+        },
+        leadSend('Thanks, that is everything we need. Your quote will follow.'),
       ],
     };
   if (/kitchen tap drips/i.test(text))
@@ -303,7 +371,52 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         leadSend("Thanks. What's the postcode, and is it a mixer tap with one lever?"),
       ],
     };
-  return { tools: [leadSend('Thanks, noted.')] };
+  if (/fence/i.test(text))
+    return {
+      tools: [
+        { name: 'business_facts', input: { topic: 'services' } },
+        leadSend("Yes, we do fence repairs. What's the postcode for the job?"),
+      ],
+    };
+  if (/Thursday morning is fine/i.test(text)) return { tools: [leadSend('Thank you.')] };
+  const postcode = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.exec(text)?.[0];
+  const fields: [string, string][] = [];
+  if (postcode) fields.push(['postcode', postcode]);
+  if (/tap|kitchen mixer/i.test(text)) fields.push(['job_type', 'dripping kitchen tap']);
+  if (/single kitchen mixer tap/i.test(text)) fields.push(['job_type', 'replace supplied kitchen mixer tap']);
+  if (/24 Fiction Lane/.test(text))
+    fields.push([
+      'service_address',
+      JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' }),
+    ]);
+  if (/No rush, any time in the next couple of weeks/.test(text))
+    fields.push([
+      'customer_timeframe',
+      JSON.stringify({
+        urgency: 'next_two_weeks',
+        byDate: null,
+        label: 'No rush, any time in the next couple of weeks.',
+      }),
+    ]);
+  const ready =
+    /single kitchen mixer tap|It keeps dripping when shut|It is the kitchen mixer|The job is at|clip-on kind/i.test(
+      text,
+    );
+  return {
+    tools: [
+      ...(fields.length ? [leadBrief(n, fields)] : []),
+      ...(ready ? [{ name: 'transition', input: { to_stage: 'ready' } }] : []),
+      leadSend(
+        ready
+          ? 'Thanks, that gives us the details for your quote.'
+          : /It drips when closed/i.test(text)
+            ? 'Thanks, that detail helps. A photo would help if easy.'
+            : /^(?:hi|hello)$/i.test(text)
+              ? 'Hi, what work do you need doing?'
+              : "Thanks. What's the postcode for the job?",
+      ),
+    ],
+  };
 };
 
 /** A door on one seeded business. `admin` reads past row-level security, so every query names the business. */
@@ -335,8 +448,6 @@ export function createV1Door(
     },
   };
   let currentText = '';
-  /** The lead agent answers this beat's customer turns (`LEAD_JOURNEYS`). */
-  let leadOn = false;
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
@@ -610,7 +721,7 @@ export function createV1Door(
         // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
         caseRouter: true,
         holdingReply: true,
-        leadAgent: leadOn,
+        leadAgent: true,
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
@@ -1416,7 +1527,7 @@ export function createV1Door(
             deps,
           );
           // Play the empty call turn first: the ready transcript must wake it after this skip.
-          await workDeskQueue(db, business, { providers, now, desk: { client } });
+          await workDeskQueue(db, business, { providers, now, desk: { client }, leadAgent: true });
           await recordCallRecording(db, business, {
             providerCallId: callSid,
             recordingId: `RE${randomUUID().replaceAll('-', '')}`,
@@ -1425,7 +1536,12 @@ export function createV1Door(
             ...deps,
             transcriber: createFakeTranscriber(beat.transcript),
           });
-          const pass = await workDeskQueue(db, business, { providers, now, desk: { client } });
+          const pass = await workDeskQueue(db, business, {
+            providers,
+            now,
+            desk: { client },
+            leadAgent: true,
+          });
           if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
             throw new Error('call handoff failed');
           const held = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
@@ -1987,7 +2103,6 @@ export function createV1Door(
       const started = Date.now();
       const voiceAt = voice.placed.length;
       const before = await caseState();
-      leadOn = LEAD_JOURNEYS.has(journey.id);
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];

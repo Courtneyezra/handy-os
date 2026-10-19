@@ -99,6 +99,53 @@ quote's `lineKey`, so renamed work retains its detail and removed work disappear
 Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
 the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
 
+## Thread takeover
+
+`ThreadHolds` (`src/thread-hold.ts`) is the seam Ben's one-tap takeover and release go through
+(PRD.md requirement 11, non-negotiable 7; WP9). While a person holds a thread the agent is muted:
+the desk composes nothing and the gate sends nothing automated, and the person's own reply still
+goes. Released, the thread goes back to the assigned handyman when the customer has a live job
+with a lead, otherwise to the desk. The implementation in use is `conversationThreadHolds` in
+`@handy-os/comms`, over the conversation's control `human`; WP3's `human_holds_thread` flag and
+`human.took_thread` / `human.released_thread` events replace it behind the same interface.
+
+Proved by the journey
+[ben-takes-thread-agent-muted-releases](../../packages/evals/v1/ben-takes-thread-agent-muted-releases.json)
+(played by `apps/worker/src/v1-journeys.test.ts`) and `apps/api/src/ops/threads.test.ts`.
+
+## The autonomy ladder and Ben's review
+
+`src/ladder.ts` is the autonomy ladder (PRD.md requirement 27 and section 8; EVALS.md sections 5
+and 8). `readLadderDecisions` is the query over the decision log: every `agent.decided` on a case
+with its latest `agent.decision_reviewed` and its segment (the decision's `category` argument, else
+the job's first quote line). The rates and the promotion rule are `@handy-os/domain`'s
+(`src/ladder.ts` there), the same functions the eval harness re-exports. Levels live in `settings`
+(`autonomy.level:<action>:<segment or *>`), written with `setting.changed` and
+`autonomy.level_changed`; unset, the recorded level is `LAUNCH_AUTONOMY` (@handy-os/contracts).
+An explicitly recorded global level caps every segment at the lower level; without a global setting,
+segment promotion takes effect directly. A promotion that cannot raise the effective level is
+refused as capped, and the same cap disables its displayed eligibility (`ladder.test.ts`: “refuses
+promotions capped at the global … level without writing events”). [Ladder tests](src/ladder.test.ts) prove this in
+“caps a promoted segment immediately on global demotion”.
+This package records levels and computes promotions and demotions from the decision log. Levels
+are enforced only once the lead agent (WP3) reads them; wiring the turn loop to the ladder is a
+follow-up after WP3 merges.
+
+| Rule                                                                                                                                                        | Proof                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Promotion to auto requires a concrete segment and the last 100 reviewed cases of the action in the segment to be 90% unedited with no high-severity failure | [ladder tests](src/ladder.test.ts): "refuses promotion until 100 consecutive reviewed cases are unedited at 90%" |
+| The ladder reads per segment                                                                                                                                | [ladder tests](src/ladder.test.ts): "reads per segment"                                                          |
+| An action at `never` at launch is never promoted (PRD.md section 7)                                                                                         | [ladder tests](src/ladder.test.ts): "never promotes an action that is never agentic"                             |
+| A review that rejects a decision or marks it high severity demotes an action at auto in that segment, in the review's transaction                           | [ladder tests](src/ladder.test.ts): "demotes on its own…", "demotes a send_message segment…"                     |
+| A person may demote at any time, and climb back from never to approve without the threshold                                                                 | [ladder tests](src/ladder.test.ts): "lets a person demote…"                                                      |
+| Another business's decisions and levels are invisible                                                                                                       | [ladder tests](src/ladder.test.ts): "sees none of another business's…"                                           |
+
+`src/review-capture.ts` is Ben's after-the-fact review (PRD.md confirmed tension 1):
+`readReviewSample` lists the first 50 threads the agents worked, oldest first, with how much of each
+is reviewed; `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
+tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regression. Proved by the
+[ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
+routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).
 ## A person holding the thread (WP3)
 
 `src/thread-hold.ts` is the only writer of `conversations.human_holds_thread` and who holds it
@@ -121,3 +168,28 @@ together; a change must raise the version, and the same version with other conte
 by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` is a closing stage of the
 conversation (`case-file.ts`), reached only on Ben's approval, and `leadStateOf` reads the lead
 state off the conversation's stage ([`case-file.test.ts`](src/case-file.test.ts)).
+
+## Rulings a file holds
+
+A rule cites the ruling it comes from in a comment beside it ("answer N" in a lifted comment is
+ruling N of `docs/rulings.md`). The four this package was built to honour:
+
+| Ruling | Where                                                                                                                                                             |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 257    | No day-of-job question while scoping: `@handy-os/agents` `scoping-tools.ts`, `assessScope` / `nextQuestion`; the belt on the reply, `guards.ts`, `checkAskLedger` |
+| 258    | [Call-first behavior](../../README.md#notification-and-message-tone): `call-offer.ts`, `notTheMoment`                                                             |
+| 259    | Never to a customer who has already rung: `call-offer.ts`, `hasRung`                                                                                              |
+| 262    | A handyman's message gets the desk's full checks: `person-reply.ts`, `checkPersonMessage`                                                                         |
+
+## Tests
+
+`pnpm test`. Test people are invented, phone numbers are in Ofcom's drama ranges and email addresses
+are under `.invalid` (`src/testing.ts` has the drama customer).
+
+For payout exception behavior and its regression evidence, see
+[the money guide](../money/README.md#the-rules).
+
+Router decisions made before case selection are `router.decided` events on the inbound turn.
+Their rationale uses the same erasable `decision_rationales` store as case decisions; erasure follows
+either reference (`packages/compliance/src/erasure.test.ts`). Case decision logs also include router
+decisions for turns attributed to that case's job (`apps/worker/src/case-routing.test.ts`).

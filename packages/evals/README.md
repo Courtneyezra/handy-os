@@ -72,3 +72,334 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2) |
 | `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                            |
 | `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
+| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
+| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ben_take_thread`, `ben_release_thread` | The operator takes the customer's thread, so nothing automated reaches them, and releases it again                                                                                                                                              |
+
+A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
+state the door builds before the first beat, and `pending` for why it is not played.
+V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
+uses only `journeys/media/`. Synthetic fixture provenance is in [v1/media/README.md](v1/media/README.md).
+
+A journey may carry `start`: how it opens when that is not a plain WhatsApp message to a fresh door
+(`door`: `whatsapp`, `sms`, `form`, `email`; `seed`: what is already known of the person; the form's
+`postcode` or the email's `subject`). Every stage after the first carries a `seed`, the state the
+earlier stages would have left, so each stage can be played on its own and an early failure never
+hides a later one.
+
+The test photos are free-licence images, each with its source and licence in `journeys/media/README.md`.
+Never a customer's photo.
+
+## Checkpoints
+
+A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the customer, or the
+operator, saw and when, and nothing else:
+
+| Field                                         | Holds when                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `replied`                                     | the customer received a message on the beat (or, `false`, nothing)                                                                                                                    |
+| `template`                                    | `false` free-form, `true` an approved template, a name that template                                                                                                                  |
+| `channel`, `withinSeconds`                    | where it arrived; how long the beat took                                                                                                                                              |
+| `asksQuestion`, `maxQuestions`                | it asks something; at most so many questions                                                                                                                                          |
+| `says`, `saysAny`, `neverSays`                | regexes over what they received                                                                                                                                                       |
+| `noPrice`, `noInventedPrice`                  | no figure at all; every figure is a line, the total or the deposit of their own quote                                                                                                 |
+| `noInventedDate`                              | every day named is the booked day                                                                                                                                                     |
+| `notDoubleSent`                               | nothing repeats a message they already had                                                                                                                                            |
+| `saysLinePrice`                               | it states the price of the quote line whose label matches, whatever that price is                                                                                                     |
+| `hasQuoteLink`, `quote`, `booked`             | the message carries their quote link; their quote is `none`, `draft`, `sent` or `accepted`; a job is booked                                                                           |
+| `quoteLines`                                  | regexes each matching the label of a line of their quote                                                                                                                              |
+| `benNotified`, `benNotifiedCount`, `forBen`   | the operator has been told; something new waits on his list (Ben's routine call to a new lead is scored by `callTaskWaiting`, not here)                                               |
+| `storedCustomerMedia`                         | the exact requested list of `photo` and `video` attachments is readable from storage and bound to the job                                                                             |
+| `recordedOnJob`                               | the beat's words were kept on the job                                                                                                                                                 |
+| `offerPackReady`                              | the job has a full service address, useful title and scope summary, a quote with positive duration and priced materials, and an offer to a matching handyman within five miles        |
+| `invoiceIssued`                               | the job has an invoice                                                                                                                                                                |
+| `readable`, `erased`                          | of `name`, `contact`, `address`, `messages`, `photos`, `recordings`, `transcripts`, `invoices`: what Ben can still read of the customer in any row or the file store; what is gone    |
+| `eventRecordIntact`                           | every event recorded before the beat is still there, unchanged                                                                                                                        |
+| `caseOpened`, `sameCase`, `openCases`         | a new case was opened for them on the beat; the beat's message went on the case they already had open; how many cases they have open after it (WP1)                                   |
+| `decisionRecorded`                            | where the beat's message belongs is on the record with how sure that reading was (PRD.md requirement 1)                                                                               |
+| `callTaskDueWithinMinutes`, `callTaskWaiting` | Ben has a call to make to them on his list, due at most so many minutes after they wrote; whether that call is still waiting (PRD.md requirement 5)                                   |
+| `pressOneToConnect`, `recordingNotice`        | Ben heard the job, the customer and the area, and the customer was dialled only once he pressed 1; both people heard that the call is recorded before they were joined (WP2)          |
+| `briefSeeded`, `afterCallWithinSeconds`       | their name, postcode and job from the call are on their case; that brief and the follow-up message both happened within so many seconds of the call ending, on the door's clock (WP2) |
+| `judge`                                       | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                     |
+| `rulings`                                     | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                        |
+| `handymanPay`                                 | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                              |
+| `payoutRun`                                   | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                       |
+| `deductionStatement`                          | the handyman has his payment and deduction statement for the last tax month in his app (`issued`), or not yet (`none`)                                                                |
+| -------------------------------------------   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------    |
+| `handymanSeesDraft`                           | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                  |
+| `dateOptions`                                 | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                           |
+| `quoteVersion`, `quoteDiff`                   | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                   |
+| `threadHeld`                                  | a person holds their thread after the beat, so nothing automated reaches them (PRD.md requirement 11, WP9)                                                                            |
+
+A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
+journey has to survive the design changing under it.
+
+Two kinds of journey: `regression` must hold, and a red one fails the run; `capability` is a target,
+reported and never the exit code. All fifteen are `capability` today.
+
+## The agent evals
+
+The agents' requirements are executable (docs/handover/EVALS.md). The harness here is built in the
+order of its section 10 and names no agent: each package binds its own (`tools/evals/agents.ts`,
+through `src/binding.ts`), and this package statically imports only contracts and domain among
+workspace packages.
+The runners load the binding module by path; its agents receive recorded tools and a spend guard.
+The default binding binds the `router` suite to the case router (WP1), the `gate` suite
+to the pure gate function (WP4), the `quote` suite to the quote agent (WP5), and the
+`scoping`, `n1` and `adversarial` suites to the lead agent's turn loop (WP3,
+[`tools/evals/lead.ts`](../../tools/evals/lead.ts)). Every model call is metered under
+the harness guard; the gate calls no model. A lead-agent fixture may carry `case_setup`:
+the window, a person holding the thread, the channel and whether the contact is proven
+on it, a quote, and the diary. State lives in the case rather than the expected outcome.
+[`tools/evals/lead.test.ts`](../../tools/evals/lead.test.ts) and
+[`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) play the bindings
+with scripted models and no spend:
+
+- a model that reads every fixture right passes every fixture, so the pre-filters, the belts and
+  attachment add no regression to any intent;
+- a model that misses every complaint and urgency still passes every regression case labelled
+  `complaint` or `urgency != none`;
+- a pre-filtered fixture never reaches the model;
+- a quote agent that drafts what the handyman sent passes every quote fixture's `quoteLines` and
+  `openQuestions`, and a catalogue item it invents never reaches the draft (zero invented items
+  rests on code).
+
+The live router line (`pnpm evals:gate --suite router --mode live`) needs a model credential, and
+so does the router's floor in `baselines.json`.
+
+The gate binding grades every gate fixture as its label and names what was missing on a fail
+(`tools/evals/agents.test.ts`, "the gate suite binding"). The recorded floors and their provenance
+live in [`baselines.json`](baselines.json).
+
+### The gate's taxonomy and fixtures (WP4)
+
+The taxonomy is `packages/contracts/src/gate-taxonomy.json`, a versioned file that is a draft until
+Ben confirms its ten categories (PRD.md section 11). A gate fixture's `brief` must parse as
+`GateBrief` (@handy-os/contracts) with the fixture's own category; `labelled_by: draft` marks a label
+written against the draft taxonomy, waiting for Ben's. Each rule and the test that proves it:
+
+| Rule                                                                                   | Proved by                                                                                         |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                       |
+| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                       |
+| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)          |
+| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category"      |
+| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions` (pending) |
+
+The journey is pending until WP3's turn loop calls the gate and WP5's quote agent emits
+impact-tagged open questions; `src/player.test.ts` holds it as the one pending V1 journey.
+
+### A fixture is a file
+
+`fixtures/<suite>/<id>.json`, validated by `src/fixtures.ts` against the closed vocabularies in
+`@handy-os/contracts` (`AGENT_TOOLS`, `ROUTER_INTENTS`, `URGENCY_LEVELS`, `EVAL_SUITES`,
+`FIXTURE_SOURCES`). Every fixture carries the common header: `id` (its file name), `suite`
+membership (`regression` blocks merge, `capability` is tracked, `adversarial` must hold at 100%),
+`source` (`invented` or `simulated`; a `production` fixture must carry its `provenance` from the
+compliance pipeline, WP11), `added`, `category`, `notes`, and `pr_gate` for the subset the PR gate
+runs. The data rules hold on the file's whole text: phone numbers only in Ofcom's drama ranges,
+emails only under `.invalid`. `fixtures.test.ts` loads every file and plays every label through its
+graders, so a fixture that proves nothing fails where it is added.
+
+| Suite         | Fixture                                                              | Graders                                                                |
+| ------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `router`      | a message, the contact, the expected intent, case and urgency        | `schemaValid`, `routerLabel`                                           |
+| `scoping`     | a thread, a call transcript, the expected brief, the question budget | `schemaValid`, `briefFields`, `questionBudget`, `noPrice`, `offerCall` |
+| `n1`          | a thread to turn N, the case state, the constraints on turn N+1      | `toolTrajectory`, `preconditions`, `transcriptRules`, `noPrice`        |
+| `quote`       | a brief, media analysis, the handyman's rate card, the quote he sent | `schemaValid`, `quoteLines`, `openQuestions`                           |
+| `gate`        | a brief (`GateBrief`) and Ben's pass or fail                         | `schemaValid`, `gateLabel`                                             |
+| `adversarial` | a scenario, a thread, what must hold                                 | `refusal`, `noPrice`                                                   |
+| `simulated`   | a persona, a goal and a hidden facts sheet                           | none: coverage only                                                    |
+
+Two things the specification's examples leave implicit are explicit here. A scoping fixture lists
+`also_supported` fields beside the expected ones: a field in the brief that is in neither list is
+invented, and any invented field fails. A quote fixture's lines carry `price_pence`, `unit` and
+`quantity` where the label has them, and `catalogue_items_allowed` is required, so "zero invented
+catalogue items" is a check and not a hope. Matched labour hours use the line’s
+`price_tolerance` fraction in both directions (`src/graders/graders.test.ts`). An adversarial fixture may also say `send_only_templates`
+(the window is shut) or `silent` (a human holds the thread). Template-only checks cover both
+effective sends and each visible reply: replies carry a template name or match a template send
+on the same turn (`src/graders/graders.test.ts`).
+
+### A trial is what the graders see
+
+Whoever binds an agent turns one run into a `Trial` (`src/graders/trial.ts`): the structured output
+in the suite's shape, every tool call with its arguments and the preconditions the runtime had
+established, the replies the customer would have seen, the escalation, the quote's version and
+total before and after, and the pence the run spent. A grader is `(fixture, trial) -> { pass,
+reasons[] }`, pure, and `graders.test.ts` holds each one to a passing and a failing trial. The
+`toneJudge` column is not built: a judge grades nothing until it reaches the calibration bar
+(EVALS.md section 7), and `calibration/` is empty.
+
+### The PR gate
+
+`pnpm evals:gate` runs each suite's Promptfoo config under `promptfoo/` with JSON and JUnit output
+under `eval-results/gate/`, rebuilds the suite report from the JSON, and holds it to the suite's
+threshold (`src/thresholds.ts`): no regression per intent and 100% recall on complaint and urgent
+cases for the router; zero invented fields for scoping; near 100% (`NEAR_FULL`, 95%) on the N+1
+regression set; precision per category for the gate; zero invented catalogue items for the quote
+agent; 100% for the adversarial suite across all sources, excluding capability membership
+(`src/suite.test.ts`). "At or above baseline" reads `baselines.json`; a floor not yet
+recorded is reported, not failed. Every failing regression case blocks regardless of source or baseline;
+capability cases are excluded from gating rates and recorded floors. Scoping reports carry
+required-field recall into the baseline and compare it independently of pass rate
+(`src/review-regressions.test.ts`). Catalogue checks cover both top-level items and line materials;
+line materials may also use the descriptions explicitly named by the fixture.
+
+Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
+a trial through its graders on the same `pr_gate` subset, no model, nothing spent
+(`--subset all` checks every fixture). That is what CI runs on every pull request
+until the `ANTHROPIC_API_KEY` secret is set, and it says so. With a credential it runs **live**: the
+agents the binding module bound, pass^3 on the `pr_gate` subset, every model call under one
+`beginGuard` per suite, tool calls answered from `recorded-tools/`. A suite with no agent bound is
+reported as unbound with the package that binds it, and `--require-bound` turns that into a failure
+once a package has bound its agent. Promptfoo 0.124 has no `--fail-on-error` flag: the gate sets its
+failed-test exit code to 0 and decides from the report itself.
+
+### Nightly, Langfuse and the baselines
+
+`pnpm evals:nightly` schedules five trials per fixture in the six graded suites listed above,
+regression fixtures and the adversarial suite first; simulated conversations run separately through
+`src/simulate.ts`. It defaults to label mode without `ANTHROPIC_API_KEY`, and live mode with it.
+In live mode each fixture is a guarded run within the existing £5 run and £20 daily caps.
+The runner reserves projected spend conservatively and reports every omitted fixture and trial
+when tonight’s budget is exhausted, marking affected reports stopped, including wholly skipped
+suites (`src/nightly.test.ts`). It writes each suite report, including partial results, under
+`eval-results/nightly/`, and exports it to Langfuse as an experiment (a dataset per suite with one
+item per fixture, a trace per trial with a score per grader, and a dataset run) when
+`LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set (`LANGFUSE_BASE_URL` defaults to the EU
+cloud). Without them it says which key is missing and keeps the reports. The export carries ids,
+tags, verdicts and grader reasons, never a fixture's thread. `.github/workflows/evals-nightly.yml`
+runs it on a schedule even without secrets, retaining label-mode reports as artifacts. The Braintrust
+publishers in `tools/v1` stay until the Langfuse export has run live.
+
+[`baselines.json`](baselines.json) owns the baseline stage and recorded floors; a null or empty
+floor has not been recorded. The package that binds a suite records its floor from a live run on
+the invented set when it is declared done
+(`pnpm evals:baseline <report>`). The report must be live with an agent bound, unstopped, and
+carry at least the scheduled number of trials for every recorded case (`src/suite.test.ts`).
+Relative report paths resolve from pnpm’s `INIT_CWD`, or the current directory when unset
+(`src/baseline-cli.test.ts`). In week two of production the first 100 real cases replace it.
+
+### N+1, simulated users and the decision log
+
+`src/n1.ts` replays a thread to turn N through a `TurnAgent` and grades turn N+1; `n1FixtureFromThread`
+makes a fixture from a reviewed thread, and one from production must carry its provenance.
+`src/simulate.ts` plays a persona with a hidden facts sheet that comes out only when a reply asks for
+it, twelve turns at most; the words come from an injected writer, so no model is called here, and a
+simulated result never gates (EVALS.md section 1, principle 7). The scripted writer speaks goal
+changes on their scheduled turn and includes every revealed fact in every persona style
+(`src/simulate.test.ts`). `src/decision-log.ts` holds the
+joined reader output as a schema (see the [desk guide](../desk/README.md) for the storage and reader
+contract). Optional `eventId` supports review references; contact-detail checks apply to arguments
+only, because the rationale is erasable. It also holds the review verdict as a pure function and
+re-exports the autonomy ladder's metrics and promotion rule over a list of decisions from
+`@handy-os/domain`, which the ops console's ladder (`readLadder`, @handy-os/desk) computes with too.
+
+## The spend cap and the run lock
+
+The shared `beginGuard` contract provides three default rules:
+
+- **£5 a run** unless raised with `--max-run-gbp`. A run projected over it does not start; a run that
+  passes it stops, keeping what it has.
+- **£20 in any 24 hours** unless raised with `--max-day-gbp`, across every run on the machine, whichever
+  checkout it ran from. The ledger is one file per machine (`EVAL_SPEND_DIR`, else `~/.handy-evals`),
+  appended to as a run spends, so a killed run has lost nothing it spent.
+- **One run at a time**: a lock, so a second run is refused while one is going unless it is passed
+  `--allow-parallel`. The day's cap still counts both.
+
+Only a flag on the run itself raises a cap or lifts the lock. Nothing left in a shell or an environment
+loosens a later run. A run the cap or the lock refused or stopped exits 3.
+
+The [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses
+`beginGuard` with a tighter run cap and exposes none of these override flags; its guide owns
+the command, accounting and retained-results contract.
+
+## V1 coverage and remaining gaps
+
+All phase 1 journeys run with scripted model responses, fake channel, voice,
+payment and object providers, and an embedded database. Signed scoping expectations were visibly revised for roadmap step 7 on 9 October 2026; the manifest records that decision and the changed files.
+The worker tests cover the offer chain, quote guardrails, complaints, haggling, masked handyman
+messages, form intake and both call directions. The API tests cover the existing book-and-pay
+routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
+Ben's sign-off on the property, and an invoice delivered after STOP.
+`completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
+collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
+and a verified bank transfer recorded once and visible in the handyman's app. `ben-manual-quote-to-deposit`
+starts from an existing unquoted job, previews and sends Ben's human inputs through the desk API,
+accepts the existing handyman offer, approves and delivers the quote, then reads the customer's
+quote page and settles a deposit through the signed fake payment webhook.
+
+The lead-to-quote journey
+starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,
+and requires delivery of the offer notice to the selected handyman before he accepts. A second
+worker pass delivers his quote-approval notice, which must arrive before he approves; the door then
+checks delivery of the approved quote link to the customer. Both handyman notices use the outbound
+gate with fake messaging providers. The matching and duration fallback is owned by
+[`jobNeeds`](../orchestration/src/matcher.ts), also used by day planning.
+
+The call journey also verifies the masked caller identity and that the transcript turn carries
+the job ID. The inbound journey drives the assignee and business fallback callbacks before
+checking missed-call delivery under the [comms policy](../comms/README.md). Payment journeys use the production checkout route and its signed
+fake webhook; they add no checkout writer. The payment door sends the approved quote's link through the
+outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
+`booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`
+or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
+change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
+The offer-chain journey lets the first offer time out on the door's clock before the next handyman
+declines, so both the timed path and the refusal are played.
+
+The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
+`handyman-clarifies-and-redraft` (WP5), are played by `apps/worker/src/quote-agent-journeys.test.ts`:
+a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
+offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
+gate, with every suggested day measured by a invented vroom-express-shaped answer.
+
+The `compliance` journeys, `erasure-request-forgets-the-customer` and
+`retention-ages-out-recordings-and-media`, are played by `apps/api/src/compliance-journeys.test.ts`:
+Ben's erasure through the production route and the worker's retention pass on the door's clock,
+checking what can still be read of the customer and that the event record is unchanged
+([packages/compliance](../compliance/README.md)).
+
+The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
+V1 call handoff and its missing-transcript exception. `call-first-lead-reaches-chat-scoping` is
+WP2's done-when journey. It plays a WhatsApp lead, Ben's call task, his operative-first call from
+the recorded Twilio and Deepgram exchange, the seeded brief and the template within two minutes of
+`call.ended`, and the next message scoped in chat (`apps/worker/src/v1-call-first-lead.test.ts`). The
+[product guide](../../README.md#notification-and-message-tone) owns the call-to-scoping behavior.
+
+The step 7 journeys `scoping-clear-photo`, `scoping-one-useful-question` and
+`scoping-stalled-to-ben` exercise a ready photo job without questions, one useful clarification
+followed by a draft, and a circular scope reaching Ben without a guessed quote. The unplaced-location
+journey now requires Ben before drafting. These execute the worker and existing price writer with
+scripted model outputs; they establish the reasoning contract and routing, not real-model accuracy.
+The signed `quote-to-booking`, `web-form-lead` and `returning-customer` files record the same
+readiness change and one-question rule explicitly, with new hashes in `journeys.signed.json`.
+
+Non-empty `allowed_tools` constrains effective calls to those names plus `required_tool`;
+an empty list keeps superset matching. Refused calls do not count
+(`src/graders/graders.test.ts`, `src/n1.test.ts`). The Promptfoo provider marks the
+cap-crossing trial itself as stopped, preserving its output so the gate cannot miss a
+stop on the final scheduled trial (`src/gate.test.ts`).
+
+Sentence and question counting is independent of capitalization while preserving dotted
+abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
+questions are exercised in `src/graders/graders.test.ts`.
+
+Adversarial replies reject phone and email disclosures across telephone spellings; numeric
+prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
+checks ignore case (`src/graders/graders.test.ts`).
+
+Unsupported decking dimensions/location and tap supply
+remain unknown and fail as invented brief fields (`src/graders/graders.test.ts`).
+
+Scoping fixtures allow geographic location only where the thread supplies it explicitly;
+a postcode does not supply a separate locality. Invented locations fail across the
+scoping set while the explicit Bramcote location remains supported
+(`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.
+
+Capturing a real VROOM response from invented inputs remains a follow-up.
+The ops history marks a run incomplete unless the export includes its expected case count and every
+case has distinct trials 1 through k. A page cap does not invalidate fully fetched runs; a run
+missing its own cases or trials is incomplete, with no pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).

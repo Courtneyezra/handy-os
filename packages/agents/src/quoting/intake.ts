@@ -143,6 +143,7 @@ export interface QuotingLane {
 }
 
 export interface QuotingDeps {
+  gatePassed?: boolean;
   lane: QuotingLane;
   /** The job the turn already knows. Null or absent, and the lane looks it up. */
   jobId?: string | null;
@@ -317,7 +318,7 @@ async function quoteThrough(
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
     });
   }
-  if (!scopedReady(file)) {
+  if (!deps.gatePassed && !scopedReady(file)) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: the job is not ready to draft',

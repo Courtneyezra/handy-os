@@ -10,11 +10,11 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadStateConfigFile } from '@handy-os/agents';
+import { loadStateConfigFile, type LeadCase } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -22,9 +22,17 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { loadStateConfig, readDecisionLog, releaseThread, takeThread } from '@handy-os/desk';
+import {
+  loadCaseFile,
+  openCaseFilesOf,
+  loadStateConfig,
+  readDecisionLog,
+  releaseThread,
+  takeThread,
+} from '@handy-os/desk';
+import { setStandingDay } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
-import { leadNudgeDue } from './lead-agent';
+import { leadAgentFor, leadNudgeDue } from './lead-agent';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -162,6 +170,85 @@ describe('the lead agent in the worker', () => {
     expect(
       (await withBusiness(t.db, business, (scope) => conversationOf(scope, first.partyId)))?.humanHoldsThread,
     ).toBe(false);
+  });
+});
+
+describe('lead service boundaries', () => {
+  it('selects calendar windows before filtering a weekday diary', async () => {
+    const at = new Date('2026-10-20T10:00:00Z');
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: dayOfWeek > 0 && dayOfWeek < 6,
+            by: systemActor('test'),
+          },
+          at,
+        );
+    });
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing seed case');
+    const leadCase: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ports = leadAgentFor(t.db, business, () => at).ports(stored.file, leadCase);
+    const dates = async (within: 'this_week' | 'next_week' | 'two_weeks') =>
+      (await ports.proposeSlots!({ jobId: business.jobId, within })).map((s) => s.date);
+    expect(await dates('this_week')).toEqual([
+      '2026-10-20',
+      '2026-10-21',
+      '2026-10-22',
+      '2026-10-23',
+      '2026-10-26',
+    ]);
+    expect(await dates('next_week')).toEqual([
+      '2026-10-27',
+      '2026-10-28',
+      '2026-10-29',
+      '2026-10-30',
+      '2026-11-02',
+    ]);
+    expect(await dates('two_weeks')).toEqual([...(await dates('this_week')), ...(await dates('next_week'))]);
+  });
+
+  it('opens one separate case on a retried side intent and keeps the current case', async () => {
+    const phone = mobile();
+    const client = scriptedLead(['Is it a mixer tap?']);
+    await writesIn(phone, 'My tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const id = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, id));
+    if (!stored) throw new Error('missing case');
+    const lead = leadAgentFor(t.db, business, now);
+    const turn = stored.file.turns.find((t) => t.direction === 'inbound')!;
+    await lead.openCase!(stored.file, turn, 'Repair a separate garden gate');
+    await lead.openCase!(stored.file, turn, 'Repair a separate garden gate');
+    const cases = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    expect(cases).toHaveLength(2);
+    expect(cases.find((c) => c.file.id === id)?.jobId).toBe(stored.jobId);
+    expect(cases.find((c) => c.file.id !== id)?.file.job.type).toBe('Repair a separate garden gate');
+    expect(new Set(cases.map((c) => c.jobId)).size).toBe(2);
   });
 });
 
