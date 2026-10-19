@@ -287,7 +287,7 @@ describe('the Twilio message webhook', () => {
 });
 
 describe('the Twilio status webhooks', () => {
-  it('a failed WhatsApp reported after the send goes again as SMS, through the gate', async () => {
+  it('a failed conversational WhatsApp is not resent as unapproved SMS', async () => {
     const phone = mobile();
     await twilio('messages', whatsappFields(phone));
     const [party] = await t.admin<{ party_id: string }>(
@@ -326,10 +326,9 @@ describe('the Twilio status webhooks', () => {
     expect(response.status).toBe(204);
     expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => [m.channel, m.body])).toEqual([
       ['whatsapp', 'Is it the hot or the cold tap?'],
-      ['sms', 'Is it the hot or the cold tap?'],
     ]);
     const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);
-    expect(turn).toEqual({ channel: 'sms', status: 'sent' });
+    expect(turn).toEqual({ channel: 'whatsapp', status: 'failed' });
     // A status in between says nothing we record.
     expect(
       (await twilio('message-status', { MessageSid: sent.deliveryId!, MessageStatus: 'queued' })).status,
@@ -370,7 +369,7 @@ describe('the Twilio status webhooks', () => {
         approver: systemActor('invoice'),
         toPartyId: business.parties.customer,
         channel: 'whatsapp',
-        body: 'Your invoice is ready.',
+        body: 'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
         template: { id: 'HX00000000000000000000000000000003', variables: { '1': 'INV-1' } },
         idempotencyKey: `invoice.balance:${invoiceId}:whatsapp`,
         jobId,
@@ -394,7 +393,10 @@ describe('the Twilio status webhooks', () => {
       [sent.turnId],
     );
     expect(fallback).toMatchObject({ channel: 'sms', status: 'sent' });
-    expect(providers.messaging.sent.at(-1)).toMatchObject({ channel: 'sms', body: 'Your invoice is ready.' });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      channel: 'sms',
+      body: 'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
+    });
     expect(await listed()).toBeUndefined();
 
     await twilio('message-status', {
@@ -591,7 +593,7 @@ describe('the Resend inbound email webhook', () => {
           sender: 'system.invoice' as const,
           approver: systemActor('invoice'),
           toPartyId: business.parties.customer,
-          body: 'Your invoice is ready.',
+          body: 'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
           jobId,
         };
         const sent = await sendMessage(
@@ -689,7 +691,7 @@ describe('the Resend inbound email webhook', () => {
           sender: 'system.invoice' as const,
           approver: systemActor('invoice'),
           toPartyId: business.parties.customer,
-          body: 'Your invoice is ready.',
+          body: 'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
           jobId,
           channel:
             path === 'email' ? ('email' as const) : historical ? ('whatsapp' as const) : ('sms' as const),

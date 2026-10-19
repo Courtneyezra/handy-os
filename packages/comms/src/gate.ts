@@ -473,7 +473,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     );
 
   const from: Plan['from'] = {};
-  let channel: MessageChannel = requested;
+  const channel: MessageChannel = requested;
   let subject: string | null = null;
   if (requested === 'email') {
     const own = await senderIdentityFor(scope, 'email');
@@ -930,7 +930,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   if (
     whatsapp.unknown ||
     plan.postCallFollowup ||
-    !fallsBackToSms(whatsappFailure) ||
+    (!plan.entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure)) ||
     !plan.from.sms ||
     !plan.smsFallbackAllowed
   )
@@ -1464,7 +1464,12 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (recorded.postCallFollowup || !entry || !fallsBackToSms(whatsappFailure)) return null;
+  if (
+    recorded.postCallFollowup ||
+    !entry ||
+    (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))
+  )
+    return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -1478,7 +1483,8 @@ async function fallbackPlan(
     !sms ||
     (sender !== 'contractor.message' && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
     (!systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
-    !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id))
+    (!entry.smsWhenWhatsAppFails &&
+      !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
   )
     return null;
   // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.

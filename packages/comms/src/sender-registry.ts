@@ -34,6 +34,8 @@ export interface SenderEntry {
   kind: SenderKind;
   /** Passes a do-not-contact. The captain's ruling 214 names the invoice alone. */
   passesDoNotContact?: true;
+  /** Balance notices retain SMS delivery after any definite WhatsApp failure. */
+  smsWhenWhatsAppFails?: true;
   /** Cutover collection never contacts a customer with any live opt-out. */
   respectsEveryOptOut?: true;
 }
@@ -82,6 +84,7 @@ export const SENDER_REGISTRY = {
   'system.invoice': {
     what: 'the balance invoice for work the customer contracted',
     actor: { is: 'system', name: 'invoice' },
+    smsWhenWhatsAppFails: true,
     purpose: 'service_reply',
     kind: 'transactional',
     passesDoNotContact: true,
@@ -93,6 +96,7 @@ export const SENDER_REGISTRY = {
   'system.invoice_reminder': {
     what: 'a reminder that the balance of an invoice is still outstanding',
     actor: { is: 'system', name: 'invoice_reminder' },
+    smsWhenWhatsAppFails: true,
     purpose: 'service_reply',
     kind: 'operational',
   },

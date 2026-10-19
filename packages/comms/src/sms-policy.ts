@@ -37,6 +37,10 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.invoice',
     /^Your invoice .+ is ready\. £[\d,.]+ has been paid and £[\d,.]+ is due by .+\. The VAT inside the balance is £[\d,.]+\.(?:\n\nPay here: https?:\/\/\S+)?(?:\n\nYour invoice: https?:\/\/\S+)?$/,
   ),
+  balance_reminder: fixedSms(
+    'system.invoice_reminder',
+    /^(?:Friendly reminder|Due today|Overdue)(?:\. Final notice)?\. Invoice .+: £[\d,.]+ is still outstanding, due by .+\.(?:\n\nPay here: https?:\/\/\S+)?$/,
+  ),
   paid_invoice: fixedSms(
     'system.invoice',
     /^Your invoice .+ for £[\d,.]+ is paid\. Thank you\.(?:\n\nYour invoice: https?:\/\/\S+)?$/,

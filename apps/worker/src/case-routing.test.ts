@@ -403,7 +403,7 @@ it.each([
     sentTo(phone)
       .slice(count)
       .map((m) => m.body),
-  ).toEqual(["Thanks, I've got your message and I'm looking at it now."]);
+  ).toEqual([DEFAULT_FIXED_LINES.complaint]);
   expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
@@ -501,9 +501,7 @@ it('reuses the recorded classification and rationale when a prepared burst is re
   await workDeskQueue(t.db, business, worker(client));
   expect(client.calls.filter((c) => c.system === CASE_ROUTER_SYSTEM)).toHaveLength(1);
   expect(await routingOf(turn.turnId)).toHaveLength(1);
-  expect(sentTo(phone).map((m) => m.body)).toEqual([
-    "Thanks, I've got your message and I'm looking at it now.",
-  ]);
+  expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.complaint]);
 });
 
 it('lands the original held message and photo on the case selected by the clarification', async () => {
