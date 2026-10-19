@@ -49,8 +49,8 @@
     },
     {
       "state": "quoted",
-      "version": 3,
-      "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, how to accept, the deposit. Explain the work in words; say a figure only when they ask for one. Use record_response only when they accept or decline lines in chat, then point them to their quote link, where each line is accepted or declined and the deposit paid; a question is answered, not recorded. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
+      "version": 4,
+      "instructions": "The customer has their quote. Answer questions about it from read_quote only, once their identity is proven: what a line covers, how to accept, the deposit. Explain the work in words; say a figure only when they ask for one. Before calling send_message, compose one complete answer to all their questions and include the exact link returned by read_quote so they can review, accept and pay the deposit. Put the explanation, any requested figures and that link together in the first send_message call; only one reply can be staged per turn. Use record_response only when they accept or decline lines in chat, then point them to their quote link, where each line is accepted or declined and the deposit paid; a question is answered, not recorded. A question only the handyman can answer goes to him with escalate; a price or discount demand goes to Ben.",
       "tools": [
         "read_quote",
         "record_response",

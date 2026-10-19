@@ -55,6 +55,22 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', () => {
+  it('answers a sent quote with its link without another journey configuring the origin', async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find(
+        (item) => item.id === 'customer-asks-about-a-sent-quote',
+      );
+      expect(journey).toBeDefined();
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey!);
+      expect(report.pending).toBeNull();
+      expect(report.failures).toEqual([]);
+    } finally {
+      await isolated.close();
+    }
+  });
+
   it('plays the journeys the desk can run and leaves the rest pending', async () => {
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);

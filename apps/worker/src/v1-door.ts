@@ -816,6 +816,30 @@ export function createV1Door(
 
   const prepareLeadOffer = async (): Promise<void> => {
     await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+    await withBusiness(db, business, async (scope) => {
+      const [origin] = await scope.tx
+        .select({ id: schema.settings.id })
+        .from(schema.settings)
+        .where(
+          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+        );
+      if (origin) return;
+      const id = randomUUID();
+      await scope.tx.insert(schema.settings).values({
+        id,
+        businessId: scope.businessId,
+        key: 'app.public_origin',
+        value: 'https://quotes.example.invalid',
+        changedBy: FIXTURE,
+      });
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        actor: FIXTURE,
+        subjectId: id,
+        payload: { key: 'app.public_origin' },
+        idempotencyKey: `v1:setting:${id}`,
+      });
+    });
     handymanPhones.set(business.parties.contractor, business.contractorPhone);
     clock.ms = Date.now();
     const at = now();
