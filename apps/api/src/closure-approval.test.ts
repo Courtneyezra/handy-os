@@ -8,12 +8,21 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { closeFile, holdItem, isClosed } from './case-file';
-import { createCaseFile, loadCaseFile, openEnquiryJob, saveCaseFile } from './database-store';
-import { listOpenExceptions, resolveException } from './exceptions';
-import { missingFor } from './hold-reasons';
-import { openConversation } from './testing';
-import { transitionJobStage } from './transition';
+import {
+  closeFile,
+  holdItem,
+  isClosed,
+  createCaseFile,
+  loadCaseFile,
+  openEnquiryJob,
+  saveCaseFile,
+  listOpenExceptions,
+  missingFor,
+  transitionJobStage,
+  readCommunicationRecovery,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { resolveDeskException } from './actions/exceptions';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -26,7 +35,7 @@ afterAll(() => t.close());
 
 describe('unsupported-work approval', () => {
   it.each(
-    (['held', 'escalation'] as const).flatMap((kind) =>
+    (['held', 'escalation', 'ordinary'] as const).flatMap((kind) =>
       (['approved', 'declined', 'cleared'] as const).map((resolution) => ({ kind, resolution })),
     ),
   )('$kind $resolution closes the job and conversation only with approval', async ({ kind, resolution }) => {
@@ -54,39 +63,57 @@ describe('unsupported-work approval', () => {
           kind === 'escalation'
             ? 'router_escalation: safety'
             : 'the lead agent proposes closing this case as not_serviceable; Ben approves it before the case closes',
-        missing: missingFor('not_serviceable_proposed'),
+        missing: missingFor(kind === 'ordinary' ? 'lead_flag' : 'not_serviceable_proposed'),
       });
       if (!held.ok) throw new Error(held.reason);
       await saveCaseFile(scope, stored, { by: BY });
       const card = (await listOpenExceptions(scope)).find(
         (row) =>
-          row.kind === kind &&
+          row.kind === (kind === 'ordinary' ? 'held' : kind) &&
           (row.kind === 'held'
             ? row.context.recovery?.itemId === held.value.id
             : row.kind === 'escalation' && row.context.itemId === held.value.id),
       );
       if (!card) throw new Error('the proposal did not reach the queue');
+      if (card.kind === 'held') {
+        expect((await readCommunicationRecovery(scope, card))?.closureProposed).toBe(kind !== 'ordinary');
+      }
       return { jobId, key: card.key, exceptionId: card.id, itemId: held.value.id };
     });
-    const by = partyActor(business.parties.operator);
-    await expect(
-      withBusiness(t.db, business, (scope) => resolveException(scope, { key, resolution, by: BY })),
-    ).rejects.toThrow('named approver');
+    const principal = {
+      businessId: business.businessId,
+      partyId: business.parties.operator,
+      roles: ['operator' as const],
+    };
+    const by = partyActor(principal.partyId);
     const at = new Date('2026-10-19T12:00:00Z');
-    await withBusiness(t.db, business, (scope) => resolveException(scope, { key, resolution, by, at }));
+    if (kind !== 'escalation')
+      await expect(resolveDeskException(t.db, principal, key, resolution, at)).rejects.toMatchObject({
+        status: 400,
+      });
+    if (kind === 'ordinary' && resolution !== 'cleared') {
+      await expect(
+        resolveDeskException(t.db, principal, key, resolution, at, 'Review'),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    const decision = kind === 'ordinary' ? 'cleared' : resolution;
+    const approved = kind !== 'ordinary' && resolution === 'approved';
     expect(
-      await withBusiness(t.db, business, (scope) => resolveException(scope, { key, resolution, by, at })),
-    ).toBeNull();
+      await resolveDeskException(t.db, principal, key, decision, at, 'Reviewed unsupported work'),
+    ).toMatchObject({ outcome: 'resolved' });
+    await expect(
+      resolveDeskException(t.db, principal, key, decision, at, 'Reviewed again'),
+    ).rejects.toMatchObject({ status: 404 });
     const [job] = await t.admin<{ stage: string; closed_at: Date | null }>(
       'select stage, closed_at from jobs where id = $1',
       [jobId],
     );
-    expect(job!.stage).toBe(resolution === 'approved' ? 'not_serviceable' : 'chat_scoping');
+    expect(job!.stage).toBe(approved ? 'not_serviceable' : 'chat_scoping');
     expect(job!.closed_at ? new Date(job!.closed_at).toISOString() : null).toBe(
-      resolution === 'approved' ? at.toISOString() : null,
+      approved ? at.toISOString() : null,
     );
     const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, file.id));
-    expect(isClosed(stored!.file.stage)).toBe(resolution === 'approved');
+    expect(isClosed(stored!.file.stage)).toBe(approved);
     expect(stored!.file.held).toEqual([]);
     expect(stored!.file.releases).toContainEqual(expect.objectContaining({ itemId }));
     const events = await t.admin<{ payload: { to: string; evidence: string }; actor: string }>(
@@ -94,7 +121,7 @@ describe('unsupported-work approval', () => {
       [jobId],
     );
     expect(events).toEqual(
-      resolution === 'approved'
+      approved
         ? [
             {
               actor: by,
@@ -103,7 +130,7 @@ describe('unsupported-work approval', () => {
           ]
         : [],
     );
-    if (resolution === 'approved') {
+    if (approved) {
       await expect(
         withBusiness(t.db, business, (scope) =>
           transitionJobStage(scope, {

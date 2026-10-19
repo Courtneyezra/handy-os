@@ -674,6 +674,7 @@ export const HeldException = z.object({
       evidence: z.array(z.string()),
       control: z.enum(CONVERSATION_CONTROLS),
       contactStopped: z.boolean(),
+      closureProposed: z.boolean().optional(),
       notification: z.literal('not_recorded'),
       acknowledgement: z.literal('not_recorded'),
     })

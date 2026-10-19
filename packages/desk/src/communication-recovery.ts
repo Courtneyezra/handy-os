@@ -12,6 +12,7 @@ import {
   type OpenException,
 } from './exceptions';
 import { BEN } from './guards';
+import { missingFor } from './hold-reasons';
 
 function recoveryDiagnostic(value: string | undefined, originalMessage: string): string | null {
   if (!value?.trim()) return null;
@@ -249,6 +250,8 @@ export async function readCommunicationRecovery(
     ],
     control: conversation.control,
     contactStopped: file ? Boolean(optOutItem(file.file)) : false,
+    closureProposed:
+      item?.missing.kind === 'rule' && item.missing.name === missingFor('not_serviceable_proposed').name,
     // Assignment and reading this card establish neither notification nor human acknowledgement.
     notification: 'not_recorded',
     acknowledgement: 'not_recorded',
@@ -258,15 +261,26 @@ export async function readCommunicationRecovery(
 /** Record a person's actual disposition. No reply is invented, and contact control never changes. */
 export async function resolveCommunicationRecovery(
   scope: BusinessScope,
-  input: { row: OpenException<'held'>; by: Actor; note: string; at: Date },
+  input: {
+    row: OpenException<'held'>;
+    by: Actor;
+    note: string;
+    at: Date;
+    resolution?: 'cleared' | 'approved' | 'declined';
+  },
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
     throw new TypeError('communication recovery needs a human disposition');
   const recovery = input.row.context.recovery;
   if (!recovery) throw new TypeError('not a communication recovery');
+  const resolution = input.resolution ?? 'cleared';
+  if (resolution !== 'cleared') {
+    const view = await readCommunicationRecovery(scope, input.row);
+    if (!view?.closureProposed) throw new TypeError('only a closure proposal accepts approval or decline');
+  }
   const closed = await resolveException(scope, {
     key: input.row.key,
-    resolution: 'cleared',
+    resolution,
     by: input.by,
     at: input.at,
     note: input.note.trim(),

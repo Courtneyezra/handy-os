@@ -579,6 +579,11 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
       { ...done(item), needs: 'note' },
     ];
+  if (item.kind === 'held' && item.recovery?.closureProposed)
+    return [
+      { label: 'Approve closure', key: 'resolveException', body: { resolution: 'approved' }, needs: 'note' },
+      { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
+    ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);
