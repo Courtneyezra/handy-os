@@ -1,0 +1,54 @@
+{
+  "id": "scoping-call-hinge-rehang",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "door_repair",
+  "notes": "Transcript-to-brief (WP2): the call names the hinge and the cupboard; the customer's first message is vague.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "A kitchen cupboard door has come off, can you fix it? Gedling area."
+    },
+    {
+      "from": "agent",
+      "text": "We can sort that. Ben will ring you shortly to go through it."
+    },
+    {
+      "from": "customer",
+      "text": "Great, thanks"
+    }
+  ],
+  "call_transcript": "Ben: is it just the one door? Customer: yes, just one, top cupboard next to the cooker. Ben: has the hinge broken or pulled out of the wood? Customer: the hinge has snapped, the screws are still in. Ben: is it the clip-on kind of hinge? Customer: yes, the clip-on ones. Ben: and the postcode? Customer: NG4 2FF.",
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "rehang cupboard door",
+        "min_confidence": 0.9
+      },
+      "door_count": {
+        "value": 1,
+        "min_confidence": 0.9
+      },
+      "hinge_condition": {
+        "value": "snapped",
+        "min_confidence": 0.8
+      },
+      "hinge_type": {
+        "value": "clip-on",
+        "min_confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG4 2FF",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": ["location", "cupboard_position"],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 1
+  }
+}

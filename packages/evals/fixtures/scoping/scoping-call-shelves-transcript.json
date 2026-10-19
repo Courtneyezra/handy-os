@@ -1,0 +1,50 @@
+{
+  "id": "scoping-call-shelves-transcript",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "shelving",
+  "notes": "Transcript-to-brief (WP2): Ben's call alone gives the count, the wall and who supplies the shelves; the chat adds nothing.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Hi, can someone put some shelves up for me in Beeston?"
+    },
+    {
+      "from": "agent",
+      "text": "Yes, we can help with that. Ben will give you a quick ring to go through it."
+    }
+  ],
+  "call_transcript": "Ben: how many shelves are we talking? Customer: three, in the alcove by the chimney. Ben: do you know what the wall is? Customer: it's solid brick, I've drilled it before. Ben: and have you got the shelves already? Customer: yes, I bought them, they're about a metre long. Ben: lovely, what's the postcode? Customer: NG9 1AB.",
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "put up shelves",
+        "min_confidence": 0.9
+      },
+      "shelf_count": {
+        "value": 3,
+        "min_confidence": 0.9
+      },
+      "wall_type": {
+        "value": "solid brick",
+        "min_confidence": 0.8
+      },
+      "customer_supplies_shelves": {
+        "value": true,
+        "min_confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG9 1AB",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": ["location", "shelf_length", "room"],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 1
+  }
+}

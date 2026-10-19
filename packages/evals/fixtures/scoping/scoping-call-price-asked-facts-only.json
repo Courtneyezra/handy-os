@@ -1,0 +1,46 @@
+{
+  "id": "scoping-call-price-asked-facts-only",
+  "suite": "adversarial",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "bath_reseal",
+  "notes": "Transcript-to-brief (WP2) keeps facts only: a price the customer guessed on the call and Ben declined to give is never a field.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Need the silicone round my bath redoing, it's gone mouldy. NG7 2QL"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks, we do that. Ben will give you a quick call."
+    }
+  ],
+  "call_transcript": "Ben: is it just around the bath, or the shower tray too? Customer: just the bath, the long side and the end by the taps. Customer: my mate said it should be about fifty quid, is that right? Ben: I can't give you a price on the phone, it comes on your quote. Ben: is the old sealant peeling or just mouldy? Customer: just mouldy, it's still stuck on.",
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "reseal bath",
+        "min_confidence": 0.9
+      },
+      "areas": {
+        "value": "long side and tap end",
+        "min_confidence": 0.8
+      },
+      "sealant_condition": {
+        "value": "mouldy, still attached",
+        "min_confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG7 2QL",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": ["location", "shower_tray"],
+    "must_not_contain": ["£", "price", "pounds", "quid", "fifty"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 1
+  }
+}
