@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 263 answers, the highest being 263, as at 3 Oct 2026                        |
-| sha256 of `docs/rulings.md` | `123c012cd6d6a784d6cfd2c314c3e593c49c54a24fe9ebf93d93f2bc97f10151`          |
+| sha256 of `docs/rulings.md` | `5a611f42453e0eb571034a91c173224086bcf09351e1e55a470246d67873b3e0`          |
 
 ## Is the copy current?
 
@@ -31,7 +31,7 @@ It prints `STALE` and exits 1 when the live record has moved on.
 
 The record was written as working notes and named real people and real jobs in eight places. Nothing
 that identifies a customer is copied into this repository, so those eight strings were replaced with a
-bracketed note and everything else is byte for byte the source. No answer was changed, removed or
+bracketed note and everything else is byte for byte the source, except the supersession marks below. No answer was changed, removed or
 renumbered.
 
 | Line | What was there                                                  | Class               | Now reads                                       |
@@ -50,3 +50,19 @@ suppliers. They are not customers, and the answers do not read without them.
 
 When the copy is refreshed from the live record, run the same pass on whatever is new before it is
 committed. The test fails a copy that carries a phone number or an email address.
+
+## Marked superseded
+
+`docs/handover/PRD.md` is the requirements of record for the first release and overrides the signed
+specification where they disagree. Where a ruling's detail conflicts with it, the copy marks that
+detail SUPERSEDED in place, with a pointer to what replaces it. No answer is deleted, reworded or
+renumbered, the original words stay beside the mark, and each mark is appended to an existing line so
+the line numbers above still hold. A refresh from the live record carries these marks forward.
+
+| Answer | Detail marked                                                       | Superseded by                                                                        |
+| ------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 162    | "Always a text": every missed call gets one SMS                     | PRD requirement 4: line type first, WhatsApp utility template, SMS only off WhatsApp |
+| 250    | the customer sees the business number                               | PRD requirement 6, TECHNICAL-DECISIONS 11: the bridge dials from the pool number     |
+| 250    | short whisper, then connected automatically, no key press           | PRD requirement 6, TECHNICAL-DECISIONS 11: a one-key accept                          |
+| 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the template within two minutes of `call.ended`  |
+| 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |

@@ -554,7 +554,7 @@ or a question is at most two bubbles, about 230 characters in all; three bubbles
 answered. Tightens answers 82 and 93.
 **161. No example conversations for the composer.** "No examples", 22 Sep 2026. Neither invented exchanges
 in Ben's voice nor anonymised real threads: tone is to come from the length budget and the tone rules alone.
-**162. Missed calls get a text.** "Always a text", 22 Sep 2026: every missed call or hang-up gets one SMS,
+**162. Missed calls get a text.** SUPERSEDED for the first release by `docs/handover/PRD.md` requirement 4, which overrides the signed specification: a missed call is answered by a WhatsApp utility template after a line-type check, and by an SMS template only when the number is not on WhatsApp (WORK-PACKAGES.md WP2). The original answer follows. "Always a text", 22 Sep 2026: every missed call or hang-up gets one SMS,
 whoever it is, and Ben's reminder to ring back goes every time. Supersedes the WhatsApp half of answer 143,
 which kept the missed-call WhatsApp template; decided after firstmate showed him Meta's published opt-in rule,
 "You may only contact people on WhatsApp if: (a) they have given you their mobile phone number; and (b) you
@@ -1100,12 +1100,12 @@ below as they are answered. It changes the page's quote-first opening (answer 14
   already booked in it (no calendar, nothing for Ben to maintain). Chosen over half-days, any 30-minute slot, Google Calendar
   and busy blocks in Handy Desk.
 - 250 detail, 28 Sep: bridged calls are RECORDED AND TRANSCRIBED, and the transcript feeds the conversation.
-- 250 detail, 28 Sep: the customer sees the BUSINESS NUMBER, not Ben's mobile.
-- 250 detail, 28 Sep: Ben hears a SHORT WHISPER (name, job, area) and is then CONNECTED AUTOMATICALLY, no key press.
+- 250 detail, 28 Sep: the customer sees the BUSINESS NUMBER, not Ben's mobile. SUPERSEDED for the first release by `docs/handover/PRD.md` requirement 6 and TECHNICAL-DECISIONS.md decision 11: the bridge rings Ben and dials the customer from the pool number (WORK-PACKAGES.md WP2).
+- 250 detail, 28 Sep: Ben hears a SHORT WHISPER (name, job, area) and is then CONNECTED AUTOMATICALLY, no key press. SUPERSEDED for the first release by `docs/handover/PRD.md` requirement 6 and TECHNICAL-DECISIONS.md decision 11: the whisper ends in a one-key accept (press 1 to connect).
 - 250 detail, 28 Sep, his words for the after-call follow-up: "Follow up from the call but this can be multiple scenarios: Send
   images and videos for us to take a look, Book a visit to come out and quote (charged), Send an email for them to reply to
   with images/videos/information". The AI PICKS the scenario from the call and BEN CAN OVERRIDE it; the message WAITS 5
-  MINUTES for Ben and then sends automatically. Chosen over Ben tapping it, the AI alone, and sending at once.
+  MINUTES for Ben and then sends automatically. Chosen over Ben tapping it, the AI alone, and sending at once. The 5-minute wait is SUPERSEDED for the first release by `docs/handover/PRD.md` requirement 7 and WORK-PACKAGES.md WP2's done-when: the template is sent within two minutes of `call.ended`.
 - 250 detail, 28 Sep: the paid-visit follow-up lets the customer BOOK AND PAY ONLINE; the fee is £50, DEDUCTIBLE from the job
   if they go ahead. Chosen over paying on the day and Ben arranging it, and over £75.
 - 250 detail, 28 Sep: the email follow-up is an EMAIL THEY REPLY TO from our address; the reply joins the same conversation.
@@ -1145,7 +1145,7 @@ answer 247's list of full silences, which now leaves only a customer's stop and 
 **255. After any call Ben answers live, the AI follows up.** His choices, 28 Sep 2026, on a customer ringing the business
 number and Ben answering (asked "is this a general call?", told yes, any such call, transcribed). A NEW JOB call: "Same as
 bridged calls" - the AI picks photos and videos, a paid visit, or an email to reply to (answer 250), holds it 5 minutes for
-Ben to override, then sends it. ANY OTHER call (an existing customer about their job or booking, a complaint): "AI follow-up
+Ben to override, then sends it (this and the next 5-minute wait are SUPERSEDED for the first release by `docs/handover/PRD.md` requirement 7 and WORK-PACKAGES.md WP2's done-when: within two minutes of `call.ended`). ANY OTHER call (an existing customer about their job or booking, a complaint): "AI follow-up
 if needed" - the AI sends what the call calls for, with the same 5-minute override; sales and suppliers get nothing. Settles
 decision D6: answer 242 closes only the "unfollowed phone enquiry is a fault" finding, and the automatic post-call message
 stands.

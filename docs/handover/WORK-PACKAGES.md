@@ -1,6 +1,6 @@
 # Work packages: Handy OS first release
 
-Twelve packages (WP0 to WP11) mapped onto the existing repository. Each names what exists, what to build, where it lives, what it depends on, and what "done" means in evals or journeys. Package numbers are stable; use them in branch names and pull requests (`wp3/lead-agent-tools`).
+Twelve packages (WP0 to WP11) mapped onto the existing repository. Each names what exists, what to build, where it lives, what it depends on, and what "done" means in evals or journeys. A journey a package names is a V1 journey (`packages/evals/v1/`), outside the signed manifest (`packages/evals/journeys.signed.json`); the signed journeys are spec assets and are not added to for a package. Package numbers are stable; use them in branch names and pull requests (`wp3/lead-agent-tools`).
 
 ## Dependency graph
 
@@ -43,9 +43,9 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Build.**
 - Router on Haiku 5.5 with GA structured output `{intent, case_id?, urgency, confidence, entities}`; the full intent taxonomy from the design proposal (`new_enquiry`, `quote_followup`, `booked_job`, `post_job`, `complaint`, `handyman_ops`, `recruitment`, `supplier_or_spam`, `unclear`) as a closed vocabulary in `packages/contracts`.
 - Deterministic pre-filters before the model: known handyman and supplier numbers, system SMS patterns, bounce headers, webform bot check.
-- Case attachment rules: contact plus recency plus content; one open case attaches; several disambiguate by content; still ambiguous asks.
+- Case attachment rules: contact plus recency plus content; one open case attaches; several disambiguate by content; still ambiguous is held for Ben until WP3 sends the fixed which-job question.
 - Escalation rule: low confidence, `complaint`, safety or legal content, and urgency go to Ben's queue before any reply beyond an acknowledgement.
-- SMS and email inbound get one holding reply from a fixed template ("Thanks, we handle enquiries on WhatsApp at <number>; a member of the team will be in touch") and land in Ben's queue; neither is a conversational channel in this release. Outbound SMS is allowed only for approved templates when the number is not on WhatsApp.
+- SMS and email inbound get one holding reply from a fixed template ("Thanks, we handle enquiries on WhatsApp at <number>; your message is with the team", which promises no reply, under the 18 Sep 2026 ruling that no desk line promises to come back) and land in Ben's queue; neither is a conversational channel in this release. The approved-template rule for outbound SMS is built in WP2.
 
 **Where.** `packages/agents/src/router.ts` (split into `router/` by net), `packages/comms`, `packages/desk`, `packages/contracts`.
 
@@ -63,13 +63,14 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 - Call task on lead creation with contact, message, media, webform fields; target callback 15 minutes in working hours; out-of-hours path offers the call for the next working morning and lets the AI scope in chat.
 - Operative-first bridge: `calls.create` to Ben from the pool number with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice; `DialCallStatus` on no-answer or busy records a voicemail.
 - Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, template message to open the WhatsApp window.
+- Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
 - Missed inbound calls: voicemail, same transcript path, utility template naming the call; Lookup line type first, and an SMS template only when the number is not on WhatsApp (PRD requirement 4).
 
 **Where.** `packages/comms/src/call-bridge.ts` and neighbours, `apps/api/src/webhooks.ts`, `packages/desk`, `packages/agents/src/tools`.
 
 **Depends on.** WP0, WP1.
 
-**Done when.** Journey "call-first lead reaches chat scoping with a seeded brief" green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the template sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
+**Done when.** V1 journey "call-first lead reaches chat scoping with a seeded brief" green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the template sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
 
 ---
 
@@ -82,6 +83,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 - Typed tools with guards in `packages/agents/src/tools/`: `update_brief`, `analyse_media`, `offer_call`, `business_facts` (facts file in the repo with an eval set), `send_message` (window and daily caps), `transition` (via WP0), `read_quote` and `read_case_notes` (contact identity), `record_response`, `propose_slots` (diary-backed only), `flag_human`, `escalate`. No price tool exists. Each guard refuses with a reason the agent receives.
 - `human_holds_thread` flag with `human.took_thread` and `human.released_thread` events; the agent is muted while set.
 - Nudge schedule as DBOS sleeps with cancellation on reply; question budget enforced in code.
+- Which-job question: when case attachment is still ambiguous after content (WP1), the desk sends a fixed question asking which job the message is about, instead of holding the turn for Ben.
 - Side intents inside a turn: FAQ, pricing (no number, policy answer), availability (diary tool only), out-of-scope service (close as `not_serviceable` at approve level), new job (second case), complaint (acknowledge and escalate).
 - Decision log write (`agent.decided`) on every turn with rationale and autonomy level.
 
@@ -223,7 +225,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Build.**
 - Retention: periods for recordings, media, transcripts, fixtures; scheduled deletion of rows the events point at; events untouched.
 - Erasure: a request deletes or pseudonymises the subject's rows and media, leaves the event log, records the action.
-- Pseudonymisation pipeline for fixtures (phone, name, address, email, photo metadata; free-text review step).
+- Pseudonymisation pipeline for production-derived fixtures (phone, name, address, email, photo metadata; free-text review step), writing to the private fixture store outside git.
 - Consent flags: service contact and marketing separate; STOP handling; recorded-call notice text as config.
 - DPIA entries for recordings, media, the decision log and the eval pipeline; processor register listing Twilio, Deepgram, Langfuse, Stripe and the bank provider with training prohibitions.
 
@@ -231,4 +233,4 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Depends on.** WP0.
 
-**Done when.** Retention and erasure journeys green; a fixture cannot enter `packages/evals/fixtures` without passing the pipeline test; the DPIA and processor register exist in `docs/` and are reviewed before the live trial.
+**Done when.** Retention and erasure journeys green; a production-derived fixture cannot enter the private fixture store without passing the pipeline test, and `packages/evals/fixtures` holds only invented and simulated fixtures; the DPIA and processor register exist in `docs/` and are reviewed before the live trial.

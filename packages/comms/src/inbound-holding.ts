@@ -1,6 +1,6 @@
 /**
  * The one holding reply an SMS or an email gets (WORK-PACKAGES.md WP1; PRD.md requirement 4):
- * "Thanks, we handle enquiries on WhatsApp at <number>; a member of the team will be in touch".
+ * "Thanks, we handle enquiries on WhatsApp at <number>; your message is with the team".
  * Neither is a conversational channel in the first release, so the message lands in Ben's queue and
  * this is all the system says. It goes through the one gate, once per conversation and channel: the
  * idempotency key is the same however often the person writes again.

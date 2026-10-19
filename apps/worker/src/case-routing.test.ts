@@ -179,7 +179,7 @@ describe('SMS and email are not conversational', () => {
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
     expect(reply!.body).toBe(
-      `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; a member of the team will be in touch`,
+      `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
     );
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     const card = open.find(
@@ -429,7 +429,7 @@ it('holds SMS on a live job before routing to its handyman', async () => {
       .slice(count)
       .map((m) => m.body),
   ).toEqual([
-    `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; a member of the team will be in touch`,
+    `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
   ]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(

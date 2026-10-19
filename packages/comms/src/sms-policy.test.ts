@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
+import { INBOUND_HOLDING_COPY, inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -10,7 +10,7 @@ import {
 import { receiveMessage } from './inbound';
 import { sendMessage, deliveryReported } from './gate';
 import { withBusiness } from '@handy-os/db';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
 import { setConversationControl } from './conversations';
 import { sendHoldingReply } from './inbound-holding';
 import { createFakeProviders } from './providers/fakes';
@@ -96,6 +96,13 @@ it.each(['immediate', 'callback'] as const)(
     );
   },
 );
+
+it('words the holding reply without a promise to come back (the 18 Sep 2026 ruling)', () => {
+  expect(inboundHoldingBody('+447700900123')).toBe(
+    'Thanks, we handle enquiries on WhatsApp at +447700900123; your message is with the team',
+  );
+  expect(RE_COMES_BACK.test(INBOUND_HOLDING_COPY)).toBe(false);
+});
 
 it('refuses free text and approved SMS when WhatsApp availability is present or unknown', async () => {
   const c = await customer();
