@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { raiseEscalation } from '@handy-os/desk';
 import { receiveMessage } from '@handy-os/comms';
 import {
+  GATE_TAXONOMY,
   agentActor,
   ROLE_CAPABILITIES,
   type Role,
@@ -127,6 +128,20 @@ async function story(
       { partyId },
     );
   if (s.quote) {
+    await record(
+      'agent.decided',
+      s.quote.drafted,
+      {
+        decisionId: randomUUID(),
+        agent: 'lead',
+        action: 'gate.pass',
+        tool: null,
+        arguments: { category: 'plumbing_minor' },
+        autonomy: 'auto',
+        turnId: null,
+      },
+      { jobId },
+    );
     const quoteId = randomUUID();
     const draft = await record(
       'quote.version_drafted',
@@ -156,7 +171,7 @@ async function story(
       {
         quoteId,
         versionNo: s.quote.edited ? 2 : 1,
-        totalPence: 9_000,
+        totalPence: s.quote.edited ? 11_000 : 9_000,
         depositPence: 2_000,
         envelope: 'inside',
       },
@@ -225,6 +240,28 @@ beforeAll(async () => {
     paid: '2026-10-07T12:00:00Z',
   });
   const record = recorder(seeded.first);
+  for (const reopen of [false, true]) {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.tenant,
+      skills: ['general'],
+    });
+    for (const action of reopen ? ['gate.pass', 'gate.reopen'] : ['gate.pass'])
+      await record(
+        'agent.decided',
+        '2026-10-08T12:00:00Z',
+        {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action,
+          tool: null,
+          arguments: { category: 'plumbing_minor' },
+          autonomy: 'auto',
+          turnId: null,
+        },
+        { jobId },
+      );
+  }
+
   for (const attempt of [
     { recorded: '2026-10-05T08:02:00Z', failed: false, sent: [] },
     { recorded: '2026-10-05T08:03:00Z', failed: true, sent: [] },
@@ -359,7 +396,12 @@ const middle = (xs: number[]) => {
 };
 
 /** The week's figures, recounted from every raw event of the business with no shared code. */
-function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, number | null> {
+function recount(
+  raw: Raw[],
+  start: Date,
+  end: Date,
+  lineKeys: Map<string, string[]>,
+): Record<OpsMetricKey, number | null> {
   const log = [...raw].sort((a, b) => +a.occurred_at - +b.occurred_at || a.seq - b.seq);
   const inWeek = (d: Date) => d >= start && d < end;
   const of = (type: string) => log.filter((e) => e.type === type);
@@ -473,10 +515,41 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
     of('checkout.paid').some((p) => p.job_id === job && p.occurred_at >= s.at),
   );
 
+  const sequential = [...raw].sort((a, b) => a.seq - b.seq);
+  const passes = sequential.filter(
+    (e) => e.type === 'agent.decided' && e.payload.action === 'gate.pass' && inWeek(e.occurred_at),
+  );
+  const precise = passes.filter((pass) => {
+    const outcome = sequential.find(
+      (e) =>
+        e.seq > pass.seq &&
+        (e.job_id ?? e.subject_id) === (pass.job_id ?? pass.subject_id) &&
+        (e.type === 'quote.version_approved' ||
+          (e.type === 'agent.decided' && ['gate.pass', 'gate.reopen'].includes(String(e.payload.action)))),
+    );
+    if (outcome?.type !== 'quote.version_approved') return false;
+    const draft =
+      sequential
+        .filter(
+          (e) => e.job_id === outcome.job_id && e.type === 'quote.version_drafted' && e.seq < outcome.seq,
+        )
+        .at(-1) ?? outcome;
+    const draftKeys = [...(lineKeys.get(draft.subject_id) ?? [])].sort();
+    const approvedKeys = [...(lineKeys.get(outcome.subject_id) ?? [])].sort();
+    const sameLines =
+      draftKeys.length === approvedKeys.length &&
+      draftKeys.every((key, index) => key === approvedKeys[index]);
+    const totalChange = Math.abs(Number(outcome.payload.totalPence) - Number(draft.payload.totalPence));
+    return (
+      sameLines &&
+      totalChange / Math.max(Number(draft.payload.totalPence), 1) <= GATE_TAXONOMY.minorEditMaxTotalChange
+    );
+  }).length;
+
   return {
     time_to_quote_sent: middle(toQuote),
     callback_time: middle(calls),
-    gate_precision: null,
+    gate_precision: passes.length ? precise / passes.length : null,
     unedited_send_rate: approvals.length ? unedited.length / approvals.length : null,
     offer_acceptance: answered.length
       ? answered.filter((r) => r === 'accepted').length / answered.length
@@ -569,7 +642,16 @@ describe('the ops console metrics', () => {
     (start) => {
       const facts = factsOf([]);
       facts.leads.set(randomUUID(), [at(start)]);
-      expect(metricsFor(facts, lastClosedWeek(NOW)).find((m) => m.key === 'callback_time')).toMatchObject({
+      expect(
+        metricsFor(facts, lastClosedWeek(NOW), {
+          passes: 0,
+          precise: 0,
+          pending: 0,
+          reopened: 0,
+          sent: 0,
+          precision: null,
+        }).find((m) => m.key === 'callback_time'),
+      ).toMatchObject({
         value: null,
         numerator: 0,
         denominator: 1,
@@ -586,13 +668,24 @@ describe('the ops console metrics', () => {
       [seeded.first.businessId, NOW],
     );
     const rows = raw.map((r) => ({ ...r, seq: Number(r.seq), occurred_at: new Date(r.occurred_at) }));
+    const lines = await t.admin<{ quote_version_id: string; line_key: string }>(
+      'select quote_version_id, line_key from quote_lines where business_id = $1',
+      [seeded.first.businessId],
+    );
+    const lineKeys = new Map<string, string[]>();
+    for (const line of lines)
+      lineKeys.set(line.quote_version_id, [...(lineKeys.get(line.quote_version_id) ?? []), line.line_key]);
+    expect(view.trend.at(-1)!.values.gate_precision).toBe(0.25);
+    expect(view.trend.at(-2)!.values.gate_precision).toBeNull();
     expect(view.trend).toHaveLength(6);
     for (const week of view.trend) {
       // The week ends at midnight in London after its Sunday.
       const next = new Date(`${week.to}T12:00:00Z`);
       next.setUTCDate(next.getUTCDate() + 1);
       const end = london(next.toISOString().slice(0, 10));
-      expect(week.values, `${week.from} to ${week.to}`).toEqual(recount(rows, london(week.from), end));
+      expect(week.values, `${week.from} to ${week.to}`).toEqual(
+        recount(rows, london(week.from), end, lineKeys),
+      );
     }
     expect(view.trend.at(-1)!.values).toEqual(Object.fromEntries(view.metrics.map((m) => [m.key, m.value])));
   });
@@ -606,7 +699,12 @@ describe('the ops console metrics', () => {
     // 10 and 20 working minutes, and three leads never called; one in five on target.
     expect(byKey.callback_time).toMatchObject({ value: 15, numerator: 1, denominator: 5 });
     expect(byKey.callback_time!.detail).toBe('20% within 15 working minutes; median from 2 callbacks');
-    expect(byKey.gate_precision).toMatchObject({ available: false, value: null });
+    expect(byKey.gate_precision).toMatchObject({
+      available: true,
+      value: 0.25,
+      numerator: 1,
+      denominator: 4,
+    });
     expect(byKey.unedited_send_rate).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });
     // The open offer is not counted until it is answered.
     expect(byKey.offer_acceptance).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });

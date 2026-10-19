@@ -73,7 +73,7 @@ describe('the ops console’s read-only routes', () => {
     }
   });
 
-  it('answer the metrics for the last closed week, with the gate’s precision unavailable until WP4', async () => {
+  it('answer the metrics for the last closed week, with no gate data when there are no passes', async () => {
     const response = await ask('opsMetrics', 'operator');
     expect(response.status).toBe(200);
     const view = API_ROUTES.opsMetrics.response.parse(await response.json());
@@ -88,7 +88,12 @@ describe('the ops console’s read-only routes', () => {
       'messages_per_case',
       'exceptions_per_week',
     ]);
-    expect(view.metrics.find((m) => m.key === 'gate_precision')).toMatchObject({ available: false });
+    expect(view.metrics.find((m) => m.key === 'gate_precision')).toMatchObject({
+      available: true,
+      value: null,
+      denominator: 0,
+      detail: 'No data yet',
+    });
     expect(view.trend).toHaveLength(6);
   });
 

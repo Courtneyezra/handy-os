@@ -18,7 +18,7 @@
  *   callback time        a lead to Ben's first call attempt (`bridge.opened` outbound with no job: the
  *                        desk's call, not a handyman's), in working minutes; the median over the leads
  *                        that started in the week, with the share called within 15
- *   gate precision       unavailable: the gate is WP4's and records no pass on main yet
+ *   gate precision       the share of passes in the week whose approved quote had at most minor edits
  *   unedited-send rate   of the quotes whose first approval by a person fell in the week and that had a
  *                        draft written by the system or an agent, the share approved as drafted: the
  *                        drafted version itself, inside the envelope, with no time changed on it
@@ -31,6 +31,7 @@
  *   exceptions per week  exceptions raised in the week that are not complaints
  */
 import {
+  GATE_TAXONOMY,
   isRole,
   type Role,
   OPS_METRIC_KEYS,
@@ -39,6 +40,8 @@ import {
   type OpsMetricsView,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { readGatePrecision } from '@handy-os/desk';
+import type { GatePrecisionTally } from '@handy-os/domain';
 import { can } from '@handy-os/identity';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
 import { and, asc, eq, gte, inArray, lt, or } from 'drizzle-orm';
@@ -151,17 +154,6 @@ function metric(
     reason: null,
   };
 }
-
-const unavailable = (key: OpsMetricKey, reason: string): OpsMetric => ({
-  key,
-  ...LABELS[key],
-  available: false,
-  value: null,
-  numerator: null,
-  denominator: null,
-  detail: null,
-  reason,
-});
 
 const share = (numerator: number, denominator: number) => ({
   value: denominator ? numerator / denominator : null,
@@ -338,7 +330,7 @@ const leadBefore = (facts: Facts, partyId: string | null, at: Date): Date | null
 };
 
 /** The metrics over one closed week. */
-export function metricsFor(facts: Facts, w: DateWindow): OpsMetric[] {
+export function metricsFor(facts: Facts, w: DateWindow, gate: GatePrecisionTally): OpsMetric[] {
   const quotes = [...facts.sent.entries()].filter(([, s]) => within(s.at, w));
   const toQuote: number[] = [];
   const perCase: number[] = [];
@@ -378,7 +370,12 @@ export function metricsFor(facts: Facts, w: DateWindow): OpsMetric[] {
         ? `${Math.round((onTime / callbackLeads) * 100)}% within ${CALLBACK_TARGET_MINUTES} working minutes; median from ${callbacks.length} callbacks`
         : undefined,
     }),
-    unavailable('gate_precision', 'The gate is WP4’s and records no gate pass on main yet.'),
+    metric('gate_precision', {
+      value: gate.precision,
+      numerator: gate.precise,
+      denominator: gate.passes,
+      ...(gate.passes ? {} : { detail: 'No data yet' }),
+    }),
     metric('unedited_send_rate', share(approvals.filter((a) => a.unedited).length, approvals.length)),
     metric('offer_acceptance', share(offers.filter((o) => o.response === 'accepted').length, offers.length)),
     metric('quote_to_booking', share(booked.length, quotes.length)),
@@ -435,7 +432,15 @@ export async function opsMetrics(scope: BusinessScope, now: Date): Promise<OpsMe
   const facts = factsOf(
     await readMetricEvents(scope, new Date(weeks[0]!.start.getTime() - LOOKBACK_MS), now),
   );
-  const trend = weeks.map((w) => ({ w, metrics: metricsFor(facts, w) }));
+  const trend = [];
+  for (const w of weeks) {
+    const gate = await readGatePrecision(scope, {
+      from: w.start,
+      to: w.end,
+      minorEditMaxTotalChange: GATE_TAXONOMY.minorEditMaxTotalChange,
+    });
+    trend.push({ w, metrics: metricsFor(facts, w, gate.overall) });
+  }
   const last = trend.at(-1)!;
   return {
     week: { from: last.w.from, to: last.w.to },

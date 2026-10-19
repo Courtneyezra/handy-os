@@ -33,8 +33,9 @@ const METRICS: OpsMetric[] = [
     detail: '33% within 15 working minutes',
   }),
   metric('gate_precision', 'Gate precision', 'share', {
-    available: false,
-    reason: 'The gate is WP4’s and records no gate pass on main yet.',
+    value: 0.75,
+    numerator: 3,
+    denominator: 4,
   }),
   metric('unedited_send_rate', 'Unedited-send rate', 'share', { value: 0.5, numerator: 1, denominator: 2 }),
   metric('offer_acceptance', 'Offer acceptance', 'share', { value: 0.5, numerator: 1, denominator: 2 }),
@@ -53,7 +54,7 @@ const values = (pick: (key: OpsMetric['key']) => number | null) =>
     number | null
   >;
 
-it('shows each metric of the closed week in its own unit, says why one is not counted, and the weeks before', async () => {
+it('shows each metric of the closed week in its own unit, and the weeks before', async () => {
   renderApp({
     at: '/desk/metrics',
     answers: {
@@ -81,8 +82,8 @@ it('shows each metric of the closed week in its own unit, says why one is not co
   expect(within(list).getByRole('listitem', { name: 'Callback time' })).toHaveTextContent(
     '33% within 15 working minutes',
   );
-  expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('Not yet');
-  expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('WP4');
+  expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('75%');
+  expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('3 of 4');
   expect(within(list).getByRole('listitem', { name: 'Unedited-send rate' })).toHaveTextContent('50%');
   expect(within(list).getByRole('listitem', { name: 'Unedited-send rate' })).toHaveTextContent('1 of 2');
   expect(within(list).getByRole('listitem', { name: 'Messages per case' })).toHaveTextContent('1.5');
@@ -96,4 +97,26 @@ it('shows each metric of the closed week in its own unit, says why one is not co
 it('is not a screen for a handyman', async () => {
   renderApp({ at: '/desk/metrics', answers: { ...answer('me', meAs('contractor')) } });
   expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+});
+
+it('shows no data yet when the week has no gate passes', async () => {
+  renderApp({
+    at: '/desk/metrics',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsMetrics', {
+        week: { from: '2026-10-05', to: '2026-10-11' },
+        metrics: [
+          metric('gate_precision', 'Gate precision', 'share', {
+            numerator: 0,
+            denominator: 0,
+            detail: 'No data yet',
+          }),
+        ],
+        trend: [],
+      }),
+    },
+  });
+  const list = await screen.findByRole('list', { name: 'Metrics' });
+  expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('No data yet');
 });
