@@ -8,6 +8,11 @@ const TABS = [
   { href: '/desk/payouts', label: 'Owed money' },
   { href: '/desk/queue', label: 'Stuck work' },
   { href: '/desk/jobs', label: 'All jobs' },
+  { href: '/desk/review', label: 'Review' },
+  { href: '/desk/ladder', label: 'Autonomy' },
+  { href: '/desk/metrics', label: 'Metrics' },
+  { href: '/desk/evals', label: 'Evals' },
+  { href: '/desk/config', label: 'Config' },
 ] as const;
 
 export function DeskTabs() {

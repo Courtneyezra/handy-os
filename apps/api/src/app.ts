@@ -137,6 +137,7 @@ import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from '.
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
+import { mountOpsConsole } from './ops';
 
 export interface AppOptions {
   auth: Auth;
@@ -269,19 +270,20 @@ async function sendLink(
   });
 }
 
-export function createApp({
-  auth,
-  exceptionSources = [],
-  draftQuotes = jobsWithDraftQuotes,
-  calls,
-  quotePage,
-  providers,
-  notices = null,
-  photos = objectStoreFromEnv(),
-  delivery,
-  payments,
-  channels,
-}: AppOptions): Hono<Env> {
+export function createApp(options: AppOptions): Hono<Env> {
+  const {
+    auth,
+    exceptionSources = [],
+    draftQuotes = jobsWithDraftQuotes,
+    calls,
+    quotePage,
+    providers,
+    notices = null,
+    photos = objectStoreFromEnv(),
+    delivery,
+    payments,
+    channels,
+  } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
 
@@ -941,6 +943,8 @@ export function createApp({
   command('jobExtraWorkDecline', (principal, jobId, request) =>
     postExtraDecline(commands, principal, jobId, request),
   );
+
+  mountOpsConsole(app, { ...options, photos, notices });
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error, c) => {

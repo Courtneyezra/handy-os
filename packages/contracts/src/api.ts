@@ -8,6 +8,10 @@ import {
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
+import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
+import { OPS_LADDER_ROUTES } from './api-ops-ladder';
+import { OPS_MONEY_ROUTES } from './api-ops-money';
+import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -2074,6 +2078,11 @@ export const API_ROUTES = {
     body: z.object({ amountPence: z.number().int().positive() }),
     response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
   },
+  // The ops console (WP9): each area keeps its routes in its own file.
+  ...OPS_MONEY_ROUTES,
+  ...OPS_THREAD_ROUTES,
+  ...OPS_LADDER_ROUTES,
+  ...OPS_INSIGHT_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

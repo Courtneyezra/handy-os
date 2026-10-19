@@ -18,6 +18,11 @@ import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskQuality } from './screens/DeskQuality';
 import { FounderView } from './screens/FounderView';
+import { OpsConfig } from './screens/OpsConfig';
+import { OpsEvals } from './screens/OpsEvals';
+import { OpsLadder } from './screens/OpsLadder';
+import { OpsMetrics } from './screens/OpsMetrics';
+import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
 import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
@@ -211,6 +216,31 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/jobs">
         <Gate me={me} route="deskJobs">
           <DeskJobs canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)} />
+        </Gate>
+      </Route>
+      <Route path="/desk/ladder">
+        <Gate me={me} route="opsLadder">
+          <OpsLadder />
+        </Gate>
+      </Route>
+      <Route path="/desk/review">
+        <Gate me={me} route="opsReview">
+          <OpsReview />
+        </Gate>
+      </Route>
+      <Route path="/desk/metrics">
+        <Gate me={me} route="opsMetrics">
+          <OpsMetrics />
+        </Gate>
+      </Route>
+      <Route path="/desk/evals">
+        <Gate me={me} route="opsEvals">
+          <OpsEvals />
+        </Gate>
+      </Route>
+      <Route path="/desk/config">
+        <Gate me={me} route="opsConfig">
+          <OpsConfig />
         </Gate>
       </Route>
       <Route path="/desk">
