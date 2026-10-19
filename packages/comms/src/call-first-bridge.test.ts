@@ -33,7 +33,8 @@ import {
 } from './call-bridge';
 import { DEFAULT_RECORDING_NOTICE } from './call-settings';
 import { ensureConversation } from './conversations';
-import { recordCallRecording } from './inbound';
+import { receiveMessage, recordCallRecording } from './inbound';
+import type * as CallTwiml from './call-twiml';
 import { missingNotice } from './notice-check';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
@@ -45,7 +46,7 @@ import { setTestSetting } from './test-settings';
 
 const dials = vi.hoisted(() => [] as string[]);
 vi.mock('./call-twiml', async (importOriginal) => {
-  const real = await importOriginal<typeof import('./call-twiml')>();
+  const real = await importOriginal<typeof CallTwiml>();
   return {
     ...real,
     dialTwiml: (dial: Parameters<typeof real.dialTwiml>[0]) => {
@@ -253,6 +254,38 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
         deps(),
       ),
     ).toContain('<Hangup/>');
+  });
+});
+
+describe('a reply to the masked pool number', () => {
+  it('lands on the customer’s record as theirs, so a reply to a handyman’s text is never lost', async () => {
+    const phone = `+447700900${serial++}`;
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: POOL[0]!,
+        body: 'Thanks, see you then',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    expect(arrived.outcome).toBe('recorded');
+    const refused = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: '+447700900989',
+        body: 'Wrong number',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    expect(refused.outcome).toBe('refused');
   });
 });
 

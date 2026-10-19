@@ -45,12 +45,13 @@ import {
   type FakeVoiceProvider,
 } from './providers/voice-fakes';
 import { stagingPhoneAllowed } from './providers/staging';
+import type * as CallTwiml from './call-twiml';
 import { missingNotice } from './notice-check';
 
 // WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
 const dials = vi.hoisted(() => [] as string[]);
 vi.mock('./call-twiml', async (importOriginal) => {
-  const real = await importOriginal<typeof import('./call-twiml')>();
+  const real = await importOriginal<typeof CallTwiml>();
   return {
     ...real,
     dialTwiml: (dial: Parameters<typeof real.dialTwiml>[0]) => {

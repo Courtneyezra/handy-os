@@ -3,6 +3,7 @@ import type { Actor, SenderChannel } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { parseEmail, parsePhone } from '@handy-os/identity';
 import { and, eq, isNull } from 'drizzle-orm';
+import { loadCallSettings } from './call-settings';
 
 const { senderIdentities } = schema;
 
@@ -48,8 +49,16 @@ export async function isOwnAddress(
   raw: string | null | undefined,
 ): Promise<boolean> {
   const own = await senderIdentityFor(scope, channel);
-  if (!own) return false;
-  return (channel === 'email' ? parseEmail(raw) : parsePhone(raw)) === own.address;
+  const address = channel === 'email' ? parseEmail(raw) : parsePhone(raw);
+  if (own && address === own.address) return true;
+  // A masked pool number is the business's own for SMS and calls: a reply to a handyman's text, or a
+  // call back to the number Ben rang from, lands on the customer's case (TECHNICAL-DECISIONS 10). The
+  // relay to the handyman is WP6's.
+  return (
+    (channel === 'sms' || channel === 'call') &&
+    !!address &&
+    (await loadCallSettings(scope)).poolNumbers.includes(address)
+  );
 }
 
 /**

@@ -14,12 +14,13 @@ import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { beginInboundCall, onBridgeAccepted, onBridgeWhisper, onInboundDialEnded } from './call-bridge';
 import { createFakeProviders } from './providers/fakes';
+import type * as CallTwiml from './call-twiml';
 import { missingNotice } from './notice-check';
 
 // WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
 const dials = vi.hoisted(() => [] as string[]);
 vi.mock('./call-twiml', async (importOriginal) => {
-  const real = await importOriginal<typeof import('./call-twiml')>();
+  const real = await importOriginal<typeof CallTwiml>();
   return {
     ...real,
     dialTwiml: (dial: Parameters<typeof real.dialTwiml>[0]) => {
