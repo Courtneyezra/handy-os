@@ -57,6 +57,13 @@ export {
   type CompletionPhoto,
   type CompletionSignOff,
 } from './completion-gate';
+export {
+  carriesDirectContact,
+  findContactDetails,
+  withoutContactDetails,
+  type ContactDetail,
+  type ContactDetailKind,
+} from './contact-details';
 export { depositFor } from './deposit';
 export {
   checkFlexChoice,

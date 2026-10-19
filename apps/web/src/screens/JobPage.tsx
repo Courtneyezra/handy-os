@@ -4,6 +4,7 @@
  * quote of his, shows the quote to check; anything else (booked, finished, or a viewer who is not
  * the handyman) is the job sheet, unchanged.
  */
+import type { OfferRefusalReason } from '@handy-os/contracts';
 import { OfferAccepted } from '@handy-os/ui';
 import { useCallback, useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -14,7 +15,12 @@ import { JobOffer } from './JobOffer';
 import { JobSheet } from './JobSheet';
 import { QuoteApproval } from './QuoteApproval';
 
-const CLOSED = 'This offer has closed and gone to another handyman.';
+/** What he is told when his answer to an offer is refused, by the reason the API gives (PRD 16). */
+const CLOSED: Record<OfferRefusalReason, string> = {
+  taken: 'Another handyman has taken this job.',
+  expired: 'Your time to answer ran out, so it has gone to the next handyman.',
+  closed: 'This offer has closed and gone to another handyman.',
+};
 
 export function JobPage({
   jobId,
@@ -40,7 +46,7 @@ export function JobPage({
     setCelebrating(null);
     setAccepted(true);
   }, []);
-  const [closed, setClosed] = useState(false);
+  const [closed, setClosed] = useState<OfferRefusalReason | null>(null);
 
   if (!handyman) return sheet;
   if (celebrating !== null) return <OfferAccepted jobTitle={celebrating} onContinue={finishAcceptance} />;
@@ -48,7 +54,7 @@ export function JobPage({
   if (closed)
     return (
       <div className="hs-stack">
-        <p role="alert">{CLOSED}</p>
+        <p role="alert">{CLOSED[closed]}</p>
         <Link href="/work" className="hs-tap">
           Back to my work
         </Link>
@@ -75,7 +81,7 @@ export function JobPage({
         now={now}
         onAccepted={() => setCelebrating(offer.job.title)}
         onDeclined={() => navigate('/work')}
-        onClosed={() => setClosed(true)}
+        onClosed={(reason) => setClosed(reason)}
       />
     );
   }

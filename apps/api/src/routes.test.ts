@@ -234,6 +234,8 @@ describe('every route under /v1', () => {
       ['handymanQuote', 'customer'],
       ['offerRespond', 'operator'],
       ['offerRespond', 'customer'],
+      ['handymanOfferPack', 'operator'],
+      ['handymanOfferPack', 'customer'],
       ['jobReceipt', 'operator'],
       ['jobReceipt', 'customer'],
       ['deskBrief', 'handyman'],
@@ -2695,7 +2697,7 @@ describe('POST /v1/offers/:offerId/respond', () => {
       body: { response: 'accepted' },
     });
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'closed' });
+    expect(await response.json()).toEqual({ error: 'closed', reason: 'expired' });
 
     const [offer] = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx
@@ -2714,6 +2716,46 @@ describe('POST /v1/offers/:offerId/respond', () => {
         ),
     );
     expect(assigned).toEqual([]);
+  });
+
+  it('his own second yes is answered as before, and changes nothing', async () => {
+    const offered = await offeredJob();
+    await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId });
+    const again = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'accepted' },
+    });
+    // His own yes, again: answered as before, nothing changed.
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ response: 'accepted', changed: false });
+    const declined = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'declined' },
+    });
+    expect(declined.status).toBe(200);
+  });
+
+  it('serves the offer pack to the handyman it is open to, and to nobody else (PRD 16)', async () => {
+    const offered = await offeredJob();
+    const asked = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+    });
+    expect(asked.status).toBe(200);
+    const pack = API_ROUTES.handymanOfferPack.response.parse(await asked.json());
+    expect(pack).toMatchObject({ offerId: offered.offerId, jobId: offered.jobId, callSummary: null });
+    expect(pack.draftQuote.length).toBeGreaterThan(0);
+    expect(JSON.stringify(pack)).not.toMatch(PRICE_LEAK);
+    const foreign = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'other',
+    });
+    expect(foreign.status).toBe(404);
+    await command('offerRespond', { response: 'declined' }, { as: 'handyman', offerId: offered.offerId });
+    const closed = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+    });
+    expect(closed.status).toBe(409);
   });
 
   it('hides an offer that is not his, and refuses a body that is not an answer', async () => {
