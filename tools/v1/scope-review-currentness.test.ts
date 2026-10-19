@@ -788,7 +788,8 @@ it.each([
       const base = (await loadCaseFile(scope, business.caseFileId))!;
       const file = structuredClone(base.file);
       file.id = randomUUID();
-      file.stage = 'booked';
+      // Booked cases remain routable; a completed desk file exercises fresh-case intake.
+      file.stage = fresh ? 'done' : 'booked';
       file.job.quoteRef = quoted.quoteId;
       for (const turn of file.turns) turn.handledBy = 'synthetic-history';
       await linkConversationJob(scope, {
@@ -882,7 +883,7 @@ it.each([
         ? { outcome: 'handled', result: { decision: 'send' } }
         : {
             outcome: 'routed',
-            caseFileId: fresh ? target.file.id : null,
+            caseFileId: target.file.id,
             contractorPartyId: handyman,
           },
     );
