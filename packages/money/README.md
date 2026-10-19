@@ -138,7 +138,8 @@ an open question (PRD section 11). Proved by `payout-reversal.test.ts` and
 **Anomaly breaks** (`anomalies.ts`, `checkJobMoney`) put an `anomaly` card on Ben's queue when a
 refund is posted on a job whose handyman has been paid (`refund_after_payout`), or a payout is paid
 above what the customer has paid net of refunds (`payout_exceeds_receipts`). Checked by
-`refundCustomer` and `markPayoutPaid`; nothing is reversed on its own. Proved by
+`refundCustomer` and `markPayoutPaid`; open cards retain their identity and raised time while their
+figures refresh through `exception.context_changed`. Nothing is reversed on its own. Proved by
 `payout-reversal.test.ts` ("anomaly breaks").
 
 **The deduction statement is issued within 14 days of the tax month.** The first run after the 5th

@@ -1015,6 +1015,11 @@ export const EVENT_REGISTRY = {
       refundReason: z.enum(REFUND_REASONS).optional(),
     }),
   },
+  'exception.refund_requested': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({ attempt: z.string(), refundReason: z.enum(REFUND_REASONS) }),
+  },
   /** The provider did not confirm a refund. The card stays open, carrying the reason. */
   'exception.refund_failed': {
     subject: 'exceptions',

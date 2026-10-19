@@ -201,9 +201,14 @@ export const EXCEPTION_CONTEXT = {
    * `refundFailed`: why the provider did not confirm the last refund tried on it. `pendingPence`: the
    * amount of a refund the provider may still confirm; a retry asks after that one, for that amount.
    */
-  complaint: z.strictObject({ refundFailed: reasonWord.optional(), pendingPence: pence.optional() }),
+  complaint: z.strictObject({
+    refundFailed: reasonWord.optional(),
+    pendingPence: pence.optional(),
+    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
+  }),
   refund: z.strictObject({
     amountPence: pence,
+    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
   }),

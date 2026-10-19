@@ -32,7 +32,7 @@ import {
   reassignException,
   isRefundReason,
   REFUND_PENDING,
-  refundAttemptKey,
+  prepareRefundAttempt,
   refundedOnJob,
   resolveException,
   resolveCommunicationRecovery,
@@ -330,7 +330,7 @@ async function refundThroughProvider(
           ),
         );
       return {
-        attempt: await refundAttemptKey(scope, open.id),
+        attempt: await prepareRefundAttempt(scope, { key: open.key, reason, by, at: now }),
         paymentReferences: [
           ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
         ],
@@ -375,7 +375,6 @@ async function refundThroughProvider(
       by,
       at: now,
       note,
-      refundReason: reason,
     });
     if (closed) return;
     const [settled] = await scope.tx

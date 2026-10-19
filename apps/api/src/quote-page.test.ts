@@ -36,6 +36,7 @@ import {
   signFakeWebhook,
   type FakeDocumentStore,
   type FakePaymentProvider,
+  type PaymentProvider,
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
@@ -1784,6 +1785,79 @@ describe('a concern about a paid job, and the trust line', () => {
     const complaints = (await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint');
     expect(complaints).toMatchObject([{ reason: 'not_right' }]);
     expect(errors).toEqual([]);
+  });
+
+  it('keeps the first refund reason through pending retries and webhook completion', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    expect((await webhook(reference)).status).toBe(200);
+    expect((await post(path('concern', token), { reason: 'not_happy' })).status).toBe(200);
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'complaint')!;
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    let completed = false;
+    let request: Parameters<PaymentProvider['refundPayment']>[0] | undefined;
+    const provider: PaymentProvider = {
+      ...payments,
+      async refundPayment(input) {
+        request = input;
+        const result = await payments.refundPayment(input);
+        return completed ? result : { ...result, status: 'pending', succeededAt: null };
+      },
+      readWebhook(delivery) {
+        const event = payments.readWebhook(delivery);
+        if (!event || event === 'ignored') return event;
+        if (!request) return null;
+        return { ...event, type: 'payment.refunded', refundRequest: request };
+      },
+    };
+    for (const reason of ['goodwill', 'complaint'] as const)
+      await expect(
+        resolveDeskException(
+          t.db,
+          ben,
+          card.id,
+          'refunded',
+          now,
+          'Agreed a goodwill refund.',
+          null,
+          null,
+          500,
+          provider,
+          reason,
+        ),
+      ).rejects.toMatchObject({ status: 502, code: 'refund_failed' });
+    completed = true;
+    const refundRoutes = createQuotePageRoutes({
+      db: t.db,
+      payments: provider,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    const delivery = payments.webhookFor(reference, SECRET, now);
+    const settled = await refundRoutes(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    expect(await settled.json()).toEqual({ ok: true, outcome: 'refunded' });
+    expect((await exceptionsOf(jobId)).find((item) => item.id === card.id)).toBeUndefined();
+    const resolved = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.type, 'exception.resolved'), eq(schema.events.jobId, jobId))),
+    );
+    expect(resolved).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
   });
 
   it('prints the trust line only from settings the business has set', async () => {

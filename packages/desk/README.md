@@ -69,7 +69,11 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
 
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
-refund card was raised with one, `customer_request` when the conversation raised it). Proved by
+refund card was raised with one, `customer_request` when the conversation raised it). The existing
+exception context records the selected reason before calling the provider; pending retries and both
+synchronous and webhook completion use the first reason recorded for that attempt. A definitive
+provider refusal permits a new attempt and reason. Proved by
+`apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 
 ## Fresh-enquiry projection

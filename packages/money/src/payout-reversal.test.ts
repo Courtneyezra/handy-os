@@ -168,13 +168,28 @@ describe('anomaly breaks', () => {
       const { jobId, payoutId } = await paidPayout(scope);
       expect(await checkJobMoney(scope, { jobId, by: TEST, at })).toEqual([]);
       await refundCustomer(scope, { jobId, amountPence: 500, by: TEST, at, idempotencyKey: `r:${jobId}` });
+      const [original] = (await listOpenExceptions(scope)).filter((e) => e.jobId === jobId);
       await refundCustomer(scope, { jobId, amountPence: 500, by: TEST, at, idempotencyKey: `r2:${jobId}` });
+      await checkJobMoney(scope, { jobId, by: TEST, at });
+      const [updated] = (await listOpenExceptions(scope)).filter((e) => e.jobId === jobId);
+      expect(updated).toMatchObject({ id: original!.id, raisedAt: original!.raisedAt });
+      const changes = await scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.subjectId, original!.id),
+            eq(schema.events.type, 'exception.context_changed'),
+          ),
+        );
+      expect(changes).toHaveLength(1);
       const cards = (await listOpenExceptions(scope)).filter((e) => e.jobId === jobId);
       expect(cards.map((c) => ({ kind: c.kind, reason: c.reason, context: c.context }))).toEqual([
         {
           kind: 'anomaly',
           reason: 'refund_after_payout',
-          context: { check: 'refund_after_payout', expectedPence: 0, actualPence: 500, payoutId },
+          context: { check: 'refund_after_payout', expectedPence: 0, actualPence: 1000, payoutId },
         },
       ]);
     });
@@ -217,6 +232,38 @@ describe('anomaly breaks', () => {
           },
         }),
       ]);
+      const original = cards[0]!;
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 500,
+        by: TEST,
+        at,
+        idempotencyKey: `over-refund:${jobId}`,
+      });
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 500,
+        by: TEST,
+        at,
+        idempotencyKey: `over-refund2:${jobId}`,
+      });
+      await checkJobMoney(scope, { jobId, by: TEST, at });
+      const updated = (await listOpenExceptions(scope)).find((e) => e.id === original.id);
+      expect(updated).toMatchObject({
+        raisedAt: original.raisedAt,
+        context: { expectedPence: received - 1000, actualPence: payout.netPence },
+      });
+      const changes = await scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.subjectId, original.id),
+            eq(schema.events.type, 'exception.context_changed'),
+          ),
+        );
+      expect(changes).toHaveLength(2);
     });
   });
 });

@@ -184,7 +184,7 @@ export async function raiseException<K extends ExceptionKind>(
   const open = await findOpen(scope, input.key);
   if (open) {
     if (
-      input.kind === 'payout_failed' &&
+      (input.kind === 'payout_failed' || input.kind === 'anomaly') &&
       (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))
     ) {
       const [changes] = await scope.tx
@@ -301,7 +301,11 @@ export async function resolveException(
   const refundReason =
     input.resolution !== 'refunded'
       ? undefined
-      : (input.refundReason ?? (isRefundReason(open.reason) ? open.reason : undefined));
+      : ((open.kind === 'complaint' || open.kind === 'refund'
+          ? (toOpen(open) as OpenException<'complaint' | 'refund'>).context.refundAttempt?.reason
+          : undefined) ??
+        input.refundReason ??
+        (isRefundReason(open.reason) ? open.reason : undefined));
   await scope.tx
     .update(exceptions)
     .set({
@@ -430,6 +434,38 @@ async function refundFailures(scope: BusinessScope, exceptionId: string) {
  */
 export async function refundAttemptKey(scope: BusinessScope, exceptionId: string): Promise<string> {
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
+}
+
+export async function prepareRefundAttempt(
+  scope: BusinessScope,
+  input: { key: string; reason: RefundReason; by: Actor; at: Date },
+): Promise<string> {
+  await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, input.key)))
+    .for('update');
+  const open = await findOpen(scope, input.key);
+  if (!open || (open.kind !== 'refund' && open.kind !== 'complaint'))
+    throw new TypeError('refund attempt needs an open refund or complaint');
+  const attempt = await refundAttemptKey(scope, open.id);
+  const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
+  if (context.refundAttempt?.key === attempt) return attempt;
+  const updated = { ...context, refundAttempt: { key: attempt, reason: input.reason } };
+  await scope.tx
+    .update(exceptions)
+    .set({ context: updated })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
+  await appendEvent(scope, {
+    type: 'exception.refund_requested',
+    actor: input.by,
+    subjectId: open.id,
+    payload: { attempt, refundReason: input.reason },
+    idempotencyKey: `exception.refund_requested:${attempt}`,
+    occurredAt: input.at,
+    ...(open.jobId ? { jobId: open.jobId } : {}),
+  });
+  return attempt;
 }
 
 /**
