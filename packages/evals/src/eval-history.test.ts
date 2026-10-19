@@ -74,7 +74,7 @@ describe('the eval history', () => {
     expect(router!.trend.map((r) => r.synthetic.passed)).toEqual([2, 2, 2, 1, 2, 2, 2, 1, 2, 2]);
     expect(gate!.trend.map((r) => r.reported.passRate)).toEqual([0, 0, 1, 1, 1, 1, 1, 1, 1, 1]);
     // A suite with no runs yet says so.
-    expect(quote).toEqual({ suite: 'quote', lastRun: null, trend: [] });
+    expect(quote).toEqual({ suite: 'quote', lastRun: null, latestLabelRun: null, trend: [] });
   });
 
   it('keeps only the last ten runs in the trend', () => {
@@ -157,4 +157,34 @@ describe('the eval history', () => {
     const none = evalRunsFromEnv({});
     expect('reason' in none && none.reason).toMatch(/LANGFUSE_PUBLIC_KEY/);
   });
+});
+
+it('uses ten live runs as evidence even with newer label self-check exports', async () => {
+  const traces = Array.from({ length: 24 }, (_, index) => {
+    const mode = index % 2 ? 'label' : 'live';
+    const day = String(index + 1).padStart(2, '0');
+    return {
+      id: `router-2026-09-${day}-${mode}-k1-fixture-a-1`,
+      timestamp: `2026-09-${day}T02:00:00.000Z`,
+      tags: ['router', 'production', 'regression', 'general_fixing', mode],
+      metadata: { fixtureId: 'fixture-a', trial: 1, k: 1, expectedCases: 1 },
+      output: { pass: mode === 'label' },
+    };
+  });
+  const source = langfuseEvalRuns(config, async () => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ data: traces, meta: { totalPages: 1 } }),
+  }));
+  const [suite] = await source.history(['router']);
+  expect(suite!.lastRun).toMatchObject({ mode: 'live', ranAt: '2026-09-23T02:00:00.000Z' });
+  expect(suite!.latestLabelRun).toMatchObject({ mode: 'label', ranAt: '2026-09-24T02:00:00.000Z' });
+  expect(suite!.trend).toHaveLength(10);
+  expect(suite!.trend.every((run) => run.mode === 'live' && run.reported.passRate === 0)).toBe(true);
+  expect(suite!.trend[0]!.ranAt).toBe('2026-09-05T02:00:00.000Z');
+  const [labelOnly] = summariseRuns(
+    traces.filter((trace) => trace.tags[4] === 'label').map((trace) => trialOf(trace)!),
+    ['router'],
+  );
+  expect(labelOnly).toMatchObject({ lastRun: null, trend: [], latestLabelRun: { mode: 'label' } });
 });

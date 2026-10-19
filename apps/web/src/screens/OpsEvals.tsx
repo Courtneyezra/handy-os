@@ -40,11 +40,14 @@ export function OpsEvals() {
   if (view.isPending) return <Loading label="Loading the evals" />;
   if (view.isError) return <Failed what="the evals" onRetry={() => void view.refetch()} />;
   const { source, reason, suites } = view.data;
-  const withRuns = suites.filter((suite) => suite.lastRun);
+  const withRuns = suites.filter((suite) => suite.lastRun || suite.latestLabelRun);
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle title="Evals" about="Each suite's last nightly run, and its trend over the last ten." />
+      <PageTitle
+        title="Evals"
+        about="Each suite's last live nightly run, and its trend over the last ten live runs."
+      />
       <Chip tone={source === 'none' ? 'a' : 's'}>{SOURCE_LABEL[source]}</Chip>
       {reason ? <Muted>{reason}</Muted> : null}
       {withRuns.length ? (
@@ -68,8 +71,14 @@ export function OpsEvals() {
                   </Muted>
                 </>
               ) : (
-                <Muted>No runs yet.</Muted>
+                <Muted>No live runs yet.</Muted>
               )}
+              {suite.latestLabelRun ? (
+                <Muted>
+                  Label self-check · {suite.latestLabelRun.ranAt.slice(0, 10)} · No model calls; not
+                  evaluation evidence.{suite.latestLabelRun.complete ? '' : ' Incomplete export.'}
+                </Muted>
+              ) : null}
             </li>
           ))}
         </ul>

@@ -76,9 +76,10 @@ export type EvalRunView = z.infer<typeof EvalRunView>;
 
 export const EvalSuiteView = z.object({
   suite: z.string(),
-  /** The newest run, or null when the suite has none yet. */
+  /** The newest live run, or null when the suite has none yet. */
   lastRun: EvalRunView.nullable(),
-  /** Up to the last ten runs, oldest first: the launch gate's signal. */
+  latestLabelRun: EvalRunView.nullable(),
+  /** Up to the last ten live runs, oldest first: the launch gate's signal. */
   trend: z.array(EvalRunView),
 });
 export type EvalSuiteView = z.infer<typeof EvalSuiteView>;

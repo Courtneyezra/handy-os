@@ -27,3 +27,6 @@ and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`.
 The conversation includes unresolved channel holds as well as case-file turns, deduplicated by
 turn id and ordered by time. Proved by `threads.test.ts`: "includes held channel messages not yet
 in a case, once and in order".
+
+Complaint cards and escalations whose reason is `complaint` are excluded from exceptions per week.
+Proved by `../views/ops-metrics.test.ts` through raw-event reconciliation and the closed-week story.

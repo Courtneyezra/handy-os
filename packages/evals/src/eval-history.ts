@@ -146,8 +146,13 @@ export function summariseRuns(
       };
     });
     views.sort((a, b) => a.ranAt.localeCompare(b.ranAt) || a.runName.localeCompare(b.runName));
-    const trend = views.slice(-TREND_RUNS);
-    return { suite, lastRun: trend.at(-1) ?? null, trend };
+    const trend = views.filter((run) => run.mode === 'live').slice(-TREND_RUNS);
+    return {
+      suite,
+      lastRun: trend.at(-1) ?? null,
+      latestLabelRun: views.filter((run) => run.mode === 'label').at(-1) ?? null,
+      trend,
+    };
   });
 }
 

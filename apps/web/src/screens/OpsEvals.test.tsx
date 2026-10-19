@@ -33,8 +33,8 @@ it('shows the last nightly run per suite with reported and synthetic apart, and 
         source: 'langfuse',
         reason: null,
         suites: [
-          { suite: 'router', lastRun: trend[1]!, trend },
-          { suite: 'quote', lastRun: null, trend: [] },
+          { suite: 'router', lastRun: trend[1]!, latestLabelRun: null, trend },
+          { suite: 'quote', lastRun: null, latestLabelRun: null, trend: [] },
         ],
       }),
     },
@@ -45,7 +45,7 @@ it('shows the last nightly run per suite with reported and synthetic apart, and 
   expect(router).toHaveTextContent('reported 0 of 1 (0%)');
   expect(router).toHaveTextContent('synthetic 2 of 2 (100%)');
   expect(router).toHaveTextContent('Trend over 2 runs: 100% · 0%');
-  expect(within(suites).getByRole('listitem', { name: 'Quote' })).toHaveTextContent('No runs yet.');
+  expect(within(suites).getByRole('listitem', { name: 'Quote' })).toHaveTextContent('No live runs yet.');
   expect(screen.getByText('Read from Langfuse')).toBeInTheDocument();
 });
 
@@ -74,7 +74,7 @@ it('shows incomplete exports in the last run and trend without a passing rate', 
       ...answer('opsEvals', {
         source: 'langfuse',
         reason: null,
-        suites: [{ suite: 'router', lastRun: partial, trend: [partial] }],
+        suites: [{ suite: 'router', lastRun: partial, latestLabelRun: null, trend: [partial] }],
       }),
     },
   });
@@ -82,4 +82,34 @@ it('shows incomplete exports in the last run and trend without a passing rate', 
   expect(suite).toHaveTextContent('Incomplete export');
   expect(suite).toHaveTextContent('Trend over 1 run: Incomplete');
   expect(suite).not.toHaveTextContent('100%');
+});
+
+it('keeps label self-checks separate from live evidence, including a label-only suite', async () => {
+  const live = run('2026-10-13', [0, 1], [0, 2]);
+  const label = { ...run('2026-10-14', [1, 1], [2, 2]), mode: 'label' };
+  renderApp({
+    at: '/desk/evals',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsEvals', {
+        source: 'langfuse',
+        reason: null,
+        suites: [
+          { suite: 'router', lastRun: live, latestLabelRun: label, trend: [live] },
+          { suite: 'quote', lastRun: null, latestLabelRun: label, trend: [] },
+        ],
+      }),
+    },
+  });
+  const router = await screen.findByRole('listitem', { name: 'Router' });
+  expect(router).toHaveTextContent('Trend over 1 run: 0%');
+  expect(router).toHaveTextContent(
+    'Label self-check · 2026-10-14 · No model calls; not evaluation evidence.',
+  );
+  expect(router).not.toHaveTextContent('100%');
+  const quote = screen.getByRole('listitem', { name: 'Quote' });
+  expect(quote).toHaveTextContent('No live runs yet.');
+  expect(quote).toHaveTextContent('Label self-check');
+  expect(quote).not.toHaveTextContent('Trend over');
+  expect(quote).not.toHaveTextContent('pass^');
 });

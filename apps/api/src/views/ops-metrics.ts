@@ -186,7 +186,7 @@ interface Facts {
   /** When each job's deposit was first paid. */
   paid: Map<string, Date>;
   /** Exceptions raised, with their kind. */
-  exceptions: Array<{ at: Date; kind: string }>;
+  exceptions: Array<{ at: Date; kind: string; reason: string }>;
 }
 
 const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
@@ -288,7 +288,7 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
         if (e.jobId && !paid.has(e.jobId)) paid.set(e.jobId, e.occurredAt);
         break;
       case 'exception.raised':
-        exceptions.push({ at: e.occurredAt, kind: p.kind as string });
+        exceptions.push({ at: e.occurredAt, kind: p.kind as string, reason: p.reason as string });
         break;
     }
   }
@@ -375,7 +375,10 @@ export function metricsFor(facts: Facts, w: DateWindow): OpsMetric[] {
       denominator: perCase.length,
     }),
     metric('exceptions_per_week', {
-      value: facts.exceptions.filter((x) => within(x.at, w) && x.kind !== 'complaint').length,
+      value: facts.exceptions.filter(
+        (x) =>
+          within(x.at, w) && x.kind !== 'complaint' && !(x.kind === 'escalation' && x.reason === 'complaint'),
+      ).length,
     }),
   ];
 }

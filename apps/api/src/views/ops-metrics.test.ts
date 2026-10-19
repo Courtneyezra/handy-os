@@ -186,14 +186,19 @@ async function story(
   return { partyId, jobId };
 }
 
-async function exception(business: SeededBusiness, kind: 'complaint' | 'outside_guardrails', when: string) {
+async function exception(
+  business: SeededBusiness,
+  kind: 'complaint' | 'outside_guardrails' | 'escalation',
+  when: string,
+  reason: string = kind,
+) {
   await recorder(business)(
     'exception.raised',
     when,
     {
       jobId: business.jobId,
       kind,
-      reason: kind,
+      reason,
       urgency: 50,
       assignee: 'desk',
     },
@@ -266,6 +271,8 @@ beforeAll(async () => {
   }
   await exception(seeded.first, 'outside_guardrails', '2026-10-07T08:30:00Z');
   await exception(seeded.first, 'complaint', '2026-10-09T10:00:00Z');
+  await exception(seeded.first, 'escalation', '2026-10-09T11:00:00Z', 'complaint');
+  await exception(seeded.first, 'escalation', '2026-10-09T12:00:00Z', 'urgent');
   // The other business, the same week: none of it is the first business's.
   await story(seeded.second, '+447700900941', {
     inbound: '2026-10-06T08:00:00Z',
@@ -422,7 +429,10 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
     quote_to_booking: sentInWeek.length ? booked.length / sentInWeek.length : null,
     messages_per_case: messages.length ? messages.reduce((a, b) => a + b, 0) / messages.length : null,
     exceptions_per_week: of('exception.raised').filter(
-      (x) => inWeek(x.occurred_at) && x.payload.kind !== 'complaint',
+      (x) =>
+        inWeek(x.occurred_at) &&
+        x.payload.kind !== 'complaint' &&
+        !(x.payload.kind === 'escalation' && x.payload.reason === 'complaint'),
     ).length,
   };
 }
@@ -544,7 +554,7 @@ describe('the ops console metrics', () => {
     expect(byKey.quote_to_booking).toMatchObject({ value: 0.5, numerator: 1, denominator: 2 });
     expect(byKey.messages_per_case).toMatchObject({ value: 1.5, numerator: 3, denominator: 2 });
     // The complaint is not counted.
-    expect(byKey.exceptions_per_week).toMatchObject({ value: 1 });
+    expect(byKey.exceptions_per_week).toMatchObject({ value: 2 });
     expect(view.trend.at(-2)!.values.callback_time).toBe(5);
   });
 });
