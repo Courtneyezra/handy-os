@@ -492,6 +492,9 @@ it('reuses the recorded classification and rationale when a prepared burst is re
         handleTurn: async () => {
           throw new Error('desk unavailable');
         },
+        clockPass: async () => {
+          throw new Error('desk unavailable');
+        },
       },
       now,
       quietMs: 0,
@@ -617,6 +620,9 @@ it.each([
   const deps = {
     desk: {
       handleTurn: async () => {
+        throw new Error('an ambiguous burst must not reach the desk');
+      },
+      clockPass: async () => {
         throw new Error('an ambiguous burst must not reach the desk');
       },
     },
