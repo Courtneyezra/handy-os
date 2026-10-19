@@ -22,7 +22,7 @@ import {
   recordMarketingConsent,
   recordOptOut,
 } from '@handy-os/identity';
-import { takeThread } from '@handy-os/desk';
+import { takeThread, releaseThread, threadHolds } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
@@ -31,6 +31,7 @@ import { deliveryReported, sendMessage, smsBody, type OutboundMessage, type Send
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { retireSenderIdentity } from './sender-identities';
+import { setTestSetting } from './test-settings';
 import { SENDER_REGISTRY, senderSwitchKey, type SenderKey } from './sender-registry';
 
 const TEST = systemActor('test');
@@ -1448,4 +1449,97 @@ describe('what the provider reports afterwards', () => {
     expect(elsewhere).toEqual({ outcome: 'unknown' });
     expect(wires(sent.phone)).toEqual(['whatsapp']);
   });
+});
+
+it.each(
+  (['system.notification', 'system.quote', 'agent.desk'] as const).flatMap((sender) =>
+    (['sms', 'whatsapp'] as const).map((channel) => ({ sender, channel })),
+  ),
+)(
+  'blocks $sender $channel delivery when takeover commits during the SMS lookup',
+  async ({ sender, channel }) => {
+    const customer = await whatsappCustomer();
+    await receiveSms(customer.phone);
+    const fake = createFakeProviders();
+    if (sender === 'agent.desk') await setTestSetting(t.db, seeded.first, senderSwitchKey(sender), true, NOW);
+    if (channel === 'sms' && sender !== 'system.notification') {
+      fake.messaging.failNext('whatsapp', customer.phone, 63003);
+      fake.messaging.lineTypes.set(customer.phone, 'landline');
+      const rejected = await sendMessage(
+        t.db,
+        seeded.first,
+        reply(customer.partyId, {
+          sender,
+          channel: 'whatsapp',
+          body: inboundHoldingBody(seeded.first.businessPhone),
+          runId: 'lookup-evidence',
+          approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('quote'),
+        }),
+        { providers: fake, now: () => NOW },
+      );
+      expect(rejected).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp' });
+      fake.messaging.lineTypes.delete(customer.phone);
+    }
+    if (channel === 'whatsapp') fake.messaging.failNext('whatsapp', customer.phone, 63003);
+    const original = fake.messaging.lineType;
+    let lookedUp = false;
+    fake.messaging.lineType = async (phone) => {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const conversation = await conversationOf(scope, customer.partyId);
+        await takeThread(scope, {
+          conversationId: conversation!.conversationId,
+          by: operator,
+          idempotencyKey: randomUUID(),
+        });
+      });
+      lookedUp = true;
+      return original(phone);
+    };
+    const result = await sendMessage(
+      t.db,
+      seeded.first,
+      reply(customer.partyId, {
+        sender,
+        channel,
+        body: inboundHoldingBody(seeded.first.businessPhone),
+        runId: 'lookup-race',
+        approver:
+          sender === 'agent.desk'
+            ? agentActor('desk')
+            : systemActor(sender === 'system.quote' ? 'quote' : 'notification'),
+      }),
+      { providers: fake, now: () => NOW },
+    );
+    expect(lookedUp).toBe(true);
+    expect(result.outcome).toBe('failed');
+    expect(fake.messaging.sent).toEqual([]);
+  },
+);
+
+it('records implicit human-reply takeover in the shared hold and allows release', async () => {
+  const customer = await whatsappCustomer();
+  const conversationId = await withBusiness(t.db, seeded.first, async (scope) => {
+    const conversation = await conversationOf(scope, customer.partyId);
+    await setConversationControl(scope, {
+      conversationId: conversation!.conversationId,
+      control: 'handyman',
+      by: operator,
+    });
+    return conversation!.conversationId;
+  });
+  expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => threadHolds.state(scope, conversationId)),
+  ).toMatchObject({ held: true, by: operator, control: 'human' });
+  expect((await eventsOf(conversationId)).filter((event) => event.type === 'human.took_thread')).toHaveLength(
+    1,
+  );
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) =>
+      releaseThread(scope, { conversationId, by: operator, idempotencyKey: randomUUID() }),
+    ),
+  ).toMatchObject({ changed: true });
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => threadHolds.state(scope, conversationId)),
+  ).toMatchObject({ held: false, control: 'desk' });
 });

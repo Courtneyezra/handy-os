@@ -201,3 +201,7 @@ Router decisions made before case selection are `router.decided` events on the i
 Their rationale uses the same erasable `decision_rationales` store as case decisions; erasure follows
 either reference (`packages/compliance/src/erasure.test.ts`). Case decision logs also include router
 decisions for turns attributed to that case's job (`apps/worker/src/case-routing.test.ts`).
+
+Existing human-controlled threads are backfilled by migration 0059, retaining the actor from their
+latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
+executes the migration and proves actor selection, business separation and the unchanged desk threads.

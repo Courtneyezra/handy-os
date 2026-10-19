@@ -1,7 +1,7 @@
 import { lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { withoutDashPunctuation } from '@handy-os/desk';
+import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -28,9 +28,8 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  * documented in packages/comms/README.md; sms-policy.ts owns the approved-copy registry.
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
- * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
- * transfer locks through provider IO so ownership cannot change between authorization and send;
- * other senders release their authorization transaction before IO to keep pending-notice reads available.
+ * event, and the outcome is written with its own event. Delivery re-checks contact ownership immediately before each provider attempt;
+ * authorization transactions finish before provider IO to keep pending-notice reads available.
  * A refusal is an event too. A send retried with the same idempotency key is answered from
  * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
@@ -70,13 +69,7 @@ import {
 } from '@handy-os/identity';
 import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import {
-  conversationOf,
-  conversationControl,
-  ensureConversation,
-  setConversationControl,
-  type EmailThread,
-} from './conversations';
+import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { poolLineFor } from './pool-lines';
@@ -581,11 +574,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   }
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
   if (message.sender === 'desk.human_reply' && opened.control === 'handyman')
-    await setConversationControl(scope, {
+    await takeThread(scope, {
       conversationId: opened.conversationId,
-      control: 'human',
       by: who,
       at: now,
+      idempotencyKey: `human_reply:${message.idempotencyKey}`,
     });
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
@@ -843,6 +836,10 @@ async function guardedDelivery(
   plan: Plan,
   providers: Providers,
 ): Promise<Delivery> {
+  return deliver(plan, providers, () => mayDeliver(db, context, plan));
+}
+
+async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
   if (
     !plan.postCallFollowup &&
     plan.entry.kind !== 'agent' &&
@@ -865,7 +862,7 @@ async function guardedDelivery(
         (contact.control !== 'human' && !contact.humanHoldsThread && (await remainsUnanswered(scope, plan)))
       );
     });
-    return authorized ? deliver(plan, providers) : { attempts: [], sent: null };
+    return authorized;
   }
   return withBusiness(db, context, async (scope) => {
     await lockContact(scope, plan.partyId, plan.jobId);
@@ -884,22 +881,22 @@ async function guardedDelivery(
       plan.entry.actor.assignedToCustomer &&
       !(await approverMaySend(scope, plan.entry, plan.approver, plan.partyId, plan.jobId ?? undefined))
     )
-      return { attempts: [], sent: null };
+      return false;
     const contact = await conversationControl(scope, plan.conversationId);
-    if (contact.humanHoldsThread && plan.entry.kind !== 'person') return { attempts: [], sent: null };
-    if (!(await remainsUnanswered(scope, plan))) return { attempts: [], sent: null };
+    if (contact.humanHoldsThread && plan.entry.kind !== 'person') return false;
+    if (!(await remainsUnanswered(scope, plan))) return false;
     if (
       plan.postCallFollowup &&
       contact.control === 'handyman' &&
       (await handymanHolds(scope, plan.partyId, plan.jobId))
     )
-      return { attempts: [], sent: null };
+      return false;
     if (
       contact.control === 'human' &&
       (plan.entry.kind !== 'person' ||
         (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
     )
-      return { attempts: [], sent: null };
+      return false;
     if (plan.entry.kind === 'agent') {
       const [recorded] = await scope.tx
         .select({ seq: events.seq })
@@ -923,7 +920,7 @@ async function guardedDelivery(
         )
         .orderBy(desc(events.seq))
         .limit(1);
-      if (changed && recorded && changed.seq > recorded.seq) return { attempts: [], sent: null };
+      if (changed && recorded && changed.seq > recorded.seq) return false;
       if (contact.control === 'handyman') {
         const assigned = await liveJobsOf(scope, plan.partyId);
         const [job] = plan.jobId
@@ -947,10 +944,10 @@ async function guardedDelivery(
                 (plan.datePicker && ['scheduled', 'in_progress'].includes(job.stage)))
             ))
         )
-          return { attempts: [], sent: null };
+          return false;
       }
     }
-    return deliver(plan, providers);
+    return true;
   });
 }
 
@@ -973,9 +970,13 @@ export async function lineTypeOf(providers: Providers, phone: string): Promise<L
 }
 
 /** Ask the providers, in the order the plan allows. The only code in the system that does. */
-async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
+async function deliver(
+  plan: Plan,
+  providers: Providers,
+  authorized: () => Promise<boolean>,
+): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
-  const sms = async (from: string): Promise<SendAttempt> => {
+  const sms = async (from: string): Promise<SendAttempt | null> => {
     const reach = await takesSms(providers, plan.to);
     if (!reach.ok)
       return {
@@ -986,12 +987,14 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
         notMobile: reach.line,
         error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
       };
+    if (!(await authorized())) return null;
     return attempt('sms', () =>
       providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
     );
   };
 
   if (plan.channel === 'email') {
+    if (!(await authorized())) return { attempts: [], sent: null };
     const tried = await attempt('email', () =>
       providers.email.sendEmail({
         turnId: plan.turnId,
@@ -1009,10 +1012,11 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   if (plan.channel === 'sms') {
     const tried = await sms(plan.from.sms!);
     return {
-      attempts: [tried],
-      sent: sentBy(tried),
+      attempts: tried ? [tried] : [],
+      sent: tried ? sentBy(tried) : null,
     };
   }
+  if (!(await authorized())) return { attempts: [], sent: null };
   const whatsapp = await attempt('whatsapp', () =>
     providers.messaging.sendWhatsApp({
       turnId: plan.turnId,
@@ -1033,7 +1037,11 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   )
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
-  return { attempts: [whatsapp, fallback], sent: sentBy(fallback), whatsappFailure };
+  return {
+    attempts: fallback ? [whatsapp, fallback] : [whatsapp],
+    sent: fallback ? sentBy(fallback) : null,
+    whatsappFailure,
+  };
 }
 
 // ---------------------------------------------------------------- recording the outcome

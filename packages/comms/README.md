@@ -91,3 +91,8 @@ Transcribing Ben’s note after an unanswered customer call preserves its missed
 proved by `src/call-first-bridge.test.ts`.
 
 `src/gate.test.ts` proves that a thread hold committed between planning and delivery blocks both agent and notification sends, and that a later inbound event blocks an unanswered send even at the same timestamp.
+
+The [gate tests](src/gate.test.ts) prove that takeover committed during the SMS line-type lookup
+blocks the direct send or fallback for agents, notifications and quotes. Every provider attempt
+re-checks ownership in a short transaction, released before provider IO. The same tests prove that
+a desk human reply taking over a handyman-controlled thread records the shared hold and can be released.

@@ -223,7 +223,11 @@ async function holdState(scope: BusinessScope, conversationId: string): Promise<
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.subjectId, conversationId),
-        inArray(schema.events.type, ['human.took_thread', 'human.released_thread']),
+        inArray(schema.events.type, [
+          'human.took_thread',
+          'human.released_thread',
+          'conversation.control_changed',
+        ]),
       ),
     )
     .orderBy(desc(schema.events.seq))
@@ -234,7 +238,8 @@ async function holdState(scope: BusinessScope, conversationId: string): Promise<
     partyId: row.partyId,
     control: row.control,
     held: row.humanHoldsThread,
-    by: (event?.by as Actor | undefined) ?? null,
+    by:
+      (row.humanHoldsThread ? (row.threadHeldBy as Actor | null) : (event?.by as Actor | undefined)) ?? null,
     since: event?.since ?? null,
   };
 }
