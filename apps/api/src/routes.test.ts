@@ -20,6 +20,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   raiseComplaint,
   raiseConversationHolds,
+  raiseException,
   raisePaidVersionReplaced,
   raiseRefund,
   resolveException,
@@ -674,6 +675,54 @@ describe('GET /v1/desk/exceptions', () => {
       'outside_guardrails:quote-1',
       'held:complaint-1',
     ]);
+  });
+});
+
+describe('Ben’s call to a new lead on the desk (WP2)', () => {
+  it('shows the call task with when it is due, the media count and the form’s fields, and no words', async () => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id = $1 limit 1',
+      [seeded.first.businessId],
+    );
+    const key = `call_task:${conversation!.id}`;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'call_task',
+        key,
+        conversationId: conversation!.id,
+        jobId: null,
+        urgency: 85,
+        context: {
+          callTask: {
+            dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
+            outOfHours: false,
+            mediaCount: 1,
+            formFields: ['name', 'phone', 'message'],
+          },
+        },
+        by: systemActor('test'),
+        at: NOW,
+      }),
+    );
+    try {
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      const task = items.find((item) => item.kind === 'held' && item.reason === 'call_task');
+      expect(task).toMatchObject({
+        kind: 'held',
+        reason: 'call_task',
+        callTask: {
+          dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
+          outOfHours: false,
+          mediaCount: 1,
+          formFields: ['name', 'phone', 'message'],
+        },
+      });
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
+      );
+    }
   });
 });
 

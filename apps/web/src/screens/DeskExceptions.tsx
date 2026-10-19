@@ -319,6 +319,24 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Record what was done to retry the completion check',
           ],
         };
+      if (item.reason === 'call_task')
+        return {
+          happened: (
+            <p>
+              New lead: ring them.
+              {item.callTask &&
+                ` Due ${new Date(item.callTask.dueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}${item.callTask.outOfHours ? ', the next working morning' : ''}.`}
+              {item.callTask &&
+                item.callTask.mediaCount > 0 &&
+                ` ${item.callTask.mediaCount} photo or video sent.`}
+              {item.callTask &&
+                item.callTask.formFields.length > 0 &&
+                ` Web form: ${item.callTask.formFields.join(', ')}.`}
+            </p>
+          ),
+          stopped: 'The desk keeps scoping in chat; your call is the first human touch.',
+          options: ['Ring them from the desk', 'Mark it done if they asked not to be called'],
+        };
       if (item.reason === 'callback_booked' || item.reason === 'call_back_now')
         return {
           happened: (

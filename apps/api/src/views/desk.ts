@@ -295,6 +295,16 @@ function toItem(
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
+        ...(row.context.callTask
+          ? {
+              callTask: {
+                dueAt: row.context.callTask.dueAt,
+                outOfHours: row.context.callTask.outOfHours,
+                mediaCount: row.context.callTask.mediaCount,
+                formFields: row.context.callTask.formFields,
+              },
+            }
+          : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {
               completionFailures: completion?.validationFailures ?? [],

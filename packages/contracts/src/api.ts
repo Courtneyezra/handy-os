@@ -597,6 +597,15 @@ export const HeldException = z.object({
   completionReason: z.string().nullable().optional(),
   reviewDueAt: z.iso.datetime().optional(),
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
+  /** Ben's call to a new lead (`call_task`, PRD requirement 5): when it is due, and what came with the lead. */
+  callTask: z
+    .object({
+      dueAt: z.iso.datetime(),
+      outOfHours: z.boolean(),
+      mediaCount: z.number().int().min(0),
+      formFields: z.array(z.string()),
+    })
+    .optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
   recovery: z
