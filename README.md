@@ -285,6 +285,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
   Questions stay within the state's configured budget; when it is exhausted the desk offers a call.
+  When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
+  receiving another automated reply, including for date changes and call acceptance.
   Repeated questions are refused. The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
   owns the configuration contract. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
@@ -942,7 +944,8 @@ including its variables, retain their punctuation.
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
   Opt-out, routing silence and human control still apply. The [media guide](docs/object-storage.md)
   owns automatic descriptions and the timed review fallback.
-- No price and no date until they are on a quote the business has approved. Anything said about money after that is a figure on her quote, to the penny (ruling 35).
+- Prices come only from the customer’s quote, to the penny (ruling 35). Availability comes only
+  from the diary and is offered without promising a booking; the customer books on the quote page.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
@@ -952,13 +955,11 @@ including its variables, retain their punctuation.
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- A new WhatsApp job enquiry can get a short, optional call offer after basic what and
-  where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
-  quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
-  waiting for a call; for a simple job where the customer only wants a price, take the price path.
-  An explicit price or quote request suppresses the offer once a description or media and location
-  are known, including across later turns. Safety unknowns, emergencies and a request to talk
-  still allow the call path.
+- The lead agent offers a short, optional call once the customer has described the job, and
+  offers a call when the scoping question budget is spent. Text-only preference or an offer already
+  made on the case suppresses another offer. Inside working hours the offer is for now; outside
+  them it is for the next working morning. Offer a call without a clock-slot menu. A ready quote
+  proceeds without waiting for a call.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
   callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
