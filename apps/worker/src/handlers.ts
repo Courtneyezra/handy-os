@@ -95,6 +95,15 @@ export function queueHandlers({
     // The handyman answered the draft's questions: the quote agent redrafts from the draft that stands.
     'quote.refresh_flex': (work, now) =>
       refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
+    'quote.flex_refresh': (work, now) =>
+      refreshQuoteFlex(
+        db,
+        { businessId: work.businessId },
+        work.payload.versionId,
+        quoteAgent ?? {},
+        now,
+        true,
+      ),
     'quote.redraft': async (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       const result = await draftWithQuoteAgent(

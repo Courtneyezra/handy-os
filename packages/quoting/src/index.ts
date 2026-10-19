@@ -219,6 +219,7 @@ export { payOf } from './pay';
 export {
   draftAgentQuote,
   setQuoteFlexDays,
+  retainQuoteFlexDays,
   QUOTE_AGENT,
   recordQuoteClarification,
   type ClarificationInput,

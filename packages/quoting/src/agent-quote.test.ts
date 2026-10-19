@@ -610,6 +610,11 @@ describe('the quote agent’s draft', () => {
       const version = (await withBusiness(t.db, seeded.first, (scope) =>
         loadQuoteVersion(scope, next.versionId),
       ))!;
+      const refresh = await t.admin<{ payload: { versionId: string } }>(
+        "select payload from queue.jobs where business_id = $1 and type = 'quote.flex_refresh' and payload->>'versionId' = $2",
+        [seeded.first.businessId, next.versionId],
+      );
+      expect(refresh).toEqual([{ payload: { versionId: next.versionId } }]);
       expect(next.kind).toBe(kind);
       expect(version).toMatchObject({
         openQuestions: previous.openQuestions,

@@ -23,6 +23,7 @@ import { matchJob, suggestSlots, type TravelTimeProvider, type VroomSolver } fro
 import {
   draftAgentQuote,
   setQuoteFlexDays,
+  retainQuoteFlexDays,
   loadFlexConfig,
   loadQuoteVersion,
   materialsCatalogue,
@@ -274,6 +275,7 @@ export async function refreshQuoteFlex(
   versionId: string,
   deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'>,
   now: Date,
+  retainInherited = false,
 ): Promise<boolean> {
   const version = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, versionId));
   if (!version?.pricedFor || !['draft', 'held', 'approved', 'offered'].includes(version.status)) return false;
@@ -285,5 +287,6 @@ export async function refreshQuoteFlex(
   const days: FlexDays = {};
   for (const rule of config.tiers)
     days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes)).days;
-  return setQuoteFlexDays(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);
+  const write = retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
+  return write(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);
 }

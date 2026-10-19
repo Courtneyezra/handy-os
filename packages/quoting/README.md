@@ -230,3 +230,5 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
+
+Duration edits and both reissues enqueue `quote.flex_refresh` in the version transaction. The worker revalidates packed-work feasibility; `retainQuoteFlexDays` writes only current versions, once per version, preserving inherited route reasons and order. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.

@@ -149,3 +149,5 @@ Ambiguous calls lose their provisional attribution until Ben explicitly selects 
 customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.
 Capturing a real VROOM response from invented inputs remains a follow-up.
+
+Duration edits and both quote reissues enqueue `quote.flex_refresh`; the worker filters inherited days through the routing tools, preserving surviving order and reasons. Proved by `src/quote-agent-journeys.test.ts`.

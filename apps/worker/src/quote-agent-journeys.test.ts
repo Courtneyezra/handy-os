@@ -45,6 +45,8 @@ import {
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import invented from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
+import { quoteAgentTools } from './quote-agent-lane';
+import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type QueueWork } from './queue';
 
@@ -487,6 +489,143 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(call.user).toContain('Both tasks are confirmed.');
       expect(call.user).toContain('Pipe replacement');
     }
+  });
+  it('filters inherited Flex days against packed work after a duration edit', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['packed-flex'],
+      days: [4, 5],
+      now: NOW,
+    });
+    const addLead = async (minutes: number, booked = false) => {
+      const jobId = await addTestJob(t.db, business, {
+        customerPartyId: business.parties.customer,
+        skills: ['packed-flex'],
+        minutes,
+        postcode: 'NG9 1AA',
+        location: milesNorth(1),
+      });
+      await withBusiness(t.db, business, async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: handyman,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: systemActor('test'),
+          subjectId: id,
+          payload: { jobId, contractorPartyId: handyman, role: 'lead' },
+          idempotencyKey: `test:assignment:${id}`,
+          jobId,
+        });
+        if (booked) {
+          const held = await holdSlot(
+            scope,
+            {
+              jobId,
+              contractorPartyId: handyman,
+              day: '2026-11-05',
+              slot: 'am',
+              minutes,
+              by: systemActor('test'),
+            },
+            NOW,
+          );
+          await confirmBooking(scope, { bookingId: held.bookingId, by: systemActor('test') }, NOW);
+        }
+      });
+      return jobId;
+    };
+    await addLead(60, true);
+    await addLead(180);
+    const jobId = await addLead(60);
+    const ranked = [
+      { date: '2026-11-06', slot: 'am', routeReason: 'Keep this route reason' },
+      { date: '2026-11-05', slot: 'pm', routeReason: 'Only sixty minutes remain' },
+    ];
+    const tools = quoteAgentTools(
+      t.db,
+      business,
+      {
+        jobId,
+        postcode: 'NG9 1AA',
+        ...milesNorth(1),
+      },
+      { now: NOW },
+    );
+    expect((await tools.suggest_slots(handyman, 'NG9 1AA', 'flex', 60)).days).toContainEqual(
+      expect.objectContaining({ date: '2026-11-05', slot: 'pm' }),
+    );
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        pricedForPartyId: handyman,
+        lines: [
+          {
+            lineKey: 'tap',
+            description: 'Repair tap',
+            category: 'plumbing_minor',
+            minutes: 60,
+            materials: [],
+            assumptions: [],
+            confidence: 0.9,
+          },
+        ],
+        openQuestions: [],
+        explanation: 'Repair tap',
+        flexDays: { pick_a_day: ranked, flex: ranked, relax: ranked },
+        attemptKey: `packed:${jobId}`,
+      },
+      NOW,
+    );
+    const edited = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: draft.versionId,
+        byPartyId: handyman,
+        edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
+      },
+      NOW,
+    );
+    const queued = await t.admin<{ id: string; payload: { versionId: string } }>(
+      "select id, payload from queue.jobs where business_id = $1 and type = 'quote.flex_refresh' and payload->>'versionId' = $2",
+      [business.businessId, edited.versionId],
+    );
+    expect(queued).toHaveLength(1);
+    const handler = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+    })['quote.flex_refresh'];
+    const work: QueueWork<'quote.flex_refresh'> = {
+      id: queued[0]!.id,
+      businessId: business.businessId,
+      type: 'quote.flex_refresh',
+      payload: queued[0]!.payload,
+      attempt: 1,
+    };
+    expect(await handler(work, NOW)).toBe(true);
+    expect(await handler({ ...work, attempt: 2 }, NOW)).toBe(false);
+    expect(await handler({ ...work, payload: { versionId: draft.versionId } }, NOW)).toBe(false);
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, edited.versionId),
+    ))!;
+    expect((version.flexOptions as FlexOptions).tiers.map((tier) => tier.days)).toEqual([
+      [ranked[0]],
+      [ranked[0]],
+      [ranked[0]],
+    ]);
+    const events = await t.admin<{ type: string }>(
+      'select type from events where business_id = $1 and subject_id = $2 and idempotency_key = $3',
+      [business.businessId, edited.versionId, `quote.flex_refresh:${edited.versionId}`],
+    );
+    expect(events).toHaveLength(1);
   });
   it('regenerates an assignee’s Flex days through the worker routing tool once', async () => {
     const selected = await addTestHandyman(t.db, business, {

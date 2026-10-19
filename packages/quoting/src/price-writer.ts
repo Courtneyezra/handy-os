@@ -250,16 +250,21 @@ const diffableOf = (
   materials: line.materials.map((m) => ({ ref: materialRefOf(m), quantity: m.quantity })),
 });
 
-async function pendingFlexRefresh(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
+async function pendingFlexRefresh(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  type: 'quote.refresh_flex' | 'quote.flex_refresh' = 'quote.refresh_flex',
+): Promise<boolean> {
   const days = flexDaysOf(version.flexOptions);
-  if (!days || Object.values(days).some((list) => list?.length)) return false;
+  if (type === 'quote.refresh_flex' && (!days || Object.values(days).some((list) => list?.length)))
+    return false;
   const [pending] = await scope.tx
     .select({ id: queueSchema.queueJobs.id })
     .from(queueSchema.queueJobs)
     .where(
       and(
         eq(queueSchema.queueJobs.businessId, scope.businessId),
-        eq(queueSchema.queueJobs.dedupeKey, `quote.refresh_flex:${version.id}`),
+        eq(queueSchema.queueJobs.dedupeKey, `${type}:${version.id}`),
         eq(queueSchema.queueJobs.status, 'pending'),
       ),
     );
@@ -301,11 +306,12 @@ async function fittingFlexDays(
   return fitting;
 }
 
-export async function setQuoteFlexDays(
+async function writeQuoteFlexDays(
   db: Database,
   context: BusinessContext,
   input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
   now: Date = new Date(),
+  retainInherited = false,
 ): Promise<boolean> {
   return withBusiness(db, context, async (scope) => {
     await scope.tx
@@ -321,14 +327,38 @@ export async function setQuoteFlexDays(
       version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
     )
       return false;
-    const key = `quote.flex_options_set:${version.id}`;
+    if (retainInherited) {
+      const [latest] = await scope.tx
+        .select({ versionNo: max(quoteVersions.versionNo) })
+        .from(quoteVersions)
+        .where(
+          and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, version.quoteId)),
+        );
+      if (latest?.versionNo !== version.versionNo) return false;
+    }
+    const key = retainInherited ? `quote.flex_refresh:${version.id}` : `quote.flex_options_set:${version.id}`;
     const [seen] = await scope.tx
       .select({ id: events.id })
       .from(events)
       .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
     if (seen) return false;
     const { settings } = await loadPricingSettings(scope);
-    const days = await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
+    const inherited = flexDaysOf(version.flexOptions) ?? {};
+    const filtered: FlexDays = {};
+    if (retainInherited)
+      for (const [tier, offered] of Object.entries(inherited)) {
+        const available = input.days[tier as keyof FlexDays] ?? [];
+        filtered[tier as keyof FlexDays] = (offered ?? []).filter((day) =>
+          available.some((candidate) => candidate.date === day.date),
+        );
+      }
+    const days = await fittingFlexDays(
+      scope,
+      retainInherited ? filtered : input.days,
+      input.pricedFor,
+      input.minutes,
+      now,
+    );
     const options = flexOptionsFor(
       await loadFlexConfig(scope),
       { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
@@ -350,6 +380,24 @@ export async function setQuoteFlexDays(
     });
     return true;
   });
+}
+
+export async function setQuoteFlexDays(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return writeQuoteFlexDays(db, context, input, now);
+}
+
+export async function retainQuoteFlexDays(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return writeQuoteFlexDays(db, context, input, now, true);
 }
 
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
@@ -391,6 +439,17 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         : changedDuration && inherited
           ? await fittingFlexDays(scope, inherited, pricedFor, minutes, v.at ?? new Date())
           : inherited;
+  if (
+    base?.flexOptions &&
+    pricedFor &&
+    !reassigned &&
+    (changedDuration || (await pendingFlexRefresh(scope, base, 'quote.flex_refresh')))
+  )
+    await enqueueJob(scope, {
+      type: 'quote.flex_refresh',
+      payload: { versionId: v.id },
+      dedupeKey: `quote.flex_refresh:${v.id}`,
+    });
   if (base?.flexOptions && pricedFor && (reassigned || (await pendingFlexRefresh(scope, base))))
     await enqueueJob(scope, {
       type: 'quote.refresh_flex',
@@ -2521,6 +2580,12 @@ export async function reissueQuote(
       ),
       reissueKind: kind,
     });
+    if (base.flexOptions && base.pricedFor)
+      await enqueueJob(scope, {
+        type: 'quote.flex_refresh',
+        payload: { versionId },
+        dedupeKey: `quote.flex_refresh:${versionId}`,
+      });
     await appendEvent(scope, {
       type: 'quote.version_reissued',
       actor: input.by,
