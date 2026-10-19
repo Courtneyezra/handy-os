@@ -144,6 +144,28 @@ describe('lead.nudges', () => {
     expect(await workflowStatus(idOf(input))).toBe('SUCCESS');
   });
 
+  it('defers recovered working-hours work until the next opening', async () => {
+    const input = schedule(5);
+    input.sentAt = '2026-10-16T15:00:00Z';
+    input.nudges[0]!.workingHoursOnly = true;
+    let attempts = 0;
+    deps.now = () => new Date(attempts < 2 ? '2026-10-23T22:00:00Z' : '2026-10-26T08:00:00Z');
+    deps.onStep = async () => {
+      attempts++;
+    };
+    try {
+      const handle = await nudges.start(input);
+      await vi.waitFor(() => expect(attempts).toBe(1), { timeout: 30_000 });
+      expect(ranFor(input)).toEqual([]);
+      expect(await handle.getResult()).toEqual({ outcome: 'finished', sent: 1 });
+      expect(attempts).toBe(2);
+      expect(ranFor(input)).toEqual([1]);
+    } finally {
+      delete deps.now;
+      delete deps.onStep;
+    }
+  });
+
   it('treats a stop for a schedule that does not exist as nothing to do', async () => {
     await expect(nudges.cancel(BUSINESS, randomUUID(), randomUUID(), 'held')).resolves.toBeUndefined();
   });

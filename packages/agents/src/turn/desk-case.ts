@@ -20,7 +20,7 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
-import { questionsIn } from '../tools/lead/tools';
+import { scopingQuestionsIn } from '../tools/lead/tools';
 import type {
   BriefField,
   LeadBrief,
@@ -110,7 +110,7 @@ export function leadCaseOf(
     brief: leadBriefOf(file, byTurn),
     questionsAsked: messages
       .filter((m) => m.from === 'agent')
-      .reduce((n, m) => n + questionsIn(m.text).length, 0),
+      .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
     callOffered: party.callOffered || !!file.callOffer,
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),

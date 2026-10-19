@@ -145,6 +145,27 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((h) => h.reason.includes('lead reply was refused'))).toBe(true);
   });
 
+  it('does not charge a historical call invitation to the scoping budget', async () => {
+    const configs = stateConfigMap();
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
+          ],
+        },
+        final(),
+        { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+        final(),
+      ],
+      { config: (state) => ({ ...configs.get(state)!, questionBudget: 1 }) },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const second = await door.message({ from: DRAMA_PHONE, text: 'No thanks, text only please' });
+    expect(second.received).toEqual(['Is it a mixer tap?']);
+  });
+
   it('records missing config before holding the turn', async () => {
     const { door, decisions } = leadDoor([], { config: () => null });
     const { result } = await door.message({ from: DRAMA_PHONE, text: 'Tap drips' });

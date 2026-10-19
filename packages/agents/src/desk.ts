@@ -56,6 +56,8 @@ import {
   SIGN_OFF_LINES,
   THANKS_SUBJECTS,
   appendTurn,
+  OFFICE_HOURS,
+  isWithinClock,
   approverFor,
   ask as ledgerAsk,
   answered as ledgerAnswered,
@@ -2777,7 +2779,10 @@ export class Desk implements DeskLike {
    * same stops as a customer's turn. Without the lead agent, or with the conversation closed, held by
    * a person or stopped, nothing goes.
    */
-  async nudge(file: CaseFile, scheduled: { fromTurnId: string; nudge: number }): Promise<DeskResult> {
+  async nudge(
+    file: CaseFile,
+    scheduled: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
+  ): Promise<DeskResult> {
     const runId = `run_${randomUUID()}`;
     const party = file.parties[0];
     const turn = file.turns.find((t) => t.id === scheduled.fromTurnId);
@@ -2918,7 +2923,7 @@ export class Desk implements DeskLike {
     ctx: RunContext,
     calls: ModelCallRecord[],
     trigger: LeadTrigger = 'inbound',
-    nudge?: { fromTurnId: string; nudge: number },
+    nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
   ): Promise<DeskResult> {
     const outcome = await leadDeskTurn(
       file,
@@ -2957,15 +2962,17 @@ export class Desk implements DeskLike {
         client,
         fileDeps: this.fileDeps(),
         send: (input) =>
-          this.send(file, party, {
-            ...input,
-            runId: ctx.runId,
-            lines: [],
-            factIds: [],
-            kbIds: [],
-            calls,
-            answers: messagesOf(turn),
-          }),
+          nudge?.workingHoursOnly && !isWithinClock(this.now(), OFFICE_HOURS)
+            ? Promise.resolve({ ok: false as const, reason: 'outside working hours' })
+            : this.send(file, party, {
+                ...input,
+                runId: ctx.runId,
+                lines: [],
+                factIds: [],
+                kbIds: [],
+                calls,
+                answers: messagesOf(turn),
+              }),
         hold: (kind, why, onTop) => {
           this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
         },

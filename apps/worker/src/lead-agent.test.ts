@@ -270,7 +270,93 @@ describe('lead service boundaries', () => {
   });
 });
 
+describe('the customer reply cap', () => {
+  it('counts replies across cases for both inbound turns and nudges', async () => {
+    const phone = mobile();
+    const client = scriptedLead(Array.from({ length: 10 }, () => 'Thanks.'));
+    const deps = worker(client);
+    for (let i = 0; i < 7; i++) {
+      await writesIn(phone, `Tap detail ${i}`);
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, deps);
+    }
+    const firstId = await openCaseOf(phone);
+    const first = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, firstId));
+    const lead = leadAgentFor(t.db, business, now);
+    later(1_000);
+    await lead.openCase!(
+      first!.file,
+      first!.file.turns.findLast((t) => t.direction === 'inbound')!,
+      'Repair the separate gate',
+    );
+    const secondId = await openCaseOf(phone);
+    expect(secondId).not.toBe(firstId);
+    await writesIn(phone, 'The gate needs a new hinge');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(wiresTo(phone)).toHaveLength(8);
+    const second = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
+    const from = second!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId: secondId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
+    expect(wiresTo(phone)).toHaveLength(8);
+    await writesIn(phone, 'Any news on the hinge?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(wiresTo(phone)).toHaveLength(8);
+    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
+    expect(held!.file.held.some((h) => h.reason.includes('daily cap'))).toBe(true);
+  });
+});
+
 describe('a nudge falling due', () => {
+  it('defers working-hours nudges before dispatch and when generation crosses closing', async () => {
+    const phone = mobile();
+    let closeDuringGeneration = false;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        if (closeDuringGeneration) clock = Date.parse('2026-10-22T22:00:00Z');
+        return { tools: [{ name: 'send_message', input: { text: 'Thanks.', template: null } }] };
+      },
+    });
+    clock = Date.parse('2026-10-22T16:00:00Z');
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    const input = {
+      businessId: business.businessId,
+      caseFileId,
+      fromTurnId: from.id,
+      nudge: 1,
+      workingHoursOnly: true,
+    };
+    clock = Date.parse('2026-10-22T22:00:00Z');
+    const calls = client.calls.length;
+    expect(await due(input)).toEqual({ deferUntil: Date.parse('2026-10-23T07:00:00Z') });
+    expect(client.calls).toHaveLength(calls);
+    clock = Date.parse('2026-10-22T16:00:10Z');
+    closeDuringGeneration = true;
+    expect(await due(input)).toEqual({ deferUntil: Date.parse('2026-10-23T07:00:00Z') });
+    expect(wiresTo(phone)).toHaveLength(1);
+    closeDuringGeneration = false;
+    clock = Date.parse('2026-10-23T07:00:00Z');
+    expect(await due(input)).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(2);
+  });
   it('does not send when the customer replies while the nudge model is running', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
@@ -297,9 +383,15 @@ describe('a nudge falling due', () => {
     const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
     later(4 * 60 * 60 * 1000);
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
-    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: from.id, nudge: 1 })).toBe(
-      'skipped',
-    );
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
     expect(wiresTo(phone)).toHaveLength(1);
   });
   it('runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have', async () => {
@@ -330,25 +422,49 @@ describe('a nudge falling due', () => {
     );
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
     later(4 * 60 * 60 * 1000);
-    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 1 })).toBe(
-      'sent',
-    );
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Is it a mixer tap?', 'Just checking in on the tap.']);
 
-    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 1 })).toBe(
-      'sent',
-    );
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(2);
     later(1_000);
-    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 2 })).toBe(
-      'sent',
-    );
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 2,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(3);
 
     await writesIn(phone, 'Yes a mixer');
-    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 2 })).toBe(
-      'skipped',
-    );
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 2,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
     expect(wiresTo(phone)).toHaveLength(3);
   });
 });

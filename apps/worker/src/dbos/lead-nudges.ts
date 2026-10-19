@@ -48,7 +48,10 @@ export interface LeadNudgeDue {
   fromTurnId: string;
   /** Which nudge of the schedule, from 1. */
   nudge: number;
+  workingHoursOnly: boolean;
 }
+
+export type LeadNudgeResult = 'sent' | 'skipped' | { deferUntil: number };
 
 export interface LeadNudgesDeps {
   /**
@@ -56,7 +59,8 @@ export interface LeadNudgesDeps {
    * as done is not run again on recovery. `skipped` when the turn decided not to nudge (the case
    * moved on in a way no stop reported), which ends the schedule.
    */
-  due: (input: LeadNudgeDue) => Promise<'sent' | 'skipped'>;
+  due: (input: LeadNudgeDue) => Promise<LeadNudgeResult>;
+  now?: () => Date;
   /** The length of a minute in milliseconds: 60 000, and a few in tests. */
   minuteMs?: number;
   /**
@@ -135,13 +139,18 @@ export function registerLeadNudges(deps: LeadNudgesDeps): LeadNudges {
     ((from: Date, minutes: number, workingHoursOnly: boolean) =>
       workingHoursOnly ? (workingHoursDelayMs(from, minutes) * minuteMs) / MINUTE_MS : minutes * minuteMs);
 
-  const nudgeStep = async (input: LeadNudgesInput, nudge: number): Promise<'sent' | 'skipped'> => {
+  const nudgeStep = async (input: LeadNudgesInput, nudge: number): Promise<LeadNudgeResult> => {
     await deps.onStep?.(`nudge:${nudge}`);
+    const workingHoursOnly = input.nudges[nudge - 1]!.workingHoursOnly;
+    const at = (deps.now ?? (() => new Date()))();
+    if (workingHoursOnly && !isWithinClock(at, OFFICE_HOURS))
+      return { deferUntil: Date.now() + (workingHoursDelayMs(at, 0) * minuteMs) / MINUTE_MS };
     return deps.due({
       businessId: input.businessId,
       caseFileId: input.caseFileId,
       fromTurnId: input.fromTurnId,
       nudge,
+      workingHoursOnly,
     });
   };
 
@@ -154,10 +163,20 @@ export function registerLeadNudges(deps: LeadNudgesDeps): LeadNudges {
         dueAt += delay(new Date(dueAt), nudge.afterMinutes, nudge.workingHoursOnly);
         // Always bounded (decision 4): the deadline is recorded the first time, and a recovered
         // wait keeps it.
-        const stop = await DBOS.recv<LeadNudgeStop>(STOP_TOPIC, { deadlineEpochMS: Math.ceil(dueAt) });
-        if (stop !== null) return { outcome: 'cancelled', reason: stop, after: i };
-        const sent = await DBOS.runStep(() => nudgeStep(input, i + 1), { name: `nudge:${i + 1}` });
-        if (sent === 'skipped') return { outcome: 'skipped', at: i + 1 };
+        let deadline = dueAt;
+        for (let deferred = 0; ; deferred++) {
+          const stop = await DBOS.recv<LeadNudgeStop>(STOP_TOPIC, { deadlineEpochMS: Math.ceil(deadline) });
+          if (stop !== null) return { outcome: 'cancelled', reason: stop, after: i };
+          const sent = await DBOS.runStep(() => nudgeStep(input, i + 1), {
+            name: deferred ? `nudge:${i + 1}:defer:${deferred}` : `nudge:${i + 1}`,
+          });
+          if (sent === 'skipped') return { outcome: 'skipped', at: i + 1 };
+          if (typeof sent === 'object') {
+            deadline = sent.deferUntil;
+            continue;
+          }
+          break;
+        }
       }
       return { outcome: 'finished', sent: input.nudges.length };
     },

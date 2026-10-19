@@ -72,7 +72,7 @@ export interface LeadDeskDeps {
 /** What the desk lends the lead turn: its one exit, its holds and its clock. */
 export interface DeskHooks {
   now: Date;
-  nudge?: { fromTurnId: string; nudge: number };
+  nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean };
   runId: string;
   jobId: string | null;
   client: ModelClient;
@@ -304,6 +304,7 @@ export async function leadDeskTurn(
     template,
   });
   if (!sent.ok) {
+    if (sent.reason === 'outside working hours') return { result, sent: null, held, note: sent.reason };
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }

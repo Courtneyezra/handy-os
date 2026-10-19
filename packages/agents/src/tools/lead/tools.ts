@@ -70,6 +70,20 @@ export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion);
 }
 
+const CALL_INVITATIONS = {
+  now: ['Fancy a quick call?', 'Would you like Ben to call now?'],
+  next_working_morning: [CALL_NEXT_MORNING_OFFER],
+} as const;
+
+export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
+  const phrases: readonly string[] = when ? CALL_INVITATIONS[when] : Object.values(CALL_INVITATIONS).flat();
+  return phrases.some((phrase) => phrase.toLowerCase() === text.trim().toLowerCase());
+}
+
+export function scopingQuestionsIn(text: string): string[] {
+  return questionsIn(text).filter((q) => !isCallInvitation(q));
+}
+
 /** Whether two questions ask the same thing: most of their content words in common. */
 export function sameQuestion(a: string, b: string): boolean {
   const x = contentWords(a);
@@ -87,35 +101,90 @@ function weekdayOf(date: string): string {
 
 /** What a reply says about dates and times that the diary did not give this turn, or null. */
 export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
-  let remaining = text.replace(new RegExp(RE_FIGURE.source, 'gi'), '');
-  if (ctx.effects.some((e) => e.kind === 'offer_call' && e.when === 'next_working_morning'))
-    remaining = remaining.replaceAll(CALL_NEXT_MORNING_OFFER, '');
-  const allowed = new Set(ctx.state.slots.map((s) => s.date));
-  remaining = remaining.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => (allowed.has(date) ? '' : date));
-  remaining = remaining.replace(/\b(?:today|tomorrow)\b/gi, (word) => {
-    const date = new Date(
-      `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ctx.now)}T12:00:00Z`,
+  const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+  let remaining = sentencesOf(text.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
+    .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
+    .join(' ');
+  const repeated =
+    /\b(?:every|each|all|throughout)\s+(?:(?:this|next)\s+week|(?:sun|mon|tues?|wednes|thurs?|fri|satur)day)\b/i.exec(
+      remaining,
     );
-    if (word.toLowerCase() === 'tomorrow') date.setUTCDate(date.getUTCDate() + 1);
-    return allowed.has(date.toISOString().slice(0, 10)) ? '' : word;
-  });
+  if (repeated) return repeated[0];
+  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(ctx.now);
+  const start = new Date(`${today}T12:00:00Z`);
+  remaining = remaining.replace(
+    /\b(?:day after tomorrow|today|tomorrow|this week|next week)\b/gi,
+    (expression) => {
+      const value = expression.toLowerCase();
+      const day = new Date(start);
+      if (value === 'this week' || value === 'next week') {
+        day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + (value === 'next week' ? 7 : 0));
+        const end = new Date(day);
+        end.setUTCDate(end.getUTCDate() + 7);
+        return ctx.state.slots.some(
+          (s) => s.date >= day.toISOString().slice(0, 10) && s.date < end.toISOString().slice(0, 10),
+        )
+          ? ''
+          : expression;
+      }
+      day.setUTCDate(day.getUTCDate() + (value === 'tomorrow' ? 1 : value === 'day after tomorrow' ? 2 : 0));
+      return allowed.has(day.toISOString().slice(0, 10)) ? '' : expression;
+    },
+  );
   const qualified = /\b(?:next|this|following|last)\s+(?:sun|mon|tues?|wednes|thurs?|fri|satur)day\b/i.exec(
     remaining,
   );
   if (qualified) return qualified[0];
+  for (const { date } of ctx.state.slots) {
+    const day = new Date(`${date}T12:00:00Z`);
+    const number = day.getUTCDate();
+    const year = day.getUTCFullYear();
+    const monthNumber = day.getUTCMonth() + 1;
+    for (const month of [
+      day.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }),
+      day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' }),
+    ]) {
+      remaining = remaining.replace(
+        new RegExp(
+          `\\b(?:${number}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}|${month}\\s+${number}(?:st|nd|rd|th)?)(?:,?\\s+${year})?\\b(?!,?\\s+\\d{4}\\b)`,
+          'gi',
+        ),
+        '',
+      );
+    }
+    remaining = remaining.replace(
+      new RegExp(
+        `\\b(?:${date}|0?${number}[/.]0?${monthNumber}(?:[/.](?:${year}|${String(year).slice(-2)}))?)\\b(?![/.]\\d)`,
+        'g',
+      ),
+      '',
+    );
+  }
   const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
   remaining = remaining.replace(
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
   );
-  const time =
-    /\b(?:at|by|from|around|about)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\bo'?clock\b|\b(?:half an hour|fortnight|midday|lunchtime|weekends?|mornings?|afternoons?|evenings?)\b/i.exec(
+  const ordinal =
+    '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty|thirtieth|thirty)';
+  const writtenMay = new RegExp(`\\b(?:may\\s+${ordinal}|${ordinal}\\s+(?:of\\s+)?may)\\b`, 'i').exec(
+    remaining,
+  );
+  if (writtenMay) return writtenMay[0];
+  const writtenTime =
+    /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:fifteen|thirty|forty[- ]five|am|pm)\b|\b(?:quarter|half)\s+(?:past|to)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(?:in|during|this|next|last|before|after|by|until|early|late|mid)\s+may\b|\b(?:sundays|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays)\b/i.exec(
       remaining,
     );
-  if (time) return time[0];
+  if (writtenTime) return writtenTime[0];
   return (
     RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
-    /\b(?:\d{4}-\d{2}-\d{2}|today|\d{1,2}:\d{2}|morning|afternoon|evening|noon|midnight|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{1,2}(?:st|nd|rd|th)|\d{1,2}[/.]\d{1,2})\b/i.exec(
+    /\b(?:(?<!for )now|today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\b(?:at|by|from|around|about)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
       remaining,
     )?.[0] ??
     null
@@ -206,7 +275,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     c.callOffered = true;
     return ok({
       offered: args.when,
-      ...(args.when === 'next_working_morning' ? { wording: CALL_NEXT_MORNING_OFFER } : {}),
+      wording: CALL_INVITATIONS[args.when][0],
       note: 'make the offer in your one reply; use the exact wording when supplied',
     });
   },
@@ -281,7 +350,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
-    if (questions.length && c.questionsAsked + questions.length > ctx.config.questionBudget)
+    const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+    if (
+      questions.some(
+        (q) => isCallInvitation(q) && !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+      )
+    )
+      return refuse('a call invitation needs offer_call with the matching time on this turn');
+    const scoped = questions.filter(
+      (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+    );
+    if (scoped.length && c.questionsAsked + scoped.length > ctx.config.questionBudget)
       return refuse(
         `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
       );

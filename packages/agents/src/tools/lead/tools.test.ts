@@ -245,6 +245,91 @@ describe('the guards', () => {
     expect((await runLeadTool('read_quote', { quote_ref: 'q2' }, tools, other)).refused).toMatch(/own quote/);
   });
 
+  it.each([
+    'now',
+    'in May',
+    'May twenty-third',
+    'the twenty third of may',
+    'next May',
+    'nine am',
+    'ten thirty',
+    'quarter past nine',
+    'every Thursday',
+    'Thursdays',
+    'tonight',
+    '22 October 2027',
+    '22/10/2027',
+    '23 October',
+    'October 23rd',
+    '23.10',
+    'next week',
+    'Thursday morning',
+    'Thursday at 9am',
+    'Thursday for two hours',
+  ])('refuses an unsupported temporal expression after a diary read: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    expect(
+      (await runLeadTool('send_message', { text: `We can come ${when}.`, template: null }, ALL, ctx)).refused,
+    ).toMatch(/diary did not give/);
+  });
+
+  it.each([
+    'Thursday',
+    '2026-10-22',
+    '22 October 2026',
+    'October 22nd',
+    '22/10/2026',
+    '22.10.26',
+    'day after tomorrow',
+    'this week',
+  ])('allows a supported day representation: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    expect(
+      (await runLeadTool('send_message', { text: `We can come ${when}.`, template: null }, ALL, ctx)).refused,
+    ).toBeUndefined();
+  });
+
+  it.each(['now', 'next_working_morning'] as const)(
+    'keeps a validated %s call invitation outside the scoping budget',
+    async (when) => {
+      const ctx = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
+      const text = (offered.result as { wording: string }).wording;
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      const mixed = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      await runLeadTool('offer_call', { when }, ALL, mixed);
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toMatch(/question budget/);
+    },
+  );
+
+  it('does not treat modal may as a date', async () => {
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'We may need a photo of the tap.', template: null },
+          ALL,
+          toolContext(),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
   it('holds the question budget and never asks the same question twice', async () => {
     const spent = toolContext(leadCase({ questionsAsked: 5 }));
     expect(

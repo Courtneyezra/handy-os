@@ -19,6 +19,8 @@ import { systemActor, type LeadState } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   loadCaseFile,
+  OFFICE_HOURS,
+  isWithinClock,
   open,
   openEnquiryJob,
   createCaseFile,
@@ -30,8 +32,13 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay } from '@handy-os/scheduling';
-import { and, eq, gt, isNull } from 'drizzle-orm';
-import type { LeadNudgeDue, LeadNudges } from './dbos/lead-nudges';
+import { and, eq, gt, gte, isNull, inArray, count } from 'drizzle-orm';
+import {
+  workingHoursDelayMs,
+  type LeadNudgeDue,
+  type LeadNudges,
+  type LeadNudgeResult,
+} from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
 
 const FACTS = loadBusinessFacts();
@@ -166,10 +173,36 @@ export function leadAgentFor(
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
-    async enrich(_file, leadCase) {
-      if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
-      const jobId = leadCase.jobId;
+    async enrich(file, leadCase) {
       return withBusiness(db, context, async (scope) => {
+        const [owner] = await scope.tx
+          .select({ partyId: schema.caseFiles.partyId })
+          .from(schema.caseFiles)
+          .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
+        if (!owner) throw new Error('the lead case has no customer');
+        const [replies] = await scope.tx
+          .select({ total: count() })
+          .from(schema.turns)
+          .innerJoin(
+            schema.conversations,
+            and(
+              eq(schema.conversations.businessId, schema.turns.businessId),
+              eq(schema.conversations.id, schema.turns.conversationId),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.conversations.partyId, owner.partyId),
+              eq(schema.turns.direction, 'outbound'),
+              eq(schema.turns.approver, 'agent:desk'),
+              inArray(schema.turns.status, ['sent', 'delivered', 'pending', 'unknown']),
+              gte(schema.turns.occurredAt, new Date(now().getTime() - 86_400_000)),
+            ),
+          );
+        leadCase = { ...leadCase, repliesToday: replies?.total ?? 0 };
+        if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
+        const jobId = leadCase.jobId;
         const [job] = await scope.tx
           .select({ stage: schema.jobs.stage })
           .from(schema.jobs)
@@ -289,8 +322,10 @@ export function leadNudgeDue(
   context: BusinessContext,
   deskOf: () => Desk,
   now: () => Date = () => new Date(),
-): (due: LeadNudgeDue) => Promise<'sent' | 'skipped'> {
-  return async ({ caseFileId, fromTurnId, nudge }) => {
+): (due: LeadNudgeDue) => Promise<LeadNudgeResult> {
+  return async ({ caseFileId, fromTurnId, nudge, workingHoursOnly }) => {
+    const defer = () => ({ deferUntil: now().getTime() + workingHoursDelayMs(now(), 0) });
+    if (workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
@@ -318,10 +353,11 @@ export function leadNudgeDue(
     if (!held) return 'skipped';
     const from = held.file.turns.findIndex((t) => t.id === fromTurnId);
     if (from < 0 || held.file.turns.slice(from + 1).some((t) => t.direction === 'inbound')) return 'skipped';
-    const result = await deskOf().nudge(held.file, { fromTurnId, nudge });
+    const result = await deskOf().nudge(held.file, { fromTurnId, nudge, workingHoursOnly });
     await withBusiness(db, context, (scope) =>
       saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
     );
+    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
   };
 }

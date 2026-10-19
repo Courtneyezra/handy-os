@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '@handy-os/agents';
 import { gradeTrial, loadFixtures, recordedTools, type SuiteName } from '@handy-os/evals';
-import { leadAdversarialAgent, leadN1Agent, leadScopingAgent } from './lead';
+import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, leadCaseOf } from './lead';
 
 const tools = recordedTools();
 const run = { trial: 1, k: 1 } as const;
@@ -194,4 +194,19 @@ describe('the scoping suite binding', () => {
     const graded = gradeTrial('scoping', f, trial);
     expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
   });
+});
+
+it('counts scoping questions consistently in the eval case', () => {
+  const thread = [
+    { n: 1, from: 'agent' as const, text: 'Fancy a quick call?', at: null, media: [] },
+    { n: 2, from: 'agent' as const, text: 'Is it a mixer tap?', at: null, media: [] },
+    {
+      n: 3,
+      from: 'agent' as const,
+      text: 'Would you like Ben to call next working morning?',
+      at: null,
+      media: [],
+    },
+  ];
+  expect(leadCaseOf(thread, 'chat_scoping').questionsAsked).toBe(1);
 });

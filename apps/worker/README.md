@@ -178,3 +178,5 @@ For queued Flex regeneration and inherited-day revalidation, see the
 [quoting contract](../../packages/quoting/README.md#the-quote-agents-draft-wp5).
 
 `src/lead-agent.test.ts` proves sparse calendar ranges, replay of each scheduled nudge without another send, and refusal of a nudge when the customer replies during generation.
+
+Working-hours recovery waits again through the same workflow (`src/dbos/lead-nudges.test.ts`). Dispatch and post-generation checks, plus the reply cap across customer cases and nudges, are proved by `src/lead-agent.test.ts`.
