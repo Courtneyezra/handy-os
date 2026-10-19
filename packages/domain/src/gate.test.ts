@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import { gate, reopenGate, type GateBriefInput, type GateRules } from './gate';
+
+const RULES: GateRules = {
+  version: 7,
+  questionBudget: 5,
+  reopenImpacts: ['high'],
+  reopenMinConfidence: 0.7,
+  categories: [
+    {
+      id: 'tap_replacement',
+      fields: [
+        { key: 'job_type', label: 'Which tap', evidence: 'answer', minConfidence: 0.8 },
+        { key: 'tap_type', label: 'Mixer or pillar', evidence: 'photo', minConfidence: 0.7 },
+        { key: 'under_sink_access', label: 'Access under the sink', evidence: 'answer', minConfidence: 0.7 },
+      ],
+    },
+  ],
+};
+
+const tapBrief = (over: Partial<GateBriefInput> = {}): GateBriefInput => ({
+  category: 'tap_replacement',
+  fields: {
+    job_type: { value: 'replace kitchen tap', confidence: 0.9, revision: 1 },
+    tap_type: { value: 'mixer', confidence: 0.85, revision: 2 },
+    under_sink_access: { value: true, confidence: 0.8, revision: 2 },
+  },
+  questionsAsked: 2,
+  ...over,
+});
+
+describe('the gate', () => {
+  it('passes when every required field meets its threshold, and names the rules it used', () => {
+    expect(gate(RULES, tapBrief())).toEqual({
+      verdict: 'pass',
+      reason: 'fields_met',
+      next: 'quote',
+      category: 'tap_replacement',
+      taxonomyVersion: 7,
+      missing: [],
+      questionsRemaining: 3,
+      reopened: false,
+    });
+  });
+
+  it('fails on a field below its threshold or absent, naming each with the evidence that settles it', () => {
+    const result = gate(
+      RULES,
+      tapBrief({
+        fields: {
+          job_type: { value: 'replace kitchen tap', confidence: 0.9 },
+          tap_type: { value: 'mixer', confidence: 0.4 },
+        },
+      }),
+    );
+    expect(result.verdict).toBe('fail');
+    expect(result.reason).toBe('fields_missing');
+    expect(result.next).toBe('ask');
+    expect(result.missing).toEqual([
+      { key: 'tap_type', label: 'Mixer or pillar', evidence: 'photo', minConfidence: 0.7, confidence: 0.4 },
+      {
+        key: 'under_sink_access',
+        label: 'Access under the sink',
+        evidence: 'answer',
+        minConfidence: 0.7,
+        confidence: null,
+      },
+    ]);
+  });
+
+  it('treats an empty value as absent, whatever its confidence', () => {
+    const brief = tapBrief();
+    const result = gate(RULES, {
+      ...brief,
+      fields: { ...brief.fields, tap_type: { value: '', confidence: 0.99 } },
+    });
+    expect(result.missing.map((m) => m.key)).toEqual(['tap_type']);
+  });
+
+  it('passes on Ben marking the case scoped, whatever the fields (PRD requirement 12)', () => {
+    const result = gate(RULES, tapBrief({ fields: {}, benMarkedScoped: true }));
+    expect(result).toMatchObject({ verdict: 'pass', reason: 'ben_marked_scoped', next: 'quote' });
+  });
+
+  it('starts the question budget at five, and offers a call or a visit once it is spent', () => {
+    const incomplete = tapBrief({ fields: {} });
+    expect(gate(RULES, { ...incomplete, questionsAsked: 4 })).toMatchObject({
+      next: 'ask',
+      questionsRemaining: 1,
+    });
+    for (const asked of [5, 7])
+      expect(gate(RULES, { ...incomplete, questionsAsked: asked })).toMatchObject({
+        verdict: 'fail',
+        reason: 'budget_exhausted',
+        next: 'offer_call_or_visit',
+        questionsRemaining: 0,
+      });
+    // A complete brief passes even with the budget spent.
+    expect(gate(RULES, tapBrief({ questionsAsked: 5 })).verdict).toBe('pass');
+  });
+
+  it('sends a category it does not know to Ben', () => {
+    for (const category of ['loft_conversion', null])
+      expect(gate(RULES, tapBrief({ category }))).toMatchObject({
+        verdict: 'fail',
+        reason: 'unknown_category',
+        next: 'ben',
+      });
+  });
+});
+
+describe('the gate reopened on the quoter questions', () => {
+  const questions = [
+    {
+      id: 'q1',
+      question: 'Is there an isolation valve under the sink?',
+      impact: 'high',
+      field: 'isolation_valve',
+    },
+    { id: 'q2', question: 'Mixer or pillar?', impact: 'high', field: 'tap_type' },
+    { id: 'q3', question: 'Any preference on finish?', impact: 'low', field: null },
+  ];
+
+  it('reopens on high-impact questions only, with only those fields remaining', () => {
+    const { brief, reopened, ignored } = reopenGate(RULES, tapBrief(), questions, { revision: 3 });
+    expect(reopened.map((r) => r.key)).toEqual(['isolation_valve', 'tap_type']);
+    expect(ignored.map((q) => q.id)).toEqual(['q3']);
+    // A field the category names keeps its own rule; one it does not becomes an answer.
+    expect(reopened[0]).toEqual({
+      key: 'isolation_valve',
+      label: 'Is there an isolation valve under the sink?',
+      evidence: 'answer',
+      minConfidence: 0.7,
+    });
+    expect(reopened[1]).toEqual(RULES.categories[0]!.fields[1]);
+
+    const result = gate(RULES, brief);
+    expect(result).toMatchObject({ verdict: 'fail', reason: 'fields_missing', next: 'ask', reopened: true });
+    // tap_type was on the brief at confidence, but before the reopen: it must be asked again.
+    expect(result.missing.map((m) => [m.key, m.confidence])).toEqual([
+      ['isolation_valve', null],
+      ['tap_type', null],
+    ]);
+  });
+
+  it('passes again once the reopened fields are answered after the reopen, and asks for nothing else', () => {
+    const { brief } = reopenGate(RULES, tapBrief(), questions, { revision: 3 });
+    const answered: GateBriefInput = {
+      ...brief,
+      fields: {
+        ...brief.fields,
+        isolation_valve: { value: true, confidence: 0.9, revision: 4 },
+        tap_type: { value: 'pillar', confidence: 0.9, revision: 4 },
+        // A category field the reopen did not name may drop without failing the gate.
+        under_sink_access: { value: true, confidence: 0.1, revision: 4 },
+      },
+      questionsAsked: brief.questionsAsked + 1,
+    };
+    expect(gate(RULES, answered)).toMatchObject({ verdict: 'pass', reason: 'fields_met', reopened: true });
+  });
+
+  it('starts its own budget at the reopen', () => {
+    const { brief } = reopenGate(RULES, tapBrief({ questionsAsked: 5 }), questions, { revision: 3 });
+    expect(gate(RULES, brief)).toMatchObject({ next: 'ask', questionsRemaining: 5 });
+    expect(gate(RULES, { ...brief, questionsAsked: 10 })).toMatchObject({
+      reason: 'budget_exhausted',
+      next: 'offer_call_or_visit',
+    });
+  });
+
+  it('clears Ben’s mark, and changes nothing when no question reaches the reopen impact', () => {
+    const marked = tapBrief({ benMarkedScoped: true });
+    const { brief } = reopenGate(RULES, marked, questions, { revision: 3 });
+    expect(brief.benMarkedScoped).toBe(false);
+    expect(gate(RULES, brief).verdict).toBe('fail');
+
+    const low = reopenGate(RULES, marked, [questions[2]!], { revision: 3 });
+    expect(low.brief).toBe(marked);
+    expect(low.reopened).toEqual([]);
+  });
+
+  it('keys a question that names no field by its id, and keeps an unmet field from an earlier reopen', () => {
+    const first = reopenGate(RULES, tapBrief(), [questions[0]!], { revision: 3 });
+    const second = reopenGate(
+      RULES,
+      first.brief,
+      [{ id: 'Wall-Fixing', question: 'Is the tap wall-mounted?', impact: 'high' }],
+      { revision: 5 },
+    );
+    expect(second.reopened.map((r) => r.key)).toEqual(['open_question_wall_fixing']);
+    expect(second.brief.reopened?.fields.map((f) => f.key)).toEqual([
+      'isolation_valve',
+      'open_question_wall_fixing',
+    ]);
+  });
+});

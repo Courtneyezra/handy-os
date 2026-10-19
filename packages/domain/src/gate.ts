@@ -1,0 +1,216 @@
+/**
+ * The scoping gate (PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4): whether a case's brief
+ * is complete enough for the quote agent to draft from. It passes when every field its category
+ * requires is on the brief at or above that field's confidence threshold, or when Ben has marked
+ * the case scoped. Otherwise it fails and names what is missing, with the evidence that would
+ * settle each field (a photo, a measurement or an answer), so the lead agent asks for exactly that.
+ *
+ * The question budget starts at five (the taxonomy's `questionBudget`): while questions remain the
+ * next step is to ask; once it is spent the next step is to offer a call or a site visit, never a
+ * sixth question.
+ *
+ * The quoter's feedback reopens the gate (`reopenGate`): the quote agent's high-impact open
+ * questions put back only the fields they are about, and the gate then asks for nothing else. A
+ * reopened field is met only by evidence recorded after the reopen (a later brief revision), so
+ * the answer that left the quoter unsure cannot close it again. A reopen starts its own budget.
+ *
+ * The rules are data: the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned file
+ * reviewed like code). The shapes here are structural because this package imports nothing.
+ * Pure: the caller records the verdict (`recordGateDecision` in @handy-os/desk).
+ */
+
+/** How a field is settled: what the lead agent asks the customer for. */
+export type GateEvidence = 'photo' | 'measurement' | 'answer';
+
+/** One field a category requires, with the confidence it must reach. */
+export interface GateFieldRule {
+  key: string;
+  label: string;
+  evidence: GateEvidence;
+  minConfidence: number;
+}
+
+export interface GateCategoryRule {
+  id: string;
+  fields: readonly GateFieldRule[];
+}
+
+/** The parts of the taxonomy the gate reads. */
+export interface GateRules {
+  version: number;
+  questionBudget: number;
+  /** The open-question impacts that reopen the gate. */
+  reopenImpacts: readonly string[];
+  /** The threshold for a reopened field the taxonomy does not name for the category. */
+  reopenMinConfidence: number;
+  categories: readonly GateCategoryRule[];
+}
+
+/** A field as the brief holds it: the value, how sure the agent is of it, and the brief revision it was recorded at. */
+export interface GateBriefField {
+  value: unknown;
+  confidence: number;
+  revision?: number | null;
+}
+
+/** The fields the quoter's questions put back, at the brief revision the reopen was made at. */
+export interface GateReopen {
+  fields: readonly GateFieldRule[];
+  atRevision: number;
+  /** The brief's `questionsAsked` when the gate reopened: the reopen's budget counts from here. */
+  questionsAskedAt: number;
+}
+
+/** What the gate reads from a case's brief. */
+export interface GateBriefInput {
+  category: string | null;
+  fields: Readonly<Record<string, GateBriefField>>;
+  questionsAsked: number;
+  benMarkedScoped?: boolean;
+  reopened?: GateReopen | null;
+}
+
+export interface GateMissingField {
+  key: string;
+  label: string;
+  evidence: GateEvidence;
+  minConfidence: number;
+  /** The confidence the brief holds, or null when the field is absent (or, when reopened, older than the reopen). */
+  confidence: number | null;
+}
+
+export type GateReason =
+  'fields_met' | 'ben_marked_scoped' | 'fields_missing' | 'budget_exhausted' | 'unknown_category';
+
+/** What follows: draft the quote, ask the next question, offer a call or a visit, or hand to Ben. */
+export type GateNext = 'quote' | 'ask' | 'offer_call_or_visit' | 'ben';
+
+export interface GateResult {
+  verdict: 'pass' | 'fail';
+  reason: GateReason;
+  next: GateNext;
+  category: string | null;
+  taxonomyVersion: number;
+  /** In the taxonomy's order. Empty on a pass. */
+  missing: GateMissingField[];
+  /** Questions left in this round's budget, never below zero. */
+  questionsRemaining: number;
+  /** True when the gate was judged on a reopen's fields only. */
+  reopened: boolean;
+}
+
+export function categoryRule(rules: GateRules, category: string | null): GateCategoryRule | null {
+  return (category && rules.categories.find((c) => c.id === category)) || null;
+}
+
+function fieldMet(rule: GateFieldRule, field: GateBriefField | undefined, after: number | null): boolean {
+  if (!field || field.value === null || field.value === undefined || field.value === '') return false;
+  if (after !== null && (field.revision ?? -Infinity) <= after) return false;
+  return field.confidence >= rule.minConfidence;
+}
+
+/** The gate's verdict on a brief. */
+export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
+  const reopen = brief.reopened ?? null;
+  const asked = Math.max(0, brief.questionsAsked - (reopen ? reopen.questionsAskedAt : 0));
+  const questionsRemaining = Math.max(0, rules.questionBudget - asked);
+  const base = {
+    category: brief.category,
+    taxonomyVersion: rules.version,
+    questionsRemaining,
+    reopened: reopen !== null,
+  };
+  if (brief.benMarkedScoped)
+    return { ...base, verdict: 'pass', reason: 'ben_marked_scoped', next: 'quote', missing: [] };
+  const category = categoryRule(rules, brief.category);
+  if (!category && !reopen)
+    return { ...base, verdict: 'fail', reason: 'unknown_category', next: 'ben', missing: [] };
+  const required = reopen ? reopen.fields : category!.fields;
+  const after = reopen ? reopen.atRevision : null;
+  const missing = required
+    .filter((rule) => !fieldMet(rule, brief.fields[rule.key], after))
+    .map((rule) => {
+      const field = brief.fields[rule.key];
+      return {
+        key: rule.key,
+        label: rule.label,
+        evidence: rule.evidence,
+        minConfidence: rule.minConfidence,
+        confidence:
+          field && (after === null || (field.revision ?? -Infinity) > after) ? field.confidence : null,
+      };
+    });
+  if (!missing.length) return { ...base, verdict: 'pass', reason: 'fields_met', next: 'quote', missing };
+  return questionsRemaining > 0
+    ? { ...base, verdict: 'fail', reason: 'fields_missing', next: 'ask', missing }
+    : { ...base, verdict: 'fail', reason: 'budget_exhausted', next: 'offer_call_or_visit', missing };
+}
+
+/** One of the quote agent's open questions, as the gate reads it (WP5 writes them). */
+export interface QuoterOpenQuestion {
+  /** A short identifier for the question, unique on the draft. */
+  id: string;
+  /** The question in the quoter's words. */
+  question: string;
+  impact: string;
+  /** The brief field it is about, when it is about one. */
+  field?: string | null;
+}
+
+export interface GateReopenResult {
+  /** The brief with the reopen on it and Ben's mark cleared, or the brief unchanged when nothing reopened. */
+  brief: GateBriefInput;
+  /** The fields put back, in the order the questions came. Empty when nothing reopened. */
+  reopened: GateFieldRule[];
+  /** The questions below the reopen impact: they go to the handyman with the draft, not to the customer. */
+  ignored: QuoterOpenQuestion[];
+}
+
+/**
+ * Reopen the gate on the quoter's high-impact open questions. Each one puts back the field it is
+ * about: the category's own rule when the taxonomy names that field, otherwise an answer the
+ * customer gives (keyed by the field it names, or `open_question_<id>`). A field from an earlier
+ * reopen that is still not met stays open. Reopening clears Ben's mark, because the quoter has
+ * asked something the mark did not settle; Ben may mark the case scoped again.
+ */
+export function reopenGate(
+  rules: GateRules,
+  brief: GateBriefInput,
+  questions: readonly QuoterOpenQuestion[],
+  at: { revision: number },
+): GateReopenResult {
+  const reopening = questions.filter((q) => rules.reopenImpacts.includes(q.impact));
+  const ignored = questions.filter((q) => !rules.reopenImpacts.includes(q.impact));
+  if (!reopening.length) return { brief, reopened: [], ignored };
+  const category = categoryRule(rules, brief.category);
+  const fields = new Map<string, GateFieldRule>();
+  const previous = brief.reopened;
+  if (previous)
+    for (const rule of previous.fields)
+      if (!fieldMet(rule, brief.fields[rule.key], previous.atRevision)) fields.set(rule.key, rule);
+  const reopened: GateFieldRule[] = [];
+  for (const q of reopening) {
+    const key = q.field?.trim() || `open_question_${q.id.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+    const rule = category?.fields.find((f) => f.key === key) ?? {
+      key,
+      label: q.question,
+      evidence: 'answer' as const,
+      minConfidence: rules.reopenMinConfidence,
+    };
+    if (!reopened.some((r) => r.key === key)) reopened.push(rule);
+    fields.set(key, rule);
+  }
+  return {
+    brief: {
+      ...brief,
+      benMarkedScoped: false,
+      reopened: {
+        fields: [...fields.values()],
+        atRevision: at.revision,
+        questionsAskedAt: brief.questionsAsked,
+      },
+    },
+    reopened,
+    ignored,
+  };
+}
