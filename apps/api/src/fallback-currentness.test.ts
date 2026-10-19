@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { sendBalanceNotices } from '@handy-os/money';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { notifyHandyman, sendMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders, signTwilio } from '@handy-os/comms/testing';
@@ -26,7 +28,7 @@ const NOW = new Date('2026-10-06T12:00:00Z');
 const BASE = 'https://api.example.invalid';
 const TOKEN = 'synthetic-fallback-token';
 
-async function fixture(kind: 'quote' | 'agent' | 'approval', legacy = false, unknown = false, race = false) {
+async function fixture(kind: 'quote' | 'agent' | 'approval' | 'invoice', legacy = false, unknown = false, race = false) {
   const business = seeded.first;
   const providers = createFakeProviders();
   let raced = false;
@@ -127,62 +129,85 @@ async function fixture(kind: 'quote' | 'agent' | 'approval', legacy = false, unk
       throw Error('synthetic response lost');
     };
   }
-  if (kind === 'quote') {
+  const sendKey = `${kind}:${randomUUID()}`;
+  if (kind === 'quote')
     await approveOrEditQuote(t.db, business, {
       versionId: business.quoteVersionId,
       byPartyId: business.parties.operator,
     });
-    if (legacy)
-      await sendMessage(
+  const replay = async () => {
+    if (kind === 'quote') {
+      if (legacy)
+        return sendMessage(
+          t.db,
+          business,
+          {
+            sender: 'system.quote',
+            approver: systemActor('quote'),
+            toPartyId: business.parties.customer,
+            jobId: business.jobId,
+            body: 'Your quote is ready.',
+            idempotencyKey: sendKey,
+          },
+          { providers, now: () => NOW },
+        );
+      else
+        return deliverApprovedQuote(t.db, business, {
+          providers,
+          now: NOW,
+          jobId: business.jobId,
+          quoteId: business.quoteId,
+          versionId: business.quoteVersionId,
+          publicSiteOrigin: 'https://quotes.example.invalid',
+        });
+    } else if (kind === 'approval')
+      return notifyHandyman(
         t.db,
         business,
         {
-          sender: 'system.quote',
-          approver: systemActor('quote'),
-          toPartyId: business.parties.customer,
+          kind: 'quote_to_approve',
           jobId: business.jobId,
-          body: 'Your quote is ready.',
-          idempotencyKey: `legacy:${randomUUID()}`,
+          quoteVersionId: business.quoteVersionId,
+          contractorPartyId: business.parties.contractor,
+          idempotencyKey: sendKey,
         },
         { providers, now: () => NOW },
       );
+    else if (kind === 'invoice')
+      return sendBalanceNotices(
+        t.db,
+        business,
+        [{
+          kind: 'invoice',
+          invoiceId: business.invoiceId,
+          jobId: business.jobId,
+          toPartyId: business.parties.customer,
+          channel: 'whatsapp',
+          sender: 'system.invoice',
+          subject: 'Your invoice',
+          body: 'Your invoice TEST-1 is ready. £10.00 has been paid and £20.00 is due by 20 October. The VAT inside the balance is £3.33.',
+          fields: { number: 'TEST-1', balance: '£20.00', due_on: '20 October', pay_url: '' },
+          idempotencyKey: sendKey,
+        }],
+        { providers, now: () => NOW },
+      );
     else
-      await deliverApprovedQuote(t.db, business, {
-        providers,
-        now: NOW,
-        jobId: business.jobId,
-        quoteId: business.quoteId,
-        versionId: business.quoteVersionId,
-        publicSiteOrigin: 'https://quotes.example.invalid',
-      });
-  } else if (kind === 'approval')
-    await notifyHandyman(
-      t.db,
-      business,
-      {
-        kind: 'quote_to_approve',
-        jobId: business.jobId,
-        quoteVersionId: business.quoteVersionId,
-        contractorPartyId: business.parties.contractor,
-        idempotencyKey: `approval:${randomUUID()}`,
-      },
-      { providers, now: () => NOW },
-    );
-  else
-    await sendMessage(
-      t.db,
-      business,
-      {
-        sender: 'agent.desk',
-        approver: 'agent:desk',
-        toPartyId: business.parties.customer,
-        jobId: business.jobId,
-        body: 'For the one blind, what is the postcode?',
-        runId: `run_${randomUUID()}`,
-        idempotencyKey: `agent:${randomUUID()}`,
-      },
-      { providers, now: () => NOW },
-    );
+      return sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'agent.desk',
+          approver: 'agent:desk',
+          toPartyId: business.parties.customer,
+          jobId: business.jobId,
+          body: 'For the one blind, what is the postcode?',
+          runId: `run_${randomUUID()}`,
+          idempotencyKey: sendKey,
+        },
+        { providers, now: () => NOW },
+      );
+  };
+  await replay();
   expect(providers.messaging.sent).toHaveLength(1);
   const outgoing = providers.messaging.sent[0]!;
   expect(outgoing.channel).toBe('whatsapp');
@@ -192,7 +217,7 @@ async function fixture(kind: 'quote' | 'agent' | 'approval', legacy = false, unk
       MessageStatus: 'undelivered',
       ErrorCode: '63024',
     });
-  return { business, providers, outgoing, inbound, report };
+  return { business, providers, outgoing, inbound, report, replay };
 }
 
 it.each(['quote', 'agent', 'approval'] as const)(
@@ -239,17 +264,74 @@ it.each(['quote', 'agent', 'approval'] as const)('new input alone bars delayed %
 });
 
 it.each(['quote', 'agent', 'approval'] as const)(
-  'unchanged %s fallback retains words and sends only one SMS',
+  'unchanged %s without an approved SMS template preserves failed words for Ben',
   async (kind) => {
-    const { providers, outgoing, report } = await fixture(kind);
+    const { business, providers, outgoing, report, replay } = await fixture(kind);
+    const history = await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId]);
+    const records = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await report()).status).toBe(204);
+      const receipt = await replay();
+      if (kind === 'quote') expect(receipt).toBe(false);
+      else expect(receipt).toMatchObject({ outcome: 'failed', duplicate: true, turnId: outgoing.turnId });
+      expect(providers.messaging.sent).toEqual([outgoing]);
+      const turns = await t.admin('select * from turns where id=$1', [outgoing.turnId]);
+      expect(turns).toMatchObject([
+        {
+          body: outgoing.body,
+          status: 'failed',
+          channel: 'whatsapp',
+          delivery_receipts: [{ deliveryId: outgoing.id, status: 'failed' }],
+        },
+      ]);
+      const exceptions = await t.admin('select * from exceptions where public_key=$1', [
+        `message_unsent:${outgoing.turnId}`,
+      ]);
+      expect(exceptions).toMatchObject([
+        {
+          business_id: business.businessId,
+          job_id: business.jobId,
+          kind: 'message_unsent',
+          assignee: 'desk',
+          resolved_at: null,
+        },
+      ]);
+      expect(exceptions).toHaveLength(1);
+      records.push({ attempt, receipt, turns, exceptions, providerAttempts: [...providers.messaging.sent] });
+    }
+    expect(await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId])).toEqual(history);
+    if (process.env.CURRENTNESS_EVIDENCE_DIR)
+      await writeFile(
+        `${process.env.CURRENTNESS_EVIDENCE_DIR}/repair-fallback-${kind}.json`,
+        JSON.stringify({ kind, originalText: outgoing.body, caseId: business.caseFileId, records }),
+      );
+  },
+);
+
+it('approved invoice producer falls back once after signed WhatsApp failure', async () => {
+  const { business, providers, outgoing, report, replay } = await fixture('invoice');
+  const records = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
     expect((await report()).status).toBe(204);
-    expect((await report()).status).toBe(204);
-    expect(providers.messaging.sent.map((message) => [message.channel, message.body])).toEqual([
+    await replay();
+    expect(providers.messaging.sent.map(({ channel, body }) => [channel, body])).toEqual([
       ['whatsapp', outgoing.body],
       ['sms', outgoing.body],
     ]);
-  },
-);
+    const turns = await t.admin('select * from turns where id=$1', [outgoing.turnId]);
+    expect(turns).toMatchObject([{ status: 'sent', channel: 'sms', body: outgoing.body }]);
+    const exceptions = await t.admin('select * from exceptions where public_key=$1', [
+      `message_unsent:${outgoing.turnId}`,
+    ]);
+    expect(exceptions).toEqual([]);
+    records.push({ attempt, turns, exceptions, providerAttempts: [...providers.messaging.sent] });
+  }
+  if (process.env.CURRENTNESS_EVIDENCE_DIR)
+    await writeFile(
+      `${process.env.CURRENTNESS_EVIDENCE_DIR}/repair-fallback-invoice.json`,
+      JSON.stringify({ originalText: outgoing.body, jobId: business.jobId, caseId: business.caseFileId, records }),
+    );
+});
 
 it.each(
   (['quote', 'agent', 'approval'] as const).flatMap((kind) =>

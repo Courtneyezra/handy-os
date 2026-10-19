@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { workDeskQueue } from '@handy-os/worker';
@@ -19,7 +22,7 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
 import { partyActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { MIGRATIONS_FOLDER, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import {
   hasPendingQuoteInput,
   unresolvedAttributionPreflight,
@@ -27,6 +30,31 @@ import {
   resolveCommunicationRecovery,
   readCommunicationRecovery,
 } from '@handy-os/desk';
+
+// Migrate once per file, then give each case a fresh database and two-business seed.
+// Replaying all migrations inside the test consumed most of its 30-second budget.
+let baseline: Blob;
+beforeAll(async () => {
+  const client = new PGlite();
+  try {
+    await migrate(drizzle(client, { schema }), { migrationsFolder: MIGRATIONS_FOLDER });
+    baseline = await client.dumpDataDir();
+  } finally {
+    await client.close();
+  }
+});
+
+async function createTestDatabase(): Promise<TestDatabase> {
+  const client = new PGlite({ loadDataDir: baseline });
+  const db = drizzle(client, { schema });
+  return {
+    db,
+    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
+      (await client.query<T>(query, params)).rows,
+    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+    close: () => client.close(),
+  };
+}
 
 it.each(['route', 'close'] as const)(
   'bounds arrival and burst holds, then applies explicit %s disposition',
