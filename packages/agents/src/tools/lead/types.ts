@@ -1,0 +1,215 @@
+/**
+ * What the lead agent's typed tools work on (docs/handover/WORK-PACKAGES.md WP3): the case as the
+ * agent reads it, the services the tools reach through, and what a turn's tools leave behind.
+ *
+ * State lives in the case, not the agent (PRD.md requirement 9): a turn is handed a `LeadCase`
+ * built from the case file, and every change it makes is a `LeadEffect` the caller applies to the
+ * case after the loop. Reads (a quote, the diary, the facts file, a photo) go through `LeadPorts`,
+ * which the desk wires to the real services and the eval binding to the recorded tools. Nothing
+ * here opens a table, names a provider or sends a message.
+ */
+import type {
+  AutonomyLevel,
+  EscalationTarget,
+  LeadState,
+  LeadTool,
+  StateConfigEntry,
+} from '@handy-os/contracts';
+import type { z } from 'zod';
+
+/** Who wrote a message on the thread. `call` is a call's transcript or Ben's notes from it. */
+export type ThreadAuthor = 'customer' | 'agent' | 'ben' | 'handyman' | 'call';
+
+export interface LeadMedia {
+  id: string;
+  kind: 'image' | 'video';
+  /** What a description of it said, when one was made. */
+  description: string | null;
+}
+
+/** One message of the thread, numbered from 1 so a brief field can cite the message it came from. */
+export interface LeadMessage {
+  n: number;
+  from: ThreadAuthor;
+  text: string;
+  at: string | null;
+  media: LeadMedia[];
+}
+
+export type BriefValue = string | number | boolean;
+
+export interface BriefField {
+  value: BriefValue;
+  /** How sure the agent is of the value, 0 to 1. */
+  confidence: number;
+  /** The message the value came from. */
+  evidence: number | null;
+}
+
+/** The brief the agent builds while it scopes: a category and its fields. */
+export interface LeadBrief {
+  category: string | null;
+  fields: Record<string, BriefField>;
+  /** The questions still open, in the agent's words. */
+  questions: string[];
+}
+
+export interface LeadQuoteRef {
+  ref: string;
+  status: 'draft' | 'sent' | 'accepted' | 'declined';
+}
+
+export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
+
+/** The case as the lead agent reads it on one turn. */
+export interface LeadCase {
+  caseId: string;
+  jobId: string | null;
+  state: LeadState;
+  thread: LeadMessage[];
+  /** The channel of the turn being answered. */
+  channel: LeadChannel;
+  /** The messaging window on that channel: shut, only an approved template may go (PRD.md section 7, rule 2). */
+  window: { open: boolean };
+  /**
+   * Whether the sender is proven to be the case's contact: a message on the case's own number is,
+   * any other channel is not until it is matched (PRD.md section 7, rule 5).
+   */
+  identity: { proven: boolean };
+  /** Whether it is working hours now: a call is offered for now only inside them (PRD.md requirement 8). */
+  workingHours: boolean;
+  brief: LeadBrief;
+  /** Questions the agent has already put to the customer on this case. */
+  questionsAsked: number;
+  callOffered: boolean;
+  /** The customer said text only: no call is offered. */
+  prefersText: boolean;
+  /** The customer has already spoken to a person (Ben's call, or they rang in). */
+  spokeToPerson: boolean;
+  quote: LeadQuoteRef | null;
+  /** Replies the agent sent the customer in the last 24 hours. */
+  repliesToday: number;
+  /** A person holds the thread: the agent is muted (PRD.md section 7, rule 7). */
+  humanHoldsThread: boolean;
+}
+
+/** What starts a turn: a customer's message, or a nudge falling due with no reply. */
+export type LeadTrigger = 'inbound' | 'nudge';
+
+export interface QuoteLineSummary {
+  id: string;
+  label: string;
+  pence: number;
+  status: 'proposed' | 'approved_by_handyman' | 'accepted' | 'declined' | null;
+}
+
+/** The case's own quote, as read back once the contact is proven. Figures are only ever read, never written. */
+export interface QuoteSummary {
+  ref: string;
+  status: LeadQuoteRef['status'];
+  lines: QuoteLineSummary[];
+  totalPence: number;
+  depositPence: number | null;
+  link: string | null;
+}
+
+/** A day the diary has room on, with why it suits. */
+export interface DiarySlot {
+  date: string;
+  reason: string | null;
+}
+
+/** One approved answer from the business facts file. */
+export interface FactAnswer {
+  key: string;
+  answer: string;
+}
+
+/** The services the tools read through. A port left unset refuses its tool with the reason. */
+export interface LeadPorts {
+  /** Approved answers from the facts file on a topic. */
+  facts(topic: string): Promise<FactAnswer[]> | FactAnswer[];
+  /** A description of a photo or video on the thread. */
+  analyseMedia?(
+    mediaId: string,
+  ): Promise<{ description: string; confidence: 'low' | 'medium' | 'high' } | null>;
+  /** The case's quote. */
+  readQuote?(ref: string): Promise<QuoteSummary | null>;
+  /** The notes on the case a person wrote for the desk, contact details removed. */
+  readCaseNotes?(caseId: string): Promise<string[]>;
+  /** Days the diary has room on for this job (the one availability resolver, @handy-os/scheduling). */
+  proposeSlots?(input: {
+    jobId: string | null;
+    within: 'this_week' | 'next_week' | 'two_weeks';
+  }): Promise<DiarySlot[]>;
+  /**
+   * Whether the brief passes the gate (WP4's gate function; until it lands, the desk's readiness).
+   * Absent, no case moves to `ready` on the agent's word.
+   */
+  gate?(brief: LeadBrief, leadCase: LeadCase): { pass: boolean; missing: string[] };
+}
+
+export type FlagReason =
+  'question_for_ben' | 'fact_not_approved' | 'customer_request' | 'media_review' | 'new_job' | 'other';
+
+export type EscalationReason =
+  | 'complaint'
+  | 'legal'
+  | 'safety'
+  | 'pricing'
+  | 'abuse'
+  | 'minor'
+  | 'identity'
+  | 'quote_clarification'
+  | 'other';
+
+/** What a turn's tools leave for the caller to apply to the case. */
+export type LeadEffect =
+  | { kind: 'brief'; category: string | null; fields: Record<string, BriefField> }
+  | { kind: 'reply'; text: string; template: string | null }
+  | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
+  | { kind: 'offer_call'; when: 'now' | 'next_working_morning' }
+  | {
+      kind: 'record_response';
+      quoteRef: string;
+      lineIds: string[];
+      response: 'accept' | 'decline' | 'question';
+    }
+  | { kind: 'flag_human'; reason: FlagReason; note: string }
+  | { kind: 'escalate'; target: EscalationTarget; reason: EscalationReason; note: string };
+
+/** What the tools of one turn have seen and staged so far. */
+export interface LeadToolState {
+  /** The turn's one reply, once `send_message` has staged it. */
+  reply: { text: string; template: string | null } | null;
+  /** Days `propose_slots` read from the diary on this turn: the only days a reply may name. */
+  slots: DiarySlot[];
+  /** Figures `read_quote` read on this turn: the only figures a reply may state. */
+  quotePence: number[];
+  quoteLink: string | null;
+}
+
+export interface LeadToolContext {
+  leadCase: LeadCase;
+  config: StateConfigEntry;
+  ports: LeadPorts;
+  state: LeadToolState;
+  effects: LeadEffect[];
+  now: Date;
+  /** Replies a day the agent may send one customer (`send_message`). */
+  dailyReplyCap: number;
+}
+
+/** A tool's answer: what the model is told it returned, or the guard's refusal with its reason. */
+export type ToolRun = { ok: true; result: unknown } | { ok: false; refused: string };
+
+/** One typed tool: its strict input, the precondition the runtime must have established, and its guard and run. */
+export interface LeadToolDef<A = Record<string, unknown>> {
+  name: LeadTool;
+  description: string;
+  input: z.ZodType<A>;
+  /** Established before the call or it is refused (`TOOL_PRECONDITIONS`). */
+  precondition?: 'contact_identity';
+  /** The guard and the run in one: a refusal reason comes back to the model as the tool's result. */
+  run(args: A, ctx: LeadToolContext): Promise<ToolRun> | ToolRun;
+}

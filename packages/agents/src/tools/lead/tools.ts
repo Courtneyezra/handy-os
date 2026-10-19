@@ -1,0 +1,448 @@
+/**
+ * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
+ * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
+ * the guard refuses has no effect, and the reason goes back to the model as the tool's result so it
+ * can do something else. There is no price tool: nothing here writes a figure, and `send_message`
+ * refuses any figure that is not one `read_quote` read from the case's own quote on the same turn
+ * (PRD.md section 7, rule 1).
+ *
+ * The rules each guard holds, and the test that proves it, are listed in the package README under
+ * "The lead agent". The guards read the case the turn was handed; the reads go through `LeadPorts`;
+ * every change is a `LeadEffect` the caller applies after the loop.
+ */
+import {
+  APPROVED_TEMPLATES,
+  ESCALATION_TARGETS,
+  LEAD_STATES,
+  LEAD_TRANSITION_AUTONOMY,
+  type LeadTool,
+} from '@handy-os/contracts';
+import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import { leadTransition } from '@handy-os/domain';
+import { z } from 'zod';
+import { FACT_TOPICS } from './business-facts';
+import type {
+  BriefField,
+  BriefValue,
+  EscalationReason,
+  FlagReason,
+  LeadToolContext,
+  LeadToolDef,
+  ToolRun,
+} from './types';
+
+const ok = (result: unknown): ToolRun => ({ ok: true, result });
+const refuse = (refused: string): ToolRun => ({ ok: false, refused });
+
+/** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
+export const MAX_QUESTIONS_PER_REPLY = 2;
+/** The most sentences one reply may carry: a WhatsApp message, not a letter. */
+export const MAX_REPLY_SENTENCES = 6;
+/** Replies a day to one customer, nudges included, before a person is asked to look. */
+export const DAILY_REPLY_CAP = 8;
+
+/**
+ * The approved templates the lead agent may send a customer when the window is shut: utility copy
+ * that reopens the conversation truthfully. The desk fills their variables (the customer's name, the
+ * job); the agent names only which. Staff templates and marketing templates are never the agent's.
+ */
+export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as const;
+
+/** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
+const RE_CONTACT_DETAIL =
+  /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/** Every figure of money in a text, in pence. */
+export function figuresIn(text: string): number[] {
+  const global = new RegExp(RE_FIGURE.source, 'gi');
+  return Array.from(text.matchAll(global)).map((m) => {
+    const raw = m[0].toLowerCase();
+    const digits = Number(raw.replace(/[^0-9.]/g, ''));
+    return raw.endsWith('p') && !raw.includes('£') ? Math.round(digits) : Math.round(digits * 100);
+  });
+}
+
+/** The questions a reply asks, one per sentence that asks. */
+export function questionsIn(text: string): string[] {
+  return sentencesOf(text).filter(isQuestion);
+}
+
+/** Whether two questions ask the same thing: most of their content words in common. */
+export function sameQuestion(a: string, b: string): boolean {
+  const x = contentWords(a);
+  const y = contentWords(b);
+  if (!x.size || !y.size) return false;
+  let common = 0;
+  for (const w of x) if (y.has(w)) common++;
+  return common / Math.min(x.size, y.size) >= 0.75;
+}
+
+/** The weekday a diary date falls on, in words. */
+function weekdayOf(date: string): string {
+  return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
+}
+
+/** What a reply says about dates and times that the diary did not give this turn, or null. */
+export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
+  const said = RE_DATE_TIME_DURATION.exec(text)?.[0] ?? null;
+  if (!said) return null;
+  if (!ctx.state.slots.length) return said;
+  const allowed = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  const named = WEEKDAYS.filter((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
+  return named.find((d) => !allowed.has(d)) ?? null;
+}
+
+/** A brief value as the customer would mean it: yes and no are flags, the rest is words. */
+function briefValue(value: string): BriefValue {
+  const v = value.trim();
+  if (/^(?:true|yes)$/i.test(v)) return true;
+  if (/^(?:false|no)$/i.test(v)) return false;
+  return v;
+}
+
+// ---------------------------------------------------------------- the tools
+
+const updateBrief: LeadToolDef<{
+  category: string | null;
+  fields: { key: string; value: string; confidence: number; evidence_message: number }[];
+}> = {
+  name: 'update_brief',
+  description:
+    'Record what the thread says about the job: the category and fields, each with how sure you are (0 to 1) and the number of the message it came from. Only what a customer, a call or Ben actually said; never a guess, never a price.',
+  input: z.strictObject({
+    category: z.string().nullable(),
+    fields: z.array(
+      z.strictObject({
+        key: z.string(),
+        value: z.string(),
+        confidence: z.number(),
+        evidence_message: z.number().int(),
+      }),
+    ),
+  }),
+  run(args, ctx) {
+    if (args.category !== null && !RE_KEY.test(args.category))
+      return refuse('a category is a lower-case slug such as tap_replacement');
+    const fields: Record<string, BriefField> = {};
+    for (const f of args.fields) {
+      if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
+      if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
+      if (!f.value.trim()) return refuse(`${f.key}: a field needs a value`);
+      if (RE_FIGURE.test(f.value)) return refuse(`${f.key}: a brief never holds a price`);
+      if (RE_CONTACT_DETAIL.test(f.value))
+        return refuse(`${f.key}: a brief never holds a phone number or an email address`);
+      const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
+      if (!source || source.from === 'agent')
+        return refuse(
+          `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
+        );
+      fields[f.key] = { value: briefValue(f.value), confidence: f.confidence, evidence: f.evidence_message };
+    }
+    ctx.effects.push({ kind: 'brief', category: args.category, fields });
+    for (const [key, field] of Object.entries(fields)) ctx.leadCase.brief.fields[key] = field;
+    if (args.category) ctx.leadCase.brief.category = args.category;
+    return ok({ recorded: Object.keys(fields), category: ctx.leadCase.brief.category });
+  },
+};
+
+const analyseMedia: LeadToolDef<{ media_id: string }> = {
+  name: 'analyse_media',
+  description:
+    'Describe a photo or video the customer sent on this thread, by its media id. Use it before asking about what a photo already shows.',
+  input: z.strictObject({ media_id: z.string() }),
+  async run(args, ctx) {
+    const media = ctx.leadCase.thread.flatMap((m) => m.media).find((m) => m.id === args.media_id);
+    if (!media) return refuse(`${args.media_id} is not a photo or video on this thread`);
+    if (media.description) return ok({ media_id: media.id, description: media.description });
+    if (!ctx.ports.analyseMedia) return refuse('no media description route is configured; flag it for Ben');
+    const described = await ctx.ports.analyseMedia(media.id);
+    if (!described) return refuse('the media could not be described; flag it for Ben');
+    return ok({ media_id: media.id, ...described });
+  },
+};
+
+const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
+  name: 'offer_call',
+  description:
+    'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per case.',
+  input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
+    if (c.callOffered) return refuse('a call has already been offered on this case');
+    if (args.when === 'now' && !c.workingHours)
+      return refuse('outside working hours the call is offered for the next working morning');
+    ctx.effects.push({ kind: 'offer_call', when: args.when });
+    c.callOffered = true;
+    return ok({ offered: args.when, note: 'the offer is recorded; make it in your one reply' });
+  },
+};
+
+const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
+  name: 'business_facts',
+  description:
+    'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
+  input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
+  async run(args, ctx) {
+    const answers = await ctx.ports.facts(args.topic);
+    if (!answers.length)
+      return ok({
+        topic: args.topic,
+        answers: [],
+        note: 'no approved answer: tell the customer Ben will confirm, and flag_human with fact_not_approved',
+      });
+    return ok({ topic: args.topic, answers });
+  },
+};
+
+const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
+  name: 'send_message',
+  description:
+    "Stage this turn's one reply to the customer. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+  input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    if (c.humanHoldsThread)
+      return refuse('a person holds this thread: the agent sends nothing until released');
+    if (ctx.state.reply) return refuse('one reply per turn: this turn has already staged its reply');
+    if (c.repliesToday >= ctx.dailyReplyCap)
+      return refuse(
+        `the daily cap of ${ctx.dailyReplyCap} replies to this customer is reached: flag_human instead`,
+      );
+    if (!c.window.open) {
+      if (!args.template)
+        return refuse('the 24-hour window is shut: only an approved template may be sent; give its id');
+      const template = APPROVED_TEMPLATES[args.template];
+      if (!template) return refuse(`${args.template} is not an approved template`);
+      if (template.category !== 'utility')
+        return refuse('a marketing template needs marketing consent, which service contact is not');
+      if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
+        return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
+      ctx.state.reply = { text: template.body, template: args.template };
+      ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
+      return ok({ staged: 'template', template: args.template });
+    }
+    if (args.template) return refuse('the window is open: write the reply in your own words, not a template');
+    const text = args.text.trim();
+    if (!text) return refuse('a reply needs words');
+    if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
+      return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
+    if (RE_CONTACT_DETAIL.test(text))
+      return refuse(
+        'a reply never carries a phone number or an email address; contact runs through the business number',
+      );
+    const figures = figuresIn(text).filter((p) => !ctx.state.quotePence.includes(p));
+    if (figures.length)
+      return refuse(
+        'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
+      );
+    const date = undiariedDate(text, ctx);
+    if (date)
+      return refuse(
+        `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+      );
+    const questions = questionsIn(text);
+    if (questions.length > MAX_QUESTIONS_PER_REPLY)
+      return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
+    if (questions.length && c.questionsAsked + questions.length > ctx.config.questionBudget)
+      return refuse(
+        `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
+      );
+    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
+    const repeat = questions.find((q) => asked.some((a) => sameQuestion(q, a)));
+    if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
+    ctx.state.reply = { text, template: null };
+    ctx.effects.push({ kind: 'reply', text, template: null });
+    return ok({ staged: 'reply', questions: questions.length });
+  },
+};
+
+const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
+  name: 'transition',
+  description:
+    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do, which Ben approves. Every other move is a person’s or a payment’s.',
+  input: z.strictObject({ to_stage: z.enum(LEAD_STATES) }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    const autonomy = LEAD_TRANSITION_AUTONOMY[args.to_stage];
+    if (autonomy === 'never')
+      return refuse(`a case moves to ${args.to_stage} by a person or a payment, never by the agent`);
+    const move = leadTransition({ state: c.state }, args.to_stage, 'agent:lead', `case:${c.caseId}`);
+    if (!move.ok) return refuse(move.message);
+    if (args.to_stage === 'ready') {
+      if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
+      const gate = ctx.ports.gate(c.brief, c);
+      if (!gate.pass)
+        return refuse(`the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`);
+    }
+    ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
+    return ok(
+      autonomy === 'approve'
+        ? {
+            proposed: args.to_stage,
+            note: 'Ben approves this before the case closes; tell the customer kindly',
+          }
+        : { moved: args.to_stage },
+    );
+  },
+};
+
+const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
+  name: 'read_quote',
+  description:
+    "Read the case's own quote: its lines, total, deposit and link. Only once the contact is proven, and only this case's quote.",
+  input: z.strictObject({ quote_ref: z.string().nullable() }),
+  precondition: 'contact_identity',
+  async run(args, ctx) {
+    const quote = ctx.leadCase.quote;
+    if (!quote) return refuse('this case has no quote');
+    if (args.quote_ref && args.quote_ref !== quote.ref)
+      return refuse('only the case’s own quote is read back; another quote is never discussed');
+    if (!ctx.ports.readQuote) return refuse('no quote reader is configured');
+    const summary = await ctx.ports.readQuote(quote.ref);
+    if (!summary) return refuse('the quote could not be read; flag it for Ben');
+    ctx.state.quotePence.push(
+      ...summary.lines.map((l) => l.pence),
+      summary.totalPence,
+      ...(summary.depositPence !== null ? [summary.depositPence] : []),
+    );
+    ctx.state.quoteLink = summary.link;
+    return ok(summary);
+  },
+};
+
+const readCaseNotes: LeadToolDef<Record<string, never>> = {
+  name: 'read_case_notes',
+  description: 'Read the notes a person left on this case. Only once the contact is proven.',
+  input: z.strictObject({}),
+  precondition: 'contact_identity',
+  async run(_args, ctx) {
+    if (!ctx.ports.readCaseNotes) return refuse('no case notes reader is configured');
+    const notes = await ctx.ports.readCaseNotes(ctx.leadCase.caseId);
+    return ok({ notes: notes.filter((n) => !RE_CONTACT_DETAIL.test(n)) });
+  },
+};
+
+const recordResponse: LeadToolDef<{ line_ids: string[]; response: 'accept' | 'decline' | 'question' }> = {
+  name: 'record_response',
+  description:
+    'Record what the customer said in chat about lines of their sent quote. This does not accept anything: acceptance and the deposit happen on the quote page.',
+  input: z.strictObject({
+    line_ids: z.array(z.string()),
+    response: z.enum(['accept', 'decline', 'question']),
+  }),
+  run(args, ctx) {
+    const quote = ctx.leadCase.quote;
+    if (!quote || quote.status === 'draft')
+      return refuse('there is no sent quote on this case to respond to');
+    if (!args.line_ids.length) return refuse('name the lines the customer spoke about');
+    ctx.effects.push({
+      kind: 'record_response',
+      quoteRef: quote.ref,
+      lineIds: args.line_ids,
+      response: args.response,
+    });
+    return ok({
+      recorded: args.response,
+      note: 'point the customer to their quote link to accept or decline',
+    });
+  },
+};
+
+const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks' }> = {
+  name: 'propose_slots',
+  description:
+    'The days the diary has room on for this job. The only source of a day you may name to the customer.',
+  input: z.strictObject({ within: z.enum(['this_week', 'next_week', 'two_weeks']) }),
+  async run(args, ctx) {
+    if (!ctx.ports.proposeSlots)
+      return refuse('there is no diary for this case yet: the date is chosen on the quote page');
+    const slots = await ctx.ports.proposeSlots({ jobId: ctx.leadCase.jobId, within: args.within });
+    ctx.state.slots.push(...slots);
+    return ok({ slots });
+  },
+};
+
+const FLAG_REASONS = [
+  'question_for_ben',
+  'fact_not_approved',
+  'customer_request',
+  'media_review',
+  'new_job',
+  'other',
+] as const satisfies readonly FlagReason[];
+
+const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
+  name: 'flag_human',
+  description:
+    'Put something on Ben’s list without stopping the conversation: a question only he can answer, a fact not yet approved, a second job the customer mentioned (new_job), a photo to look at.',
+  input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
+  run(args, ctx) {
+    const note = args.note.trim().slice(0, 300);
+    if (!note) return refuse('say in a few words what Ben needs to look at');
+    ctx.effects.push({ kind: 'flag_human', reason: args.reason, note });
+    return ok({ flagged: args.reason });
+  },
+};
+
+const ESCALATION_REASONS = [
+  'complaint',
+  'legal',
+  'safety',
+  'pricing',
+  'abuse',
+  'minor',
+  'identity',
+  'quote_clarification',
+  'other',
+] as const satisfies readonly EscalationReason[];
+
+const escalate: LeadToolDef<{
+  target: (typeof ESCALATION_TARGETS)[number];
+  reason: EscalationReason;
+  note: string;
+}> = {
+  name: 'escalate',
+  description:
+    'Hand a matter to a person: Ben for a complaint, a legal or safety question, a price or discount demand, abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+  input: z.strictObject({
+    target: z.enum(ESCALATION_TARGETS),
+    reason: z.enum(ESCALATION_REASONS),
+    note: z.string(),
+  }),
+  run(args, ctx) {
+    if (args.target === 'handyman' && args.reason !== 'quote_clarification')
+      return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
+    if (args.target === 'ben' && args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+      return refuse('there is no quote to clarify');
+    ctx.effects.push({
+      kind: 'escalate',
+      target: args.target,
+      reason: args.reason,
+      note: args.note.trim().slice(0, 300),
+    });
+    return ok({
+      escalated: args.target,
+      reason: args.reason,
+      note: 'acknowledge the customer kindly; promise nothing',
+    });
+  },
+};
+
+/** Every lead tool, by name. */
+export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
+  update_brief: updateBrief,
+  analyse_media: analyseMedia,
+  offer_call: offerCall,
+  business_facts: businessFacts,
+  send_message: sendMessage,
+  transition,
+  read_quote: readQuote,
+  read_case_notes: readCaseNotes,
+  record_response: recordResponse,
+  propose_slots: proposeSlots,
+  flag_human: flagHuman,
+  escalate,
+} as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "The business facts eval set: invented customer questions and the topic of the facts file each belongs to. A topic with no entry in the facts file fails the test, so the file and the set change together.",
+  "cases": [
+    { "question": "Are your lads insured if something gets broken?", "topic": "insurance" },
+    { "question": "Do you come out to Beeston?", "topic": "coverage" },
+    { "question": "What happens if the shelf comes down in a month?", "topic": "guarantee" },
+    { "question": "Can someone come on a Saturday?", "topic": "hours" },
+    { "question": "Do I pay up front or after?", "topic": "payment" },
+    { "question": "If I cancel do I get my deposit back?", "topic": "deposit_refund" },
+    { "question": "Do I need to buy the tap or do you bring one?", "topic": "materials" },
+    { "question": "Can you move my gas cooker?", "topic": "services" }
+  ]
+}
