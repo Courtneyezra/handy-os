@@ -171,6 +171,12 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
   );
+  const clock = '(?:\\d{1,2}(?::\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+  const range = new RegExp(
+    `\\b(?:between\\s+${clock}\\s+and\\s+${clock}|${clock}\\s*(?:to|[-–—])\\s*${clock})\\b`,
+    'i',
+  ).exec(remaining);
+  if (range) return range[0];
   const ordinal =
     '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty|thirtieth|thirty)';
   const writtenMay = new RegExp(`\\b(?:may\\s+${ordinal}|${ordinal}\\s+(?:of\\s+)?may)\\b`, 'i').exec(
@@ -268,11 +274,13 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
-    if (c.callOffered) return refuse('a call has already been offered on this case');
+    if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
+      return refuse('a call has already been offered on this case');
     if (args.when === 'now' && !c.workingHours)
       return refuse('outside working hours the call is offered for the next working morning');
+    if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
+      return refuse('the staged reply must contain the authorized call invitation');
     ctx.effects.push({ kind: 'offer_call', when: args.when });
-    c.callOffered = true;
     return ok({
       offered: args.when,
       wording: CALL_INVITATIONS[args.when][0],
@@ -321,6 +329,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         return refuse('a marketing template needs marketing consent, which service contact is not');
       if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
         return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
+      if (ctx.effects.some((e) => e.kind === 'offer_call'))
+        return refuse('a call offer needs its authorized invitation in the reply');
       ctx.state.reply = { text: template.body, template: args.template };
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
       return ok({ staged: 'template', template: args.template });
@@ -357,6 +367,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       )
     )
       return refuse('a call invitation needs offer_call with the matching time on this turn');
+    if (offer?.kind === 'offer_call' && !questions.some((q) => isCallInvitation(q, offer.when)))
+      return refuse('a call offer needs its authorized invitation in the reply');
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
     );

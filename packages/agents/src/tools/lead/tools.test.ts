@@ -52,6 +52,19 @@ describe('the guards', () => {
     expect(ctx.effects).toEqual([]);
   });
 
+  it('records no call offer state without a matching invitation', async () => {
+    const ctx = toolContext();
+    await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+    expect(ctx.leadCase.callOffered).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: 'Thanks, noted.', template: null }, ALL, ctx)).refused,
+    ).toMatch(/invitation/);
+    expect(ctx.state.reply).toBeNull();
+    expect(
+      (await runLeadTool('send_message', { text: 'Fancy a quick call?', template: null }, ALL, ctx)).refused,
+    ).toBeUndefined();
+  });
+
   it('stages one reply per turn and nothing while a person holds the thread', async () => {
     const ctx = toolContext();
     const first = await runLeadTool(
@@ -139,6 +152,10 @@ describe('the guards', () => {
   it.each([
     'tomorrow at 9am',
     'Thursday at 9am',
+    'Thursday between 9 and 5',
+    'Thursday between nine and five',
+    'Thursday nine to five',
+    'Thursday 9–5',
     'Thursday for two hours',
     '23/10/2026',
     '2026-10-23',

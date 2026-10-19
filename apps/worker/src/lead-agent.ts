@@ -236,6 +236,13 @@ export function leadAgentFor(
       return {
         facts: (topic) => approvedFacts(FACTS, topic),
         readQuote: (ref) => readQuote(db, context, ref),
+        readCaseNotes: async (caseId) => {
+          if (caseId !== file.id) return [];
+          return withBusiness(db, context, async (scope) => {
+            const stored = await loadCaseFile(scope, caseId);
+            return stored?.file.held.flatMap((item) => item.notes) ?? [];
+          });
+        },
         proposeSlots: ({ jobId, within }) =>
           proposeSlots(db, context, jobId ?? file.contactJobId ?? null, within, now()),
         gate: (brief) => seamGate(brief),

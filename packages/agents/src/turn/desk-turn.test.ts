@@ -51,28 +51,32 @@ function leadDoor(steps: Step[], over: Partial<LeadDeskDeps> = {}, held = () => 
 
 describe('the lead agent on the desk', () => {
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
-    const { door, decisions } = leadDoor([
-      {
-        tools: [
-          {
-            name: 'update_brief',
-            input: {
-              category: 'tap_replacement',
-              fields: [
-                { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
-                { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
-              ],
+    const sent = vi.fn(async () => {});
+    const { door, decisions } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                ],
+              },
             },
-          },
-          { name: 'transition', input: { to_stage: 'ready' } },
-          {
-            name: 'send_message',
-            input: { text: 'Thanks, that is everything we need for now.', template: null },
-          },
-        ],
-      },
-      final(),
-    ]);
+            { name: 'transition', input: { to_stage: 'ready' } },
+            {
+              name: 'send_message',
+              input: { text: 'Thanks, that is everything we need for now.', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      { nudges: { sent, replied: async () => {} } },
+    );
     const { file, result, received } = await door.message({
       from: DRAMA_PHONE,
       text: 'Please replace my kitchen tap, NG9 2AB',
@@ -80,6 +84,7 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(received).toEqual(['Thanks, that is everything we need for now.']);
     expect(file.stage).toBe('ready');
+    expect(sent).not.toHaveBeenCalled();
     expect(file.job).toMatchObject({ type: 'replace kitchen tap', location: 'NG9 2AB' });
     expect(file.facts.filter((f) => f.by === 'agent:lead').map((f) => [f.key, f.confidence])).toEqual([
       ['job_type', 0.9],
@@ -94,6 +99,20 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the specialists and the composer do not run.
     expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead']);
+  });
+
+  it('skips an old scoping nudge after the case becomes ready', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+      final(),
+    ]);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const source = file.turns.findLast((t) => t.direction === 'outbound')!;
+    file.stage = 'ready';
+    const calls = door.models.calls.length;
+    const result = await door.desk.nudge(file, { fromTurnId: source.id, nudge: 1, workingHoursOnly: true });
+    expect(result.delivered).toBe(false);
+    expect(door.models.calls).toHaveLength(calls);
   });
 
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {

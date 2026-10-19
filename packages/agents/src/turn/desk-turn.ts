@@ -10,6 +10,7 @@
 import { APPROVED_TEMPLATES, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
 import {
   render,
+  sentencesOf,
   recordOffer,
   setStage,
   turnsAsRead,
@@ -23,6 +24,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { isCallInvitation } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
 import { leadCaseOf, recordLeadBrief } from './desk-case';
@@ -228,6 +230,23 @@ export async function leadDeskTurn(
     );
     return { result: null, sent: null, held: true, note: `no state config for ${leadCase.state}` };
   }
+  if (hooks.nudge && !config.nudges[hooks.nudge.nudge - 1]) {
+    await lead.recordDecisions(
+      file,
+      { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion: config.version },
+      [
+        {
+          action: 'turn.nudge_ineligible',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          rationale: 'the current state has no matching nudge',
+          step: 1,
+        },
+      ],
+    );
+    return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
+  }
   const result = await runLeadTurn({
     leadCase,
     config,
@@ -309,14 +328,19 @@ export async function leadDeskTurn(
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
   const offer = result.effects.find((e) => e.kind === 'offer_call');
-  if (offer?.kind === 'offer_call') {
+  if (
+    offer?.kind === 'offer_call' &&
+    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
+  ) {
     recordOffer(file, { at: hooks.now, turnId: sent.turnId, nowOffered: offer.when === 'now', slots: [] });
     party.callOffered = true;
   }
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
-  if (trigger === 'inbound' && config.nudges.length)
+  const current = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+  if (trigger === 'inbound' && nextConfig?.nudges.length)
     await lead.nudges
-      ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: config.nudges })
+      ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })
       .catch((error: unknown) =>
         hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
       );

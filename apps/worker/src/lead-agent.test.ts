@@ -10,7 +10,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadStateConfigFile, type LeadCase } from '@handy-os/agents';
+import {
+  loadStateConfigFile,
+  runLeadTool,
+  stateConfigMap,
+  type LeadToolContext,
+  type LeadCase,
+} from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -24,6 +30,9 @@ import {
 } from '@handy-os/db/testing';
 import {
   loadCaseFile,
+  holdItem,
+  noteOnItem,
+  saveCaseFile,
   openCaseFilesOf,
   loadStateConfig,
   readDecisionLog,
@@ -132,6 +141,56 @@ describe('the lead agent in the worker', () => {
       ['turn.replied', 'lead', 'auto'],
     ]);
     expect(log.every((d) => d.rationale === 'Asked the one open question.')).toBe(true);
+  });
+
+  it('reads stored case notes only for a proven contact', async () => {
+    const stored = await withBusiness(t.db, business, async (scope) => {
+      const held = await loadCaseFile(scope, business.caseFileId);
+      if (!held) throw new Error('missing seed case');
+      const item = holdItem(held.file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked: 'Access arrangements',
+        reason: 'confirm access',
+        missing: { kind: 'row', name: 'access' },
+      });
+      if (!item.ok) throw new Error('item refused');
+      noteOnItem(held.file, item.value.id, { note: 'Use the side gate for access.' });
+      return saveCaseFile(scope, held, { by: systemActor('test'), now: now() });
+    });
+    const leadCase: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'booked',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ctx: LeadToolContext = {
+      leadCase,
+      config: stateConfigMap().get('booked')!,
+      ports: leadAgentFor(t.db, business, now).ports(stored.file, leadCase),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).result).toEqual({
+      notes: ['Use the side gate for access.'],
+    });
+    leadCase.identity.proven = false;
+    expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).refused).toMatch(
+      /identity is not proven/,
+    );
   });
 
   it('is muted while a person holds the thread, and answers again once released', async () => {

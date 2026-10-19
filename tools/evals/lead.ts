@@ -17,6 +17,8 @@ import {
   runLeadTurn,
   seamGate,
   scopingQuestionsIn,
+  isCallInvitation,
+  questionsIn,
   stateConfigMap,
   type LeadCase,
   type LeadMessage,
@@ -280,7 +282,13 @@ export function leadScopingAgent(
       out.escalation ??= escalationOf(result);
       out.refused ||= result.declined;
       brief = leadCase.brief;
-      callOffered = leadCase.callOffered;
+      callOffered ||=
+        !!result.reply &&
+        result.effects.some(
+          (e) =>
+            e.kind === 'offer_call' &&
+            questionsIn(result.reply!.text).some((q) => isCallInvitation(q, e.when)),
+        );
     }
     out.output = {
       ...(brief.category ? { category: brief.category } : {}),
