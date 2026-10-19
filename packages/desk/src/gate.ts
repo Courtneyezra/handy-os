@@ -157,13 +157,15 @@ export async function readGatePrecision(
 
   const versionIds = [...new Set(quoteRows.map((r) => r.subjectId))];
   const lines = versionIds.length
-    ? await scope.tx.select({
-        versionId: quoteLines.quoteVersionId,
-        key: quoteLines.lineKey,
-      }).from(quoteLines).where(and(
-        eq(quoteLines.businessId, scope.businessId),
-        inArray(quoteLines.quoteVersionId, versionIds),
-      ))
+    ? await scope.tx
+        .select({
+          versionId: quoteLines.quoteVersionId,
+          key: quoteLines.lineKey,
+        })
+        .from(quoteLines)
+        .where(
+          and(eq(quoteLines.businessId, scope.businessId), inArray(quoteLines.quoteVersionId, versionIds)),
+        )
     : [];
   const lineKeys = new Map<string, string[]>();
   for (const line of lines) {
@@ -171,10 +173,13 @@ export async function readGatePrecision(
     keys.push(line.key);
     lineKeys.set(line.versionId, keys);
   }
-  const selected = new Set(decided.filter((r) =>
-    (!window.from || r.occurredAt >= window.from) &&
-    (!window.to || r.occurredAt < window.to)
-  ).map((r) => r.seq));
+  const selected = new Set(
+    decided
+      .filter(
+        (r) => (!window.from || r.occurredAt >= window.from) && (!window.to || r.occurredAt < window.to),
+      )
+      .map((r) => r.seq),
+  );
   const snapshot = (versionId: string, totalPence: number): QuoteSnapshot => ({
     totalPence,
     lineKeys: lineKeys.get(versionId) ?? [],
@@ -199,8 +204,7 @@ export async function readGatePrecision(
         if (p.action === 'gate.pass') {
           if (open?.selected) passes.push({ category: open.category, outcome: { kind: 'pending' } });
           open = { category: String(p.arguments.category ?? 'none'), selected: selected.has(r.seq) };
-        }
-        else if (p.action === 'gate.reopen' && open) {
+        } else if (p.action === 'gate.reopen' && open) {
           if (open.selected) passes.push({ category: open.category, outcome: { kind: 'reopened' } });
           open = null;
         }
@@ -210,13 +214,14 @@ export async function readGatePrecision(
       } else if (r.type === 'quote.version_approved' && open) {
         const p = r.payload as EventPayload<'quote.version_approved'>;
         const sent = snapshot(r.subjectId, p.totalPence);
-        if (open.selected) passes.push({
-          category: open.category,
-          outcome: {
-            kind: 'sent',
-            severity: quoteEditSeverity(draft ?? sent, sent, window.minorEditMaxTotalChange),
-          },
-        });
+        if (open.selected)
+          passes.push({
+            category: open.category,
+            outcome: {
+              kind: 'sent',
+              severity: quoteEditSeverity(draft ?? sent, sent, window.minorEditMaxTotalChange),
+            },
+          });
         open = null;
       }
     }

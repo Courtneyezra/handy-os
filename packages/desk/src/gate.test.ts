@@ -55,7 +55,9 @@ const verdict = (scope: BusinessScope, brief: GateBriefInput, key: string, at?: 
 
 describe('gate reopens on quoter questions', () => {
   it('records a pass, a reopen with only the quoter fields, then a pass once they are answered', async () => {
-    const first = await withBusiness(t.db, business, (scope) => verdict(scope, tapBrief, 'gate:1', new Date('2026-10-12T08:00:00Z')));
+    const first = await withBusiness(t.db, business, (scope) =>
+      verdict(scope, tapBrief, 'gate:1', new Date('2026-10-12T08:00:00Z')),
+    );
     expect(first.type).toBe('agent.decided');
     expect(await precisionNow()).toMatchObject({ overall: { passes: 1, pending: 1, precision: 0 } });
 
@@ -92,14 +94,18 @@ describe('gate reopens on quoter questions', () => {
     const failing = gate(GATE_TAXONOMY, reopened);
     expect(failing).toMatchObject({ verdict: 'fail', next: 'ask', reopened: true });
     expect(failing.missing.map((m) => m.key)).toEqual(['isolation_valve']);
-    await withBusiness(t.db, business, (scope) => verdict(scope, reopened, 'gate:2', new Date('2026-10-13T09:00:00Z')));
+    await withBusiness(t.db, business, (scope) =>
+      verdict(scope, reopened, 'gate:2', new Date('2026-10-13T09:00:00Z')),
+    );
 
     const answered: GateBriefInput = {
       ...reopened,
       fields: { ...reopened.fields, isolation_valve: { value: true, confidence: 0.9, revision: 4 } },
       questionsAsked: 3,
     };
-    await withBusiness(t.db, business, (scope) => verdict(scope, answered, 'gate:3', new Date('2026-10-14T08:00:00Z')));
+    await withBusiness(t.db, business, (scope) =>
+      verdict(scope, answered, 'gate:3', new Date('2026-10-14T08:00:00Z')),
+    );
 
     const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, business.caseFileId));
     const gateLog = log.filter((d) => d.action.startsWith('gate.'));
@@ -178,22 +184,26 @@ describe('gate reopens on quoter questions', () => {
     const db = await createTestDatabase();
     try {
       const seeded = (await seedTestBusinesses(db.db)).first;
-      await withBusiness(db.db, seeded, (scope) => recordGateDecision(scope, {
-        kind: 'verdict',
-        caseFileId: seeded.caseFileId,
-        jobId: seeded.jobId,
-        result: gate(GATE_TAXONOMY, tapBrief),
-        rationale: 'The brief is ready for pricing.',
-        autonomy: 'auto',
-        idempotencyKey: 'replacement:pass',
-      }));
+      await withBusiness(db.db, seeded, (scope) =>
+        recordGateDecision(scope, {
+          kind: 'verdict',
+          caseFileId: seeded.caseFileId,
+          jobId: seeded.jobId,
+          result: gate(GATE_TAXONOMY, tapBrief),
+          rationale: 'The brief is ready for pricing.',
+          autonomy: 'auto',
+          idempotencyKey: 'replacement:pass',
+        }),
+      );
       const edited = await approveOrEditQuote(db.db, seeded, {
         versionId: seeded.quoteVersionId,
         byPartyId: seeded.parties.operator,
-        edit: { lines: [
-          { lineKey: 'line_1', remove: true },
-          { lineKey: 'replacement', add: { skuCode: 'TAP-CARTRIDGE-01', unitCount: 1 } },
-        ] },
+        edit: {
+          lines: [
+            { lineKey: 'line_1', remove: true },
+            { lineKey: 'replacement', add: { skuCode: 'TAP-CARTRIDGE-01', unitCount: 1 } },
+          ],
+        },
       });
       expect(edited.status).toBe('approved');
       const versions = await withBusiness(db.db, seeded, async (scope) => {
@@ -201,7 +211,10 @@ describe('gate reopens on quoter questions', () => {
           where: (l, { inArray }) => inArray(l.quoteVersionId, [seeded.quoteVersionId, edited.versionId]),
         });
         return [seeded.quoteVersionId, edited.versionId].map((id) =>
-          lines.filter((l) => l.quoteVersionId === id).map((l) => l.category).sort(),
+          lines
+            .filter((l) => l.quoteVersionId === id)
+            .map((l) => l.category)
+            .sort(),
         );
       });
       expect(versions[0]).toEqual(versions[1]);

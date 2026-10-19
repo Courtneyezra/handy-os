@@ -17,7 +17,9 @@ describe('quote edit severity', () => {
   });
 
   it('is major when a line was added or removed', () => {
-    expect(quoteEditSeverity(draft, { ...draft, lineKeys: ['replacement', 'general_fixing'] }, 0.1)).toBe('major');
+    expect(quoteEditSeverity(draft, { ...draft, lineKeys: ['replacement', 'general_fixing'] }, 0.1)).toBe(
+      'major',
+    );
     expect(quoteEditSeverity(draft, { ...draft, lineKeys: ['plumbing_minor'] }, 0.1)).toBe('major');
     expect(quoteEditSeverity(draft, { ...draft, lineKeys: [...draft.lineKeys, 'general_fixing'] }, 0.1)).toBe(
       'major',
