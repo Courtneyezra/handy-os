@@ -1,8 +1,10 @@
 /**
  * The handyman's quote, the second state of the one job page: he sends it as it is, or he changes a
  * line's time by the steps and the materials on it, and the engine prices the result as he goes.
- * The customer's price stays hidden; his pay and available receipt costs are shown. A material not
- * on the price list goes on with what he paid and a photo of the receipt.
+ * Those two are all he changes (PRD requirement 17): the lines and their wording are the quote's, and
+ * his rate an hour and the materials markup are shown read-only. The customer's price stays hidden;
+ * his pay and available receipt costs are shown. A material not on the price list goes on with what
+ * he paid and a photo of the receipt.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -76,7 +78,6 @@ const savedReviewSchema = z.object({
       ),
     }),
   ),
-  removedDrafts: z.array(z.unknown()),
   page: z.number().int().nonnegative(),
 });
 
@@ -84,8 +85,7 @@ function readReview(key: string, view: HandymanQuoteView) {
   if (!view.editable) return null;
   try {
     const saved = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
-    const removedDrafts = z.array(savedReviewSchema.shape.drafts.element).parse(saved.removedDrafts);
-    const keys = [...saved.drafts, ...removedDrafts].map((line) => line.lineKey);
+    const keys = saved.drafts.map((line) => line.lineKey);
     if (
       keys.length !== view.lines.length ||
       new Set(keys).size !== keys.length ||
@@ -93,7 +93,7 @@ function readReview(key: string, view: HandymanQuoteView) {
       saved.page > saved.drafts.length
     )
       return null;
-    return { ...saved, removedDrafts };
+    return saved;
   } catch {
     return null;
   }
@@ -151,11 +151,7 @@ function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMate
 
 /** The post body: the version alone when nothing changed, otherwise only the lines that did. */
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
-  const removed = view.lines
-    .filter((line) => !drafts.some((draft) => draft.lineKey === line.lineKey))
-    .map((line) => ({ lineKey: line.lineKey, remove: true }));
   const lines = [
-    ...removed,
     ...drafts.flatMap((line) => {
       const base = view.lines.find((item) => item.lineKey === line.lineKey);
       const baseMaterials: DraftMaterial[] = (base?.materials ?? []).map((material) => ({
@@ -188,6 +184,18 @@ const back = (
   </Link>
 );
 
+/** The rates a line is priced at, read-only. Null when the quote names none for it. */
+function rateOf(view: HandymanQuoteView, lineKey: string) {
+  const line = view.rates.lines.find((item) => item.lineKey === lineKey);
+  return line
+    ? {
+        payPencePerHour: line.payPencePerHour,
+        materialsMarkupPercent: view.rates.materialsMarkupPercent,
+        fromProfile: view.rates.source === 'profile',
+      }
+    : null;
+}
+
 /** Where a line stands against the most he may add by himself. */
 const highOf = (line: DraftLine): number =>
   line.allowedHighMinutes ?? (line.aiMinutes ?? 0) + (line.stepMinutes ?? 0);
@@ -202,7 +210,7 @@ function LineEditor({
   locked,
   onChange,
   onUpload,
-  onRemove,
+  rate,
   photos,
   onUnsure,
   onReady,
@@ -215,7 +223,8 @@ function LineEditor({
   locked: boolean;
   onChange: (line: DraftLine) => void;
   onUpload: (file: File) => Promise<{ documentId: string }>;
-  onRemove: () => void;
+  /** What the line is priced at, read-only: his pay an hour and the materials markup. */
+  rate: { payPencePerHour: number; materialsMarkupPercent: number; fromProfile: boolean } | null;
   photos: { url: string; label: string; kind: 'photo' | 'video' }[];
   onUnsure: (reason: string) => void;
   onReady: () => void;
@@ -285,10 +294,7 @@ function LineEditor({
         }}
         onPointerDown={(event) => {
           moved.current = false;
-          if (
-            locked ||
-            (event.target as HTMLElement).closest('.hq-bin, .hq-expand, .hq-fix, .hq-assumptions, video')
-          )
+          if (locked || (event.target as HTMLElement).closest('.hq-expand, .hq-fix, .hq-assumptions, video'))
             return;
           gesture.current = { x: event.clientX, y: event.clientY, moved: false };
         }}
@@ -331,17 +337,6 @@ function LineEditor({
           </span>
         )}
         <QuotePhotos photos={photos} />
-        {!locked && (
-          <RoundButton
-            className="hq-bin"
-            aria-label={`Not needed: remove ${line.description} from the quote`}
-            onClick={onRemove}
-          >
-            <OutlineIcon>
-              <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7" />
-            </OutlineIcon>
-          </RoundButton>
-        )}
         <div className="hq-overlay">
           <h2 title={line.description}>{line.description}</h2>
           <button
@@ -441,6 +436,13 @@ function LineEditor({
         />
         {flag}
       </div>
+      {rate && (
+        <p className="hs-tiny hq-rate" aria-label={`Rates for ${line.description}`}>
+          Your rate {formatPence(rate.payPencePerHour)} an hour · materials markup{' '}
+          {rate.materialsMarkupPercent}% · {rate.fromProfile ? 'from your profile' : 'set by Handy'}, not
+          changed here
+        </p>
+      )}
       {locked ? (
         line.materials.length > 0 && (
           <div className="hs-mat">
@@ -621,7 +623,6 @@ function PersistedQuoteCheck({
   const [page, setPage] = useState(saved?.page ?? 0);
   const track = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
-  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>(saved?.removedDrafts ?? []);
   const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean; forBody: string } | null>(
     null,
   );
@@ -635,18 +636,17 @@ function PersistedQuoteCheck({
     setUnsureOpen(false);
     setConversationOpen(false);
     setDrafts(restored?.drafts ?? view.lines.map(toDraft));
-    setRemovedDrafts(restored?.removedDrafts ?? []);
     setPage(restored?.page ?? 0);
   }
   useEffect(() => {
     if (view.versionId !== forVersion) return;
     try {
       if (decide.data || !view.editable) localStorage.removeItem(storageKey);
-      else localStorage.setItem(storageKey, JSON.stringify({ drafts, removedDrafts, page }));
+      else localStorage.setItem(storageKey, JSON.stringify({ drafts, page }));
     } catch {
       return;
     }
-  }, [storageKey, drafts, removedDrafts, page, decide.data, view.editable, view.versionId, forVersion]);
+  }, [storageKey, drafts, page, decide.data, view.editable, view.versionId, forVersion]);
 
   useLayoutEffect(() => {
     const node = track.current;
@@ -880,11 +880,7 @@ function PersistedQuoteCheck({
               onChange={(next) =>
                 setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
               }
-              onRemove={() => {
-                setRemovedDrafts((current) => [...current, line]);
-                setDrafts((current) => current.filter((item) => item.lineKey !== line.lineKey));
-                go(Math.min(index, drafts.length - 1));
-              }}
+              rate={rateOf(view, line.lineKey)}
               onUpload={(file) => upload(file, 'receipt')}
             />
           </div>
@@ -973,35 +969,6 @@ function PersistedQuoteCheck({
                 </ul>
               </section>
             )}
-            {view.lines
-              .filter((line) => !drafts.some((draft) => draft.lineKey === line.lineKey))
-              .map((line) => (
-                <div key={line.lineKey}>
-                  <p>Removed: {line.description}</p>
-                  {!locked && (
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        const removed = removedDrafts.find((draft) => draft.lineKey === line.lineKey);
-                        if (!removed) return;
-                        setDrafts((current) =>
-                          [...current, removed].sort(
-                            (left, right) =>
-                              view.lines.findIndex((item) => item.lineKey === left.lineKey) -
-                              view.lines.findIndex((item) => item.lineKey === right.lineKey),
-                          ),
-                        );
-                        setRemovedDrafts((current) =>
-                          current.filter((draft) => draft.lineKey !== line.lineKey),
-                        );
-                        go(drafts.length + 1);
-                      }}
-                    >
-                      Undo removal of {line.description}
-                    </Button>
-                  )}
-                </div>
-              ))}
             <header className="hs-pay-card hs-stack hq-earnings">
               <p className="hq-ey">Your earnings · only you see this</p>
               <h1 className="hs-pay">

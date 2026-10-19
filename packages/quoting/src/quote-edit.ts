@@ -150,6 +150,40 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
   return errors.length ? { ok: false, errors } : { ok: true, edit: parsed.data as QuoteEdit };
 }
 
+/**
+ * What the assigned handyman may change when he checks the quote (PRD requirement 17): a line's time
+ * and its materials, nothing else. The lines themselves and their wording are the quote's: adding or
+ * taking off a line, or rewording what it assumes or leaves out, is Ben's (the operator's edit) or a
+ * redraft, and is refused here with the reason. His labour rate and the materials markup are never
+ * in an edit at all (`validateQuoteEdit` refuses any price). Work found on site is the extra-work
+ * path, not this one.
+ *
+ * Proved by quote-edit.test.ts and the V1 journey `handyman-edits-times-and-materials-only`.
+ */
+export function handymanEditLimits(
+  edit: QuoteEdit,
+  base: ReadonlyArray<Pick<BaseLine, 'lineKey' | 'assumptions' | 'notIncluded'>>,
+): string[] {
+  const byKey = new Map(base.map((line) => [line.lineKey, line]));
+  const errors: string[] = [];
+  for (const line of edit.lines) {
+    if (line.add)
+      errors.push(`Line ${line.lineKey}: you change the time and the materials; to add work, ask Ben.`);
+    if (line.remove)
+      errors.push(
+        `Line ${line.lineKey}: you change the time and the materials; to take a line off, ask Ben.`,
+      );
+    const held = byKey.get(line.lineKey);
+    if (!held) continue;
+    if (
+      (line.assumptions && !sameWords(line.assumptions, held.assumptions)) ||
+      (line.notIncluded && !sameWords(line.notIncluded, held.notIncluded))
+    )
+      errors.push(`Line ${line.lineKey}: the wording is the quote’s; you change the time and the materials.`);
+  }
+  return errors;
+}
+
 // ---------------------------------------------------------------- from an edit to a reprice request
 
 /** A line of the version being edited, as the plan needs it. */

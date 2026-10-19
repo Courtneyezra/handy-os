@@ -1636,6 +1636,16 @@ export const HandymanQuoteView = z.object({
   lines: z.array(HandymanQuoteLine),
   /** Price-list materials he may add, by name. No costs. */
   catalogue: z.array(z.object({ skuCode: z.string(), name: z.string() })),
+  /**
+   * The rates the quote is priced at, read-only (PRD requirement 17): his pay an hour for each line's
+   * kind of work and the markup on materials. No edit carries them. `source` is `profile` once his
+   * profile keeps his rates, `business` while they come from the business's pricing settings.
+   */
+  rates: z.object({
+    source: z.enum(['profile', 'business']),
+    materialsMarkupPercent: z.number().nonnegative(),
+    lines: z.array(z.object({ lineKey: z.string(), payPencePerHour: z.number().int().nonnegative() })),
+  }),
 });
 export type HandymanQuoteView = z.infer<typeof HandymanQuoteView>;
 

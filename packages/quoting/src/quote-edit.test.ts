@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateQuoteEdit } from './quote-edit';
+import { handymanEditLimits, validateQuoteEdit } from './quote-edit';
 
 const base = ['line_1', 'line_2'];
 const errorsOf = (body: unknown) => {
@@ -131,5 +131,48 @@ describe('validateQuoteEdit', () => {
         base,
       ).ok,
     ).toBe(true);
+  });
+});
+
+describe('handymanEditLimits (PRD requirement 17)', () => {
+  const held = [
+    { lineKey: 'line_1', assumptions: ['Isolation valve works'], notIncluded: ['Tiling'] },
+    { lineKey: 'line_2', assumptions: [], notIncluded: [] },
+  ];
+  it('lets him change a line’s time and its materials, and send the wording back unchanged', () => {
+    expect(
+      handymanEditLimits(
+        {
+          lines: [
+            {
+              lineKey: 'line_1',
+              minutes: 75,
+              assumptions: ['Isolation valve works'],
+              notIncluded: ['Tiling'],
+            },
+            { lineKey: 'line_2', materials: [{ skuCode: 'MAT-PTFE', quantity: 2 }] },
+          ],
+        },
+        held,
+      ),
+    ).toEqual([]);
+  });
+  it('refuses adding, removing or rewording a line, each with the reason', () => {
+    expect(
+      handymanEditLimits(
+        {
+          lines: [
+            { lineKey: 'line_1', assumptions: ['No valve'] },
+            { lineKey: 'line_2', remove: true },
+            { lineKey: 'new_1', add: { skuCode: 'SEAL-BATH-01' } },
+          ],
+        },
+        held,
+      ),
+    ).toEqual([
+      'Line line_1: the wording is the quote’s; you change the time and the materials.',
+      'Line line_2: you change the time and the materials; to take a line off, ask Ben.',
+      'Line new_1: you change the time and the materials; to add work, ask Ben.',
+    ]);
   });
 });

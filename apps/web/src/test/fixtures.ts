@@ -89,6 +89,11 @@ export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = 
     { skuCode: 'MAT-PTFE', name: 'PTFE tape' },
     { skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge' },
   ],
+  rates: {
+    source: 'business',
+    materialsMarkupPercent: 27,
+    lines: [{ lineKey: 'line_1', payPencePerHour: 2250 }],
+  },
   ...over,
 });
 
