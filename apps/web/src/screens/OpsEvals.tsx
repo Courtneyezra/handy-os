@@ -21,6 +21,12 @@ const tallyLabel = (t: EvalRunView['reported']) =>
   t.cases ? `${t.passed} of ${t.cases} (${percentLabel(t.passRate)})` : 'none';
 
 function RunLine({ run }: { run: EvalRunView }) {
+  if (!run.complete)
+    return (
+      <p>
+        <b>{run.ranAt.slice(0, 10)}</b> · Incomplete export
+      </p>
+    );
   return (
     <p>
       <b>{run.ranAt.slice(0, 10)}</b> · pass^{run.k} · reported {tallyLabel(run.reported)} · synthetic{' '}
@@ -53,7 +59,9 @@ export function OpsEvals() {
                     Trend over {suite.trend.length} {suite.trend.length === 1 ? 'run' : 'runs'}:{' '}
                     {suite.trend
                       .map((run) =>
-                        percentLabel(run.reported.cases ? run.reported.passRate : run.synthetic.passRate),
+                        run.complete
+                          ? percentLabel(run.reported.cases ? run.reported.passRate : run.synthetic.passRate)
+                          : 'Incomplete',
                       )
                       .join(' · ')}
                     {suite.trend.every((run) => !run.reported.cases) ? ' (synthetic only)' : ''}

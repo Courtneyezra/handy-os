@@ -29,8 +29,23 @@ export type ThreadView = z.infer<typeof ThreadView>;
 export const ThreadChangeResult = ThreadView.extend({ changed: z.boolean() });
 export type ThreadChangeResult = z.infer<typeof ThreadChangeResult>;
 
+export const ConversationThreadView = ThreadView.extend({
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      at: z.iso.datetime(),
+      direction: z.enum(['inbound', 'outbound']),
+      body: z.string(),
+    }),
+  ),
+});
+
 export const OPS_THREAD_ROUTES = {
-  deskThread: { path: '/v1/desk/threads/:conversationId', anyOf: ['approvals.decide'], response: ThreadView },
+  deskThread: {
+    path: '/v1/desk/threads/:conversationId',
+    anyOf: ['approvals.decide'],
+    response: ConversationThreadView,
+  },
   /** The thread of the job's customer. */
   deskJobThread: { path: '/v1/desk/jobs/:jobId/thread', anyOf: ['approvals.decide'], response: ThreadView },
   deskTakeThread: {

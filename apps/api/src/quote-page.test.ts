@@ -894,6 +894,24 @@ describe('the payment provider’s webhook', () => {
     expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
 
     const balanceReference = referenceOf(presented.payUrl!);
+    const failedBody = JSON.stringify({
+      id: `evt_failed_${balanceReference}`,
+      type: 'payment.failed',
+      reference: balanceReference,
+      amountPence: (await payments.getPayment(balanceReference))!.amountPence,
+      occurredAt: now.toISOString(),
+    });
+    const failed = { rawBody: failedBody, signature: signFakeWebhook(SECRET, failedBody, now) };
+    const deliverFailure = () =>
+      routes(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: failed.rawBody,
+          headers: { [PAYMENT_SIGNATURE_HEADER]: failed.signature },
+        }),
+      );
+    expect((await deliverFailure()).status).toBe(200);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'payment_failed', stage: 'balance' }]);
     payments.settlePayment(balanceReference, now);
     expect(
       (await webhook(balanceReference, { businessId: seeded.second.businessId, secret: SECRET })).status,
@@ -907,6 +925,10 @@ describe('the payment provider’s webhook', () => {
       ]),
     ).toEqual({ count: 1 });
     expect((await page(token)).booking?.balancePence).toBe(0);
+    expect((await deliverFailure()).status).toBe(200);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
+    await Promise.all([deliverFailure(), webhook(balanceReference)]);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
   });
 
   it('offers Book again only once the job is done, and through the web form when there is no WhatsApp', async () => {

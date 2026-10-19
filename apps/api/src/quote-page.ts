@@ -938,13 +938,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const [invoice] = await scope.tx
           .select({ jobId: invoices.jobId })
           .from(invoices)
-          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)));
-        if (invoice)
+          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)))
+          .for('update');
+        const outstanding = invoice ? (await invoiceBalance(scope, balanceId)).outstandingPence : 0;
+        if (invoice && outstanding > 0)
           await raisePaymentFailed(scope, {
             jobId: invoice.jobId,
             stage: 'balance',
-            amountPence: event.amountPence,
+            amountPence: outstanding,
             paymentKey: event.reference,
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
+        else if (invoice)
+          await clearPaymentFailed(scope, {
+            jobId: invoice.jobId,
+            stage: 'balance',
             by: PROVIDER_ACTOR,
             at: event.occurredAt,
           });

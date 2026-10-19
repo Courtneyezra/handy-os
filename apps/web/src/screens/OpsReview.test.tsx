@@ -7,6 +7,7 @@ import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const caseFileId = '00000000-0000-4000-8000-000000000501';
+const conversationId = '00000000-0000-4000-8000-000000000503';
 const eventId = '00000000-0000-4000-8000-000000000502';
 
 const sample: ReviewSampleView = {
@@ -26,6 +27,7 @@ const sample: ReviewSampleView = {
 
 const thread: ReviewCaseView = {
   caseFileId,
+  conversationId,
   jobId: null,
   decisions: [
     {
@@ -51,6 +53,32 @@ it("lets Ben read a thread's decisions after the fact and record a tagged verdic
       ...answer('me', meAs('operator')),
       ...answer('opsReview', sample),
       ...answer('opsReviewCase', thread, { caseFileId }),
+      ...answer(
+        'deskThread',
+        {
+          conversationId,
+          jobId: null,
+          control: 'desk',
+          held: false,
+          by: null,
+          since: null,
+          messages: [
+            {
+              id: 'turn-1',
+              at: '2026-10-05T09:00:00.000Z',
+              direction: 'inbound',
+              body: 'My tap keeps dripping.',
+            },
+            {
+              id: 'turn-2',
+              at: '2026-10-05T09:01:00.000Z',
+              direction: 'outbound',
+              body: 'Can you send a photo of the tap?',
+            },
+          ],
+        },
+        { conversationId },
+      ),
       ...answer('opsReviewDecision', { reviewEventId: eventId, demoted: true }, { eventId }),
     },
   });
@@ -58,6 +86,8 @@ it("lets Ben read a thread's decisions after the fact and record a tagged verdic
   const decision = await screen.findByRole('listitem', { name: 'send_message at 2026-10-05T09:00:00.000Z' });
   expect(decision).toHaveTextContent('The tap type is unknown; one question asks for a photo.');
   expect(decision).toHaveTextContent('Not reviewed');
+  expect(await screen.findByText('My tap keeps dripping.')).toBeVisible();
+  expect(await screen.findByText('Can you send a photo of the tap?')).toBeVisible();
   await userEvent.click(within(decision).getByRole('checkbox', { name: 'too many questions' }));
   await userEvent.click(within(decision).getByRole('checkbox', { name: 'High severity' }));
   await userEvent.click(within(decision).getByRole('button', { name: 'Wrong' }));

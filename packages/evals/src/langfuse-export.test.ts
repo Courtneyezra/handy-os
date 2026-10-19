@@ -93,6 +93,7 @@ describe('exportToLangfuse', () => {
       'score-create',
     ]);
     expect((events[0]!.body as { tags: string[] }).tags).toContain('invented');
+    expect((events[0]!.body as { metadata: unknown }).metadata).toMatchObject({ expectedCases: 1 });
     expect((events[2]!.body as { name: string }).name).toBe('schemaValid');
   });
 

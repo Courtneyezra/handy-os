@@ -395,3 +395,6 @@ scoping set while the explicit Bramcote location remains supported
 (`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.
 
 Capturing a real VROOM response from invented inputs remains a follow-up.
+The ops history marks a run incomplete unless the export includes its expected case count and every
+case has distinct trials 1 through k. Stopped runs and page-capped reads are incomplete, with no
+pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).

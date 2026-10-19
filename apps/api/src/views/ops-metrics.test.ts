@@ -13,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receiveMessage } from '@handy-os/comms';
 import {
   agentActor,
+  ROLE_CAPABILITIES,
+  type Role,
   partyActor,
   systemActor,
   type EventPayload,
@@ -252,6 +254,16 @@ beforeAll(async () => {
     agentMessages: [],
     benCall: '2026-09-29T09:05:00Z',
   });
+  for (const [index, role] of (['contractor', 'operator'] as const).entries()) {
+    const partyId = await customer(seeded.first, `+447700900${950 + index}`, '2026-10-05T10:00:00Z');
+    await recorder(seeded.first)('role.assigned', '2026-01-01T10:00:00Z', { partyId, role }, { partyId });
+    await recorder(seeded.first)(
+      'call.recorded',
+      '2026-10-06T10:00:00Z',
+      { direction: 'inbound', status: 'completed' },
+      { partyId },
+    );
+  }
   await exception(seeded.first, 'outside_guardrails', '2026-10-07T08:30:00Z');
   await exception(seeded.first, 'complaint', '2026-10-09T10:00:00Z');
   // The other business, the same week: none of it is the first business's.
@@ -297,12 +309,26 @@ function recount(raw: Raw[], start: Date, end: Date): Record<OpsMetricKey, numbe
   const inWeek = (d: Date) => d >= start && d < end;
   const of = (type: string) => log.filter((e) => e.type === type);
 
+  const customerAt = (party: string, at: Date) => {
+    const assigned = new Map<string, Role>();
+    for (const event of log.filter((e) => e.occurred_at <= at && e.payload.partyId === party)) {
+      if (event.type === 'role.assigned') assigned.set(event.subject_id, event.payload.role as Role);
+      if (event.type === 'role.revoked') assigned.delete(event.subject_id);
+    }
+    return ![...assigned.values()].some((role) =>
+      ROLE_CAPABILITIES[role].some(
+        (capability) => capability === 'desk.view_all' || capability === 'offers.respond',
+      ),
+    );
+  };
+
   // Leads: an inbound turn or call after seven days with none from the same person.
   const inbound = log.filter(
     (e) =>
       (e.type === 'turn.recorded' || e.type === 'call.recorded') &&
       e.payload.direction === 'inbound' &&
-      e.party_id,
+      e.party_id &&
+      customerAt(e.party_id, e.occurred_at),
   );
   const leads: Array<{ party: string; at: Date }> = [];
   for (const e of inbound) {
@@ -413,6 +439,62 @@ const london = (date: string) => {
 };
 
 describe('the ops console metrics', () => {
+  it.each(['turn.recorded', 'call.recorded'] as const)(
+    'only counts eligible enquiries through %s at the time of arrival',
+    (type) => {
+      const inbound = (partyId: string, seq: number) => ({
+        seq,
+        type,
+        actor: 'system:test',
+        subjectId: randomUUID(),
+        partyId,
+        jobId: null,
+        payload: { direction: 'inbound' },
+        occurredAt: at('2026-10-05T10:00:00Z'),
+      });
+      const assignments = (
+        ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const
+      ).map((role, index) => ({
+        seq: index + 1,
+        type: 'role.assigned',
+        actor: 'system:test',
+        subjectId: randomUUID(),
+        partyId: randomUUID(),
+        jobId: null,
+        payload: { role, partyId: '' },
+        occurredAt: at('2026-01-01T10:00:00Z'),
+      }));
+      for (const event of assignments) event.payload.partyId = event.partyId;
+      const revoked = assignments[3]!;
+      const revokedParty = randomUUID();
+      const unknown = randomUUID();
+      const facts = factsOf([
+        ...assignments,
+        {
+          ...revoked,
+          subjectId: 'revoked-assignment',
+          partyId: revokedParty,
+          payload: { role: 'contractor', partyId: revokedParty },
+        },
+        {
+          ...revoked,
+          seq: 20,
+          type: 'role.revoked',
+          subjectId: 'revoked-assignment',
+          partyId: revokedParty,
+          payload: { role: 'contractor', partyId: revokedParty },
+          occurredAt: at('2026-10-04T10:00:00Z'),
+        },
+        ...assignments.map((event, index) => inbound(event.partyId, 30 + index)),
+        inbound(unknown, 40),
+        inbound(revokedParty, 41),
+      ]);
+      expect([...facts.leads.keys()].sort()).toEqual(
+        [...assignments.slice(4).map((event) => event.partyId), unknown, revokedParty].sort(),
+      );
+    },
+  );
+
   it.each(['2026-10-09T15:55:00Z', '2026-10-11T10:00:00Z'])(
     'does not count an uncalled lead at %s as a callback',
     (start) => {

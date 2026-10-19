@@ -131,6 +131,7 @@ describe("Ben's review routes", () => {
     const thread = API_ROUTES.opsReviewCase.response.parse(
       await (await ask('opsReviewCase', { caseFileId: seeded.first.caseFileId }, 'operator')).json(),
     );
+    expect(thread.conversationId).toBe(seeded.first.conversationId);
     expect(thread.decisions).toEqual([
       expect.objectContaining({ eventId: decisionEventId, action: 'send_message', verdict: 'unreviewed' }),
     ]);

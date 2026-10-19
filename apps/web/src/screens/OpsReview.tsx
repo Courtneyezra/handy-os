@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { ConversationThread } from './ConversationThread';
 import { DeskTabs } from './DeskTabs';
 
 const VERDICTS = [
@@ -87,14 +88,19 @@ function ReviewCase({ caseFileId }: { caseFileId: string }) {
   const thread = useRoute('opsReviewCase', { caseFileId });
   if (thread.isPending) return <Loading label="Loading the thread" />;
   if (thread.isError) return <Failed what="the thread" onRetry={() => void thread.refetch()} />;
-  return thread.data.decisions.length ? (
-    <ol className="hs-stack" aria-label="Decisions">
-      {thread.data.decisions.map((decision) => (
-        <DecisionReview key={decision.eventId} decision={decision} />
-      ))}
-    </ol>
-  ) : (
-    <Empty title="No agent decisions on this thread" />
+  return (
+    <>
+      <ConversationThread conversationId={thread.data.conversationId} />
+      {thread.data.decisions.length ? (
+        <ol className="hs-stack" aria-label="Decisions">
+          {thread.data.decisions.map((decision) => (
+            <DecisionReview key={decision.eventId} decision={decision} />
+          ))}
+        </ol>
+      ) : (
+        <Empty title="No agent decisions on this thread" />
+      )}
+    </>
   );
 }
 

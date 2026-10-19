@@ -28,6 +28,7 @@ export interface EvalTrialRecord {
   fixtureId: string;
   trial: number;
   k: number;
+  expectedCases?: number;
   mode: string;
   source: string;
   pass: boolean;
@@ -46,7 +47,7 @@ export interface ExportedTrace {
   id: string;
   timestamp: string;
   tags?: string[] | null;
-  metadata?: { fixtureId?: unknown; trial?: unknown; k?: unknown } | null;
+  metadata?: { fixtureId?: unknown; trial?: unknown; k?: unknown; expectedCases?: unknown } | null;
   output?: { pass?: unknown } | null;
 }
 
@@ -71,6 +72,8 @@ export function trialOf(trace: ExportedTrace): EvalTrialRecord | null {
     fixtureId,
     trial,
     k,
+    expectedCases:
+      typeof trace.metadata?.expectedCases === 'number' ? trace.metadata.expectedCases : undefined,
     mode: mode ?? 'live',
     source: source ?? 'invented',
     pass: trace.output?.pass === true,
@@ -90,6 +93,7 @@ const tally = (cases: ReadonlyArray<{ pass: boolean }>) => ({
 export function summariseRuns(
   records: readonly EvalTrialRecord[],
   suites: readonly string[] = SUITE_NAMES,
+  truncated = false,
 ): EvalSuiteView[] {
   return suites.map((suite) => {
     const runs = new Map<string, EvalTrialRecord[]>();
@@ -100,19 +104,45 @@ export function summariseRuns(
         else runs.set(r.runName, [r]);
       }
     const views: EvalRunView[] = [...runs].map(([runName, trials]) => {
-      const cases = new Map<string, { pass: boolean; source: string }>();
+      const cases = new Map<string, { pass: boolean; source: string; trials: Set<number> }>();
+      const k = trials[0]!.k;
+      const expectedCases = trials[0]!.expectedCases;
       for (const t of trials) {
         const c = cases.get(t.fixtureId);
-        cases.set(t.fixtureId, { pass: (c?.pass ?? true) && t.pass, source: t.source });
+        cases.set(t.fixtureId, {
+          pass: (c?.pass ?? true) && t.pass,
+          source: t.source,
+          trials: new Set([...(c?.trials ?? []), t.trial]),
+        });
       }
       const all = [...cases.values()];
+      const complete =
+        !truncated &&
+        Number.isInteger(k) &&
+        k > 0 &&
+        Number.isInteger(expectedCases) &&
+        expectedCases === cases.size &&
+        trials.every(
+          (t) =>
+            t.k === k &&
+            t.expectedCases === expectedCases &&
+            Number.isInteger(t.trial) &&
+            t.trial >= 1 &&
+            t.trial <= k,
+        ) &&
+        all.every((c) => c.trials.size === k);
+      const runTally = (subset: typeof all) => ({
+        ...tally(subset),
+        passRate: complete ? tally(subset).passRate : null,
+      });
       return {
         runName,
         ranAt: trials.map((t) => t.ranAt).sort()[0]!,
         mode: trials[0]!.mode,
-        k: trials[0]!.k,
-        reported: tally(all.filter((c) => !SYNTHETIC.has(c.source))),
-        synthetic: tally(all.filter((c) => SYNTHETIC.has(c.source))),
+        k,
+        complete,
+        reported: runTally(all.filter((c) => !SYNTHETIC.has(c.source))),
+        synthetic: runTally(all.filter((c) => SYNTHETIC.has(c.source))),
       };
     });
     views.sort((a, b) => a.ranAt.localeCompare(b.ranAt) || a.runName.localeCompare(b.runName));
@@ -142,7 +172,7 @@ export function langfuseEvalRuns(
 ): EvalRunSource {
   const auth = `Basic ${Buffer.from(`${config.publicKey}:${config.secretKey}`).toString('base64')}`;
   const maxPages = options.maxPages ?? 50;
-  const read = async (suite: string): Promise<EvalTrialRecord[]> => {
+  const read = async (suite: string): Promise<{ records: EvalTrialRecord[]; truncated: boolean }> => {
     const now = options.now?.() ?? new Date();
     const since = options.since ?? new Date(now.getTime() - 30 * 24 * 60 * 60_000);
     const out: EvalTrialRecord[] = [];
@@ -163,16 +193,20 @@ export function langfuseEvalRuns(
         const trial = trialOf(trace);
         if (trial && trial.suite === suite) out.push(trial);
       }
-      if (!body.data?.length || page >= (body.meta?.totalPages ?? page)) break;
+      if (!body.data?.length || page >= (body.meta?.totalPages ?? page))
+        return { records: out, truncated: false };
     }
-    return out;
+    return { records: out, truncated: true };
   };
   return {
     kind: 'langfuse',
     history: async (suites = SUITE_NAMES) => {
-      const records: EvalTrialRecord[] = [];
-      for (const suite of suites) records.push(...(await read(suite)));
-      return summariseRuns(records, suites);
+      const views: EvalSuiteView[] = [];
+      for (const suite of suites) {
+        const { records, truncated } = await read(suite);
+        views.push(...summariseRuns(records, [suite], truncated));
+      }
+      return views;
     },
   };
 }

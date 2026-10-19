@@ -99,6 +99,7 @@ export type ReviewDecisionView = z.infer<typeof ReviewDecisionView>;
 
 export const ReviewCaseView = z.object({
   caseFileId: id,
+  conversationId: id,
   jobId: id.nullable(),
   decisions: z.array(ReviewDecisionView),
 });

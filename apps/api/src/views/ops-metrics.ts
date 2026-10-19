@@ -30,10 +30,18 @@
  *                        to the quote sent, a mean over the quotes first sent in the week
  *   exceptions per week  exceptions raised in the week that are not complaints
  */
-import { OPS_METRIC_KEYS, type OpsMetric, type OpsMetricKey, type OpsMetricsView } from '@handy-os/contracts';
+import {
+  isRole,
+  type Role,
+  OPS_METRIC_KEYS,
+  type OpsMetric,
+  type OpsMetricKey,
+  type OpsMetricsView,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { can } from '@handy-os/identity';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
-import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, or } from 'drizzle-orm';
 import { lastClosedWeek, previousWeek, type DateWindow } from './london';
 
 const { events } = schema;
@@ -50,6 +58,8 @@ const LOOKBACK_MS = 60 * DAY_MS;
 
 /** The event types the metrics read. Nothing else is loaded. */
 export const METRIC_EVENT_TYPES = [
+  'role.assigned',
+  'role.revoked',
   'turn.recorded',
   'turn.sent',
   'call.recorded',
@@ -189,6 +199,11 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 export function factsOf(rows: readonly MetricEvent[]): Facts {
   const ordered = [...rows].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.seq - b.seq);
   const inbound = new Map<string, Date[]>();
+  const roles = new Map<string, Map<string, Role>>();
+  const eligible = (partyId: string) => {
+    const principal = { businessId: '', partyId, roles: [...(roles.get(partyId)?.values() ?? [])] };
+    return !can(principal, 'desk.view_all') && !can(principal, 'offers.respond');
+  };
   const quoteTurns = new Map<string, { jobId: string; partyId: string | null }>();
   const agentMessages = new Map<string, Date[]>();
   const benCalls = new Map<string, Date[]>();
@@ -206,8 +221,19 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
   for (const e of ordered) {
     const p = e.payload;
     switch (e.type) {
+      case 'role.assigned': {
+        if (typeof p.partyId !== 'string' || !isRole(p.role)) break;
+        const assigned = roles.get(p.partyId) ?? new Map<string, Role>();
+        assigned.set(e.subjectId, p.role);
+        roles.set(p.partyId, assigned);
+        break;
+      }
+      case 'role.revoked':
+        if (typeof p.partyId === 'string') roles.get(p.partyId)?.delete(e.subjectId);
+        break;
       case 'turn.recorded': {
-        if (p.direction === 'inbound' && e.partyId) push(inbound, e.partyId, e.occurredAt);
+        if (p.direction === 'inbound' && e.partyId && eligible(e.partyId))
+          push(inbound, e.partyId, e.occurredAt);
         if (p.direction === 'outbound' && p.sender === 'agent.desk' && e.partyId)
           push(agentMessages, e.partyId, e.occurredAt);
         const jobId = (p.jobId as string | undefined) ?? e.jobId;
@@ -222,7 +248,8 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
         break;
       }
       case 'call.recorded':
-        if (p.direction === 'inbound' && e.partyId) push(inbound, e.partyId, e.occurredAt);
+        if (p.direction === 'inbound' && e.partyId && eligible(e.partyId))
+          push(inbound, e.partyId, e.occurredAt);
         break;
       case 'bridge.opened':
         if (p.direction === 'outbound' && !e.jobId && e.partyId) push(benCalls, e.partyId, e.occurredAt);
@@ -382,7 +409,7 @@ export async function readMetricEvents(
       and(
         eq(events.businessId, scope.businessId),
         inArray(events.type, [...METRIC_EVENT_TYPES]),
-        gte(events.occurredAt, since),
+        or(inArray(events.type, ['role.assigned', 'role.revoked']), gte(events.occurredAt, since)),
         lt(events.occurredAt, until),
       ),
     )

@@ -10,6 +10,7 @@ const run = (day: string, reported: [number, number], synthetic: [number, number
   ranAt: `${day}T02:00:00.000Z`,
   mode: 'live',
   k: 5,
+  complete: true,
   reported: {
     cases: reported[1],
     passed: reported[0],
@@ -62,4 +63,23 @@ it('says there are no runs, and why, rather than showing any', async () => {
   });
   expect(await screen.findByText('No nightly runs yet')).toBeInTheDocument();
   expect(screen.getByText('No eval source is configured for this host.')).toBeInTheDocument();
+});
+
+it('shows incomplete exports in the last run and trend without a passing rate', async () => {
+  const partial = { ...run('2026-10-14', [1, 1], [2, 2]), complete: false };
+  renderApp({
+    at: '/desk/evals',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsEvals', {
+        source: 'langfuse',
+        reason: null,
+        suites: [{ suite: 'router', lastRun: partial, trend: [partial] }],
+      }),
+    },
+  });
+  const suite = await screen.findByRole('listitem', { name: 'Router' });
+  expect(suite).toHaveTextContent('Incomplete export');
+  expect(suite).toHaveTextContent('Trend over 1 run: Incomplete');
+  expect(suite).not.toHaveTextContent('100%');
 });

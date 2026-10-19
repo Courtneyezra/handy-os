@@ -8,11 +8,11 @@
 import { conversationThreadHolds } from '@handy-os/comms';
 import { isUuid, partyActor, type Actor, type ThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import type { ThreadHoldState, ThreadHolds } from '@handy-os/desk';
+import { loadCaseFile, type ThreadHoldState, type ThreadHolds } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
-const { conversations, jobs, parties } = schema;
+const { conversations, jobs, parties, caseFiles } = schema;
 
 /** The thread as the console shows it: who changed it last, by name when that was a person. */
 async function viewOf(scope: BusinessScope, state: ThreadHoldState): Promise<ThreadView> {
@@ -55,7 +55,23 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = conversationT
   opsRead(ctx, 'deskThread', async ({ scope, params }) => {
     if (!isUuid(params.conversationId)) return null;
     const state = await holds.state(scope, params.conversationId!);
-    return state ? viewOf(scope, state) : null;
+    if (!state) return null;
+    const files = await scope.tx
+      .select({ id: caseFiles.id })
+      .from(caseFiles)
+      .where(
+        and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.conversationId, state.conversationId)),
+      )
+      .orderBy(caseFiles.openedAt, caseFiles.id);
+    const stored = await Promise.all(files.map((file) => loadCaseFile(scope, file.id)));
+    const messages = [
+      ...new Map(
+        stored
+          .flatMap((file) => file?.file.turns ?? [])
+          .map((turn) => [turn.id, { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body }]),
+      ).values(),
+    ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    return { ...(await viewOf(scope, state)), messages };
   });
   opsRead(ctx, 'deskJobThread', async ({ scope, params }) => {
     if (!isUuid(params.jobId)) return null;

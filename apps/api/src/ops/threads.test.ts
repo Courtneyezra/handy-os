@@ -103,6 +103,15 @@ describe('taking and releasing a thread', () => {
       });
       await saveCaseFile(scope, stored, { by });
     });
+    const thread = API_ROUTES.deskThread.response.parse(
+      await (await ask('deskThread', { conversationId: enquiryConversation })).json(),
+    );
+    expect(thread.messages).toContainEqual(
+      expect.objectContaining({
+        direction: 'inbound',
+        body: 'Please call urgently',
+      }),
+    );
     await ask('deskTakeThread', { conversationId: enquiryConversation });
     const released = await ask('deskReleaseThread', { conversationId: enquiryConversation });
     expect(released.status).toBe(200);

@@ -76,14 +76,19 @@ export async function readReviewSample(scope: BusinessScope): Promise<ReviewThre
 export async function readReviewThread(
   scope: BusinessScope,
   caseFileId: string,
-): Promise<{ caseFileId: string; jobId: string | null; decisions: DecisionLogEntry[] } | null> {
+): Promise<{
+  caseFileId: string;
+  conversationId: string;
+  jobId: string | null;
+  decisions: DecisionLogEntry[];
+} | null> {
   const [file] = await scope.tx
-    .select({ id: caseFiles.id, jobId: caseFiles.jobId })
+    .select({ id: caseFiles.id, jobId: caseFiles.jobId, conversationId: caseFiles.conversationId })
     .from(caseFiles)
     .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, caseFileId)));
   if (!file) return null;
   const decisions = (await readDecisionLog(scope, caseFileId)).filter((d) => d.agent !== 'router');
-  return { caseFileId, jobId: file.jobId, decisions };
+  return { caseFileId, conversationId: file.conversationId, jobId: file.jobId, decisions };
 }
 
 export class ReviewRefusedError extends Error {

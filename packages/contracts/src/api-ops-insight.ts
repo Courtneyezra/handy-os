@@ -68,6 +68,7 @@ export const EvalRunView = z.object({
   ranAt: z.iso.datetime(),
   mode: z.string(),
   k: z.number().int().positive(),
+  complete: z.boolean(),
   reported: passTally,
   synthetic: passTally,
 });

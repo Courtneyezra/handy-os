@@ -64,6 +64,7 @@ describe('the eval history', () => {
       ranAt: '2026-10-14T02:00:00.000Z',
       mode: 'live',
       k: 3,
+      complete: true,
       // pass^3: the production case failed one trial of three that night.
       reported: { cases: 1, passed: 0, passRate: 0 },
       // The invented cases are counted apart, and never in the reported rate.
@@ -81,7 +82,7 @@ describe('the eval history', () => {
       id: `gate-2026-09-${String(night + 10).padStart(2, '0')}-live-k1-gate-a-1`,
       timestamp: `2026-09-${String(night + 10).padStart(2, '0')}T02:00:00.000Z`,
       tags: ['gate', 'production', 'regression', 'general_fixing', 'live'],
-      metadata: { fixtureId: 'gate-a', trial: 1, k: 1 },
+      metadata: { fixtureId: 'gate-a', trial: 1, k: 1, expectedCases: 1 },
       output: { pass: night % 2 === 0 },
     }));
     const [gate] = summariseRuns(
@@ -93,6 +94,51 @@ describe('the eval history', () => {
     expect(gate!.lastRun!.runName).toBe('gate-2026-09-21-live-k1');
   });
 
+  it.each([
+    { trials: [1], expectedCases: 1 },
+    { trials: [1, 1, 1], expectedCases: 1 },
+    { trials: [0, 1, 2], expectedCases: 1 },
+    { trials: [1, 2, 4], expectedCases: 1 },
+    { trials: [1, 2, 3], expectedCases: 2 },
+    { trials: [1, 2, 3], expectedCases: undefined },
+  ])('marks partial and invalid exports incomplete: %j', ({ trials, expectedCases }) => {
+    const records = trials.map((trial) => ({
+      suite: 'router',
+      runName: 'router-nightly',
+      fixtureId: 'fixture-a',
+      trial,
+      k: 3,
+      expectedCases,
+      mode: 'live',
+      source: 'production',
+      pass: true,
+      ranAt: '2026-10-14T02:00:00.000Z',
+    }));
+    const [suite] = summariseRuns(records, ['router']);
+    expect(suite!.lastRun).toMatchObject({ complete: false, reported: { passRate: null } });
+  });
+
+  it('marks capped history incomplete even when every fetched case has its trials', async () => {
+    const traces = [1, 2, 3].map((trial) => ({
+      id: `router-2026-10-14-live-k3-fixture-a-${trial}`,
+      timestamp: '2026-10-14T02:00:00.000Z',
+      tags: ['router', 'production'],
+      metadata: { fixtureId: 'fixture-a', trial, k: 3, expectedCases: 1 },
+      output: { pass: true },
+    }));
+    const source = langfuseEvalRuns(
+      config,
+      async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ data: traces, meta: { totalPages: 2 } }),
+      }),
+      { maxPages: 1 },
+    );
+    const [suite] = await source.history(['router']);
+    expect(suite!.lastRun).toMatchObject({ complete: false, reported: { passRate: null } });
+  });
+
   it('refuses a trace that is not one of the export’s', () => {
     expect(trialOf({ id: 'something-else', timestamp: '2026-10-14T02:00:00Z', tags: ['router'] })).toBeNull();
     expect(
@@ -100,7 +146,7 @@ describe('the eval history', () => {
         id: 'gate-2026-10-14-live-k1-gate-a-1',
         timestamp: '2026-10-14T02:00:00Z',
         tags: ['router', 'invented'],
-        metadata: { fixtureId: 'gate-a', trial: 1, k: 1 },
+        metadata: { fixtureId: 'gate-a', trial: 1, k: 1, expectedCases: 1 },
       }),
     ).toBeNull();
   });

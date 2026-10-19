@@ -53,6 +53,7 @@ export function mountLadder(ctx: OpsContext): void {
     if (!thread) return null;
     return {
       caseFileId: thread.caseFileId,
+      conversationId: thread.conversationId,
       jobId: thread.jobId,
       decisions: thread.decisions.map((d) => ({
         eventId: d.eventId,

@@ -962,15 +962,41 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
       kind: 'escalation',
       reason: 'safety',
       escalations: ['safety', 'complaint'],
-      conversationId: null,
-      job: job(3, { title: 'Look at a gas smell' }),
+      conversationId: '00000000-0000-4000-8000-000000000903',
+      job: null,
       customerName: 'Test Customer',
       since: minutesAgo(3),
       urgency: 95,
       assignee: 'desk',
     };
-    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer(
+          'deskThread',
+          {
+            conversationId: item.conversationId!,
+            jobId: null,
+            control: 'desk',
+            held: false,
+            by: null,
+            since: null,
+            messages: [
+              {
+                id: 'turn-1',
+                at: minutesAgo(3),
+                direction: 'inbound',
+                body: 'There is a gas smell in the kitchen.',
+              },
+            ],
+          },
+          { conversationId: item.conversationId! },
+        ),
+      },
+    });
     expect(await screen.findByText('Sent to you first')).toBeVisible();
+    expect(await screen.findByText('There is a gas smell in the kitchen.')).toBeVisible();
     expect(screen.getByText(/a safety matter, a complaint/)).toBeVisible();
     expect(screen.getByText(/Nothing more is sent until a person answers/)).toBeVisible();
   });
