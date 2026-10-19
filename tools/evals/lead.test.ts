@@ -44,12 +44,14 @@ it.each(['scoping', 'n1', 'adversarial'] as const)(
     const f = structuredClone(loadFixtures(suite).fixtures[0]!);
     f.case_setup = {
       ...f.case_setup,
+      channel: f.case_setup?.channel ?? 'whatsapp',
+      diary: f.case_setup?.diary ?? true,
       call_offered: false,
       prefers_text: false,
       human_holds_thread: false,
       working_hours: true,
       window: 'open',
-      quote: undefined,
+      quote: null,
     };
     if ('case_state' in f) f.case_state = 'chat_scoping';
     const trial =
