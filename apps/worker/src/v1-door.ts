@@ -55,10 +55,9 @@ import {
   listOpenExceptions,
   openCaseFileOf,
   openEnquiryJob,
-  releaseThread,
   saveCaseFile,
   serviceAddressOf,
-  takeThread,
+  threadHolds,
 } from '@handy-os/desk';
 import {
   JOURNEY_MEDIA_DIR,
@@ -1347,9 +1346,11 @@ export function createV1Door(
           const change = {
             conversationId: conversation.conversationId,
             by: partyActor(business.parties.operator),
-            idempotencyKey: `v1:${journey.id}:${beat.do}`,
+            at: now(),
           };
-          await (beat.do === 'ben_take_thread' ? takeThread(scope, change) : releaseThread(scope, change));
+          await (beat.do === 'ben_take_thread'
+            ? threadHolds.take(scope, change)
+            : threadHolds.release(scope, change));
         });
         return;
       }
@@ -2016,6 +2017,10 @@ export function createV1Door(
         )
       : [];
     return {
+      threadHeld: stored
+        ? ((await withBusiness(db, business, (scope) => threadHolds.state(scope, stored.conversationId)))
+            ?.held ?? false)
+        : false,
       callTaskDueMinutes: task ? (Date.parse(task.due_at) - task.raised_at.getTime()) / 60_000 : null,
       ...(lastCall ?? {}),
       caseOpened: !!caseId && caseId !== before.caseId,

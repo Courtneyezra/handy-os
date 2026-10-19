@@ -157,7 +157,10 @@ nothing; only a person takes or releases a thread, and who may is the caller's t
 desk calls no model for it and the outbound gate refuses every automated send to it. Proved by
 [`thread-hold.test.ts`](src/thread-hold.test.ts), the gate's case in
 [`gate.test.ts`](../comms/src/gate.test.ts), and journey `ben-takes-thread-agent-muted`. WP9's
-takeover controls are built on these two functions.
+takeover controls use the `threadHolds` implementation of `ThreadHolds` over these same functions.
+Release restores contact to the lead handyman on live jobs, or to the desk when there is none,
+as proved by [the ops thread tests](../../apps/api/src/ops/threads.test.ts) and journey
+`ben-takes-thread-agent-muted-releases`.
 
 ## The lead agent's state config (WP3)
 

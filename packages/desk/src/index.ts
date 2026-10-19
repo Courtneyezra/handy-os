@@ -109,3 +109,5 @@ export {
   syncStateConfig,
 } from './state-config';
 export { leadStateOf } from './lead-state';
+
+export { threadHolds } from './thread-hold';

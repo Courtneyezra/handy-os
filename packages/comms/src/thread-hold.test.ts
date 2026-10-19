@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -55,7 +55,7 @@ it('takes and releases with job and customer locks before the conversation lock'
     const result = await withBusiness(t.db, seeded.first, (scope) =>
       conversationThreadHolds[action](observeLocks(scope, locked), {
         conversationId: seeded.first.conversationId,
-        by: systemActor('test'),
+        by: partyActor(seeded.first.parties.operator),
         at: new Date('2026-10-06T10:00:00Z'),
       }),
     );

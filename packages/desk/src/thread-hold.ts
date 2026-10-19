@@ -12,9 +12,12 @@
  * and calls no model for a held thread, and the outbound gate refuses every automated send to a
  * held thread (@handy-os/comms `sendMessage`), so a prompt can never be what keeps the agent quiet.
  */
+import { randomUUID } from 'node:crypto';
+import { lockContact, LIVE_JOB_STAGES, setConversationControl } from '@handy-os/comms';
+import { listOpenExceptions, resolveException } from './exceptions';
 import type { Actor, ConversationControl } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 const { conversations } = schema;
 
@@ -39,6 +42,12 @@ export interface ThreadHoldCommand {
 export class ThreadHoldError extends Error {}
 
 async function lockedHold(scope: BusinessScope, conversationId: string): Promise<ThreadHold> {
+  const [contact] = await scope.tx
+    .select({ partyId: conversations.partyId, jobId: conversations.jobId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
+  if (!contact) throw new ThreadHoldError(`no conversation ${conversationId} in this business`);
+  await lockContact(scope, contact.partyId, contact.jobId);
   const [row] = await scope.tx
     .select({ held: conversations.humanHoldsThread, by: conversations.threadHeldBy })
     .from(conversations)
@@ -84,6 +93,13 @@ export async function takeThread(
     .update(conversations)
     .set({ humanHoldsThread: true, threadHeldBy: change.by })
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, change.conversationId)));
+  await setConversationControl(scope, {
+    conversationId: change.conversationId,
+    control: 'human',
+    by: change.by,
+    at: change.at,
+    ...(change.jobId ? { jobId: change.jobId } : {}),
+  });
   await appendEvent(scope, {
     type: 'human.took_thread',
     actor: change.by,
@@ -108,6 +124,42 @@ export async function releaseThread(
     .update(conversations)
     .set({ humanHoldsThread: false, threadHeldBy: null })
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, change.conversationId)));
+  for (const row of await listOpenExceptions(scope))
+    if (row.kind === 'escalation' && row.conversationId === change.conversationId)
+      await resolveException(scope, {
+        key: row.key,
+        resolution: 'cleared',
+        by: change.by,
+        at: change.at,
+        note: 'Released thread',
+      });
+  const [contact] = await scope.tx
+    .select({ partyId: conversations.partyId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, change.conversationId)));
+  const led = await scope.tx
+    .selectDistinct({ jobId: schema.jobs.id })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.assignments,
+      and(
+        eq(schema.assignments.businessId, schema.jobs.businessId),
+        eq(schema.assignments.jobId, schema.jobs.id),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.jobs.businessId, scope.businessId),
+        eq(schema.jobs.customerPartyId, contact!.partyId),
+        inArray(schema.jobs.stage, [...LIVE_JOB_STAGES]),
+      ),
+    );
+  const transfer = { conversationId: change.conversationId, by: change.by, at: change.at };
+  if (!led.length) await setConversationControl(scope, { ...transfer, control: 'desk' });
+  for (const { jobId } of led.sort((a, b) => a.jobId.localeCompare(b.jobId)))
+    await setConversationControl(scope, { ...transfer, control: 'handyman', jobId });
   await appendEvent(scope, {
     type: 'human.released_thread',
     actor: change.by,
@@ -157,3 +209,49 @@ export interface ThreadHolds {
   /** Hand the thread back. Releasing one nobody holds changes nothing. */
   release(scope: BusinessScope, change: ThreadHoldChange): Promise<ThreadHoldResult | null>;
 }
+
+async function holdState(scope: BusinessScope, conversationId: string): Promise<ThreadHoldState | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
+  if (!row) return null;
+  const [event] = await scope.tx
+    .select({ by: schema.events.actor, since: schema.events.occurredAt })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, conversationId),
+        inArray(schema.events.type, ['human.took_thread', 'human.released_thread']),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  return {
+    conversationId,
+    jobId: row.jobId,
+    partyId: row.partyId,
+    control: row.control,
+    held: row.humanHoldsThread,
+    by: (event?.by as Actor | undefined) ?? null,
+    since: event?.since ?? null,
+  };
+}
+
+export const threadHolds: ThreadHolds = {
+  state: holdState,
+  async take(scope, change) {
+    if (!change.by.startsWith('party:')) throw new ThreadHoldError('only a person takes a thread');
+    if (!(await holdState(scope, change.conversationId))) return null;
+    const before = await lockedHold(scope, change.conversationId);
+    if (before.held) return { changed: false, state: (await holdState(scope, change.conversationId))! };
+    const result = await takeThread(scope, { ...change, idempotencyKey: randomUUID() });
+    return { changed: result.changed, state: (await holdState(scope, change.conversationId))! };
+  },
+  async release(scope, change) {
+    if (!(await holdState(scope, change.conversationId))) return null;
+    const result = await releaseThread(scope, { ...change, idempotencyKey: randomUUID() });
+    return { changed: result.changed, state: (await holdState(scope, change.conversationId))! };
+  },
+};
