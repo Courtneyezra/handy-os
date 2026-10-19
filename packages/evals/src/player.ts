@@ -70,6 +70,17 @@ export interface BeatObservation {
    * follow-up message being sent; null when either did not happen. When the door looks.
    */
   afterCallSeconds?: number | null;
+  /** What the handyman sees of the job's quote, when the door looks (WP5). */
+  handymanQuote?: {
+    /** A draft waits for his approval and he can open it. */
+    draft: boolean;
+    /** The standing version's number. */
+    versionNo: number;
+    /** The standing version says what changed from the one before it. */
+    diff: boolean;
+    /** Each date tier on it, with how many suggested days carry a route reason. */
+    dateOptions: Array<{ tier: string; daysWithReason: number }>;
+  };
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -393,6 +404,30 @@ export function scoreCheckpoint(
     fail('the accepted job has no invoice');
   if (checkpoint.offerPackReady !== undefined && observed.offerPackReady !== checkpoint.offerPackReady)
     fail('the offer has no complete service property and work pack');
+  const seen = observed.handymanQuote;
+  const looked =
+    checkpoint.handymanSeesDraft !== undefined ||
+    checkpoint.dateOptions !== undefined ||
+    checkpoint.quoteVersion !== undefined ||
+    checkpoint.quoteDiff !== undefined;
+  if (looked && !seen) fail('the door did not look at what the handyman sees of the quote');
+  else if (seen) {
+    if (checkpoint.handymanSeesDraft !== undefined && seen.draft !== checkpoint.handymanSeesDraft)
+      fail(
+        checkpoint.handymanSeesDraft
+          ? 'the handyman has no draft to approve'
+          : 'a draft waits for the handyman',
+      );
+    for (const tier of checkpoint.dateOptions ?? []) {
+      const option = seen.dateOptions.find((o) => o.tier === tier);
+      if (!option) fail(`the draft offers no ${tier} dates`);
+      else if (option.daysWithReason < 1) fail(`the draft's ${tier} dates carry no day with a route reason`);
+    }
+    if (checkpoint.quoteVersion !== undefined && seen.versionNo !== checkpoint.quoteVersion)
+      fail(`the quote that stands is version ${seen.versionNo}, wanted ${checkpoint.quoteVersion}`);
+    if (checkpoint.quoteDiff !== undefined && seen.diff !== checkpoint.quoteDiff)
+      fail(checkpoint.quoteDiff ? 'the quote does not say what changed' : 'the quote says something changed');
+  }
   return failures;
 }
 

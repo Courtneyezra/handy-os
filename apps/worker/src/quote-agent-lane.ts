@@ -1,0 +1,262 @@
+/**
+ * The worker's quote agent lane (WP5): a scoped job's draft by the quote agent, and its redraft
+ * after the handyman's answer. The agent's tools are answered from the services, each in its own
+ * short transaction; the model is called outside every transaction; the price is written only by
+ * the quoting package's price writer (`draftAgentQuote`), at the rate card of the handyman the job
+ * goes to. High-impact open questions reopen the gate through `GateReopener` (WP4's seam).
+ *
+ * Which drafter a business runs is its `quoting.drafter` setting: the engine until it is switched.
+ * Proved by `quote-agent-lane.test.ts` and the journeys `draft-quote-flex-dates-reach-handyman` and
+ * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
+ */
+import {
+  gateReopeningFields,
+  runQuoteAgent,
+  type ModelClient,
+  type QuoteAgentRun,
+  type QuoteAgentTools,
+} from '@handy-os/agents';
+import { isJobCategory, type JobCategory } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { matchJob, suggestSlots, type TravelTimeProvider, type VroomSolver } from '@handy-os/orchestration';
+import {
+  draftAgentQuote,
+  loadFlexConfig,
+  loadQuoteVersion,
+  materialsCatalogue,
+  priorAttempt,
+  rateCardFor,
+  similarPastQuotes,
+  type DraftedQuote,
+  type FlexDays,
+} from '@handy-os/quoting';
+import { and, eq, isNull } from 'drizzle-orm';
+
+/**
+ * Where the quote agent's high-impact questions go: back to the gate with only those fields open
+ * (WORK-PACKAGES.md WP4, "quoter feedback"). WP4 owns the gate; until it lands the default seam
+ * records nothing and the questions wait on the draft for the handyman.
+ */
+export interface GateReopener {
+  reopen(input: { jobId: string; versionId: string; fields: string[] }): Promise<void>;
+}
+
+export const NO_GATE: GateReopener = { reopen: async () => {} };
+
+export interface QuoteAgentLaneDeps {
+  client: ModelClient;
+  /** The routing sidecar; null estimates the drive (no `HANDY_VROOM_URL`). */
+  vroom?: VroomSolver | null;
+  travel?: TravelTimeProvider;
+  gate?: GateReopener;
+  now?: () => Date;
+}
+
+export interface QuoteAgentLaneInput {
+  jobId: string;
+  /** The handyman the draft is for. Absent: whoever holds the job, else the first the matcher would offer it to. */
+  handymanPartyId?: string | null;
+  /** The intake's lines, where the desk ran it: what the customer described. */
+  intakeLines?: Array<{ title: string; detail?: string | null; category?: string | null }>;
+  /** A redraft from the draft that stands and the handyman's answer kept on it. */
+  redraft?: boolean;
+}
+
+export interface QuoteAgentLaneResult {
+  drafted: DraftedQuote | null;
+  run: QuoteAgentRun;
+  handymanPartyId: string | null;
+}
+
+interface JobRead {
+  title: string;
+  scope: Record<string, unknown>;
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  handyman: string | null;
+  category: JobCategory;
+  versionId: string | null;
+}
+
+async function readJob(
+  db: Database,
+  context: BusinessContext,
+  input: QuoteAgentLaneInput,
+  now: Date,
+): Promise<JobRead> {
+  return withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({
+        scope: schema.jobs.scope,
+        title: schema.objectives.title,
+        postcode: schema.properties.postcode,
+        latitude: schema.properties.latitude,
+        longitude: schema.properties.longitude,
+      })
+      .from(schema.jobs)
+      .innerJoin(
+        schema.objectives,
+        and(
+          eq(schema.objectives.businessId, schema.jobs.businessId),
+          eq(schema.objectives.id, schema.jobs.objectiveId),
+        ),
+      )
+      .leftJoin(
+        schema.properties,
+        and(
+          eq(schema.properties.businessId, schema.jobs.businessId),
+          eq(schema.properties.id, schema.jobs.propertyId),
+        ),
+      )
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
+    if (!job) throw new Error(`this business has no job ${input.jobId}`);
+    const [lead] = await scope.tx
+      .select({ partyId: schema.assignments.contractorPartyId })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, input.jobId),
+          eq(schema.assignments.role, 'lead'),
+          isNull(schema.assignments.releasedAt),
+        ),
+      );
+    let handyman = input.handymanPartyId ?? lead?.partyId ?? null;
+    if (!handyman)
+      handyman = (await matchJob(scope, { jobId: input.jobId }, now))[0]?.contractorPartyId ?? null;
+    const prior = input.redraft ? await priorAttempt(scope, input.jobId) : null;
+    const priorVersion = prior ? await loadQuoteVersion(scope, prior.versionId) : null;
+    const named = input.intakeLines?.map((l) => l.category).find((c) => isJobCategory(c));
+    const category: JobCategory =
+      (named as JobCategory | undefined) ?? priorVersion?.lines[0]?.category ?? 'other';
+    return {
+      title: job.title,
+      scope: (job.scope ?? {}) as Record<string, unknown>,
+      postcode: job.postcode ?? null,
+      latitude: job.latitude ?? null,
+      longitude: job.longitude ?? null,
+      handyman,
+      category,
+      versionId: prior?.versionId ?? null,
+    };
+  });
+}
+
+/** The agent's tools, answered from this business's rows and the routing sidecar. */
+export function quoteAgentTools(
+  db: Database,
+  context: BusinessContext,
+  job: {
+    jobId: string;
+    postcode: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    redraft: boolean;
+  },
+  deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'> & { now: Date },
+): QuoteAgentTools {
+  const scoped = <T>(run: (scope: BusinessScope) => Promise<T>) => withBusiness(db, context, run);
+  return {
+    rate_card: (handyman) => scoped((scope) => rateCardFor(scope, handyman || null)),
+    materials_catalogue: (category) => scoped((scope) => materialsCatalogue(scope, category)),
+    similar_past_quotes: (category) =>
+      scoped((scope) => similarPastQuotes(scope, category, { excludeJobId: job.jobId })),
+    prior_attempt: () =>
+      job.redraft ? scoped((scope) => priorAttempt(scope, job.jobId)) : Promise.resolve(null),
+    suggest_slots: (handyman, _address, tier, minutes) =>
+      scoped(async (scope) => {
+        if (!handyman) return { tier, days: [] };
+        const rule = (await loadFlexConfig(scope)).tiers.find((r) => r.tier === tier);
+        if (!rule) return { tier, days: [] };
+        const slots = await suggestSlots(
+          scope,
+          {
+            handymanPartyId: handyman,
+            place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
+            tier,
+            windowDays: rule.horizonDays,
+            jobMinutes: minutes,
+            excludeJobId: job.jobId,
+          },
+          deps.now,
+          { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
+        );
+        return {
+          tier,
+          days: slots.days.map((d) => ({
+            date: d.date,
+            slot: d.slot,
+            routeReason: d.routeReason,
+            source: slots.source,
+          })),
+        };
+      }),
+  };
+}
+
+/**
+ * Draft (or redraft) the job's quote with the quote agent and store it through the price writer.
+ * A failed agent run stores nothing and comes back with its error, for the caller's fallback.
+ */
+export async function draftWithQuoteAgent(
+  db: Database,
+  context: BusinessContext,
+  input: QuoteAgentLaneInput,
+  deps: QuoteAgentLaneDeps,
+): Promise<QuoteAgentLaneResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const job = await readJob(db, context, input, now);
+  const redraft = input.redraft === true && job.versionId !== null;
+  const scopeLines = Array.isArray(job.scope.lines)
+    ? (job.scope.lines as Array<{ title?: unknown; detail?: unknown }>).flatMap((l) =>
+        typeof l.title === 'string'
+          ? [{ title: l.title, detail: typeof l.detail === 'string' ? l.detail : null }]
+          : [],
+      )
+    : [];
+  const run = await runQuoteAgent(
+    {
+      brief: {
+        category: job.category,
+        job: job.title,
+        ...(typeof job.scope.summary === 'string' ? { summary: job.scope.summary } : {}),
+      },
+      intakeLines:
+        input.intakeLines?.map((l) => ({ title: l.title, detail: l.detail ?? null })) ?? scopeLines,
+      handyman: job.handyman ?? '',
+      address: job.postcode,
+    },
+    quoteAgentTools(db, context, { jobId: input.jobId, ...job, redraft }, { ...deps, now }),
+    deps.client,
+  );
+  if (!run.draft) return { drafted: null, run, handymanPartyId: job.handyman };
+  const draft = run.draft;
+  const drafted = await draftAgentQuote(
+    db,
+    context,
+    {
+      jobId: input.jobId,
+      pricedForPartyId: job.handyman,
+      lines: draft.lines.map((line) => ({
+        lineKey: line.lineKey,
+        description: line.description,
+        category: job.category,
+        minutes: line.minutes,
+        materials: line.materials,
+        confidence: line.confidence,
+        assumptions: line.assumptions,
+      })),
+      openQuestions: draft.openQuestions,
+      explanation: draft.explanation,
+      flexDays: draft.flexDates as FlexDays,
+      attemptKey: `${input.jobId}:${redraft ? `redraft:${job.versionId}` : 'first'}`,
+      redraft,
+    },
+    now,
+  );
+  const fields = gateReopeningFields(draft);
+  if (fields.length)
+    await (deps.gate ?? NO_GATE).reopen({ jobId: input.jobId, versionId: drafted.versionId, fields });
+  return { drafted, run, handymanPartyId: job.handyman };
+}

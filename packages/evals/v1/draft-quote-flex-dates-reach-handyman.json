@@ -1,0 +1,61 @@
+{
+  "id": "draft-quote-flex-dates-reach-handyman",
+  "title": "A scoped job's drafted quote reaches the handyman it is offered to, with Pick a Day, Flex and Relax dates and why each suits his route",
+  "kind": "regression",
+  "tags": ["quote", "flex", "handyman"],
+  "note": "WP5 done-when (docs/handover/WORK-PACKAGES.md): the draft carries time, materials, open questions and the three date tiers, each with suggested days and a route reason from a recorded VROOM response; no price or date reaches the customer before the handyman approves (PRD requirements 13, 16 and 21; non-negotiable 3).",
+  "fixture": "scoped-job",
+  "persona": {
+    "name": "Priya Hartley",
+    "about": "An invented homeowner in Beeston whose kitchen mixer tap drips and wobbles. She has asked for a quote and said she is flexible on the day.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "drafted-and-offered",
+      "title": "The quote is drafted and the job is offered to a handyman who can see it",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "draft-waits-for-the-handyman",
+              "title": "The handyman the job is offered to can open a draft quote waiting for his approval",
+              "handymanSeesDraft": true,
+              "quote": "draft",
+              "quoteVersion": 1,
+              "quoteLines": ["mixer tap"]
+            },
+            {
+              "id": "three-date-tiers",
+              "title": "The draft offers Pick a Day, Flex and Relax, each with days and the reason they suit his route",
+              "dateOptions": ["pick_a_day", "flex", "relax"]
+            },
+            {
+              "id": "customer-hears-nothing-yet",
+              "title": "The customer is sent nothing until the handyman approves",
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-his-draft",
+              "title": "Once he takes the job the same draft, with its dates, waits for him",
+              "handymanSeesDraft": true,
+              "quoteVersion": 1,
+              "dateOptions": ["pick_a_day", "flex", "relax"],
+              "replied": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

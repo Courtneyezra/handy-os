@@ -1,7 +1,9 @@
 /**
  * The worker's quoting lane: the job a conversation was opened for, and a draft of its quote.
  *
- * The draft is `draftQuoteFromIntake`. The price is written only by the quoting package's price
+ * The draft is `draftQuoteFromIntake`, or the quote agent's (WP5) where the business's
+ * `quoting.drafter` setting says `quote_agent`; a quote agent run that fails falls back to the
+ * engine's draft. The price is written only by the quoting package's price
  * writer. This file never writes a price of its own. The model is the desk's client, through the
  * adapters in @handy-os/agents, or a fake a test hands in.
  */
@@ -16,8 +18,10 @@ import {
 } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { configuredVroom } from '@handy-os/orchestration';
 import {
   draftQuoteFromIntake,
+  loadQuoteDrafter,
   loadQuoteVersion,
   type DraftFromIntakeDeps,
   type IntakeLine,
@@ -29,6 +33,8 @@ import {
   type ModelClient as DeskModel,
   type QuotingLane,
 } from '@handy-os/agents';
+
+import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,7 +65,7 @@ export async function draftScopedQuote(
     caseFile?: CaseFile;
     location?: EnquiryLocation | null;
   },
-  deps: DraftFromIntakeDeps,
+  deps: DraftFromIntakeDeps & { quoteAgent?: QuoteAgentLaneDeps },
 ): Promise<DraftedLines> {
   if (input.caseFile)
     await withBusiness(db, context, (scope) =>
@@ -80,12 +86,24 @@ export async function draftScopedQuote(
         by: systemActor('desk-intake'),
       }),
     );
-  const drafted = await draftQuoteFromIntake(
-    db,
-    context,
-    { jobId: input.jobId, intakeLines: input.lines },
-    deps,
-  );
+  const drafter = deps.quoteAgent
+    ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
+    : 'engine';
+  const agent =
+    drafter === 'quote_agent' && deps.quoteAgent
+      ? await draftWithQuoteAgent(
+          db,
+          context,
+          {
+            jobId: input.jobId,
+            intakeLines: input.lines.map((l) => ({ title: l.title, detail: l.detail, category: l.category })),
+          },
+          deps.quoteAgent,
+        )
+      : null;
+  const drafted = agent?.drafted
+    ? { ...agent.drafted, estimatorFailed: null }
+    : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
   const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!view) throw new Error('the draft was not stored');
   return {
@@ -126,7 +144,11 @@ export function quotingLane(
               : null,
             ...(input.customerTimeframeFact ? { customerTimeframeFact: input.customerTimeframeFact } : {}),
           },
-          { llm: asQuotingModel(client), runner: asEstimatorRunner(client) },
+          {
+            llm: asQuotingModel(client),
+            runner: asEstimatorRunner(client),
+            quoteAgent: { client, vroom: configuredVroom() },
+          },
         ),
     },
   };

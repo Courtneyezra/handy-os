@@ -241,6 +241,8 @@ describe('the V1 journeys', () => {
         'completion-to-manual-bank-transfer',
         'completed-job-rebooking',
         'customer-photo-video-readable',
+        'draft-quote-flex-dates-reach-handyman',
+        'handyman-clarifies-and-redraft',
         'web-form-lead',
         'weekly-payout-run-reconciles-to-ledger',
         'handyman-calls-through-bridge',
