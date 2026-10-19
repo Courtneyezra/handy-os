@@ -152,8 +152,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   collapsing fence and falling chimney.
   One rule lowers, by one step: an `urgent` reading of ordinary fence damage is held at `none` in
   code (`ordinaryFenceDamage`; ruling 256 limits "cannot secure the home" to a door, lock or
-  window). Ordinary means the message names a fence and no danger, no road, path or vehicle, no
-  animal that can get out, no break-in and no other job that can be urgent on its own; an emergency
+  window). Ordinary means every sentence or clause positively identifies ordinary fence damage or a
+  repair/replacement request (including a follow-up request), or is a bare place name, postcode,
+  greeting or thanks. Any unrecognized clause preserves the model reading. A second guard excludes
+  danger, blocked access, roads, vehicles, escaping animals, break-ins and other urgent jobs; an emergency
   reading is never lowered and an urgency belt on the same words still raises. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
   urgent reading at none".

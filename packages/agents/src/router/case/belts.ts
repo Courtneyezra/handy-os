@@ -96,17 +96,38 @@ const FENCE = /\bfenc(?:e|es|ing)\b/i;
  * them leaves the model's reading as it is.
  */
 const NOT_ORDINARY_FENCE =
-  /\b(?:lean(?:s|ing)?|tilt(?:s|ing)?|about to|going to (?:fall|collapse|come down|go)|could (?:fall|collapse|come down)|might (?:fall|collapse|come down)|collaps\w*|unstable|wobbl\w*|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|car|cars|van|vehicle|entrance|access|trapped|danger\w*|unsafe|hazard\w*|risk|injur\w*|hurt|emergency|child(?:ren)?|kids?|people|pedestrians?|school|dogs?|pets?|horses?|livestock|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|tree|power|electric\w*|cables?|wir(?:e|es|ing)|water|leak\w*|flood\w*|heating|boiler|gas|locks?|locked|door|window|wall|roof|chimney|ceiling)\b/i;
+  /\b(?:lean(?:s|ing)?|tilt(?:s|ing)?|about to|going to (?:fall|collapse|come down|go)|could (?:fall|collapse|come down)|might (?:fall|collapse|come down)|collaps\w*|unstable|wobbl\w*|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|car|cars|van|vehicle|entrance|access|steps?|obstruct\w*|(?:cannot|can[’']?t) get (?:in|out)|stuck|trapped|danger\w*|unsafe|hazard\w*|risk|injur\w*|hurt|emergency|child(?:ren)?|kids?|people|pedestrians?|school|dogs?|pets?|horses?|livestock|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|tree|power|electric\w*|cables?|wir(?:e|es|ing)|water|leak\w*|flood\w*|heating|boiler|gas|locks?|locked|doors?|windows?|wall|roof|chimney|ceiling)\b/i;
 
-/**
- * Ordinary fence damage, read in code: the fence words when the message names a fence and nothing in
- * `NOT_ORDINARY_FENCE`; otherwise null. The router holds a model's `urgent` at `none` on it (ruling
- * 256: a fence down is not a home that cannot be secured). It never lowers an emergency reading, and
- * an urgency belt on the same words still raises.
- */
+const FENCE_SUBJECT = String.raw`(?:(?:the|my|our|a|some|two|three|\d+) )?(?:garden )?(?:fences?|fencing)(?: (?:panels?|posts?))?`;
+const FENCE_DAMAGE = String.raw`(?:(?:is|are|has|have) )?(?:down|fallen|fell|came down|blew (?:down|over)|broken|damaged|needs? (?:repairing|replacing|repair|replacement))`;
+const FENCE_WEATHER = String.raw`(?: in the (?:wind|storm))?(?: last night)?`;
+const ORDINARY_FENCE_CLAUSE = new RegExp(
+  String.raw`^(?:${FENCE_SUBJECT} ${FENCE_DAMAGE}${FENCE_WEATHER}|(?:please |can you )?(?:repair|replace) ${FENCE_SUBJECT}|${FENCE_SUBJECT} (?:need|needs) to be (?:repaired|replaced))$`,
+  'i',
+);
+const FENCE_FOLLOWUP =
+  /^(?:(?:please |can you )?(?:repair|replace) (?:it|them)|need(?:s)? (?:repairing|replacing))$/i;
+const FENCE_COURTESY = /^(?:hi|hello|thanks|thank you|many thanks)$/i;
+const FENCE_LOCATION = /^(?:[A-Z][a-z]+(?:[- ][A-Z][a-z]+){0,2}|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/;
+
 export function ordinaryFenceDamage(text: string): string | null {
   const fence = FENCE.exec(text);
-  return fence && !NOT_ORDINARY_FENCE.test(text) ? fence[0] : null;
+  if (!fence || NOT_ORDINARY_FENCE.test(text)) return null;
+  const clauses = text
+    .split(/[.!?;,\n]+|\b(?:and|but)\b/i)
+    .map((clause) => clause.trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+  let identified = false;
+  for (const clause of clauses) {
+    if (ORDINARY_FENCE_CLAUSE.test(clause)) identified = true;
+    else if (
+      !(identified && FENCE_FOLLOWUP.test(clause)) &&
+      !FENCE_COURTESY.test(clause) &&
+      !FENCE_LOCATION.test(clause)
+    )
+      return null;
+  }
+  return identified ? fence[0] : null;
 }
 
 /** The higher of two urgencies. */
