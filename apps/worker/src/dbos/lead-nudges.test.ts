@@ -133,7 +133,15 @@ describe('lead.nudges', () => {
       await vi.waitFor(
         async () => {
           const steps = await DBOS.listWorkflowSteps(idOf(input));
-          expect(steps?.filter((step) => step.name === 'DBOS.sleep')).toHaveLength(2);
+          const firstNudge = steps?.find((step) => step.name === 'nudge:1');
+          expect(firstNudge).toBeDefined();
+          // The first 10ms deadline may already have elapsed when recv starts,
+          // in which case DBOS has no first sleep to record.
+          expect(
+            steps?.some(
+              (step) => step.name === 'DBOS.sleep' && step.functionID > firstNudge!.functionID,
+            ),
+          ).toBe(true);
           expect(ranFor(input)).toEqual([1]);
         },
         { timeout: 30_000 },
