@@ -219,6 +219,8 @@ export const SEND_REFUSALS = [
   'no_address',
   'no_sender_identity',
   'empty',
+  /** The words carry another person's own number or email address (PRD non-negotiable 6). */
+  'personal_contact',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 

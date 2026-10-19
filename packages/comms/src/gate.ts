@@ -73,6 +73,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
+import { carriesSomeoneElsesContact } from './personal-contact';
 import { poolLineFor } from './pool-lines';
 import { senderIdentityFor } from './sender-identities';
 import {
@@ -433,6 +434,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   let body = approved?.body ?? message.body.trim();
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
+  // Personal numbers never cross between a handyman and a customer, whoever wrote the words (PRD NN6).
+  if (await carriesSomeoneElsesContact(scope, body, message.toPartyId))
+    return refuse('personal_contact', 'the words carry another person’s own number or email address', {
+      purpose,
+    });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
