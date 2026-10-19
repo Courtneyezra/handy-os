@@ -852,15 +852,14 @@ async function guardedDelivery(
 ): Promise<Delivery> {
   if (
     !assertCurrent &&
-    !(plan.fallback && ['system.quote', 'system.handyman_notice'].includes(plan.sender)) &&
+    !plan.fallback &&
     !plan.postCallFollowup &&
     plan.entry.kind !== 'agent' &&
     !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   ) {
     const allowed = await withBusiness(db, context, async (scope) => {
       const contact = await conversationControl(scope, plan.conversationId);
-      if (contact.control === 'human' && plan.entry.kind !== 'person') return false;
-      return !plan.fallback || (await fallbackCurrent(scope, plan));
+      return contact.control !== 'human' || plan.entry.kind === 'person';
     });
     return allowed ? deliver(plan, providers) : { attempts: [], sent: null };
   }

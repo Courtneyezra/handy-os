@@ -9,6 +9,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
+  realPostgres,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
@@ -427,4 +428,92 @@ it('released lead ownership bars the old approval notice fallback', async () => 
   });
   expect((await report()).status).toBe(204);
   expect(providers.messaging.sent).toEqual([outgoing]);
+});
+
+it('approved invoice fallback holds contact through transport against human takeover', async () => {
+  await t.close();
+  t = await realPostgres();
+  seeded = await seedTestBusinesses(t.db);
+  const { business, providers, outgoing, report, replay } = await fixture('invoice');
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((done) => {
+    enter = done;
+  });
+  const resumed = new Promise<void>((done) => {
+    release = done;
+  });
+  const send = providers.messaging.sendSms.bind(providers.messaging);
+  providers.messaging.sendSms = async (message) => {
+    enter();
+    await resumed;
+    return send(message);
+  };
+  const callback = report();
+  await entered;
+  let taken = false;
+  const takeover = withBusiness(t.db, business, async (scope) => {
+    await setConversationControl(scope, {
+      conversationId: business.conversationId,
+      control: 'human',
+      by: partyActor(business.parties.operator),
+    });
+    taken = true;
+  });
+  try {
+    await expect
+      .poll(
+        async () =>
+          (
+            await t.admin<{ n: number }>(
+              'select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+            )
+          )[0]!.n,
+        { timeout: 5000, interval: 25 },
+      )
+      .toBeGreaterThan(0);
+    expect(taken).toBe(false);
+  } finally {
+    release();
+  }
+  expect((await callback).status).toBe(204);
+  await takeover;
+  expect((await report()).status).toBe(204);
+  await replay();
+  expect(await t.admin('select status, channel from turns where id=$1', [outgoing.turnId])).toEqual([
+    { status: 'sent', channel: 'sms' },
+  ]);
+  expect(providers.messaging.sent.map(({ channel, body }) => [channel, body])).toEqual([
+    ['whatsapp', outgoing.body],
+    ['sms', outgoing.body],
+  ]);
+});
+
+it.each(['human', 'scope'] as const)('approved invoice fallback refuses newer %s state', async (change) => {
+  const { business, providers, outgoing, inbound, report, replay } = await fixture('invoice');
+  if (change === 'scope') {
+    await inbound('Actually, the quote needs changes.');
+    await withBusiness(t.db, business, (scope) =>
+      reviewQuoteScope(scope, {
+        jobId: business.jobId,
+        turnId: randomUUID(),
+        by: systemActor('test'),
+      }),
+    );
+  } else
+    await withBusiness(t.db, business, (scope) =>
+      setConversationControl(scope, {
+        conversationId: business.conversationId,
+        control: 'human',
+        by: partyActor(business.parties.operator),
+      }),
+    );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await report()).status).toBe(204);
+    await replay();
+    expect(await t.admin('select status from turns where id=$1', [outgoing.turnId])).toEqual([
+      { status: 'failed' },
+    ]);
+    expect(providers.messaging.sent).toEqual([outgoing]);
+  }
 });

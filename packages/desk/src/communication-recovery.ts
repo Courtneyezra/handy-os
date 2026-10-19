@@ -12,6 +12,7 @@ import {
   type OpenException,
 } from './exceptions';
 import { BEN } from './guards';
+import { can, loadPrincipal } from '@handy-os/identity';
 import { turnWords } from './requests';
 
 function recoveryDiagnostic(value: string | undefined, originalMessage: string): string | null {
@@ -344,7 +345,11 @@ export async function resolveCommunicationRecovery(
       .orderBy(desc(schema.events.seq))
       .limit(1);
     const owner = conversation?.control === 'human' ? control?.actor : attribution?.actor;
-    if (owner !== input.by) throw new TypeError('the hold still needs its current owner');
+    const principal = owner?.startsWith('system:')
+      ? await loadPrincipal(scope, input.by.slice('party:'.length))
+      : null;
+    if (owner !== input.by && !(principal && can(principal, 'desk.reply')))
+      throw new TypeError('the hold still needs its current owner');
   }
   const closed = await resolveException(scope, {
     key: input.row.key,

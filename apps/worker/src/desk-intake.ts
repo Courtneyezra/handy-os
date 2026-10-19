@@ -468,11 +468,28 @@ export async function dropBurstOf(
 
 // ---------------------------------------------------------------- landing the turn
 
+async function lockCustomerJobs(scope: BusinessScope, partyId: string): Promise<void> {
+  const customerJobs = () =>
+    scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, partyId)))
+      .orderBy(asc(jobs.id));
+  const locked = await customerJobs().for('no key update');
+  await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)))
+    .for('update');
+  const current = await customerJobs();
+  if (current.some((job) => !locked.some((held) => held.id === job.id)))
+    throw new Error('customer jobs changed before intake acquired its locks');
+}
+
 async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date): Promise<void> {
   const [row] = await scope.tx
     .select({
       direction: turns.direction,
-      jobId: turns.jobId,
       conversationId: turns.conversationId,
       partyId: partyIdentifiers.partyId,
     })
@@ -487,17 +504,7 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!row || row.direction !== 'inbound' || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, row.partyId)))
     return;
-  if (row.jobId)
-    await scope.tx
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
-      .for('no key update');
-  await scope.tx
-    .select({ id: parties.id })
-    .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.partyId)))
-    .for('update');
+  await lockCustomerJobs(scope, row.partyId);
   await scope.tx
     .select({ id: schema.conversations.id })
     .from(schema.conversations)
@@ -526,7 +533,7 @@ async function prepare(
   mediaDeps?: CustomerMediaDeps,
   router?: CaseRouterDeps,
 ): Promise<Prepared> {
-  const [row] = await scope.tx
+  let [row] = await scope.tx
     .select()
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
@@ -539,11 +546,13 @@ async function prepare(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
     );
   if (!from) return skipped('no_party');
-  await scope.tx
-    .select({ id: parties.id })
-    .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, from.partyId)))
-    .for('update');
+  await lockCustomerJobs(scope, from.partyId);
+  const [current] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!current) throw new Error('the intake turn is missing');
+  row = current;
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
@@ -1004,7 +1013,7 @@ async function routeOrHold(
   now: Date,
   quietMs: number,
 ): Promise<IntakeOutcome | null> {
-  const [row] = await scope.tx
+  let [row] = await scope.tx
     .select()
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
@@ -1017,6 +1026,13 @@ async function routeOrHold(
     );
   if (!from) return null;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return null;
+  await lockCustomerJobs(scope, from.partyId);
+  const [current] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!current) throw new Error('the intake turn is missing');
+  row = current;
   const live = await liveJobsOf(scope, from.partyId);
   // Close a file whose job has ended before choosing, including when the message is then held.
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
