@@ -127,15 +127,29 @@ describe('lead.nudges', () => {
   it('resumes a wait after a worker restart and sends the next nudge exactly once', async () => {
     const input = schedule(5, 2000);
     await nudges.start(input);
-    await vi.waitFor(() => expect(ranFor(input)).toEqual([1]), { timeout: 30_000 });
+    try {
+      // The callback runs before its step is checkpointed. Wait for the second recv's
+      // durable timeout instead, so shutdown cannot race with entering that recv.
+      await vi.waitFor(
+        async () => {
+          const steps = await DBOS.listWorkflowSteps(idOf(input));
+          expect(steps?.filter((step) => step.name === 'DBOS.sleep')).toHaveLength(2);
+          expect(ranFor(input)).toEqual([1]);
+        },
+        { timeout: 30_000 },
+      );
 
-    // The worker stops while the schedule waits for its second nudge.
-    await shutdownDbos();
-    expect(await workflowStatus(idOf(input))).toBe('PENDING');
+      await shutdownDbos();
+      expect(await workflowStatus(idOf(input))).toBe('PENDING');
+    } finally {
+      // Restore the shared runtime even if the interrupted-workflow assertion fails.
+      if (!DBOS.isInitialized()) {
+        configure();
+        await launchDbos();
+      }
+    }
 
-    // A new worker starts; recovery resumes the wait at the deadline it recorded.
-    configure();
-    await launchDbos();
+    // Recovery resumes the wait at the deadline it recorded.
     expect(await nudges.handle(input.businessId, input.caseFileId, input.fromTurnId).getResult()).toEqual({
       outcome: 'finished',
       sent: 2,
