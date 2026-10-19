@@ -6,9 +6,8 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
- * One rule here lowers, and only one step: ordinary fence damage (`ordinaryFenceDamage`). Ruling 256
- * limits "cannot secure the home" to a door, lock or window, so an urgent reading of a fence down,
- * with no danger, no way blocked and no other job in the words, is held at none.
+ * The separate lowering rule, `ordinaryFenceDamage`, is documented in the package README's
+ * "The case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.

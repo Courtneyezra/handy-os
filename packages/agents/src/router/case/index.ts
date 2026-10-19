@@ -151,7 +151,7 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
-  // Ordinary fence damage is never urgent (ruling 256); a belt on the same words still raises it.
+  // Lower only positively identified fence-only requests; preserve emergency and merge belts after.
   const readUrgency =
     reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location)
       ? 'none'
