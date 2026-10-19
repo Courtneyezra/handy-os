@@ -1,0 +1,167 @@
+/**
+ * The ladder and review routes (WP9; PRD.md requirement 27, confirmed tension 1): anyone at the desk
+ * reads the ladder, only the founder moves it, a never-agentic action stays where it is, and Ben's
+ * verdict on a decision reaches the decision log and demotes the action on a regression. A handyman
+ * reads none of it.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { API_ROUTES, BUSINESS_HEADER, systemActor, type ApiRouteKey } from '@handy-os/contracts';
+import { readDecisionLog } from '@handy-os/desk';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { createApp } from '../app';
+import type { Auth } from '../auth';
+
+const NOW = new Date('2026-11-05T10:00:00Z');
+const ORIGIN = 'https://api.handy-os.example.invalid';
+const by = systemActor('test');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let auth: Auth;
+/** The seeded `agent.decided` on the first business's case: `send_message` at auto. */
+let decisionEventId: string;
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date(NOW.getTime() + 3_600_000),
+});
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    for (const [partyId, subject] of [
+      [seeded.first.parties.operator, 'user_ben'],
+      [seeded.first.parties.owner, 'user_founder'],
+      [seeded.first.parties.contractor, 'user_handy'],
+    ] as const)
+      await linkLogin(scope, { partyId, provider: 'clerk', subject, by });
+  });
+  decisionEventId = (
+    await withBusiness(t.db, seeded.first, (scope) => readDecisionLog(scope, seeded.first.caseFileId))
+  )[0]!.eventId;
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider({
+      operator: identity('user_ben'),
+      founder: identity('user_founder'),
+      handyman: identity('user_handy'),
+    }),
+    clerkWebhookSigningSecret: null,
+    now: () => NOW,
+  };
+}, 180_000);
+afterAll(() => t.close());
+
+const ask = (key: ApiRouteKey, params: Record<string, string>, as: string, body?: unknown) => {
+  const route = API_ROUTES[key];
+  const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name]!);
+  const post = 'method' in route && route.method === 'POST';
+  return createApp({ auth }).request(`${ORIGIN}${path}`, {
+    method: post ? 'POST' : 'GET',
+    headers: {
+      authorization: `Bearer ${as}`,
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      ...(post ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+};
+
+describe('the autonomy ladder routes', () => {
+  it('shows the desk every action at its level, and a handyman nothing', async () => {
+    const res = await ask('opsLadder', {}, 'operator');
+    expect(res.status).toBe(200);
+    const { rungs } = API_ROUTES.opsLadder.response.parse(await res.json());
+    expect(rungs.find((r) => r.action === 'price.set' && r.segment === null)).toMatchObject({
+      level: 'never',
+      canPromote: false,
+    });
+    expect(rungs.find((r) => r.action === 'send_message' && r.segment === 'plumbing_minor')).toMatchObject({
+      level: 'auto',
+      decisions: 1,
+      reviewed: 0,
+    });
+    expect((await ask('opsLadder', {}, 'handyman')).status).toBe(403);
+  });
+
+  it('lets only the founder move a rung, and never a never-agentic one', async () => {
+    const demote = { action: 'nudge', segment: null, direction: 'demote' };
+    expect((await ask('opsLadderChange', {}, 'operator', demote)).status).toBe(403);
+    const res = await ask('opsLadderChange', {}, 'founder', demote);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ action: 'nudge', segment: null, from: 'auto', to: 'approve' });
+    const never = await ask('opsLadderChange', {}, 'founder', {
+      action: 'price.set',
+      segment: null,
+      direction: 'promote',
+    });
+    expect(never.status).toBe(409);
+    expect(await never.json()).toEqual({ error: 'never_agentic' });
+    const unheld = await ask('opsLadderChange', {}, 'founder', { ...demote, direction: 'promote' });
+    expect(await unheld.json()).toEqual({ error: 'promotion_not_held' });
+    expect((await ask('opsLadderChange', {}, 'founder', { action: 'Nudge!', direction: 'up' })).status).toBe(
+      400,
+    );
+  });
+});
+
+describe("Ben's review routes", () => {
+  it('lists the sample and one thread, and writes a verdict that demotes on a regression', async () => {
+    const sample = API_ROUTES.opsReview.response.parse(await (await ask('opsReview', {}, 'operator')).json());
+    expect(sample.sample).toBe(50);
+    expect(sample.threads).toEqual([
+      expect.objectContaining({ caseFileId: seeded.first.caseFileId, decisions: 1, reviewed: 0 }),
+    ]);
+    const thread = API_ROUTES.opsReviewCase.response.parse(
+      await (await ask('opsReviewCase', { caseFileId: seeded.first.caseFileId }, 'operator')).json(),
+    );
+    expect(thread.decisions).toEqual([
+      expect.objectContaining({ eventId: decisionEventId, action: 'send_message', verdict: 'unreviewed' }),
+    ]);
+
+    expect(
+      (await ask('opsReviewDecision', { eventId: decisionEventId }, 'handyman', { verdict: 'rejected' }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await ask('opsReviewDecision', { eventId: decisionEventId }, 'operator', { verdict: 'unreviewed' }))
+        .status,
+    ).toBe(400);
+    const res = await ask('opsReviewDecision', { eventId: decisionEventId }, 'operator', {
+      verdict: 'rejected',
+      tags: ['too_many_questions'],
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ demoted: true });
+
+    const after = API_ROUTES.opsLadder.response.parse(await (await ask('opsLadder', {}, 'operator')).json());
+    expect(
+      after.rungs.find((r) => r.action === 'send_message' && r.segment === 'plumbing_minor'),
+    ).toMatchObject({ level: 'approve', reviewed: 1, rejectRate: 1 });
+    const reviewed = API_ROUTES.opsReviewCase.response.parse(
+      await (await ask('opsReviewCase', { caseFileId: seeded.first.caseFileId }, 'operator')).json(),
+    );
+    expect(reviewed.decisions[0]).toMatchObject({ verdict: 'rejected', tags: ['too_many_questions'] });
+  });
+
+  it("does not find another business's case or a decision that is not one", async () => {
+    expect((await ask('opsReviewCase', { caseFileId: seeded.second.caseFileId }, 'operator')).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await ask('opsReviewDecision', { eventId: '00000000-0000-4000-8000-000000000000' }, 'operator', {
+          verdict: 'approved',
+        })
+      ).status,
+    ).toBe(404);
+  });
+});

@@ -1,0 +1,373 @@
+/**
+ * The autonomy ladder (PRD.md requirement 27 and section 8; EVALS.md sections 5 and 8): per action
+ * an agent decides, and per segment, the level it runs at, read from the decision log.
+ *
+ * `readLadderDecisions` is the query: every `agent.decided` on a case in the business, with the
+ * latest `agent.decision_reviewed` on it, and the segment it falls in (the decision's own
+ * `category` argument, else the category of the first line on the job's latest quote, else none).
+ * The arithmetic over that list (agreement, unedited and edit rates, approval time, whether
+ * promotion holds) is @handy-os/domain's, the same functions the eval harness reads.
+ *
+ * A level lives in a `settings` row (`autonomy.level:<action>:<segment or *>`), written with
+ * `setting.changed` and `autonomy.level_changed` in one transaction; with no row an action runs at
+ * its launch level (`LAUNCH_AUTONOMY`). A person promotes only when promotion holds over the log,
+ * and never an action whose launch level is `never` (PRD.md section 7). A person may always demote.
+ * A regression demotes on its own: a review that rejects a decision, or marks it high severity, on
+ * an action at auto moves that action in that segment to approve in the review's transaction.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  AUTONOMY_LEVELS,
+  autonomySettingKey,
+  launchAutonomy,
+  LAUNCH_AUTONOMY,
+  type Actor,
+  type AutonomyChangeCause,
+  type AutonomyLevel,
+  type EventPayload,
+} from '@handy-os/contracts';
+import {
+  isRegression,
+  ladderMetrics,
+  promotionHolds,
+  type LadderDecision,
+  type LadderMetrics,
+} from '@handy-os/domain';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, desc, eq, inArray, like } from 'drizzle-orm';
+
+const { caseFiles, events, quoteLines, quoteVersions, quotes, settings } = schema;
+
+/** One decision as the ladder reads it: the shape of `AgentDecision` in @handy-os/evals. */
+export interface LadderEntry extends LadderDecision {
+  decisionId: string;
+  eventId: string;
+  caseId: string;
+  agent: string;
+  autonomyLevel: AutonomyLevel;
+  tags: string[];
+}
+
+/** A segment is a category word, or none. */
+const SEGMENT = /^[a-z][a-z0-9_]*$/;
+
+/**
+ * Every decision on a case in this business, oldest first, each with its latest verdict and its
+ * segment. `since` keeps the decisions made from then on.
+ */
+export async function readLadderDecisions(
+  scope: BusinessScope,
+  o: { since?: Date } = {},
+): Promise<LadderEntry[]> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      type: events.type,
+      subjectId: events.subjectId,
+      jobId: events.jobId,
+      payload: events.payload,
+      occurredAt: events.occurredAt,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'case_files'),
+        inArray(events.type, ['agent.decided', 'agent.decision_reviewed']),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const reviews = new Map<string, { payload: EventPayload<'agent.decision_reviewed'>; at: Date }>();
+  for (const row of rows)
+    if (row.type === 'agent.decision_reviewed') {
+      const payload = row.payload as EventPayload<'agent.decision_reviewed'>;
+      reviews.set(payload.decisionEventId, { payload, at: row.occurredAt });
+    }
+  const decided = rows.filter(
+    (row) => row.type === 'agent.decided' && (!o.since || row.occurredAt.getTime() >= o.since.getTime()),
+  );
+  const segments = await caseSegments(scope, [...new Set(decided.map((row) => row.subjectId))]);
+  return decided.map((row) => {
+    const payload = row.payload as EventPayload<'agent.decided'>;
+    const review = reviews.get(row.id);
+    const own = payload.arguments.category;
+    return {
+      decisionId: payload.decisionId,
+      eventId: row.id,
+      caseId: row.subjectId,
+      agent: payload.agent,
+      action: payload.action,
+      autonomyLevel: payload.autonomy,
+      segment: typeof own === 'string' && SEGMENT.test(own) ? own : (segments.get(row.subjectId) ?? null),
+      decidedAt: row.occurredAt.toISOString(),
+      verdict: review?.payload.verdict ?? 'unreviewed',
+      reviewedAt: review ? review.at.toISOString() : null,
+      highSeverity: review?.payload.highSeverity ?? false,
+      tags: review?.payload.tags ?? [],
+    };
+  });
+}
+
+/** Each case's segment: the category of the first line on its job's latest quote version. */
+async function caseSegments(scope: BusinessScope, caseFileIds: string[]): Promise<Map<string, string>> {
+  if (!caseFileIds.length) return new Map();
+  const files = await scope.tx
+    .select({ id: caseFiles.id, jobId: caseFiles.jobId })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), inArray(caseFiles.id, caseFileIds)));
+  const jobIds = [...new Set(files.flatMap((f) => (f.jobId ? [f.jobId] : [])))];
+  if (!jobIds.length) return new Map();
+  const lines = await scope.tx
+    .select({ jobId: quotes.jobId, category: quoteLines.category })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteLines.businessId, scope.businessId), inArray(quotes.jobId, jobIds)))
+    .orderBy(desc(quoteVersions.versionNo), asc(quoteLines.position));
+  const byJob = new Map<string, string>();
+  for (const line of lines) if (!byJob.has(line.jobId)) byJob.set(line.jobId, line.category);
+  const out = new Map<string, string>();
+  for (const f of files) {
+    const category = f.jobId ? byJob.get(f.jobId) : undefined;
+    if (category) out.set(f.id, category);
+  }
+  return out;
+}
+
+interface LevelRow {
+  id: string;
+  level: AutonomyLevel;
+}
+
+const isLevel = (value: unknown): value is AutonomyLevel =>
+  typeof value === 'string' && (AUTONOMY_LEVELS as readonly string[]).includes(value);
+
+async function levelRow(scope: BusinessScope, key: string): Promise<LevelRow | null> {
+  const [row] = await scope.tx
+    .select({ id: settings.id, value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, key)));
+  return row && isLevel(row.value) ? { id: row.id, level: row.value } : null;
+}
+
+/** An action's level in a segment: its own row, else the action's row for every segment, else its launch level. */
+export async function autonomyLevel(
+  scope: BusinessScope,
+  action: string,
+  segment: string | null,
+): Promise<AutonomyLevel> {
+  const own = segment ? await levelRow(scope, autonomySettingKey(action, segment)) : null;
+  return (own ?? (await levelRow(scope, autonomySettingKey(action, null))))?.level ?? launchAutonomy(action);
+}
+
+/** Every level a person or a regression has set, by setting key. */
+async function setLevels(scope: BusinessScope): Promise<Map<string, AutonomyLevel>> {
+  const rows = await scope.tx
+    .select({ key: settings.key, value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), like(settings.key, 'autonomy.level:%')));
+  return new Map(rows.flatMap((row) => (isLevel(row.value) ? [[row.key, row.value] as const] : [])));
+}
+
+export class AutonomyChangeRefusedError extends Error {
+  constructor(
+    readonly code: 'never_agentic' | 'promotion_not_held' | 'already_there' | 'not_a_segment',
+    readonly reason: string,
+  ) {
+    super(`${code}: ${reason}`);
+    this.name = 'AutonomyChangeRefusedError';
+  }
+}
+
+const RANK: Record<AutonomyLevel, number> = { never: 0, approve: 1, auto: 2 };
+
+async function writeLevel(
+  scope: BusinessScope,
+  change: {
+    action: string;
+    segment: string | null;
+    from: AutonomyLevel;
+    to: AutonomyLevel;
+    cause: AutonomyChangeCause;
+    by: Actor;
+    at?: Date;
+  },
+): Promise<void> {
+  const key = autonomySettingKey(change.action, change.segment);
+  const found = await levelRow(scope, key);
+  const id = found?.id ?? randomUUID();
+  const at = change.at ?? new Date();
+  if (found)
+    await scope.tx
+      .update(settings)
+      .set({ value: change.to, changedBy: change.by, changedAt: at })
+      .where(and(eq(settings.businessId, scope.businessId), eq(settings.id, id)));
+  else
+    await scope.tx.insert(settings).values({
+      id,
+      businessId: scope.businessId,
+      key,
+      value: change.to,
+      changedBy: change.by,
+      changedAt: at,
+    });
+  const stamp = randomUUID();
+  await appendEvent(scope, {
+    type: 'setting.changed',
+    actor: change.by,
+    subjectId: id,
+    payload: { key },
+    idempotencyKey: `setting.changed:${id}:${stamp}`,
+    occurredAt: at,
+  });
+  await appendEvent(scope, {
+    type: 'autonomy.level_changed',
+    actor: change.by,
+    subjectId: id,
+    payload: {
+      action: change.action,
+      segment: change.segment,
+      from: change.from,
+      to: change.to,
+      cause: change.cause,
+    },
+    idempotencyKey: `autonomy.level_changed:${id}:${stamp}`,
+    occurredAt: at,
+  });
+}
+
+export interface LadderChange {
+  action: string;
+  /** Null is every segment. */
+  segment: string | null;
+  by: Actor;
+  at?: Date;
+}
+
+const checkSegment = (segment: string | null) => {
+  if (segment !== null && !SEGMENT.test(segment))
+    throw new AutonomyChangeRefusedError('not_a_segment', `${segment} is not a segment`);
+};
+
+/**
+ * A person moves an action one rung up. Refused for an action that is never agentic, and unless
+ * promotion holds over the decision log for the action in the segment (every segment when null).
+ */
+export async function promoteAction(
+  scope: BusinessScope,
+  change: LadderChange,
+): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
+  checkSegment(change.segment);
+  if (launchAutonomy(change.action) === 'never')
+    throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
+  const from = await autonomyLevel(scope, change.action, change.segment);
+  if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
+  const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
+  if (to === 'auto') {
+    const check = promotionHolds(await readLadderDecisions(scope), {
+      action: change.action,
+      ...(change.segment !== null ? { segment: change.segment } : {}),
+    });
+    if (!check.holds) throw new AutonomyChangeRefusedError('promotion_not_held', check.reason);
+  }
+  await writeLevel(scope, { ...change, from, to, cause: 'promoted' });
+  return { from, to };
+}
+
+/** A person moves an action one rung down. Always allowed, down to never. */
+export async function demoteAction(
+  scope: BusinessScope,
+  change: LadderChange,
+): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
+  checkSegment(change.segment);
+  const from = await autonomyLevel(scope, change.action, change.segment);
+  if (from === 'never') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at never`);
+  const to = AUTONOMY_LEVELS[RANK[from] - 1]!;
+  await writeLevel(scope, { ...change, from, to, cause: 'demoted' });
+  return { from, to };
+}
+
+/**
+ * Demote on a regression: a decision reviewed as rejected or high severity, on an action at auto in
+ * its segment, moves that action in that segment to approve. Returns whether it moved.
+ */
+export async function demoteOnRegression(
+  scope: BusinessScope,
+  decision: Pick<LadderEntry, 'action' | 'segment' | 'verdict' | 'highSeverity'>,
+  by: Actor,
+  at?: Date,
+): Promise<boolean> {
+  if (!isRegression(decision)) return false;
+  const from = await autonomyLevel(scope, decision.action, decision.segment);
+  if (from !== 'auto') return false;
+  await writeLevel(scope, {
+    action: decision.action,
+    segment: decision.segment,
+    from,
+    to: 'approve',
+    cause: 'auto_demoted',
+    by,
+    ...(at ? { at } : {}),
+  });
+  return true;
+}
+
+export interface LadderRung extends LadderMetrics {
+  level: AutonomyLevel;
+  launchLevel: AutonomyLevel;
+  promotion: { holds: boolean; reason: string };
+  /** Whether a person could promote it now. */
+  canPromote: boolean;
+  canDemote: boolean;
+}
+
+/**
+ * The ladder as the console shows it: one rung per action at launch and per action the log has
+ * seen, for every segment and for each segment the log has seen it in.
+ */
+export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
+  const decisions = await readLadderDecisions(scope);
+  const levels = await setLevels(scope);
+  const pairs = new Map<string, { action: string; segment: string | null }>();
+  const add = (action: string, segment: string | null) =>
+    pairs.set(autonomySettingKey(action, segment), { action, segment });
+  for (const action of Object.keys(LAUNCH_AUTONOMY)) add(action, null);
+  for (const d of decisions) {
+    add(d.action, null);
+    if (d.segment) add(d.action, d.segment);
+  }
+  for (const key of levels.keys()) {
+    const [, action, segment] = key.split(':');
+    if (action && segment) add(action, segment === '*' ? null : segment);
+  }
+  const levelOf = (action: string, segment: string | null): AutonomyLevel =>
+    (segment ? levels.get(autonomySettingKey(action, segment)) : undefined) ??
+    levels.get(autonomySettingKey(action, null)) ??
+    launchAutonomy(action);
+  return [...pairs.values()]
+    .sort((a, b) => a.action.localeCompare(b.action) || (a.segment ?? '').localeCompare(b.segment ?? ''))
+    .map(({ action, segment }) => {
+      const scoped = segment !== null ? { segment } : {};
+      const level = levelOf(action, segment);
+      const launchLevel = launchAutonomy(action);
+      const promotion = promotionHolds(decisions, { action, ...scoped });
+      return {
+        ...ladderMetrics(decisions, { action, ...scoped }),
+        segment,
+        level,
+        launchLevel,
+        promotion,
+        canPromote: launchLevel !== 'never' && level !== 'auto' && (level === 'never' || promotion.holds),
+        canDemote: level !== 'never',
+      };
+    });
+}

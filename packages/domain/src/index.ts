@@ -6,6 +6,8 @@
  * and the figure of his pay. The price lock and what a reissue does to a price are here too, and
  * the job's state machine (`transition`), and the scoping gate with its precision metric (`gate`,
  * `reopenGate`, `gatePrecision`). Slot composition, fees and pay tiers are later changes.
+ * the job's state machine (`transition`), and the autonomy ladder's arithmetic (`ladderMetrics`,
+ * `promotionHolds`). Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
 export {
@@ -160,3 +162,13 @@ export {
   type FlexTierPrice,
   type FlexTierRule,
 } from './flex';
+export {
+  demotionDue,
+  isRegression,
+  ladderMetrics,
+  PROMOTION,
+  promotionHolds,
+  type LadderDecision,
+  type LadderMetrics,
+  type LadderVerdict,
+} from './ladder';

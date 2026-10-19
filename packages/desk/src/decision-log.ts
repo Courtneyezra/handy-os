@@ -22,6 +22,7 @@ import type {
   AutonomyLevel,
   DecisionVerdict,
   EventPayload,
+  ReviewTag,
 } from '@handy-os/contracts';
 import { DecisionRationale } from '@handy-os/contracts';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
@@ -112,6 +113,10 @@ export interface DecisionReview {
   /** The person judging: `party:<uuid>`. */
   by: Actor;
   at?: Date;
+  /** A failure that blocks promotion and demotes the action (EVALS.md section 5). */
+  highSeverity?: boolean;
+  /** What went wrong, from the closed review vocabulary. */
+  tags?: readonly ReviewTag[];
 }
 
 /** Record a person's verdict on a decision. A second verdict on the same decision is a new event. */
@@ -120,8 +125,17 @@ export function reviewAgentDecision(scope: BusinessScope, review: DecisionReview
     type: 'agent.decision_reviewed',
     actor: review.by,
     subjectId: review.caseFileId,
-    payload: { decisionEventId: review.decisionEventId, verdict: review.verdict },
-    idempotencyKey: `agent.decision_reviewed:${review.decisionEventId}:${review.verdict}:${review.by}`,
+    payload: {
+      decisionEventId: review.decisionEventId,
+      verdict: review.verdict,
+      ...(review.highSeverity ? { highSeverity: true } : {}),
+      ...(review.tags?.length ? { tags: [...new Set(review.tags)].sort() } : {}),
+    },
+    idempotencyKey: `agent.decision_reviewed:${review.decisionEventId}:${review.verdict}:${review.by}${
+      review.highSeverity || review.tags?.length
+        ? `:${review.highSeverity ? 'severe' : ''}:${[...new Set(review.tags ?? [])].sort().join('.')}`
+        : ''
+    }`,
     ...(review.at ? { occurredAt: review.at } : {}),
   });
 }
@@ -145,6 +159,9 @@ export interface DecisionLogEntry {
   decidedAt: string;
   verdict: DecisionVerdict;
   reviewedAt: string | null;
+  /** From the latest review: whether it was marked high severity, and its tags. */
+  highSeverity: boolean;
+  tags: ReviewTag[];
 }
 
 /** The decisions on a case, oldest first, each with its rationale and its latest verdict. */
@@ -207,11 +224,11 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
         )
     : [];
   const words = new Map(rationales.map((row) => [row.id, row.redactedAt ? null : row.rationale]));
-  const verdicts = new Map<string, { verdict: DecisionVerdict; at: Date }>();
+  const verdicts = new Map<string, EventPayload<'agent.decision_reviewed'> & { at: Date }>();
   for (const row of rows)
     if (row.type === 'agent.decision_reviewed') {
       const review = row.payload as EventPayload<'agent.decision_reviewed'>;
-      verdicts.set(review.decisionEventId, { verdict: review.verdict, at: row.occurredAt });
+      verdicts.set(review.decisionEventId, { ...review, at: row.occurredAt });
     }
   return decided.map((row) => {
     const payload = row.payload as EventPayload<'agent.decided'>;
@@ -229,6 +246,8 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
       decidedAt: row.occurredAt.toISOString(),
       verdict: review?.verdict ?? 'unreviewed',
       reviewedAt: review ? review.at.toISOString() : null,
+      highSeverity: review?.highSeverity ?? false,
+      tags: review?.tags ?? [],
     };
   });
 }

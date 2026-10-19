@@ -1,0 +1,298 @@
+/**
+ * The autonomy ladder as a query over the decision log (WP9 done-when: "ladder promotion is a query
+ * over the decision log with a test"; PRD.md requirement 27 and section 10; EVALS.md sections 5 and
+ * 8). Decisions and verdicts are written through the decision log; the ladder reads them back.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { autonomySettingKey, partyActor, type DecisionVerdict } from '@handy-os/contracts';
+import { withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { recordAgentDecision, reviewAgentDecision } from './decision-log';
+import { autonomyLevel, demoteAction, promoteAction, readLadder, readLadderDecisions } from './ladder';
+import { readReviewSample, readReviewThread, recordReview } from './review-capture';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+const ACTION = 'transition.not_serviceable';
+const start = Date.parse('2026-11-02T09:00:00.000Z');
+const minute = 60_000;
+let n = 0;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const ben = () => partyActor(seeded.first.parties.operator);
+const founder = () => partyActor(seeded.first.parties.owner);
+
+/** Decisions on the seeded case, each reviewed half an hour after it was made. */
+async function decide(
+  scope: BusinessScope,
+  o: { count: number; action?: string; segment: string; verdicts: (i: number) => DecisionVerdict },
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (let i = 0; i < o.count; i++) {
+    n += 1;
+    const at = new Date(start + n * 2 * minute);
+    const decided = await recordAgentDecision(scope, {
+      caseFileId: seeded.first.caseFileId,
+      agent: 'lead',
+      action: o.action ?? ACTION,
+      arguments: { category: o.segment },
+      rationale: 'The job is outside what the business does.',
+      autonomy: 'approve',
+      at,
+      idempotencyKey: `ladder-test:${n}`,
+    });
+    ids.push(decided.id);
+    const verdict = o.verdicts(i);
+    if (verdict !== 'unreviewed')
+      await reviewAgentDecision(scope, {
+        caseFileId: seeded.first.caseFileId,
+        decisionEventId: decided.id,
+        verdict,
+        by: ben(),
+        at: new Date(at.getTime() + 30 * minute),
+      });
+  }
+  return ids;
+}
+
+describe('the autonomy ladder, read from the decision log', () => {
+  it('starts every action at its launch level', async () => {
+    await inFirst(async (scope) => {
+      expect(await autonomyLevel(scope, 'send_message', null)).toBe('auto');
+      expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('approve');
+      expect(await autonomyLevel(scope, 'price.set', null)).toBe('never');
+      expect(await autonomyLevel(scope, 'something_new', null)).toBe('approve');
+    });
+  });
+
+  it('refuses promotion until 100 consecutive reviewed decisions are unedited at 90%', async () => {
+    await inFirst((scope) =>
+      decide(scope, {
+        count: 99,
+        segment: 'plumbing_minor',
+        verdicts: (i) => (i % 20 === 0 ? 'edited' : 'approved'),
+      }),
+    );
+    await expect(
+      inFirst((scope) => promoteAction(scope, { action: ACTION, segment: 'plumbing_minor', by: founder() })),
+    ).rejects.toMatchObject({
+      code: 'promotion_not_held',
+      reason: '99 of 100 consecutive reviewed decisions',
+    });
+
+    await inFirst((scope) =>
+      decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'approved' }),
+    );
+    const rung = (await inFirst(readLadder)).find(
+      (r) => r.action === ACTION && r.segment === 'plumbing_minor',
+    );
+    expect(rung).toMatchObject({
+      level: 'approve',
+      decisions: 100,
+      reviewed: 100,
+      agreementRate: 1,
+      uneditedRate: 0.95,
+      editRate: 0.05,
+      approvalMinutesMedian: 30,
+      promotion: { holds: true, reason: 'unedited 95% over the last 100 reviewed' },
+      canPromote: true,
+    });
+
+    const moved = await inFirst((scope) =>
+      promoteAction(scope, { action: ACTION, segment: 'plumbing_minor', by: founder() }),
+    );
+    expect(moved).toEqual({ from: 'approve', to: 'auto' });
+    const changes = await t.admin<{ type: string; actor: string; payload: unknown }>(
+      `select e.type, e.actor, e.payload from events e join settings s on s.id = e.subject_id
+        where s.key = $1 order by e.seq`,
+      [autonomySettingKey(ACTION, 'plumbing_minor')],
+    );
+    expect(changes).toEqual([
+      {
+        type: 'setting.changed',
+        actor: founder(),
+        payload: { key: autonomySettingKey(ACTION, 'plumbing_minor') },
+      },
+      {
+        type: 'autonomy.level_changed',
+        actor: founder(),
+        payload: {
+          action: ACTION,
+          segment: 'plumbing_minor',
+          from: 'approve',
+          to: 'auto',
+          cause: 'promoted',
+        },
+      },
+    ]);
+    await inFirst(async (scope) => {
+      expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('auto');
+      // The level is per segment: the rest of the action is where it was.
+      expect(await autonomyLevel(scope, ACTION, 'tv_mounting')).toBe('approve');
+      expect(await autonomyLevel(scope, ACTION, null)).toBe('approve');
+    });
+  });
+
+  it('reads per segment: a segment under 90% does not promote, whatever the other does', async () => {
+    await inFirst((scope) =>
+      decide(scope, {
+        count: 100,
+        segment: 'tv_mounting',
+        verdicts: (i) => (i < 15 ? 'edited' : 'approved'),
+      }),
+    );
+    const rung = (await inFirst(readLadder)).find((r) => r.action === ACTION && r.segment === 'tv_mounting');
+    expect(rung).toMatchObject({
+      promotion: { holds: false, reason: 'unedited 85%, under 90%' },
+      canPromote: false,
+    });
+    await expect(
+      inFirst((scope) => promoteAction(scope, { action: ACTION, segment: 'tv_mounting', by: founder() })),
+    ).rejects.toMatchObject({ code: 'promotion_not_held' });
+    // Over every segment: the last 100 reviewed are tv_mounting's, at 85%.
+    const all = (await inFirst(readLadder)).find((r) => r.action === ACTION && r.segment === null);
+    expect(all).toMatchObject({ decisions: 200, reviewed: 200, promotion: { holds: false } });
+  });
+
+  it('never promotes an action that is never agentic', async () => {
+    await expect(
+      inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
+    ).rejects.toMatchObject({ code: 'never_agentic' });
+    const rung = (await inFirst(readLadder)).find((r) => r.action === 'price.set');
+    expect(rung).toMatchObject({ level: 'never', launchLevel: 'never', canPromote: false, canDemote: false });
+  });
+
+  it('demotes on its own when a review is a regression on an action at auto', async () => {
+    const [eventId] = await inFirst((scope) =>
+      decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'unreviewed' }),
+    );
+    const result = await inFirst((scope) =>
+      recordReview(scope, {
+        decisionEventId: eventId!,
+        verdict: 'rejected',
+        tags: ['should_have_escalated'],
+        by: ben(),
+        at: new Date('2026-11-04T10:00:00.000Z'),
+      }),
+    );
+    expect(result.demoted).toBe(true);
+    await inFirst(async (scope) => {
+      expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('approve');
+      const entry = (await readLadderDecisions(scope)).find((d) => d.eventId === eventId);
+      expect(entry).toMatchObject({
+        verdict: 'rejected',
+        tags: ['should_have_escalated'],
+        segment: 'plumbing_minor',
+      });
+    });
+    const [last] = await t.admin<{ actor: string; payload: unknown }>(
+      `select actor, payload from events where type = 'autonomy.level_changed' order by seq desc limit 1`,
+    );
+    expect(last).toEqual({
+      actor: ben(),
+      payload: {
+        action: ACTION,
+        segment: 'plumbing_minor',
+        from: 'auto',
+        to: 'approve',
+        cause: 'auto_demoted',
+      },
+    });
+    // A rejection now, with the action at approve, moves nothing.
+    const [again] = await inFirst((scope) =>
+      decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'unreviewed' }),
+    );
+    expect(
+      (
+        await inFirst((scope) =>
+          recordReview(scope, { decisionEventId: again!, verdict: 'rejected', by: ben() }),
+        )
+      ).demoted,
+    ).toBe(false);
+  });
+
+  it('demotes a send_message segment at auto on a high-severity approval', async () => {
+    const [eventId] = await inFirst((scope) =>
+      decide(scope, { count: 1, action: 'send_message', segment: 'fencing', verdicts: () => 'unreviewed' }),
+    );
+    const result = await inFirst((scope) =>
+      recordReview(scope, { decisionEventId: eventId!, verdict: 'approved', highSeverity: true, by: ben() }),
+    );
+    expect(result.demoted).toBe(true);
+    await inFirst(async (scope) => {
+      expect(await autonomyLevel(scope, 'send_message', 'fencing')).toBe('approve');
+      expect(await autonomyLevel(scope, 'send_message', null)).toBe('auto');
+    });
+  });
+
+  it('lets a person demote, and climb back from never without the threshold', async () => {
+    expect(
+      await inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+    ).toEqual({ from: 'auto', to: 'approve' });
+    expect(
+      await inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+    ).toEqual({ from: 'approve', to: 'never' });
+    await expect(
+      inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+    ).rejects.toMatchObject({ code: 'already_there' });
+    expect(
+      await inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+    ).toEqual({ from: 'never', to: 'approve' });
+    await expect(
+      inFirst((scope) => promoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
+    ).rejects.toMatchObject({ code: 'promotion_not_held' });
+  });
+
+  it("sees none of another business's decisions or levels", async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      // Its own seeded decision only.
+      const own = await readLadderDecisions(scope);
+      expect(own.map((d) => d.caseId)).toEqual([seeded.second.caseFileId]);
+      expect(own.some((d) => d.action === ACTION)).toBe(false);
+      expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('approve');
+      expect(await autonomyLevel(scope, 'nudge', null)).toBe('auto');
+      expect((await readReviewSample(scope)).map((r) => r.caseFileId)).toEqual([seeded.second.caseFileId]);
+    });
+  });
+});
+
+describe("Ben's review of the first 50 threads", () => {
+  it('lists the threads the agents worked with how much of each is reviewed, and reads one', async () => {
+    const sample = await inFirst(readReviewSample);
+    expect(sample).toHaveLength(1);
+    expect(sample[0]).toMatchObject({
+      caseFileId: seeded.first.caseFileId,
+      jobId: seeded.first.jobId,
+      // The seed's own decision, unreviewed, and the 203 above, all reviewed.
+      decisions: 204,
+      reviewed: 203,
+      failures: 3,
+    });
+    const thread = await inFirst((scope) => readReviewThread(scope, seeded.first.caseFileId));
+    expect(thread?.decisions).toHaveLength(204);
+    expect(await inFirst((scope) => readReviewThread(scope, seeded.second.caseFileId))).toBeNull();
+  });
+
+  it('refuses to review what is not an agent decision', async () => {
+    await expect(
+      inFirst((scope) =>
+        recordReview(scope, {
+          decisionEventId: '00000000-0000-4000-8000-000000000000',
+          verdict: 'approved',
+          by: ben(),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+});

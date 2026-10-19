@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import type { LadderRungView, LadderView } from '@handy-os/contracts';
+import { meAs } from '../test/fixtures';
+import { answer, refusal, renderApp } from '../test/harness';
+
+const rung = (over: Partial<LadderRungView>): LadderRungView => ({
+  action: 'transition.not_serviceable',
+  segment: null,
+  level: 'approve',
+  launchLevel: 'approve',
+  decisions: 0,
+  reviewed: 0,
+  agreementRate: null,
+  uneditedRate: null,
+  editRate: null,
+  rejectRate: null,
+  approvalMinutesMedian: null,
+  highSeverityFailures: 0,
+  promotion: { holds: false, reason: '0 of 100 consecutive reviewed decisions' },
+  canPromote: false,
+  canDemote: true,
+  ...over,
+});
+
+const ladder: LadderView = {
+  rungs: [
+    rung({ action: 'price.set', level: 'never', launchLevel: 'never', canDemote: false }),
+    rung({
+      segment: 'plumbing_minor',
+      decisions: 100,
+      reviewed: 100,
+      agreementRate: 1,
+      uneditedRate: 0.95,
+      editRate: 0.05,
+      approvalMinutesMedian: 30,
+      promotion: { holds: true, reason: 'unedited 95% over the last 100 reviewed' },
+      canPromote: true,
+    }),
+    rung({}),
+  ],
+};
+
+it('shows each action per segment with its rates, and lets the founder promote', async () => {
+  const { calls } = renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', ladder),
+      ...answer('opsLadderChange', {
+        action: 'transition.not_serviceable',
+        segment: 'plumbing_minor',
+        from: 'approve',
+        to: 'auto',
+      }),
+    },
+  });
+  const plumbing = await screen.findByRole('listitem', {
+    name: 'transition.not_serviceable in plumbing_minor',
+  });
+  expect(plumbing).toHaveTextContent(
+    '100 decisions, 100 reviewed · agreement 100% · unedited 95% · edited 5%',
+  );
+  expect(plumbing).toHaveTextContent('review time 30 min');
+  expect(plumbing).toHaveTextContent('Promotion: unedited 95% over the last 100 reviewed');
+  const never = screen.getByRole('listitem', { name: 'price.set' });
+  expect(within(never).getByRole('button', { name: 'Promote' })).toBeDisabled();
+  expect(within(never).getByRole('button', { name: 'Demote' })).toBeDisabled();
+  await userEvent.click(within(plumbing).getByRole('button', { name: 'Promote' }));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    action: 'transition.not_serviceable',
+    segment: 'plumbing_minor',
+    direction: 'promote',
+  });
+});
+
+it('says why a move was refused', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', ladder),
+      'POST /v1/ops/ladder/change': refusal(409, 'promotion_not_held'),
+    },
+  });
+  const every = await screen.findByRole('listitem', { name: 'transition.not_serviceable' });
+  await userEvent.click(within(every).getByRole('button', { name: 'Demote' }));
+  expect(await within(every).findByRole('alert')).toHaveTextContent(
+    'Promotion does not hold over the decision log yet.',
+  );
+});
+
+it('shows Ben the ladder without the controls', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: { ...answer('me', meAs('operator')), ...answer('opsLadder', ladder) },
+  });
+  expect(await screen.findByRole('listitem', { name: 'price.set' })).toHaveTextContent('Never agentic');
+  expect(screen.queryByRole('button', { name: 'Promote' })).toBeNull();
+});
