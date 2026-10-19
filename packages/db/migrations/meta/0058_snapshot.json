@@ -3289,19 +3289,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "human_holds_thread": {
-          "name": "human_holds_thread",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "thread_held_by": {
-          "name": "thread_held_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3387,14 +3374,6 @@
         "conversations_control_check": {
           "name": "conversations_control_check",
           "value": "\"conversations\".\"control\" in ('desk', 'handyman', 'human')"
-        },
-        "conversations_thread_held_by_check": {
-          "name": "conversations_thread_held_by_check",
-          "value": "\"conversations\".\"thread_held_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
-        },
-        "conversations_thread_hold_check": {
-          "name": "conversations_thread_hold_check",
-          "value": "\"conversations\".\"human_holds_thread\" = (\"conversations\".\"thread_held_by\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

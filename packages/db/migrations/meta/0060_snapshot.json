@@ -1,6 +1,6 @@
 {
-  "id": "7cc25e57-1a9c-46d1-933b-eac29b8f7cd2",
-  "prevId": "b95232c2-a04b-4f48-87f0-fed99de0c29a",
+  "id": "9fb7b416-ee82-4b63-86e4-9e19f61b95d7",
+  "prevId": "29e7bafe-eb66-4536-be58-cb960f91d7db",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -83,70 +83,70 @@
             }
           ],
           "isUnique": true,
-          "where": "\"assignments\".\"role\" = 'lead' and \"assignments\".\"released_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"assignments\".\"role\" = 'lead' and \"assignments\".\"released_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "assignments_business_id_businesses_id_fk": {
           "name": "assignments_business_id_businesses_id_fk",
           "tableFrom": "assignments",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "assignments_job_fk": {
           "name": "assignments_job_fk",
           "tableFrom": "assignments",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "assignments_contractor_party_fk": {
           "name": "assignments_contractor_party_fk",
           "tableFrom": "assignments",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "contractor_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "assignments_offer_fk": {
           "name": "assignments_offer_fk",
           "tableFrom": "assignments",
-          "tableTo": "offers",
           "columnsFrom": [
             "business_id",
             "offer_id"
           ],
+          "tableTo": "offers",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -238,30 +238,30 @@
         "availability_exceptions_business_id_businesses_id_fk": {
           "name": "availability_exceptions_business_id_businesses_id_fk",
           "tableFrom": "availability_exceptions",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "availability_exceptions_party_fk": {
           "name": "availability_exceptions_party_fk",
           "tableFrom": "availability_exceptions",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -276,12 +276,12 @@
       "uniqueConstraints": {
         "availability_exceptions_day_key": {
           "name": "availability_exceptions_day_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "day"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -377,30 +377,30 @@
         "availability_patterns_business_id_businesses_id_fk": {
           "name": "availability_patterns_business_id_businesses_id_fk",
           "tableFrom": "availability_patterns",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "availability_patterns_party_fk": {
           "name": "availability_patterns_party_fk",
           "tableFrom": "availability_patterns",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -415,12 +415,12 @@
       "uniqueConstraints": {
         "availability_patterns_day_key": {
           "name": "availability_patterns_day_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "day_of_week"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -525,25 +525,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"blocked_dates\".\"lifted_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"blocked_dates\".\"lifted_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "blocked_dates_business_id_businesses_id_fk": {
           "name": "blocked_dates_business_id_businesses_id_fk",
           "tableFrom": "blocked_dates",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -706,10 +706,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bookings\".\"status\" in ('held', 'confirmed') and \"bookings\".\"change_of_booking_id\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"bookings\".\"status\" in ('held', 'confirmed') and \"bookings\".\"change_of_booking_id\" is null",
+          "concurrently": false
         },
         "bookings_live_change_key": {
           "name": "bookings_live_change_key",
@@ -728,10 +728,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bookings\".\"status\" = 'held'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"bookings\".\"status\" = 'held'",
+          "concurrently": false
         },
         "bookings_contractor_idx": {
           "name": "bookings_contractor_idx",
@@ -762,69 +762,69 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "bookings_business_id_businesses_id_fk": {
           "name": "bookings_business_id_businesses_id_fk",
           "tableFrom": "bookings",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bookings_change_fk": {
           "name": "bookings_change_fk",
           "tableFrom": "bookings",
-          "tableTo": "bookings",
           "columnsFrom": [
             "business_id",
             "change_of_booking_id"
           ],
+          "tableTo": "bookings",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bookings_job_fk": {
           "name": "bookings_job_fk",
           "tableFrom": "bookings",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bookings_contractor_party_fk": {
           "name": "bookings_contractor_party_fk",
           "tableFrom": "bookings",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "contractor_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1073,10 +1073,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bridge_calls\".\"parent_call_sid\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"bridge_calls\".\"parent_call_sid\" is not null",
+          "concurrently": false
         },
         "bridge_calls_run_key": {
           "name": "bridge_calls_run_key",
@@ -1095,10 +1095,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bridge_calls\".\"run_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"bridge_calls\".\"run_id\" is not null",
+          "concurrently": false
         },
         "bridge_calls_open_contractor_key": {
           "name": "bridge_calls_open_contractor_key",
@@ -1117,10 +1117,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bridge_calls\".\"status\" in ('ringing_assignee', 'ringing_business', 'connecting', 'connected')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"bridge_calls\".\"status\" in ('ringing_assignee', 'ringing_business', 'connecting', 'connected')",
+          "concurrently": false
         },
         "bridge_calls_customer_idx": {
           "name": "bridge_calls_customer_idx",
@@ -1139,159 +1139,159 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "bridge_calls_business_id_businesses_id_fk": {
           "name": "bridge_calls_business_id_businesses_id_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_job_fk": {
           "name": "bridge_calls_job_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_conversation_fk": {
           "name": "bridge_calls_conversation_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "conversations",
           "columnsFrom": [
             "business_id",
             "conversation_id"
           ],
+          "tableTo": "conversations",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_customer_party_fk": {
           "name": "bridge_calls_customer_party_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "customer_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_contractor_party_fk": {
           "name": "bridge_calls_contractor_party_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "contractor_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_recording_document_fk": {
           "name": "bridge_calls_recording_document_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "documents",
           "columnsFrom": [
             "business_id",
             "recording_document_id"
           ],
+          "tableTo": "documents",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_transcript_document_fk": {
           "name": "bridge_calls_transcript_document_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "documents",
           "columnsFrom": [
             "business_id",
             "transcript_document_id"
           ],
+          "tableTo": "documents",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_call_fk": {
           "name": "bridge_calls_call_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "calls",
           "columnsFrom": [
             "business_id",
             "call_id"
           ],
+          "tableTo": "calls",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_turn_fk": {
           "name": "bridge_calls_turn_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "turns",
           "columnsFrom": [
             "business_id",
             "turn_id"
           ],
+          "tableTo": "turns",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "bridge_calls_missed_text_turn_fk": {
           "name": "bridge_calls_missed_text_turn_fk",
           "tableFrom": "bridge_calls",
-          "tableTo": "turns",
           "columnsFrom": [
             "business_id",
             "missed_text_turn_id"
           ],
+          "tableTo": "turns",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1408,10 +1408,10 @@
       "uniqueConstraints": {
         "businesses_slug_key": {
           "name": "businesses_slug_key",
-          "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1509,75 +1509,75 @@
         "calls_business_id_businesses_id_fk": {
           "name": "calls_business_id_businesses_id_fk",
           "tableFrom": "calls",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "calls_party_fk": {
           "name": "calls_party_fk",
           "tableFrom": "calls",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "calls_conversation_fk": {
           "name": "calls_conversation_fk",
           "tableFrom": "calls",
-          "tableTo": "conversations",
           "columnsFrom": [
             "business_id",
             "conversation_id"
           ],
+          "tableTo": "conversations",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "calls_turn_fk": {
           "name": "calls_turn_fk",
           "tableFrom": "calls",
-          "tableTo": "turns",
           "columnsFrom": [
             "business_id",
             "turn_id"
           ],
+          "tableTo": "turns",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "calls_recording_document_fk": {
           "name": "calls_recording_document_fk",
           "tableFrom": "calls",
-          "tableTo": "documents",
           "columnsFrom": [
             "business_id",
             "recording_document_id"
           ],
+          "tableTo": "documents",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1592,11 +1592,11 @@
       "uniqueConstraints": {
         "calls_provider_call_key": {
           "name": "calls_provider_call_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "provider_call_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1729,10 +1729,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"case_files\".\"is_open\"",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"case_files\".\"is_open\"",
+          "concurrently": false
         },
         "case_files_conversation_idx": {
           "name": "case_files_conversation_idx",
@@ -1751,69 +1751,69 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "case_files_business_id_businesses_id_fk": {
           "name": "case_files_business_id_businesses_id_fk",
           "tableFrom": "case_files",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "case_files_conversation_fk": {
           "name": "case_files_conversation_fk",
           "tableFrom": "case_files",
-          "tableTo": "conversations",
           "columnsFrom": [
             "business_id",
             "conversation_id"
           ],
+          "tableTo": "conversations",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "case_files_party_fk": {
           "name": "case_files_party_fk",
           "tableFrom": "case_files",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "case_files_job_fk": {
           "name": "case_files_job_fk",
           "tableFrom": "case_files",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1991,10 +1991,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"checkouts\".\"status\" = 'open'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"checkouts\".\"status\" = 'open'",
+          "concurrently": false
         },
         "checkouts_provider_reference_key": {
           "name": "checkouts_provider_reference_key",
@@ -2019,115 +2019,115 @@
             }
           ],
           "isUnique": true,
-          "where": "\"checkouts\".\"provider_reference\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"checkouts\".\"provider_reference\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "checkouts_business_id_businesses_id_fk": {
           "name": "checkouts_business_id_businesses_id_fk",
           "tableFrom": "checkouts",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_job_fk": {
           "name": "checkouts_job_fk",
           "tableFrom": "checkouts",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_quote_version_fk": {
           "name": "checkouts_quote_version_fk",
           "tableFrom": "checkouts",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "quote_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_booking_fk": {
           "name": "checkouts_booking_fk",
           "tableFrom": "checkouts",
-          "tableTo": "bookings",
           "columnsFrom": [
             "business_id",
             "booking_id"
           ],
+          "tableTo": "bookings",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_invoice_fk": {
           "name": "checkouts_invoice_fk",
           "tableFrom": "checkouts",
-          "tableTo": "invoices",
           "columnsFrom": [
             "business_id",
             "invoice_id"
           ],
+          "tableTo": "invoices",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_payment_fk": {
           "name": "checkouts_payment_fk",
           "tableFrom": "checkouts",
-          "tableTo": "payments",
           "columnsFrom": [
             "business_id",
             "payment_id"
           ],
+          "tableTo": "payments",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "checkouts_unallocated_entry_fk": {
           "name": "checkouts_unallocated_entry_fk",
           "tableFrom": "checkouts",
-          "tableTo": "ledger_entries",
           "columnsFrom": [
             "business_id",
             "unallocated_entry_id"
           ],
+          "tableTo": "ledger_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2282,30 +2282,30 @@
         "cis_statements_business_id_businesses_id_fk": {
           "name": "cis_statements_business_id_businesses_id_fk",
           "tableFrom": "cis_statements",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "cis_statements_party_fk": {
           "name": "cis_statements_party_fk",
           "tableFrom": "cis_statements",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2320,13 +2320,13 @@
       "uniqueConstraints": {
         "cis_statements_month_key": {
           "name": "cis_statements_month_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "tax_month_starts_on",
             "version"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2451,39 +2451,39 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "cis_verifications_business_id_businesses_id_fk": {
           "name": "cis_verifications_business_id_businesses_id_fk",
           "tableFrom": "cis_verifications",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "cis_verifications_party_fk": {
           "name": "cis_verifications_party_fk",
           "tableFrom": "cis_verifications",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2622,55 +2622,55 @@
             }
           ],
           "isUnique": true,
-          "where": "\"consents\".\"lifted_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"consents\".\"lifted_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "consents_business_id_businesses_id_fk": {
           "name": "consents_business_id_businesses_id_fk",
           "tableFrom": "consents",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "consents_party_identifier_fk": {
           "name": "consents_party_identifier_fk",
           "tableFrom": "consents",
-          "tableTo": "party_identifiers",
           "columnsFrom": [
             "business_id",
             "party_identifier_id"
           ],
+          "tableTo": "party_identifiers",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "consents_turn_fk": {
           "name": "consents_turn_fk",
           "tableFrom": "consents",
-          "tableTo": "turns",
           "columnsFrom": [
             "business_id",
             "recorded_from_turn_id"
           ],
+          "tableTo": "turns",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2768,30 +2768,30 @@
         "contractor_agreements_business_id_businesses_id_fk": {
           "name": "contractor_agreements_business_id_businesses_id_fk",
           "tableFrom": "contractor_agreements",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "contractor_agreements_party_fk": {
           "name": "contractor_agreements_party_fk",
           "tableFrom": "contractor_agreements",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2806,12 +2806,12 @@
       "uniqueConstraints": {
         "contractor_agreements_version_key": {
           "name": "contractor_agreements_version_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "version"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2901,30 +2901,30 @@
         "contractor_profiles_business_id_businesses_id_fk": {
           "name": "contractor_profiles_business_id_businesses_id_fk",
           "tableFrom": "contractor_profiles",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "contractor_profiles_party_fk": {
           "name": "contractor_profiles_party_fk",
           "tableFrom": "contractor_profiles",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2939,11 +2939,11 @@
       "uniqueConstraints": {
         "contractor_profiles_party_key": {
           "name": "contractor_profiles_party_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3024,30 +3024,30 @@
         "contractor_rate_cards_business_id_businesses_id_fk": {
           "name": "contractor_rate_cards_business_id_businesses_id_fk",
           "tableFrom": "contractor_rate_cards",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "contractor_rate_cards_party_fk": {
           "name": "contractor_rate_cards_party_fk",
           "tableFrom": "contractor_rate_cards",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3062,11 +3062,11 @@
       "uniqueConstraints": {
         "contractor_rate_cards_party_key": {
           "name": "contractor_rate_cards_party_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3174,30 +3174,30 @@
         "contractor_tax_profiles_business_id_businesses_id_fk": {
           "name": "contractor_tax_profiles_business_id_businesses_id_fk",
           "tableFrom": "contractor_tax_profiles",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "contractor_tax_profiles_party_fk": {
           "name": "contractor_tax_profiles_party_fk",
           "tableFrom": "contractor_tax_profiles",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3212,11 +3212,11 @@
       "uniqueConstraints": {
         "contractor_tax_profiles_party_key": {
           "name": "contractor_tax_profiles_party_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3283,13 +3283,6 @@
           "notNull": true,
           "default": "'desk'"
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
         "human_holds_thread": {
           "name": "human_holds_thread",
           "type": "boolean",
@@ -3302,6 +3295,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -3466,9 +3466,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "decision_rationales_case_file_idx": {
           "name": "decision_rationales_case_file_idx",
@@ -3487,54 +3487,54 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "decision_rationales_business_id_businesses_id_fk": {
           "name": "decision_rationales_business_id_businesses_id_fk",
           "tableFrom": "decision_rationales",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "decision_rationales_case_file_fk": {
           "name": "decision_rationales_case_file_fk",
           "tableFrom": "decision_rationales",
-          "tableTo": "case_files",
           "columnsFrom": [
             "business_id",
             "case_file_id"
           ],
+          "tableTo": "case_files",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "decision_rationales_turn_fk": {
           "name": "decision_rationales_turn_fk",
           "tableFrom": "decision_rationales",
-          "tableTo": "turns",
           "columnsFrom": [
             "business_id",
             "turn_id"
           ],
+          "tableTo": "turns",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3650,60 +3650,60 @@
         "documents_business_id_businesses_id_fk": {
           "name": "documents_business_id_businesses_id_fk",
           "tableFrom": "documents",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "documents_job_fk": {
           "name": "documents_job_fk",
           "tableFrom": "documents",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "documents_task_fk": {
           "name": "documents_task_fk",
           "tableFrom": "documents",
-          "tableTo": "tasks",
           "columnsFrom": [
             "business_id",
             "task_id"
           ],
+          "tableTo": "tasks",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "documents_party_fk": {
           "name": "documents_party_fk",
           "tableFrom": "documents",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3718,11 +3718,11 @@
       "uniqueConstraints": {
         "documents_storage_key": {
           "name": "documents_storage_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "storage_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3821,39 +3821,39 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "erasure_requests_business_id_businesses_id_fk": {
           "name": "erasure_requests_business_id_businesses_id_fk",
           "tableFrom": "erasure_requests",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "erasure_requests_party_fk": {
           "name": "erasure_requests_party_fk",
           "tableFrom": "erasure_requests",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3955,45 +3955,45 @@
         "estimate_adjustments_business_id_businesses_id_fk": {
           "name": "estimate_adjustments_business_id_businesses_id_fk",
           "tableFrom": "estimate_adjustments",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "estimate_adjustments_job_fk": {
           "name": "estimate_adjustments_job_fk",
           "tableFrom": "estimate_adjustments",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "estimate_adjustments_version_fk": {
           "name": "estimate_adjustments_version_fk",
           "tableFrom": "estimate_adjustments",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "quote_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -4113,40 +4113,40 @@
             }
           ],
           "isUnique": false,
-          "where": "\"event_outbox\".\"status\" = 'pending'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"event_outbox\".\"status\" = 'pending'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "event_outbox_business_id_businesses_id_fk": {
           "name": "event_outbox_business_id_businesses_id_fk",
           "tableFrom": "event_outbox",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "event_outbox_event_fk": {
           "name": "event_outbox_event_fk",
           "tableFrom": "event_outbox",
-          "tableTo": "events",
           "columnsFrom": [
             "business_id",
             "event_id"
           ],
+          "tableTo": "events",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -4161,12 +4161,12 @@
       "uniqueConstraints": {
         "event_outbox_event_topic_key": {
           "name": "event_outbox_event_topic_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "event_id",
             "topic"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4201,15 +4201,15 @@
           "primaryKey": false,
           "notNull": true,
           "identity": {
-            "type": "always",
             "name": "events_seq_seq",
-            "schema": "public",
             "increment": "1",
-            "startWith": "1",
             "minValue": "1",
             "maxValue": "9223372036854775807",
+            "startWith": "1",
             "cache": "1",
-            "cycle": false
+            "cycle": false,
+            "schema": "public",
+            "type": "always"
           }
         },
         "occurred_at": {
@@ -4324,9 +4324,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "events_job_idx": {
           "name": "events_job_idx",
@@ -4345,9 +4345,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "events_type_idx": {
           "name": "events_type_idx",
@@ -4372,54 +4372,54 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "events_business_id_businesses_id_fk": {
           "name": "events_business_id_businesses_id_fk",
           "tableFrom": "events",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "events_job_fk": {
           "name": "events_job_fk",
           "tableFrom": "events",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "events_party_fk": {
           "name": "events_party_fk",
           "tableFrom": "events",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -4434,11 +4434,11 @@
       "uniqueConstraints": {
         "events_idempotency_key": {
           "name": "events_idempotency_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "idempotency_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4579,10 +4579,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"exceptions\".\"resolved_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"exceptions\".\"resolved_at\" is null",
+          "concurrently": false
         },
         "exceptions_open_idx": {
           "name": "exceptions_open_idx",
@@ -4607,55 +4607,55 @@
             }
           ],
           "isUnique": false,
-          "where": "\"exceptions\".\"resolved_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"exceptions\".\"resolved_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "exceptions_business_id_businesses_id_fk": {
           "name": "exceptions_business_id_businesses_id_fk",
           "tableFrom": "exceptions",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "exceptions_job_fk": {
           "name": "exceptions_job_fk",
           "tableFrom": "exceptions",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "exceptions_conversation_fk": {
           "name": "exceptions_conversation_fk",
           "tableFrom": "exceptions",
-          "tableTo": "conversations",
           "columnsFrom": [
             "business_id",
             "conversation_id"
           ],
+          "tableTo": "conversations",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -4676,7 +4676,7 @@
         },
         "exceptions_kind_check": {
           "name": "exceptions_kind_check",
-          "value": "\"exceptions\".\"kind\" in ('unassigned', 'outside_guardrails', 'complaint', 'refund', 'unallocated_payment', 'paid_without_date', 'receipt_to_check', 'message_unsent', 'call_to_reconcile', 'below_paid', 'payout_failed', 'held')"
+          "value": "\"exceptions\".\"kind\" in ('unassigned', 'outside_guardrails', 'complaint', 'refund', 'unallocated_payment', 'paid_without_date', 'receipt_to_check', 'message_unsent', 'call_to_reconcile', 'below_paid', 'payout_failed', 'escalation', 'payment_failed', 'anomaly', 'held')"
         },
         "exceptions_assignee_check": {
           "name": "exceptions_assignee_check",
@@ -4684,7 +4684,7 @@
         },
         "exceptions_resolution_check": {
           "name": "exceptions_resolution_check",
-          "value": "\"exceptions\".\"resolution\" in ('assigned', 'approved', 'declined', 'refunded', 'checked', 'sent', 'reconciled', 'cleared')"
+          "value": "\"exceptions\".\"resolution\" in ('assigned', 'approved', 'declined', 'refunded', 'checked', 'sent', 'reconciled', 'cleared', 'reversed')"
         },
         "exceptions_reason_check": {
           "name": "exceptions_reason_check",
@@ -4804,85 +4804,85 @@
             }
           ],
           "isUnique": true,
-          "where": "\"extra_work\".\"status\" in ('proposed', 'held')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"extra_work\".\"status\" in ('proposed', 'held')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "extra_work_business_id_businesses_id_fk": {
           "name": "extra_work_business_id_businesses_id_fk",
           "tableFrom": "extra_work",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "extra_work_job_fk": {
           "name": "extra_work_job_fk",
           "tableFrom": "extra_work",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "extra_work_quote_version_fk": {
           "name": "extra_work_quote_version_fk",
           "tableFrom": "extra_work",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "quote_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "extra_work_task_fk": {
           "name": "extra_work_task_fk",
           "tableFrom": "extra_work",
-          "tableTo": "tasks",
           "columnsFrom": [
             "business_id",
             "task_id"
           ],
+          "tableTo": "tasks",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "extra_work_accepted_by_fk": {
           "name": "extra_work_accepted_by_fk",
           "tableFrom": "extra_work",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "accepted_by"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5066,55 +5066,55 @@
             }
           ],
           "isUnique": true,
-          "where": "\"invoices\".\"status\" <> 'void'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"invoices\".\"status\" <> 'void'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "invoices_business_id_businesses_id_fk": {
           "name": "invoices_business_id_businesses_id_fk",
           "tableFrom": "invoices",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invoices_job_fk": {
           "name": "invoices_job_fk",
           "tableFrom": "invoices",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invoices_customer_party_fk": {
           "name": "invoices_customer_party_fk",
           "tableFrom": "invoices",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "customer_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5129,11 +5129,11 @@
       "uniqueConstraints": {
         "invoices_number_key": {
           "name": "invoices_number_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "number"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5286,45 +5286,45 @@
         "job_completions_business_id_businesses_id_fk": {
           "name": "job_completions_business_id_businesses_id_fk",
           "tableFrom": "job_completions",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "job_completions_job_fk": {
           "name": "job_completions_job_fk",
           "tableFrom": "job_completions",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "job_completions_signature_fk": {
           "name": "job_completions_signature_fk",
           "tableFrom": "job_completions",
-          "tableTo": "documents",
           "columnsFrom": [
             "business_id",
             "signature_document_id"
           ],
+          "tableTo": "documents",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5339,11 +5339,11 @@
       "uniqueConstraints": {
         "job_completions_job_key": {
           "name": "job_completions_job_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "job_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5513,9 +5513,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "jobs_customer_idx": {
           "name": "jobs_customer_idx",
@@ -5534,69 +5534,69 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "jobs_business_id_businesses_id_fk": {
           "name": "jobs_business_id_businesses_id_fk",
           "tableFrom": "jobs",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "jobs_objective_fk": {
           "name": "jobs_objective_fk",
           "tableFrom": "jobs",
-          "tableTo": "objectives",
           "columnsFrom": [
             "business_id",
             "objective_id"
           ],
+          "tableTo": "objectives",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "jobs_property_fk": {
           "name": "jobs_property_fk",
           "tableFrom": "jobs",
-          "tableTo": "properties",
           "columnsFrom": [
             "business_id",
             "property_id"
           ],
+          "tableTo": "properties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "jobs_customer_party_fk": {
           "name": "jobs_customer_party_fk",
           "tableFrom": "jobs",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "customer_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5706,39 +5706,39 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ledger_entries_business_id_businesses_id_fk": {
           "name": "ledger_entries_business_id_businesses_id_fk",
           "tableFrom": "ledger_entries",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "ledger_entries_job_fk": {
           "name": "ledger_entries_job_fk",
           "tableFrom": "ledger_entries",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5755,7 +5755,7 @@
       "checkConstraints": {
         "ledger_entries_kind_check": {
           "name": "ledger_entries_kind_check",
-          "value": "\"ledger_entries\".\"kind\" in ('customer_payment', 'unallocated_receipt', 'contractor_payout_due', 'contractor_payout_paid', 'provider_fee', 'provider_settlement', 'hmrc_payment', 'adjustment')"
+          "value": "\"ledger_entries\".\"kind\" in ('customer_payment', 'unallocated_receipt', 'contractor_payout_due', 'contractor_payout_paid', 'provider_fee', 'provider_settlement', 'hmrc_payment', 'adjustment', 'contractor_payout_reversed')"
         },
         "ledger_entries_recorded_by_check": {
           "name": "ledger_entries_recorded_by_check",
@@ -5843,9 +5843,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "ledger_postings_account_idx": {
           "name": "ledger_postings_account_idx",
@@ -5864,9 +5864,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "ledger_postings_job_idx": {
           "name": "ledger_postings_job_idx",
@@ -5885,69 +5885,69 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ledger_postings_business_id_businesses_id_fk": {
           "name": "ledger_postings_business_id_businesses_id_fk",
           "tableFrom": "ledger_postings",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "ledger_postings_entry_fk": {
           "name": "ledger_postings_entry_fk",
           "tableFrom": "ledger_postings",
-          "tableTo": "ledger_entries",
           "columnsFrom": [
             "business_id",
             "entry_id"
           ],
+          "tableTo": "ledger_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "ledger_postings_job_fk": {
           "name": "ledger_postings_job_fk",
           "tableFrom": "ledger_postings",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "ledger_postings_party_fk": {
           "name": "ledger_postings_party_fk",
           "tableFrom": "ledger_postings",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6074,40 +6074,40 @@
             }
           ],
           "isUnique": true,
-          "where": "\"login_identities\".\"revoked_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"login_identities\".\"revoked_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "login_identities_business_id_businesses_id_fk": {
           "name": "login_identities_business_id_businesses_id_fk",
           "tableFrom": "login_identities",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "login_identities_party_fk": {
           "name": "login_identities_party_fk",
           "tableFrom": "login_identities",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6197,45 +6197,45 @@
         "memberships_business_id_businesses_id_fk": {
           "name": "memberships_business_id_businesses_id_fk",
           "tableFrom": "memberships",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "memberships_party_fk": {
           "name": "memberships_party_fk",
           "tableFrom": "memberships",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "memberships_org_party_fk": {
           "name": "memberships_org_party_fk",
           "tableFrom": "memberships",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "org_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6250,13 +6250,13 @@
       "uniqueConstraints": {
         "memberships_member_key": {
           "name": "memberships_member_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "org_party_id",
             "role"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6335,45 +6335,45 @@
         "objectives_business_id_businesses_id_fk": {
           "name": "objectives_business_id_businesses_id_fk",
           "tableFrom": "objectives",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "objectives_requested_by_fk": {
           "name": "objectives_requested_by_fk",
           "tableFrom": "objectives",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "requested_by_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "objectives_property_fk": {
           "name": "objectives_property_fk",
           "tableFrom": "objectives",
-          "tableTo": "properties",
           "columnsFrom": [
             "business_id",
             "property_id"
           ],
+          "tableTo": "properties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6491,70 +6491,70 @@
             }
           ],
           "isUnique": true,
-          "where": "\"offers\".\"response\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"offers\".\"response\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "offers_business_id_businesses_id_fk": {
           "name": "offers_business_id_businesses_id_fk",
           "tableFrom": "offers",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "offers_job_fk": {
           "name": "offers_job_fk",
           "tableFrom": "offers",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "offers_contractor_party_fk": {
           "name": "offers_contractor_party_fk",
           "tableFrom": "offers",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "contractor_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "offers_next_offer_fk": {
           "name": "offers_next_offer_fk",
           "tableFrom": "offers",
-          "tableTo": "offers",
           "columnsFrom": [
             "business_id",
             "next_offer_id"
           ],
+          "tableTo": "offers",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6569,12 +6569,12 @@
       "uniqueConstraints": {
         "offers_rank_key": {
           "name": "offers_rank_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "job_id",
             "rank"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6658,30 +6658,30 @@
         "parties_business_id_businesses_id_fk": {
           "name": "parties_business_id_businesses_id_fk",
           "tableFrom": "parties",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "parties_merged_into_fk": {
           "name": "parties_merged_into_fk",
           "tableFrom": "parties",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "merged_into_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6786,30 +6786,30 @@
         "party_identifiers_business_id_businesses_id_fk": {
           "name": "party_identifiers_business_id_businesses_id_fk",
           "tableFrom": "party_identifiers",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "party_identifiers_party_fk": {
           "name": "party_identifiers_party_fk",
           "tableFrom": "party_identifiers",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -6824,12 +6824,12 @@
       "uniqueConstraints": {
         "party_identifiers_value_key": {
           "name": "party_identifiers_value_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "kind",
             "value"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6976,69 +6976,69 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "payments_business_id_businesses_id_fk": {
           "name": "payments_business_id_businesses_id_fk",
           "tableFrom": "payments",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payments_invoice_fk": {
           "name": "payments_invoice_fk",
           "tableFrom": "payments",
-          "tableTo": "invoices",
           "columnsFrom": [
             "business_id",
             "invoice_id"
           ],
+          "tableTo": "invoices",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payments_job_fk": {
           "name": "payments_job_fk",
           "tableFrom": "payments",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payments_ledger_entry_fk": {
           "name": "payments_ledger_entry_fk",
           "tableFrom": "payments",
-          "tableTo": "ledger_entries",
           "columnsFrom": [
             "business_id",
             "ledger_entry_id"
           ],
+          "tableTo": "ledger_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7053,12 +7053,12 @@
       "uniqueConstraints": {
         "payments_provider_reference_key": {
           "name": "payments_provider_reference_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "provider",
             "provider_reference"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7161,40 +7161,40 @@
             }
           ],
           "isUnique": true,
-          "where": "\"payout_recipients\".\"ended_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"payout_recipients\".\"ended_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "payout_recipients_business_id_businesses_id_fk": {
           "name": "payout_recipients_business_id_businesses_id_fk",
           "tableFrom": "payout_recipients",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payout_recipients_party_fk": {
           "name": "payout_recipients_party_fk",
           "tableFrom": "payout_recipients",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7319,15 +7319,15 @@
         "payout_runs_business_id_businesses_id_fk": {
           "name": "payout_runs_business_id_businesses_id_fk",
           "tableFrom": "payout_runs",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7342,11 +7342,11 @@
       "uniqueConstraints": {
         "payout_runs_week_key": {
           "name": "payout_runs_week_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "week_ending_on"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7593,99 +7593,99 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "payouts_business_id_businesses_id_fk": {
           "name": "payouts_business_id_businesses_id_fk",
           "tableFrom": "payouts",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payouts_job_fk": {
           "name": "payouts_job_fk",
           "tableFrom": "payouts",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payouts_run_fk": {
           "name": "payouts_run_fk",
           "tableFrom": "payouts",
-          "tableTo": "payout_runs",
           "columnsFrom": [
             "business_id",
             "run_id"
           ],
+          "tableTo": "payout_runs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payouts_contractor_party_fk": {
           "name": "payouts_contractor_party_fk",
           "tableFrom": "payouts",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "contractor_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payouts_due_entry_fk": {
           "name": "payouts_due_entry_fk",
           "tableFrom": "payouts",
-          "tableTo": "ledger_entries",
           "columnsFrom": [
             "business_id",
             "due_entry_id"
           ],
+          "tableTo": "ledger_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payouts_paid_entry_fk": {
           "name": "payouts_paid_entry_fk",
           "tableFrom": "payouts",
-          "tableTo": "ledger_entries",
           "columnsFrom": [
             "business_id",
             "paid_entry_id"
           ],
+          "tableTo": "ledger_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7700,20 +7700,20 @@
       "uniqueConstraints": {
         "payouts_statement_number_key": {
           "name": "payouts_statement_number_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "statement_number"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "payouts_job_contractor_key": {
           "name": "payouts_job_contractor_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "job_id",
             "contractor_party_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7724,7 +7724,7 @@
         },
         "payouts_status_check": {
           "name": "payouts_status_check",
-          "value": "\"payouts\".\"status\" in ('due', 'sending', 'paid', 'failed')"
+          "value": "\"payouts\".\"status\" in ('due', 'sending', 'paid', 'failed', 'reversed')"
         },
         "payouts_amounts_check": {
           "name": "payouts_amounts_check",
@@ -7860,45 +7860,45 @@
         "properties_business_id_businesses_id_fk": {
           "name": "properties_business_id_businesses_id_fk",
           "tableFrom": "properties",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "properties_owner_party_fk": {
           "name": "properties_owner_party_fk",
           "tableFrom": "properties",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "owner_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "properties_managing_party_fk": {
           "name": "properties_managing_party_fk",
           "tableFrom": "properties",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "managing_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7913,11 +7913,11 @@
       "uniqueConstraints": {
         "properties_dedupe_key": {
           "name": "properties_dedupe_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "dedupe_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8023,70 +8023,70 @@
             }
           ],
           "isUnique": true,
-          "where": "\"quote_line_materials\".\"receipt_document_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"quote_line_materials\".\"receipt_document_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "quote_line_materials_business_id_businesses_id_fk": {
           "name": "quote_line_materials_business_id_businesses_id_fk",
           "tableFrom": "quote_line_materials",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_line_materials_line_fk": {
           "name": "quote_line_materials_line_fk",
           "tableFrom": "quote_line_materials",
-          "tableTo": "quote_lines",
           "columnsFrom": [
             "business_id",
             "quote_line_id"
           ],
+          "tableTo": "quote_lines",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_line_materials_sku_fk": {
           "name": "quote_line_materials_sku_fk",
           "tableFrom": "quote_line_materials",
-          "tableTo": "skus",
           "columnsFrom": [
             "business_id",
             "sku_id"
           ],
+          "tableTo": "skus",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_line_materials_receipt_fk": {
           "name": "quote_line_materials_receipt_fk",
           "tableFrom": "quote_line_materials",
-          "tableTo": "documents",
           "columnsFrom": [
             "business_id",
             "receipt_document_id"
           ],
+          "tableTo": "documents",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -8101,12 +8101,12 @@
       "uniqueConstraints": {
         "quote_line_materials_sku_key": {
           "name": "quote_line_materials_sku_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_line_id",
             "sku_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8376,45 +8376,45 @@
         "quote_lines_business_id_businesses_id_fk": {
           "name": "quote_lines_business_id_businesses_id_fk",
           "tableFrom": "quote_lines",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_lines_version_fk": {
           "name": "quote_lines_version_fk",
           "tableFrom": "quote_lines",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "quote_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_lines_sku_fk": {
           "name": "quote_lines_sku_fk",
           "tableFrom": "quote_lines",
-          "tableTo": "skus",
           "columnsFrom": [
             "business_id",
             "sku_id"
           ],
+          "tableTo": "skus",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -8429,21 +8429,21 @@
       "uniqueConstraints": {
         "quote_lines_position_key": {
           "name": "quote_lines_position_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_version_id",
             "position"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "quote_lines_line_key": {
           "name": "quote_lines_line_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_version_id",
             "line_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8539,30 +8539,30 @@
         "quote_links_business_id_businesses_id_fk": {
           "name": "quote_links_business_id_businesses_id_fk",
           "tableFrom": "quote_links",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_links_quote_fk": {
           "name": "quote_links_quote_fk",
           "tableFrom": "quote_links",
-          "tableTo": "quotes",
           "columnsFrom": [
             "business_id",
             "quote_id"
           ],
+          "tableTo": "quotes",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -8577,19 +8577,19 @@
       "uniqueConstraints": {
         "quote_links_quote_key": {
           "name": "quote_links_quote_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "quote_links_token_key": {
           "name": "quote_links_token_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "token"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8653,30 +8653,30 @@
         "quote_price_locks_business_id_businesses_id_fk": {
           "name": "quote_price_locks_business_id_businesses_id_fk",
           "tableFrom": "quote_price_locks",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_price_locks_version_fk": {
           "name": "quote_price_locks_version_fk",
           "tableFrom": "quote_price_locks",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "quote_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -8691,11 +8691,11 @@
       "uniqueConstraints": {
         "quote_price_locks_version_key": {
           "name": "quote_price_locks_version_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_version_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8949,10 +8949,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"quote_versions\".\"status\" in ('draft', 'approved')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"quote_versions\".\"status\" in ('draft', 'approved')",
+          "concurrently": false
         },
         "quote_versions_held_key": {
           "name": "quote_versions_held_key",
@@ -8971,10 +8971,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"quote_versions\".\"status\" = 'held'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"quote_versions\".\"status\" = 'held'",
+          "concurrently": false
         },
         "quote_versions_offered_key": {
           "name": "quote_versions_offered_key",
@@ -8993,55 +8993,55 @@
             }
           ],
           "isUnique": true,
-          "where": "\"quote_versions\".\"status\" = 'offered'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"quote_versions\".\"status\" = 'offered'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "quote_versions_business_id_businesses_id_fk": {
           "name": "quote_versions_business_id_businesses_id_fk",
           "tableFrom": "quote_versions",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_versions_quote_fk": {
           "name": "quote_versions_quote_fk",
           "tableFrom": "quote_versions",
-          "tableTo": "quotes",
           "columnsFrom": [
             "business_id",
             "quote_id"
           ],
+          "tableTo": "quotes",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quote_versions_supersedes_fk": {
           "name": "quote_versions_supersedes_fk",
           "tableFrom": "quote_versions",
-          "tableTo": "quote_versions",
           "columnsFrom": [
             "business_id",
             "supersedes_version_id"
           ],
+          "tableTo": "quote_versions",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9056,12 +9056,12 @@
       "uniqueConstraints": {
         "quote_versions_number_key": {
           "name": "quote_versions_number_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "quote_id",
             "version_no"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9177,30 +9177,30 @@
         "quotes_business_id_businesses_id_fk": {
           "name": "quotes_business_id_businesses_id_fk",
           "tableFrom": "quotes",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "quotes_job_fk": {
           "name": "quotes_job_fk",
           "tableFrom": "quotes",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9215,11 +9215,11 @@
       "uniqueConstraints": {
         "quotes_job_key": {
           "name": "quotes_job_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "job_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9312,40 +9312,40 @@
             }
           ],
           "isUnique": true,
-          "where": "\"role_assignments\".\"revoked_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"role_assignments\".\"revoked_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "role_assignments_business_id_businesses_id_fk": {
           "name": "role_assignments_business_id_businesses_id_fk",
           "tableFrom": "role_assignments",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "role_assignments_party_fk": {
           "name": "role_assignments_party_fk",
           "tableFrom": "role_assignments",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9452,40 +9452,40 @@
             }
           ],
           "isUnique": true,
-          "where": "\"self_billing_agreements\".\"ends_on\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"self_billing_agreements\".\"ends_on\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "self_billing_agreements_business_id_businesses_id_fk": {
           "name": "self_billing_agreements_business_id_businesses_id_fk",
           "tableFrom": "self_billing_agreements",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "self_billing_agreements_party_fk": {
           "name": "self_billing_agreements_party_fk",
           "tableFrom": "self_billing_agreements",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9574,25 +9574,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sender_identities\".\"retired_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"sender_identities\".\"retired_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "sender_identities_business_id_businesses_id_fk": {
           "name": "sender_identities_business_id_businesses_id_fk",
           "tableFrom": "sender_identities",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9673,15 +9673,15 @@
         "settings_business_id_businesses_id_fk": {
           "name": "settings_business_id_businesses_id_fk",
           "tableFrom": "settings",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9696,11 +9696,11 @@
       "uniqueConstraints": {
         "settings_key": {
           "name": "settings_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9881,24 +9881,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "skus_business_id_businesses_id_fk": {
           "name": "skus_business_id_businesses_id_fk",
           "tableFrom": "skus",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -9913,11 +9913,11 @@
       "uniqueConstraints": {
         "skus_code_key": {
           "name": "skus_code_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "code"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9991,45 +9991,45 @@
         "task_dependencies_business_id_businesses_id_fk": {
           "name": "task_dependencies_business_id_businesses_id_fk",
           "tableFrom": "task_dependencies",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_dependencies_task_fk": {
           "name": "task_dependencies_task_fk",
           "tableFrom": "task_dependencies",
-          "tableTo": "tasks",
           "columnsFrom": [
             "business_id",
             "task_id"
           ],
+          "tableTo": "tasks",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_dependencies_depends_on_fk": {
           "name": "task_dependencies_depends_on_fk",
           "tableFrom": "task_dependencies",
-          "tableTo": "tasks",
           "columnsFrom": [
             "business_id",
             "depends_on_task_id"
           ],
+          "tableTo": "tasks",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -10044,12 +10044,12 @@
       "uniqueConstraints": {
         "task_dependencies_pair_key": {
           "name": "task_dependencies_pair_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "task_id",
             "depends_on_task_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10167,54 +10167,54 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tasks_business_id_businesses_id_fk": {
           "name": "tasks_business_id_businesses_id_fk",
           "tableFrom": "tasks",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "tasks_job_fk": {
           "name": "tasks_job_fk",
           "tableFrom": "tasks",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "tasks_assignee_party_fk": {
           "name": "tasks_assignee_party_fk",
           "tableFrom": "tasks",
-          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "assignee_party_id"
           ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -10304,15 +10304,15 @@
         "travel_times_business_id_businesses_id_fk": {
           "name": "travel_times_business_id_businesses_id_fk",
           "tableFrom": "travel_times",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -10327,12 +10327,12 @@
       "uniqueConstraints": {
         "travel_times_leg_key": {
           "name": "travel_times_leg_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "from_key",
             "to_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10529,10 +10529,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"turns\".\"status\" = 'pending' and \"turns\".\"direction\" = 'outbound'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"turns\".\"status\" = 'pending' and \"turns\".\"direction\" = 'outbound'",
+          "concurrently": false
         },
         "turns_conversation_idx": {
           "name": "turns_conversation_idx",
@@ -10557,9 +10557,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "turns_job_idx": {
           "name": "turns_job_idx",
@@ -10578,9 +10578,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "turns_party_identifier_idx": {
           "name": "turns_party_identifier_idx",
@@ -10605,9 +10605,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "turns_delivery_key": {
           "name": "turns_delivery_key",
@@ -10632,70 +10632,70 @@
             }
           ],
           "isUnique": true,
-          "where": "\"turns\".\"delivery_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"turns\".\"delivery_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "turns_business_id_businesses_id_fk": {
           "name": "turns_business_id_businesses_id_fk",
           "tableFrom": "turns",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "turns_conversation_fk": {
           "name": "turns_conversation_fk",
           "tableFrom": "turns",
-          "tableTo": "conversations",
           "columnsFrom": [
             "business_id",
             "conversation_id"
           ],
+          "tableTo": "conversations",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "turns_job_fk": {
           "name": "turns_job_fk",
           "tableFrom": "turns",
-          "tableTo": "jobs",
           "columnsFrom": [
             "business_id",
             "job_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "turns_party_identifier_fk": {
           "name": "turns_party_identifier_fk",
           "tableFrom": "turns",
-          "tableTo": "party_identifiers",
           "columnsFrom": [
             "business_id",
             "party_identifier_id"
           ],
+          "tableTo": "party_identifiers",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -10840,36 +10840,36 @@
             }
           ],
           "isUnique": false,
-          "where": "\"queue\".\"jobs\".\"status\" = 'pending'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"queue\".\"jobs\".\"status\" = 'pending'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "jobs_business_id_businesses_id_fk": {
           "name": "jobs_business_id_businesses_id_fk",
           "tableFrom": "jobs",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "jobs_dedupe_key": {
           "name": "jobs_dedupe_key",
-          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "dedupe_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10963,15 +10963,15 @@
         "state_config_business_id_businesses_id_fk": {
           "name": "state_config_business_id_businesses_id_fk",
           "tableFrom": "state_config",
+          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
-          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -10986,11 +10986,11 @@
       "uniqueConstraints": {
         "state_config_state": {
           "name": "state_config_state",
+          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "state"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -11023,10 +11023,10 @@
   "schemas": {
     "queue": "queue"
   },
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},
