@@ -132,10 +132,77 @@ share is taken of the labour net of VAT: the VAT is Handy's as the seller. A rec
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
 
+## The quote agent's draft (WP5)
+
+Where a business's `quoting.drafter` setting is `quote_agent`, a scoped job's draft is the quote
+agent's (`packages/agents/src/quoting/quote-agent.ts`) instead of the estimator's. The agent
+proposes time, materials, open questions and an explanation. This package prices them and stores
+them.
+
+```
+draftAgentQuote           the agent's lines -> the handyman's rate card -> a draft version, or a redraft that supersedes
+recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
+decideQuoteLines          the customer accepts or declines each line of the approved version (for WP7)
+```
+
+- **Priced at his rate card.** Each line costs its hours at his hourly rate, plus each price-list
+  material at cost with his markup, and the job is topped up to his minimum charge.
+  - The card is his `contractor_rate_cards` row, or the business default (`quoting.rate_card`).
+  - The arithmetic is `priceAtRateCard` in `@handy-os/domain`. No model sees a figure.
+  - An edit of a rate-card version is repriced at the same card.
+  - Proved by `src/agent-quote.test.ts` and `packages/domain/src/rate-card.test.ts`.
+  - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
+    `tools/evals/agents.test.ts`.
+- **Nothing off the price list.** A material is cited as `sku:<code>`, and one that is not on the
+  list is refused. Proved by `src/agent-quote.test.ts`.
+- **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
+  with the version, whether he approves it as it stands, edits it, or the operator approves it from
+  his queue. The customer then makes each line `accepted` or `declined`, once. Each move writes a
+  `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+- **A new version says what changed.** Every version that supersedes another stores a `diff` against
+  it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
+  with time, labour, materials and total.
+  - A redraft after the handyman's answer supersedes the draft, so version 2 carries that diff
+    (PRD requirement 14).
+  - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
+  - Proved by `src/agent-quote.test.ts` and the journey `handyman-clarifies-and-redraft`.
+- **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
+  of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
+  - its rule: who picks the day, the window, and how many days the customer may offer;
+  - its total at the tier's discount, rounded to the pound (Pick a Day keeps the full total), and
+    the deposit on that total;
+  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
+
+  An edited version keeps the days and reprices the tiers. A tier list without Pick a Day at full
+  price is refused. This is what the customer's date choice (WP7) reads. Proved by
+  `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and the journey
+  `draft-quote-flex-dates-reach-handyman`.
+
+- **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
+  `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
+  Proved by `src/price-writer.test.ts` and `src/agent-quote.test.ts`.
+
+The tier values come from the old app's three-tier flex booking. The old app's tiers `fast`,
+`flexible` and `relaxed` are Pick a Day, Flex and Relax here:
+
+|               | Pick a Day | Flex | Relax |
+| ------------- | ---------- | ---- | ----- |
+| Discount      | 0%         | 10%  | 15%   |
+| Window (days) | 1          | 7    | 14    |
+
+- Who picks the day: the customer picks one date; the customer picks up to three dates; the
+  business picks within the window and confirms 24 hours ahead.
+- The values are still a PRD open question until they are signed off. `flex-tiers.json` says where
+  each value came from.
+- Pick a Day's 14-day horizon is an assumption.
+- The old app's margin multiplier is not adopted.
+
 ## Settings
 
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
-does not hold a valid value is ignored, its default stands, and the read reports the key.
+does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
+agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
+`quoting.rate_card` and `quoting.flex_tiers`, validated the same way.
 
 ## VAT
 

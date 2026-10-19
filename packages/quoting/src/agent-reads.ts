@@ -183,7 +183,8 @@ export async function priorAttempt(
         .map((m) => ({ ref: skuRef(m.skuCode as string), quantity: m.quantity })),
     })),
     openQuestions: openQuestionsOf(version.openQuestions),
-    clarification,
+    // His answer kept on the draft, else what the caller was told.
+    clarification: version.clarification ?? clarification,
   };
 }
 

@@ -893,6 +893,12 @@ export const EVENT_REGISTRY = {
       vatRateBps: z.number().int().min(0),
     }),
   },
+  /** The handyman sent the draft back with his answer to its open questions; a redraft follows (WP5). */
+  'quote.clarified': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
+  },
   /** One line's standing moved: approved with its version, or accepted or declined by the customer (WP5). */
   'quote.line_status_set': {
     subject: 'quote_lines',

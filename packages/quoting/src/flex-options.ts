@@ -13,6 +13,8 @@ export interface FlexDay {
   date: string;
   slot?: string;
   routeReason: string;
+  /** Whether the routing sidecar or the estimate measured the drive. */
+  source?: 'vroom' | 'estimate';
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -81,6 +83,7 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
                   date: d.date,
                   routeReason: d.routeReason,
                   ...(typeof d.slot === 'string' ? { slot: d.slot } : {}),
+                  ...(d.source === 'vroom' || d.source === 'estimate' ? { source: d.source } : {}),
                 },
               ]
             : [],

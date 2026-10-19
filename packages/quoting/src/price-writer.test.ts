@@ -1457,7 +1457,11 @@ describe('a receipt', () => {
 
 describe('sending the approved quote', () => {
   it('preserves free-text quote delivery within an open WhatsApp session', async () => {
-    const { jobId, quoteId, versionId } = await draftedJob();
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.contractor,
+    });
     const providers = createFakeProviders('session-quote-');
     expect(
       await deliverApprovedQuote(t.db, seeded.first, {
@@ -1475,6 +1479,21 @@ describe('sending the approved quote', () => {
       body: expect.stringMatching(/^Your quote is ready: https:\/\/quotes\.example\.invalid\/q\//),
     });
     expect(wire).not.toHaveProperty('template');
+  });
+
+  it('refuses delivery of a version nobody approved, whoever asks (WP5, non-negotiable 3)', async () => {
+    const { jobId, quoteId, versionId } = await draftedJob();
+    const providers = createFakeProviders();
+    expect(
+      await deliverApprovedQuote(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+      }),
+    ).toBe(false);
+    expect(providers.messaging.sent).toEqual([]);
   });
 
   it('refuses delivery with no public origin and creates no quote token', async () => {

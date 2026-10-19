@@ -221,6 +221,8 @@ export {
   draftAgentQuote,
   decideQuoteLines,
   QUOTE_AGENT,
+  recordQuoteClarification,
+  type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,
   type LineDecisionInput,

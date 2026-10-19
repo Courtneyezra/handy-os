@@ -1040,6 +1040,58 @@ export async function draftAgentQuote(
   });
 }
 
+// ---------------------------------------------------------------- the handyman's clarification (WP5)
+
+export interface ClarificationInput {
+  /** The draft on his screen. It must still be the draft that stands. */
+  versionId: string;
+  byPartyId: string;
+  /** His answer to the draft's open questions, in his words. */
+  text: string;
+}
+
+/**
+ * The assigned handyman (or the operator) sends the draft back with his answer to its open
+ * questions: the answer is kept on the draft and the quote agent redrafts from it, as a new version
+ * that carries a diff against this one (PRD requirement 14). His words stay on the row, never in the
+ * event. A second answer to the same draft is refused: the redraft is the next draft to answer.
+ */
+export async function recordQuoteClarification(
+  db: Database,
+  context: BusinessContext,
+  input: ClarificationInput,
+): Promise<{ quoteId: string; jobId: string; versionId: string }> {
+  const text = input.text.trim();
+  if (!text || text.length > 2000)
+    throw new QuoteEditRejectedError(['The answer needs between 1 and 2000 characters.']);
+  return withBusiness(db, context, async (scope) => {
+    const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+    if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+    await authorise(scope, input.byPartyId, version.jobId);
+    if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
+    if (version.clarification) throw new QuoteEditRejectedError(['This draft has already been answered.']);
+    const by = partyActor(input.byPartyId);
+    await scope.tx
+      .update(quoteVersions)
+      .set({ clarification: text, clarifiedBy: by })
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+    await appendEvent(scope, {
+      type: 'quote.clarified',
+      actor: by,
+      subjectId: version.id,
+      payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+      idempotencyKey: `quote.clarified:${version.id}`,
+      jobId: version.jobId,
+    });
+    await enqueueJob(scope, {
+      type: 'quote.redraft',
+      payload: { jobId: version.jobId, versionId: version.id },
+      dedupeKey: `quote.redraft:${version.id}`,
+    });
+    return { quoteId: version.quoteId, jobId: version.jobId, versionId: version.id };
+  });
+}
+
 // ---------------------------------------------------------------- the customer's answer to each line
 
 export interface LineDecisionInput {

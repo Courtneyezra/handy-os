@@ -1,5 +1,5 @@
 {
-  "id": "017ea789-8916-482e-9be5-3240d8a461f5",
+  "id": "5fba03c7-17fc-44b1-b42e-5bbf1f6c4901",
   "prevId": "cc1ebcbe-c785-447f-9a2d-b5864189b993",
   "version": "7",
   "dialect": "postgresql",
@@ -8884,6 +8884,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "clarification": {
+          "name": "clarification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clarified_by": {
+          "name": "clarified_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "diff": {
           "name": "diff",
           "type": "jsonb",
@@ -9060,6 +9072,14 @@
         "quote_versions_declined_by_check": {
           "name": "quote_versions_declined_by_check",
           "value": "\"quote_versions\".\"declined_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        },
+        "quote_versions_clarified_check": {
+          "name": "quote_versions_clarified_check",
+          "value": "(\"quote_versions\".\"clarification\" is null) = (\"quote_versions\".\"clarified_by\" is null)"
+        },
+        "quote_versions_clarified_by_check": {
+          "name": "quote_versions_clarified_by_check",
+          "value": "\"quote_versions\".\"clarified_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
         },
         "quote_versions_priced_for_check": {
           "name": "quote_versions_priced_for_check",

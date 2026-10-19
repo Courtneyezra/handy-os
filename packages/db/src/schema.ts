@@ -1287,6 +1287,12 @@ export const quoteVersions = pgTable(
      * Null where the version offers no tiers.
      */
     flexOptions: jsonb('flex_options'),
+    /**
+     * What the handyman said when he sent the draft back for a redraft: the answer to its open
+     * questions, in his words (WP5, PRD requirement 14). The redraft reads it as the prior attempt.
+     */
+    clarification: text('clarification'),
+    clarifiedBy: text('clarified_by'),
     /** What changed against the version this one supersedes, line by line (packages/domain `QuoteDiff`). Null on a first version. */
     diff: jsonb('diff'),
     createdAt: createdAt(),
@@ -1318,6 +1324,8 @@ export const quoteVersions = pgTable(
     isActor('quote_versions_created_by_check', t.createdBy),
     isActor('quote_versions_approved_by_check', t.approvedBy),
     isActor('quote_versions_declined_by_check', t.declinedBy),
+    check('quote_versions_clarified_check', sql`(${t.clarification} is null) = (${t.clarifiedBy} is null)`),
+    isActor('quote_versions_clarified_by_check', t.clarifiedBy),
     check('quote_versions_priced_for_check', sql`${t.pricedFor} is null or ${t.pricedFor} like 'party:%'`),
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
