@@ -57,6 +57,5 @@ words are dropped, a credential-bearing path is cut to `:token`, and an email ad
 number in any string is masked. There is no setting that sends a prompt, a reply or a person's
 details; a later need for one is a processor-register change first. `src/langfuse.test.ts` proves it.
 
-WP0's done-when line "traces for one full turn are visible in Railway with token usage and
-`business_id`" needs a deployed worker with a receiver configured; this package is the part of it
-that can be proved here.
+For WP0's deferred Railway verification, follow the
+[staging sign-off checklist](../../docs/staging.md#iphone-and-end-to-end-sign-off).

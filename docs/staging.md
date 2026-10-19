@@ -66,7 +66,7 @@ Configure development webhooks on the public web origin using the paths in [depl
 
 ## iPhone and end-to-end sign-off
 
-- After the first staging deploy, complete WP0's Railway trace check: configure trace export on API and worker as described in deploy step 8, then send an invented enquiry from an allowlisted tester and let one full desk turn complete. In Railway, inspect the exported span for that turn and confirm it carries token usage and `business_id` matching `HANDY_BUSINESS_ID`. Record the trace id and the check result in the staging sign-off; WP0's deferred deployment check remains incomplete until this is confirmed.
+- After the first staging deploy, complete WP0's Railway trace check: configure trace export on API and worker as described in deploy step 8, then send an invented enquiry from an allowlisted tester and let one full desk turn complete. In Railway, inspect the exported span for that turn and confirm it carries token usage and `handy.business_id` matching `HANDY_BUSINESS_ID` (see the [exported-span contract](../packages/telemetry/README.md#what-leaves-the-process)). Record the trace id and the check result in the staging sign-off; WP0's deferred deployment check remains incomplete until this is confirmed.
 
 Open the web HTTPS domain in Safari on an iPhone. In macOS Xcode, launch Simulator, choose an iPhone device, open Safari and enter the same URL. The simulator runs the browser application, not a native iOS app. Sign in with the development demo accounts; check founder, operator and contractor surfaces, navigation, scrolling and forms. Safari's Develop menu can inspect a connected iPhone or simulator page.
 
