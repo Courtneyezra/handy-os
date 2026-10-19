@@ -167,7 +167,8 @@ describe('the lead turn loop', () => {
           {
             name: 'update_brief',
             input: {
-              category: 'morgan',
+              category: 'tap_replacement',
+              notes: [{ key: 'morgan', value: 'Morgan', confidence: 1, evidence_message: 1 }],
               fields: [{ key: 'job_type', value: 'Morgan', confidence: 1, evidence_message: 1 }],
             },
           },

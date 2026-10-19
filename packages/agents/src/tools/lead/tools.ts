@@ -12,6 +12,7 @@
  */
 import {
   APPROVED_TEMPLATES,
+  GATE_TAXONOMY,
   ESCALATION_TARGETS,
   LEAD_STATES,
   LEAD_TRANSITION_AUTONOMY,
@@ -245,10 +246,11 @@ function briefValue(value: string): BriefValue {
 const updateBrief: LeadToolDef<{
   category: string | null;
   fields: { key: string; value: string; confidence: number; evidence_message: number }[];
+  notes?: { key: string; value: string; confidence: number; evidence_message: number }[] | null;
 }> = {
   name: 'update_brief',
   description:
-    'Record what the thread says about the job: the category and fields, each with how sure you are (0 to 1) and the number of the message it came from. Only what a customer, a call or Ben actually said; never a guess, never a price.',
+    'Record the category taxonomy fields (plus postcode) and separate notes for other supported job facts, each with how sure you are (0 to 1) and the number of the message it came from. Only what a customer, a call or Ben actually said; never a guess, never a price.',
   input: z.strictObject({
     category: z.string().nullable(),
     fields: z.array(
@@ -259,29 +261,79 @@ const updateBrief: LeadToolDef<{
         evidence_message: z.number().int(),
       }),
     ),
+    notes: z
+      .array(
+        z.strictObject({
+          key: z.string(),
+          value: z.string(),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        }),
+      )
+      .nullable()
+      .optional(),
   }),
   run(args, ctx) {
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
+    const category = args.category ?? ctx.leadCase.brief.category;
+    const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+    if (category && !taxonomy) return refuse('choose a category from the supplied taxonomy');
+    const allowed = new Set<string>(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
     const fields: Record<string, BriefField> = {};
-    for (const f of args.fields) {
-      if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
-      if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
-      if (!f.value.trim()) return refuse(`${f.key}: a field needs a value`);
-      if (RE_FIGURE.test(f.value)) return refuse(`${f.key}: a brief never holds a price`);
-      if (RE_CONTACT_DETAIL.test(f.value))
-        return refuse(`${f.key}: a brief never holds a phone number or an email address`);
-      const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
-      if (!source || source.from === 'agent')
-        return refuse(
-          `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
-        );
-      fields[f.key] = { value: briefValue(f.value), confidence: f.confidence, evidence: f.evidence_message };
+    const notes: Record<string, BriefField> = {};
+    for (const [kind, facts] of [
+      ['fields', args.fields],
+      ['notes', args.notes ?? []],
+    ] as const) {
+      for (const f of facts) {
+        if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
+        if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
+        if (!f.value.trim()) return refuse(`${f.key}: a field needs a value`);
+        if (RE_FIGURE.test(f.value)) return refuse(`${f.key}: a brief never holds a price`);
+        if (RE_CONTACT_DETAIL.test(f.value))
+          return refuse(`${f.key}: a brief never holds a phone number or an email address`);
+        const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
+        if (!source || source.from === 'agent')
+          return refuse(
+            `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
+          );
+        if (kind === 'fields' && !allowed.has(f.key))
+          return refuse(
+            `${f.key} is not a taxonomy field for ${category ?? 'an unset category'}; record supported extra facts in notes`,
+          );
+        if (kind === 'notes' && allowed.has(f.key)) return refuse(`${f.key} belongs in fields, not notes`);
+        (kind === 'fields' ? fields : notes)[f.key] = {
+          value: briefValue(f.value),
+          confidence: f.confidence,
+          evidence: f.evidence_message,
+        };
+      }
     }
-    ctx.effects.push({ kind: 'brief', category: args.category, fields });
-    for (const [key, field] of Object.entries(fields)) ctx.leadCase.brief.fields[key] = field;
+    if (category !== ctx.leadCase.brief.category) {
+      for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
+        if (!allowed.has(key)) notes[key] ??= field;
+      for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
+        if (allowed.has(key)) fields[key] ??= note;
+    }
+    ctx.effects.push({
+      kind: 'brief',
+      category: args.category,
+      fields,
+      ...(Object.keys(notes).length ? { notes } : {}),
+    });
+    for (const [key, field] of Object.entries(fields)) {
+      ctx.leadCase.brief.fields[key] = field;
+      if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
+    }
+    for (const key of Object.keys(notes)) delete ctx.leadCase.brief.fields[key];
+    if (Object.keys(notes).length) Object.assign((ctx.leadCase.brief.notes ??= {}), notes);
     if (args.category) ctx.leadCase.brief.category = args.category;
-    return ok({ recorded: Object.keys(fields), category: ctx.leadCase.brief.category });
+    return ok({
+      recorded: Object.keys(fields),
+      notes: Object.keys(notes),
+      category: ctx.leadCase.brief.category,
+    });
   },
 };
 

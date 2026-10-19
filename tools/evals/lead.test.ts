@@ -187,7 +187,7 @@ describe('the N+1 suite binding', () => {
 });
 
 describe('the scoping suite binding', () => {
-  it('runs a transcript-only enquiry and rejects a required note written as a field', async () => {
+  it('runs a transcript-only enquiry and projects a required note from the tool', async () => {
     const f = fixture('scoping', 'scoping-voicemail-transcript');
     const client = scripted([
       {
@@ -197,9 +197,9 @@ describe('the scoping suite binding', () => {
           fields: [
             { key: 'job_type', value: 'repair dripping tap', confidence: 0.95, evidence_message: 1 },
             { key: 'tap_type', value: 'pillar', confidence: 0.9, evidence_message: 1 },
-            { key: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 },
             { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
           ],
+          notes: [{ key: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 }],
         },
       },
     ]);
@@ -207,12 +207,10 @@ describe('the scoping suite binding', () => {
     expect(client.calls).toHaveLength(2);
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
-    const grade = gradeTrial('scoping', f, trial);
-    expect(grade.pass).toBe(false);
-    expect(grade.graders.briefFields!.reasons).toEqual([
-      'invented room: the thread does not support it',
-      'omitted note room',
-    ]);
+    expect(gradeTrial('scoping', f, trial).pass).toBe(true);
+    expect((trial.output as { notes: unknown }).notes).toEqual({
+      room: { value: 'bathroom', confidence: 0.9, evidence: 'message 1' },
+    });
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {

@@ -320,7 +320,7 @@ export function leadScopingAgent(
   };
 }
 
-export function projectScopingBrief(brief: LeadCase['brief'] & { notes?: LeadCase['brief']['fields'] }) {
+export function projectScopingBrief(brief: LeadCase['brief']) {
   const project = (facts: LeadCase['brief']['fields']) =>
     Object.fromEntries(
       Object.entries(facts).map(([key, f]) => [

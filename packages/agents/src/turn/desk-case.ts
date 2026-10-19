@@ -20,6 +20,7 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { scopingQuestionsIn } from '../tools/lead/tools';
 import type {
   BriefField,
@@ -67,17 +68,26 @@ export function leadThreadOf(file: CaseFile): { messages: LeadMessage[]; byTurn:
 /** The brief as the record holds it: the latest fact per key a customer may hear of, the agent's with its own confidence. */
 export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBrief {
   const fields: Record<string, BriefField> = {};
-  let category: string | null = null;
-  for (const fact of customerVisibleFacts(file)) {
+  const notes: Record<string, BriefField> = {};
+  const visible = customerVisibleFacts(file);
+  const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
+  const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+  const allowed = new Set<string>(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+  for (const fact of visible) {
     if (fact.key === 'category') {
-      category = fact.value;
       continue;
     }
     const value = /^(?:true|false)$/.test(fact.value) ? fact.value === 'true' : fact.value;
     const evidence = fact.source.kind === 'thread' ? (byTurn.get(fact.source.turnId) ?? null) : null;
-    fields[fact.key] = { value, confidence: fact.confidence ?? RECORDED_CONFIDENCE, evidence };
+    const key = fact.key.startsWith('brief_note:')
+      ? fact.key.slice('brief_note:'.length)
+      : fact.key === 'location' && /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(fact.value.trim())
+        ? 'postcode'
+        : fact.key;
+    const target = allowed.has(key) ? fields : notes;
+    target[key] = { value, confidence: fact.confidence ?? RECORDED_CONFIDENCE, evidence };
   }
-  return { category, fields, questions: [] };
+  return { category, fields, notes, questions: [] };
 }
 
 const channelOf = (turn: Turn): LeadChannel =>
@@ -136,7 +146,7 @@ export function leadCaseOf(
 /** Write the agent's brief back on the record: one fact per field, with its source turn and confidence. */
 export function recordLeadBrief(
   file: CaseFile,
-  brief: { category: string | null; fields: Record<string, BriefField> },
+  brief: { category: string | null; fields: Record<string, BriefField>; notes?: Record<string, BriefField> },
   thread: LeadMessage[],
   turnIdOf: (n: number) => string | null,
   deps: CaseFileDeps,
@@ -155,7 +165,11 @@ export function recordLeadBrief(
   };
   for (const [key, field] of Object.entries(brief.fields))
     put(key === 'postcode' ? 'location' : key, String(field.value), field.evidence, field.confidence);
-  const lastCustomer = [...thread].reverse().find((m) => m.from === 'customer');
+  for (const [key, note] of Object.entries(brief.notes ?? {}))
+    put(`brief_note:${key}`, String(note.value), note.evidence, note.confidence);
+  const lastCustomer = [...thread]
+    .reverse()
+    .find((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
   if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
   return refused;
 }

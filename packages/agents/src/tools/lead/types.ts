@@ -51,6 +51,7 @@ export interface BriefField {
 export interface LeadBrief {
   category: string | null;
   fields: Record<string, BriefField>;
+  notes?: Record<string, BriefField>;
   /** The questions still open, in the agent's words. */
   questions: string[];
 }
@@ -175,7 +176,12 @@ export type EscalationReason =
 
 /** What a turn's tools leave for the caller to apply to the case. */
 export type LeadEffect =
-  | { kind: 'brief'; category: string | null; fields: Record<string, BriefField> }
+  | {
+      kind: 'brief';
+      category: string | null;
+      fields: Record<string, BriefField>;
+      notes?: Record<string, BriefField>;
+    }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' | 'next_working_morning' }

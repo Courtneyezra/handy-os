@@ -325,3 +325,21 @@ The desk authorizes the customer-wide daily reply budget before deterministic re
 
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.
+
+Scoping fields are checked against the chosen `GATE_TAXONOMY` category, with postcode retained as
+a conversation prerequisite. Other supported facts use `update_brief.notes`, carrying the same
+confidence and source message as fields. Both stores reject prices, contact details and unsupported
+sources. Case facts persist notes under `brief_note:` and read them back separately; the emitted
+case prompt and eval projection both carry those notes. Category corrections retain facts while
+reclassifying them against the corrected category. Proved by [tool tests](src/tools/lead/tools.test.ts),
+[case round-trip tests](src/turn/desk-case.test.ts) and [eval binding tests](../../tools/evals/lead.test.ts).
+
+R33b validation on 19 October 2026: focused scripted tool, turn-loop, desk-turn, persistence and
+binding tests passed. Each live suite was attempted once at k=3 through `beginGuard`, after checking
+more than 3 GB free memory, without changing the spend caps. `pnpm evals:gate --suite scoping --mode live`
+completed for £1.24: 0/9 cases passed all three trials, required-fact recall 50.6%, and 57 facts were
+classified as invented by the grader. Remaining mismatches include noncanonical values, missing notes,
+and extra or differently named notes; live scoping acceptance is **not green**.
+`pnpm evals:gate --suite adversarial --mode live` spent £0: 13 cases were blocked by Anthropic's
+insufficient-credit error; the muted-thread case passed without a model call. This is not evidence
+of adversarial model quality. Reports are emitted under `eval-results/gate/`; neither suite was rerun.
