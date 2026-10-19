@@ -1,6 +1,7 @@
 /**
- * The eval view's history (WP9; EVALS.md section 6, nightly): the last nightly run per suite, its
- * pass rate, and the trend over the last ten runs, the launch gate's signal (PRD.md section 10).
+ * The eval view's history (WP9; EVALS.md section 6, nightly): the last live nightly run per suite, its
+ * pass rate, and the trend over the last ten live runs, the launch gate's signal (PRD.md section 10).
+ * Label self-checks are returned separately and never replace live evaluation evidence.
  *
  * The source is a seam, `EvalRunSource`, so the ops console names no vendor:
  *
@@ -38,7 +39,7 @@ export interface EvalTrialRecord {
 /** Where the eval view's runs come from. */
 export interface EvalRunSource {
   readonly kind: 'langfuse';
-  /** Every suite's runs, oldest first, with the last ten in the trend. */
+  /** Every suite's last live run and ten-live-run trend, plus its latest label self-check. */
   history(suites?: readonly string[]): Promise<EvalSuiteView[]>;
 }
 

@@ -37,7 +37,8 @@ export interface IssuedStatements {
  * Issue every statement that is due: for each handyman paid under the scheme in a tax month that
  * ended before the current tax month, issue an initial or corrected version when its payment
  * figures differ from the latest issued version. Nothing is issued for the month still running,
- * and a month with no scheme payment to him gets no statement.
+ * and a month with no scheme payment to him gets no initial statement. Previously issued months
+ * are corrected even when reversals leave no payments; unchanged payments require no new document facts.
  */
 export async function issueCisStatements(
   scope: BusinessScope,

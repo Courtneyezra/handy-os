@@ -145,8 +145,9 @@ figures refresh through `exception.context_changed`. Nothing is reversed on its 
 **The deduction statement is issued within 14 days of the tax month.** The first run after the 5th
 issues each handyman paid under the scheme in the month his payment and deduction statement, due by
 the 19th, kept as issued with its words (`cis_statements`); he reads it under Statements in his app.
-A payment recorded later for an issued month produces a corrected version at the next issuance or
-weekly run. Original rows and text remain as issued; the highest version is current and earlier
+Changed payments for an issued month produce a corrected version at the next issuance or weekly
+run, including a reversal that removes its sole payment. Unchanged payment figures require no new
+statement or document facts (`payout-run.test.ts`, `payout-reversal.test.ts`). Original rows and text remain as issued; the highest version is current and earlier
 versions are labelled superseded in Statements. This correction policy needs the tax adviser's
 confirmation before payouts go live. Proved by `apps/api/src/cis-corrections.test.ts` (late manual
 and recovered bank payments) and `apps/web/src/screens/HandymanStatements.test.tsx`.
