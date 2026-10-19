@@ -18,10 +18,11 @@
  *
  * Proved by packages/money/src/payout-reversal.test.ts.
  */
-import { isUuid, PAYOUT_REVERSAL_REASONS, type Actor, type PayoutReversalReason } from '@handy-os/contracts';
+import { PAYOUT_REVERSAL_REASONS, type Actor, type PayoutReversalReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray } from 'drizzle-orm';
-import { MoneyRuleError, NotFoundError } from './errors';
+import { MoneyRuleError } from './errors';
+import { lockPayoutForMoney } from './job-lock';
 import { postEntry, type NewPosting } from './ledger';
 
 const { ledgerPostings, payouts } = schema;
@@ -48,14 +49,7 @@ export async function reversePayout(
   if (!(PAYOUT_REVERSAL_REASONS as readonly string[]).includes(input.reason))
     throw new MoneyRuleError(`${JSON.stringify(input.reason)} is not a reason to reverse a payout`);
   if (!Number.isFinite(input.at.getTime())) throw new MoneyRuleError('a reversal needs its time');
-  const [payout] = isUuid(input.payoutId)
-    ? await scope.tx
-        .select()
-        .from(payouts)
-        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
-        .for('update')
-    : [];
-  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  const payout = await lockPayoutForMoney(scope, input.payoutId);
   if (payout.status === 'reversed') {
     const [done] = await scope.tx
       .select({ entryId: schema.events.subjectId })

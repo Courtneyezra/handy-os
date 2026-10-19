@@ -9,6 +9,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { customerRefundEntryKey } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { checkJobMoney } from './anomalies';
+import { lockJobMoney } from './job-lock';
 import { ukDate } from './dates';
 import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
@@ -64,6 +65,8 @@ export async function refundCustomer(
   input: CustomerRefund,
 ): Promise<{ entryId: string; recorded: boolean }> {
   if (!input.idempotencyKey.trim()) throw new MoneyRuleError('a refund needs an idempotency key');
+
+  await lockJobMoney(scope, input.jobId);
 
   const key = entryKey(input.idempotencyKey);
   const [prior] = await scope.tx

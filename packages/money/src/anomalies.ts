@@ -17,6 +17,7 @@ import type { Actor, AnomalyCheck } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { raiseAnomaly, refundedOnJob } from '@handy-os/desk';
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { lockJobMoney } from './job-lock';
 
 const { payments, payouts } = schema;
 
@@ -25,6 +26,7 @@ export async function checkJobMoney(
   scope: BusinessScope,
   input: { jobId: string; by: Actor; at: Date },
 ): Promise<AnomalyCheck[]> {
+  await lockJobMoney(scope, input.jobId);
   const paid = await scope.tx
     .select({ id: payouts.id, netPence: payouts.netPence })
     .from(payouts)

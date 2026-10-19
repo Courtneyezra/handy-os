@@ -390,3 +390,7 @@ It must not be reused as a policy for recovering historical live pay. All new
 approvals persist the share; approved pay displays and payouts use the snapshot
 and never substitute the current setting. For cutover approved pay, see
 [the import guide](../../docs/cutover.md#approved-pay-at-import).
+
+Refunds, payout transitions and reversals serialize on the job row before locking payouts or
+posting money. The lock lasts through anomaly checks and the ops reversal’s card cleanup. Weekly
+pickup locks jobs in id order before payout transitions. Proved by `job-money-contention.test.ts`.

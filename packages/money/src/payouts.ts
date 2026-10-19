@@ -18,6 +18,7 @@ import {
   SelfBillingAgreementRequiredError,
   TaxProfileRequiredError,
 } from './errors';
+import { lockPayoutForMoney } from './job-lock';
 import { credit, debit, postEntry } from './ledger';
 import { payoutAmounts, payoutBlockers, type PayoutAmounts } from './payout-rules';
 import { pence } from './pence';
@@ -289,14 +290,7 @@ export async function markPayoutPaid(
   scope: BusinessScope,
   input: PayoutPaid,
 ): Promise<{ paid: boolean; paidOn: string }> {
-  const [payout] = isUuid(input.payoutId)
-    ? await scope.tx
-        .select()
-        .from(payouts)
-        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
-        .for('update')
-    : [];
-  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  const payout = await lockPayoutForMoney(scope, input.payoutId);
   // A reversed payout stays reversed: it is neither owed nor paid (payout-reversal.ts).
   if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   if (!input.provider.trim() || !input.providerReference.trim() || !Number.isFinite(input.paidAt.getTime()))
@@ -376,14 +370,7 @@ export async function markPayoutSending(
   scope: BusinessScope,
   input: { payoutId: string; runId: string; at: Date; by: Actor },
 ): Promise<{ attempt: number; alreadySending: boolean }> {
-  const [payout] = isUuid(input.payoutId)
-    ? await scope.tx
-        .select()
-        .from(payouts)
-        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
-        .for('update')
-    : [];
-  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  const payout = await lockPayoutForMoney(scope, input.payoutId);
   if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
   if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   if (payout.status === 'sending') {
@@ -433,14 +420,7 @@ export async function markPayoutFailed(
   scope: BusinessScope,
   input: { payoutId: string; runId: string; failure: string; at: Date; by: Actor },
 ): Promise<{ attempt: number }> {
-  const [payout] = isUuid(input.payoutId)
-    ? await scope.tx
-        .select()
-        .from(payouts)
-        .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, input.payoutId)))
-        .for('update')
-    : [];
-  if (!payout) throw new NotFoundError('payout', String(input.payoutId));
+  const payout = await lockPayoutForMoney(scope, input.payoutId);
   if (payout.status === 'paid') throw new MoneyRuleError(`payout ${payout.id} is already paid`);
   if (payout.status === 'reversed') throw new MoneyRuleError(`payout ${payout.id} was reversed`);
   const failure = /^[a-z][a-z0-9_]*$/.test(input.failure) ? input.failure : 'refused';
