@@ -29,6 +29,7 @@ export * from './router';
 export * from './estimator-runner';
 export * from './job-coverage';
 export * from './quoting-specialist';
+export * from './quoting/quote-agent';
 export * from './scoping-specialist';
 export * from './scoping-tools';
 export * from './tools/connection';

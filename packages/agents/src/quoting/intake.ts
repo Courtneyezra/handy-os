@@ -18,6 +18,7 @@
  * read-only, and the price is written only by the quoting package.
  */
 import { z } from 'zod';
+import { jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
@@ -25,9 +26,7 @@ import {
   scopedReady,
   recordedScope,
   isTurnOf,
-  ledgerEntry,
   messagesOf,
-  turnIndex,
   turnsAsRead,
   type CaseFile,
   type Fact,
@@ -38,38 +37,18 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import type { IntakeLine } from '@handy-os/quoting';
-import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
-import { traceSpecialist } from './trace-views';
-import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from './job-coverage';
-import { ToolConnection, isRefusal } from './tools/connection';
-import { laneSharedContext } from './tools/shared-server';
-import { frozenCopy } from './tools/servers';
+import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
+import { traceSpecialist } from '../trace-views';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from '../job-coverage';
+import { ToolConnection, isRefusal } from '../tools/connection';
+import { laneSharedContext } from '../tools/shared-server';
+import { frozenCopy } from '../tools/servers';
 
 /** A `missing` label saying the work is not the quote's: withdrawn, or gas or asbestos. */
 const RE_NOT_A_LINE = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped|gas|asbestos)\b/i;
 
 /** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
 export const SENT_STAGES: ReadonlySet<string> = new Set(['quoted', 'accepted', 'booked', 'done']);
-
-/** Two quiet hours after "is that everything?" with no reply, the draft goes ahead (answer 187). */
-export const JOB_LIST_QUIET_MS = 2 * 3_600_000;
-
-export type JobListState = 'not_asked' | 'waiting' | 'answered' | 'aged';
-
-/**
- * Where the one "is that everything?" stands: never asked; asked and waiting inside the quiet
- * window; answered by any later customer message; or aged past the window with no reply.
- */
-export function jobListState(file: CaseFile, now: Date): JobListState {
-  const entry = ledgerEntry(file, JOB_LIST_SUBJECT);
-  if (!entry?.askedAt) return 'not_asked';
-  const askedOn = turnIndex(file, entry.askedTurnId);
-  const replied = file.turns.some(
-    (t, i) => i > askedOn && t.direction === 'inbound' && t.kind !== 'call_transcript',
-  );
-  if (replied) return 'answered';
-  return now.getTime() - Date.parse(entry.askedAt) >= JOB_LIST_QUIET_MS ? 'aged' : 'waiting';
-}
 
 export const intakeOutputSchema = z.object({
   lines: z

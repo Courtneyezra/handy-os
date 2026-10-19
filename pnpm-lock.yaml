@@ -456,6 +456,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/quoting':
         specifier: workspace:*
         version: link:../quoting
