@@ -129,7 +129,7 @@ describe('the lead turn loop', () => {
       },
       { final: { rationale: 'recorded the side matters', outcome: 'replied', declined: false } },
     ]);
-    const result = await turn(client);
+    const result = await turn(client, { ports: { facts: () => [], escalate: async () => ({ ok: true }) } });
     expect(result.decisions.map((d) => d.arguments)).toEqual([
       { reason: 'customer_request' },
       { target: 'ben', reason: 'other' },

@@ -108,6 +108,10 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
   const numeric =
     /\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
   const temporal =
+    new RegExp(
+      `(?:${numeric.source})\\s*(?:[-–—:]|\\b(?:to|till|until)\\b)\\s*(?:${numeric.source})`,
+      'i',
+    ).test(remaining) ||
     new RegExp(`(?:${numeric.source})\\s+(?:${numeric.source})`, 'i').test(remaining) ||
     RE_DATE_TIME_DURATION.test(remaining) ||
     /\b(?:today|tomorrow|yesterday|tonight|now|morning|afternoon|evening|noon|midnight|midday|lunchtime|week|weekend|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|sun(?:day)?s?|mon(?:day)?s?|tue(?:sday)?s?|wed(?:nesday)?s?|thu(?:rsday)?s?|fri(?:day)?s?|sat(?:urday)?s?)\b/i.test(

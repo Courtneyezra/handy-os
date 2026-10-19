@@ -188,6 +188,24 @@ describe('the guards', () => {
     expect(ctx.state.reply).toBeNull();
   });
 
+  it.each(['9-5', '9–5', '9—5', '9 to 5', '9am', '17:00', 'nine till five', 'nine until five', 'nine-five'])(
+    'refuses a standalone clock time or range with or without diary days: %s',
+    async (when) => {
+      for (const dates of [[], [{ date: '2026-10-22', reason: null }]]) {
+        const ctx = toolContext();
+        ctx.state.slots = dates;
+        const result = await runLeadTool(
+          'send_message',
+          { text: `We can come ${when}.`, template: null },
+          ALL,
+          ctx,
+        );
+        expect(result.refused).toMatch(/diary did not give/);
+        expect(ctx.state.reply).toBeNull();
+      }
+    },
+  );
+
   it('accepts an exact returned ISO date and refuses a second unmatched date', async () => {
     const make = () =>
       toolContext(leadCase(), {
