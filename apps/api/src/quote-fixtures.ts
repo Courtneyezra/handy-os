@@ -75,6 +75,8 @@ export async function seedQuoteFixture(
     approve?: boolean;
     assumptions?: string[];
     notIncluded?: string[];
+    /** A third line, so the customer has lines to choose between: a sticking door eased (WP7). */
+    threeLines?: boolean;
   },
 ): Promise<QuoteFixture> {
   const jobId = await withBusiness(db, seeded, async (scope) => {
@@ -142,10 +144,15 @@ export async function seedQuoteFixture(
           notIncluded: options.notIncluded,
         },
         { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+        ...(options.threeLines
+          ? [{ lineId: 'line_3', title: 'Ease the sticking back door', category: 'door_fitting' as const }]
+          : []),
       ],
     },
     {
-      llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+      llm: createFakeModel({
+        priceFor: (id) => (id === 'line_1' ? 9_000 : id === 'line_3' ? 6_000 : 12_000),
+      }),
       runner: createFakeRunner(async (call) => {
         await call('submit_build', {
           lines: [
@@ -155,6 +162,7 @@ export async function seedQuoteFixture(
               materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
             },
             { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+            ...(options.threeLines ? [{ lineIndex: 2, time: { minutes: 45, confidence: 'medium' } }] : []),
           ],
         });
       }),

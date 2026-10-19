@@ -10,6 +10,8 @@
  *   POST /public/v1/quotes/:token/extra-work/accept   the customer accepts the extra work found on site
  *   POST /public/v1/quotes/:token/extra-work/decline  the customer declines it
  *   POST /public/v1/quotes/:token/concern    the customer says a paid job is not right: one complaint
+ *   POST /public/v1/quotes/:token/price      what the lines kept come to at a date tier. Reads only
+ *   POST /public/v1/quotes/:token/message-us the customer asks to talk: the business's WhatsApp, through the gate
  *   POST /webhooks/payments/:businessId      the provider says what became of a payment
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
@@ -24,6 +26,9 @@
  * price writer), the dates are the one resolver's, the deposit is the money package's rule, and the
  * money moves through `settleCheckout`, which posts to the one ledger. This file puts them in order:
  *
+ *   choice     the lines the customer keeps and the date tier they pick (`quote-choice.ts`): the lines
+ *              kept are the job and what is charged, at the tier's discount from the price writer;
+ *              the tier says which place is held. Their answers are recorded with the checkout.
  *   checkout   one transaction holds the date and opens the checkout for the payment window: as long
  *              as the date is held (the longer of the hold and the provider's shortest session),
  *              never beyond the price lock; the provider is asked for the payment, expiring then
@@ -42,6 +47,7 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  APPROVED_TEMPLATES,
   CustomerCompletionRequest,
   bookAgainMessage,
   DateChangeChoice,
@@ -63,9 +69,14 @@ import {
   type CustomerVisit,
   type JobStage,
   type ProgressStep,
+  QuoteChoicePriceRequest,
+  type QuoteChoicePrice,
+  type QuoteMessageUsSent,
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
+  type PricedLine,
 } from '@handy-os/contracts';
+import { sendMessage } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   clearPaymentFailed,
@@ -95,15 +106,12 @@ import {
   businessOfInvoicePdfToken,
   loadInvoicePdf,
   PaymentInProgressError,
-  lineTotals,
   loadOpenCheckout,
   loadPaidCheckout,
-  loadVatAccounting,
   openCheckout,
   assertCheckoutCustomer,
   CheckoutCustomerUnavailableError,
   paymentPlan,
-  pricedLinesOfQuote,
   readMoneySetting,
   ServiceAddressRequiredError,
   recordPaymentRequested,
@@ -155,6 +163,19 @@ import {
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
+import {
+  answersOf,
+  chargeFor,
+  ChoiceRefused,
+  keptFor,
+  linesOnPage,
+  recordAnswers,
+  resolveChoice,
+  tiersOnPage,
+  totalsOf,
+  type DiaryDate,
+} from './quote-choice';
+import { currentQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -185,6 +206,11 @@ export interface QuotePageDeps {
    * JOB_NOTICE_CHANNEL is SMS: the date and the handyman's name.
    */
   notices?: GateDeps | null;
+  /**
+   * Where the customer's line answers and date tiers are kept, and what a choice is charged as.
+   * Absent, today's: every line stands and the customer picks a day at the quote's price.
+   */
+  choices?: QuoteChoices;
 }
 
 /** How far ahead the customer can pick a date: four weeks from tomorrow. */
@@ -314,16 +340,6 @@ async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
 
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
-const linesOnPage = (version: QuoteVersionView): QuoteOnPage['lines'] =>
-  version.lines.map((line) => ({
-    description: line.description,
-    pricePence: line.linePence,
-    includesMaterials: line.materialsPence > 0,
-    notIncluded: (Array.isArray(line.notIncluded) ? line.notIncluded : []).filter(
-      (item): item is string => typeof item === 'string',
-    ),
-  }));
-
 /** Extra work waiting for the customer's answer: the new lines' price and the job as it would stand. */
 async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<QuotePageView['extraWork']> {
   const offer = await pendingExtraWork(scope, jobId);
@@ -333,32 +349,57 @@ async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<Quo
         title: offer.title,
         pricePence: offer.pricePence,
         otherWorkChanged: offer.otherWorkChanged,
-        lines: linesOnPage(offer.version),
+        lines: linesOnPage(offer.version, new Map()),
         totalPence: offer.totalPence,
       }
     : null;
 }
 
-async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Promise<QuoteOnPage> {
-  const lines = pricedLinesOfQuote(version.lines);
+/**
+ * The quote as the page shows it. Its price is the lines the customer keeps: every line until they
+ * answer, and once paid, what they were charged (`charged`), the tier's discount included. The
+ * tiers are offered only while the quote is open (`dates` given).
+ */
+async function quoteOnPage(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  choices: QuoteChoices,
+  options: { charged?: PricedLine[]; dates?: { dates: DiaryDate[]; firstDay: string } } = {},
+): Promise<QuoteOnPage> {
+  const { answers, answerable, accepted } = await answersOf(scope, choices, version);
   const terms = await paymentTerms(scope);
-  const deposit = paymentPlan(lines, 'deposit_then_balance', terms);
+  const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
+  const totals = await totalsOf(scope, lines, terms);
   const full = paymentPlan(lines, 'pay_in_full', terms);
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
+  const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
   return {
+    explanation: words(choices.explanationOf(version)),
+    answerable: answerable && !options.charged,
+    dateTiers: options.dates
+      ? await tiersOnPage(
+          scope,
+          choices,
+          version,
+          accepted,
+          options.dates.dates,
+          options.dates.firstDay,
+          terms,
+        )
+      : [],
     headline: words(messaging?.contextualHeadline),
     message: words(messaging?.contextualMessage),
     bullets: (Array.isArray(messaging?.valueBullets) ? messaging.valueBullets : []).filter(
       (bullet): bullet is string => typeof bullet === 'string' && bullet.trim() !== '',
     ),
-    lines: linesOnPage(version),
-    totalPence: version.totalPence,
-    vatPence: lineTotals(lines, await loadVatAccounting(scope)).vatPence,
-    deposit: { duePence: deposit.dueOnAcceptancePence, balancePence: deposit.balancePence },
+    lines: linesOnPage(version, answers),
+    totalPence: totals.totalPence,
+    vatPence: totals.vatPence,
+    deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
-    estimatedMinutes: onSiteMinutes(version.lines),
+    estimatedMinutes: onSiteMinutes(kept),
   };
 }
 
@@ -452,6 +493,7 @@ async function pageOf(
   opening: boolean,
   apiBase: string,
   payable: boolean,
+  choices: QuoteChoices,
 ): Promise<QuotePageView> {
   const trust = await trustOnPage(scope, now);
   const base = {
@@ -497,7 +539,10 @@ async function pageOf(
       state: 'accepted',
       dates: picker?.dates ?? [],
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
-      quote: agreed ? await quoteOnPage(scope, agreed) : null,
+      // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
+      quote: agreed
+        ? await quoteOnPage(scope, agreed, choices, extended ? {} : { charged: paid.lines as PricedLine[] })
+        : null,
       booking: {
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
@@ -523,13 +568,18 @@ async function pageOf(
 
   const { version } = standing;
   if (!version) return { ...base, state: 'unavailable', quote: null };
-  const quote = await quoteOnPage(scope, version);
   const lock = opening
     ? await recordQuoteOpened(scope, version, now)
     : await loadPriceLock(scope, version.id, now);
   const priceLockedUntil = lock.lockedUntil?.toISOString() ?? null;
   if (lock.state === 'lapsed')
-    return { ...base, state: 'expired', quote, priceLockedUntil, canRefresh: version.reissueKind === null };
+    return {
+      ...base,
+      state: 'expired',
+      quote: await quoteOnPage(scope, version, choices),
+      priceLockedUntil,
+      canRefresh: version.reissueKind === null,
+    };
 
   // A payment in progress is the page until it ends: no other date or way to pay is offered.
   const open = await loadOpenCheckout(scope, standing.jobId);
@@ -537,7 +587,7 @@ async function pageOf(
     return {
       ...base,
       state: 'open',
-      quote,
+      quote: await quoteOnPage(scope, version, choices, { charged: open.lines as PricedLine[] }),
       priceLockedUntil,
       checkout: {
         day: booking.firstDay,
@@ -551,39 +601,60 @@ async function pageOf(
 
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
+  const firstDay = addDays(ukDay(now), 1);
   const dates =
     payable && standing.handyman
-      ? openDays(
-          await capacityOverDays(
-            scope,
-            {
-              contractorPartyId: standing.handyman.partyId,
-              from: addDays(ukDay(now), 1),
-              days: QUOTE_DATES_AHEAD,
-              ...(held ? { ignoreBookingId: held.id } : {}),
-            },
-            now,
-          ),
-          quote.estimatedMinutes,
-        )
+      ? await diaryDates(scope, standing.handyman.partyId, onSiteMinutes(version.lines), now, held?.id)
       : [];
+  const quote = await quoteOnPage(scope, version, choices, payable ? { dates: { dates, firstDay } } : {});
   return { ...base, state: 'open', quote, priceLockedUntil, dates };
+}
+
+/** The days a handyman's diary can take the work, from tomorrow, four weeks ahead, with their parts. */
+async function diaryDates(
+  scope: BusinessScope,
+  contractorPartyId: string,
+  minutes: number,
+  now: Date,
+  ignoreBookingId?: string,
+): Promise<DiaryDate[]> {
+  return openDays(
+    await capacityOverDays(
+      scope,
+      {
+        contractorPartyId,
+        from: addDays(ukDay(now), 1),
+        days: QUOTE_DATES_AHEAD,
+        ...(ignoreBookingId ? { ignoreBookingId } : {}),
+      },
+      now,
+    ),
+    minutes,
+  );
 }
 
 // ---------------------------------------------------------------- book and pay
 
-class CheckoutRefused extends Error {
-  constructor(readonly refusal: QuoteCheckoutRefusal) {
-    super(refusal);
-    this.name = 'CheckoutRefused';
-  }
-}
+const CheckoutRefused = ChoiceRefused;
+
+/** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
+const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (line, i) =>
+      line.category === b[i]!.category &&
+      line.kind === b[i]!.kind &&
+      line.grossPence === b[i]!.grossPence &&
+      line.vatRateBps === b[i]!.vatRateBps,
+  );
 
 const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 /**
  * Hold the date and open the checkout, in one transaction: either the customer has both or neither.
- * Null for a token that opens nothing.
+ * The choice says which lines, at which tier, and the places to try; the first place the diary can
+ * take is held, and the customer's answers to the lines are recorded with it. Null for a token that
+ * opens nothing.
  */
 async function startCheckout(
   scope: BusinessScope,
@@ -591,6 +662,7 @@ async function startCheckout(
   request: QuoteCheckoutRequest,
   sessionMinutes: number,
   now: Date,
+  choices: QuoteChoices,
   enforceMinimum = false,
 ) {
   const standing = await standingOf(scope, token);
@@ -604,16 +676,21 @@ async function startCheckout(
   if (lock.state !== 'live' || !lock.lockedUntil) throw new CheckoutRefused('quote_expired');
   const by = partyActor(standing.customerPartyId);
 
+  const booking = await loadJobBooking(scope, standing.jobId);
+  const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
+  const dates = await diaryDates(scope, handyman.partyId, onSiteMinutes(version.lines), now, own);
+  const choice = await resolveChoice(scope, choices, version, request, dates, addDays(ukDay(now), 1));
+  const minutes = onSiteMinutes(version.lines.filter((line) => choice.accepted.includes(line.lineKey)));
+
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   const inProgress = await loadOpenCheckout(scope, standing.jobId);
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
-    const booking = await loadJobBooking(scope, standing.jobId);
     const same =
       booking?.id === inProgress.bookingId &&
-      booking.firstDay === request.day &&
-      booking.slot === request.slot &&
+      choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot) &&
       inProgress.quoteVersionId === version.id &&
-      inProgress.paymentOption === request.paymentOption;
+      inProgress.paymentOption === request.paymentOption &&
+      sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
     return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
   }
@@ -627,25 +704,35 @@ async function startCheckout(
   if (enforceMinimum && windowEnds - now.getTime() < sessionMinutes * 60_000)
     throw new CheckoutRefused('quote_expired');
   try {
-    const held = await holdSlot(
-      scope,
-      {
-        jobId: standing.jobId,
-        contractorPartyId: handyman.partyId,
-        day: request.day,
-        slot: request.slot,
-        minutes: onSiteMinutes(version.lines),
-        holdMinutes: (windowEnds - now.getTime()) / 60_000,
-        by,
-      },
-      now,
-    );
+    let held: Awaited<ReturnType<typeof holdSlot>> | null = null;
+    for (const place of choice.places) {
+      try {
+        held = await holdSlot(
+          scope,
+          {
+            jobId: standing.jobId,
+            contractorPartyId: handyman.partyId,
+            day: place.day,
+            slot: place.slot,
+            minutes,
+            holdMinutes: (windowEnds - now.getTime()) / 60_000,
+            by,
+          },
+          now,
+        );
+        break;
+      } catch (error) {
+        // Flex and Relax try the next place the route allows; Pick a Day has one.
+        if (!(error instanceof SlotUnavailableError)) throw error;
+      }
+    }
+    if (!held) throw new CheckoutRefused('slot_unavailable');
     const opened = await openCheckout(
       scope,
       {
         jobId: standing.jobId,
         quoteVersionId: version.id,
-        lines: pricedLinesOfQuote(version.lines),
+        lines: choice.charged.lines,
         bookingId: held.bookingId,
         paymentOption: request.paymentOption,
         expiresAt: held.holdExpiresAt,
@@ -654,9 +741,10 @@ async function startCheckout(
       },
       now,
     );
+    // The lines kept are the job: their answers go on the record with the hold (PRD requirement 20).
+    await recordAnswers(scope, choices, { version, declined: choice.declined, by });
     return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
   } catch (error) {
-    if (error instanceof SlotUnavailableError) throw new CheckoutRefused('slot_unavailable');
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
       throw new CheckoutRefused('already_accepted');
     if (error instanceof PaymentInProgressError) throw new CheckoutRefused('payment_in_progress');
@@ -704,6 +792,8 @@ const ROUTES = {
   concern: pattern(QUOTE_PAGE_ROUTES.concern),
   holdDateChange: pattern(QUOTE_PAGE_ROUTES.holdDateChange),
   confirmDateChange: pattern(QUOTE_PAGE_ROUTES.confirmDateChange),
+  price: pattern(QUOTE_PAGE_ROUTES.price),
+  messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -720,6 +810,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   const clock = () => deps.now?.() ?? new Date();
   const { payments } = deps;
   const payable = payments !== null;
+  const choices = deps.choices ?? currentQuoteChoices;
   const PAYMENTS_NOT_CONFIGURED = { error: 'payments_not_configured' };
   // The web app may be on another origin: it, and nothing else, may read these answers from a browser.
   const cors = {
@@ -739,7 +830,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const page = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
-      return standing ? pageOf(scope, standing, now, opening, apiBase, payable) : null;
+      return standing ? pageOf(scope, standing, now, opening, apiBase, payable, choices) : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
@@ -772,7 +863,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!answer.success) return { invalid: true as const };
         await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
         return {
-          page: await pageOf(scope, standing, now, false, apiBase, payable),
+          page: await pageOf(scope, standing, now, false, apiBase, payable, choices),
         };
       });
       if (!result) return json(404, NOT_FOUND, cors);
@@ -808,7 +899,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let started;
     try {
       started = await inBusinessOf(token, (scope) =>
-        startCheckout(scope, token, parsed.data, payments.minSessionMinutes, now, payments.name === 'stripe'),
+        startCheckout(
+          scope,
+          token,
+          parsed.data,
+          payments.minSessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+        ),
       );
     } catch (error) {
       if (error instanceof CheckoutCustomerUnavailableError)
@@ -1029,9 +1128,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
       // the date only if nobody else has it.
+      // A line the customer declined is no work for the handyman: it gets no task (PRD requirement 20).
+      const paidVersion = await loadQuoteVersion(scope, settled.quoteVersionId);
+      const answers = paidVersion ? await choices.lineAnswersOf(scope, paidVersion) : new Map();
+      const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
       const { booked, bookingId } = await confirmBooking(
         scope,
-        { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
+        { bookingId: settled.bookingId, by: PROVIDER_ACTOR, declinedLineKeys },
         now,
       );
       await clearPaymentFailed(scope, {
@@ -1105,13 +1208,96 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
+  /**
+   * What the lines kept come to at a tier, as the charge would take it. Reads only: nothing is held
+   * or recorded. Refused as the checkout would refuse the same choice.
+   */
+  async function price(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES * 4);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteChoicePriceRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+    const { tier, declined } = parsed.data;
+    try {
+      const priced = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        if (!standing.version) throw new CheckoutRefused('quote_changed');
+        const version = standing.version;
+        const answers = await choices.lineAnswersOf(scope, version);
+        const accepted = keptFor(version, declined, answers, choices);
+        const charged = await chargeFor(scope, choices, version, accepted, tier ?? null);
+        const totals = await totalsOf(scope, charged.lines, await paymentTerms(scope));
+        return { ...totals, discountPence: charged.discountPence } satisfies QuoteChoicePrice;
+      });
+      return priced ? json(200, priced, cors) : json(404, NOT_FOUND, cors);
+    } catch (error) {
+      if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
+      throw error;
+    }
+  }
+
+  /**
+   * The customer asks to message the business from their job's page. The business's WhatsApp goes
+   * to them through the one gate, from its own number, never a handyman's or a masked one: an
+   * approved template, so it reaches them whether or not their window is open, and their reply
+   * lands in the business's thread for the job (PRD requirement 22). Once a day per job, however
+   * often they tap. Only a job they have paid for: before that, the quote page has its own ways to ask.
+   */
+  async function messageUs(token: string): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    const found = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      return { standing, paid: Boolean(await loadPaidCheckout(scope, standing.jobId)) };
+    });
+    if (!found || !businessId) return json(404, NOT_FOUND, cors);
+    const { standing, paid } = found;
+    if (!paid) return json(409, { error: 'not_ready' }, cors);
+    const now = clock();
+    let sent = false;
+    if (deps.notices && standing.business.whatsapp) {
+      const template = APPROVED_TEMPLATES.quote_accepted_ack_v1!;
+      const name = firstNameOf(standing.customerName) || 'there';
+      try {
+        const result = await sendMessage(
+          deps.db,
+          { businessId },
+          {
+            sender: 'system.notification',
+            approver: systemActor('notification'),
+            toPartyId: standing.customerPartyId,
+            channel: 'whatsapp',
+            body: template.body.replace('{{1}}', name).replace('{{2}}', standing.jobTitle),
+            template: { id: 'quote_accepted_ack_v1', variables: { '1': name, '2': standing.jobTitle } },
+            idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
+            jobId: standing.jobId,
+          },
+          deps.notices,
+        );
+        sent = result.outcome === 'sent';
+      } catch (error) {
+        deps.onError?.(error, 'quotes/message-us');
+      }
+    }
+    const answer: QuoteMessageUsSent = { sent, whatsapp: standing.business.whatsapp };
+    return json(200, answer, cors);
+  }
+
   async function refresh(token: string): Promise<Response> {
     const now = clock();
     const businessId = businessOfQuoteLinkToken(token);
     const lapsed = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      const page = await pageOf(scope, standing, now, false, apiBase, payable);
+      const page = await pageOf(scope, standing, now, false, apiBase, payable, choices);
       return {
         versionId: page.canRefresh ? standing.version?.id : undefined,
         customer: standing.customerPartyId,
@@ -1354,7 +1540,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.declineExtraWork)) ||
         (token = tokenOf(ROUTES.concern)) ||
         (token = tokenOf(ROUTES.holdDateChange)) ||
-        (token = tokenOf(ROUTES.confirmDateChange))
+        (token = tokenOf(ROUTES.confirmDateChange)) ||
+        (token = tokenOf(ROUTES.price)) ||
+        (token = tokenOf(ROUTES.messageUs))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -1367,6 +1555,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.holdDateChange.test(pathname) || ROUTES.confirmDateChange.test(pathname)) {
           name = 'quotes/date-change';
           return await changeDate(token, request, ROUTES.confirmDateChange.test(pathname));
+        }
+        if (ROUTES.price.test(pathname)) {
+          name = 'quotes/price';
+          return await price(token, request);
+        }
+        if (ROUTES.messageUs.test(pathname)) {
+          name = 'quotes/message-us';
+          return await messageUs(token);
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';

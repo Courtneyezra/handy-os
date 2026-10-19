@@ -227,13 +227,24 @@ describe('the quote behind a link', () => {
     });
     expect(view.quote?.lines).toEqual([
       {
+        key: 'line_1',
+        answer: null,
         description: 'Fix the dripping kitchen tap',
         pricePence: 9_300,
         includesMaterials: true,
         notIncluded: [],
       },
-      { description: 'Put up three shelves', pricePence: 11_100, includesMaterials: false, notIncluded: [] },
+      {
+        key: 'line_2',
+        answer: null,
+        description: 'Put up three shelves',
+        pricePence: 11_100,
+        includesMaterials: false,
+        notIncluded: [],
+      },
     ]);
+    // Today's quote records no line answers and offers no date tiers: every line stands, at its price.
+    expect(view.quote).toMatchObject({ explanation: null, answerable: false, dateTiers: [] });
     // His working days from tomorrow for four weeks: a three-hour job takes a morning or an afternoon.
     expect(view.dates).toHaveLength(20);
     expect(view.dates[0]).toEqual({ day: WED, slots: ['am', 'pm'] });
