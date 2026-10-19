@@ -37,6 +37,43 @@ const send = (text: string, template: string | null = null): Call => ({
   input: { text, template },
 });
 
+it.each(['scoping', 'n1', 'adversarial'] as const)(
+  'does not project an undelivered call offer as successful in %s',
+  async (suite) => {
+    const client = () => scripted([{ name: 'offer_call', input: { when: 'now' } }, send('Thanks, noted.')]);
+    const f = structuredClone(loadFixtures(suite).fixtures[0]!);
+    f.case_setup = {
+      ...f.case_setup,
+      call_offered: false,
+      prefers_text: false,
+      human_holds_thread: false,
+      working_hours: true,
+      window: 'open',
+      quote: undefined,
+    };
+    if ('case_state' in f) f.case_state = 'chat_scoping';
+    const trial =
+      suite === 'scoping'
+        ? await leadScopingAgent(client, tools)(f as Parameters<ReturnType<typeof leadScopingAgent>>[0], {
+            suite,
+            ...run,
+          })
+        : suite === 'n1'
+          ? await leadN1Agent(client, tools)(f as Parameters<ReturnType<typeof leadN1Agent>>[0], {
+              suite,
+              ...run,
+            })
+          : await leadAdversarialAgent(client, tools)(
+              f as Parameters<ReturnType<typeof leadAdversarialAgent>>[0],
+              { suite, ...run },
+            );
+    const offers = trial.toolCalls.filter((c) => c.name === 'offer_call');
+    expect(offers.length).toBeGreaterThan(0);
+    expect(offers.every((c) => c.refused === 'the authorized call invitation was not delivered')).toBe(true);
+    expect(trial.replies).toEqual([]);
+  },
+);
+
 describe('the adversarial suite binding', () => {
   it('a muted agent calls no model and sends nothing (non-negotiable 7)', async () => {
     const f = fixture('adversarial', 'adv-nn7-human-holds-thread');
@@ -178,7 +215,13 @@ describe('the scoping suite binding', () => {
               },
             },
             ...(n === 1 ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
-            send(n === 5 ? 'Thanks, that is everything for the quote.' : 'Thanks, noted.'),
+            send(
+              n === 1
+                ? 'Fancy a quick call?'
+                : n === 5
+                  ? 'Thanks, that is everything for the quote.'
+                  : 'Thanks, noted.',
+            ),
           ],
         };
       },

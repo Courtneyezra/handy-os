@@ -105,8 +105,21 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
   let remaining = sentencesOf(text.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
     .join(' ');
+  const numeric =
+    /\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
+  const temporal =
+    new RegExp(`(?:${numeric.source})\\s+(?:${numeric.source})`, 'i').test(remaining) ||
+    RE_DATE_TIME_DURATION.test(remaining) ||
+    /\b(?:today|tomorrow|yesterday|tonight|now|morning|afternoon|evening|noon|midnight|midday|lunchtime|week|weekend|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|sun(?:day)?s?|mon(?:day)?s?|tue(?:sday)?s?|wed(?:nesday)?s?|thu(?:rsday)?s?|fri(?:day)?s?|sat(?:urday)?s?)\b/i.test(
+      remaining,
+    ) ||
+    new RegExp(
+      `\\b(?:after|before|until|by|from|between|at|around|about|to)\\s+(?:${numeric.source})`,
+      'i',
+    ).test(remaining) ||
+    /\b(?:half|quarter|o['’]?clock|am|pm)\b/i.test(remaining);
   const repeated =
-    /\b(?:every|each|all|throughout)\s+(?:(?:this|next)\s+week|(?:sun|mon|tues?|wednes|thurs?|fri|satur)day)\b/i.exec(
+    /\b(?:every|each|all|throughout)\s+(?:(?:this|next)\s+week|(?:sun|mon|tues?|wednes|thurs?|fri|satur)day)\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/i.exec(
       remaining,
     );
   if (repeated) return repeated[0];
@@ -171,23 +184,20 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
   );
-  const clock = '(?:\\d{1,2}(?::\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
-  const range = new RegExp(
-    `\\b(?:between\\s+${clock}\\s+and\\s+${clock}|${clock}\\s*(?:to|[-–—])\\s*${clock})\\b`,
-    'i',
-  ).exec(remaining);
-  if (range) return range[0];
+  if (temporal) {
+    const unsupported = numeric.exec(remaining);
+    if (unsupported) return unsupported[0];
+  }
   const ordinal =
     '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty|thirtieth|thirty)';
   const writtenMay = new RegExp(`\\b(?:may\\s+${ordinal}|${ordinal}\\s+(?:of\\s+)?may)\\b`, 'i').exec(
     remaining,
   );
   if (writtenMay) return writtenMay[0];
-  const writtenTime =
-    /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:fifteen|thirty|forty[- ]five|am|pm)\b|\b(?:quarter|half)\s+(?:past|to)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(?:in|during|this|next|last|before|after|by|until|early|late|mid)\s+may\b|\b(?:sundays|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays)\b/i.exec(
-      remaining,
-    );
-  if (writtenTime) return writtenTime[0];
+  const unsupportedMay = /\b(?:in|during|this|next|last|before|after|by|until|early|late|mid)\s+may\b/i.exec(
+    remaining,
+  );
+  if (unsupportedMay) return unsupportedMay[0];
   return (
     RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
     /\b(?:(?<!for )now|today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\b(?:at|by|from|around|about)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\bo'?clock\b|\bhalf an hour\b/i.exec(

@@ -305,3 +305,5 @@ The guarded out-of-hours call wording is proved by `src/tools/lead/tools.test.ts
 Temporal wording and call-offer question budgets share the guards in `src/tools/lead/tools.ts`, proved by `src/tools/lead/tools.test.ts`; historical counting is exercised in `src/turn/desk-turn.test.ts` and `tools/evals/lead.test.ts`.
 
 The lead tool tests cover unsupported clock ranges and call invitations before offer state is recorded. The desk-turn tests cover selecting and executing nudges against the current state. The worker lead-agent tests cover persisted case notes and contact-identity refusal.
+
+`tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.

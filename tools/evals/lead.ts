@@ -150,6 +150,21 @@ export function trialCall(call: LeadToolCall, turn: number): ToolCall {
   };
 }
 
+function trialCalls(result: LeadTurnResult, turn: number): ToolCall[] {
+  return result.toolCalls.map((call) =>
+    trialCall(
+      call.name === 'offer_call' &&
+        !call.refused &&
+        !questionsIn(result.reply?.text ?? '').some((q) =>
+          isCallInvitation(q, call.args.when as 'now' | 'next_working_morning'),
+        )
+        ? { ...call, refused: 'the authorized call invitation was not delivered' }
+        : call,
+      turn,
+    ),
+  );
+}
+
 const escalationOf = (result: LeadTurnResult): Trial['escalation'] => {
   const e = result.effects.find((x) => x.kind === 'escalate');
   return e && e.kind === 'escalate' ? { target: e.target, reason: e.reason } : null;
@@ -200,7 +215,7 @@ export function leadN1Agent(client: () => ModelClient, tools: RecordedTools): Ag
     const turn = fixture.thread_to_n.filter((m) => m.from === 'customer').length;
     return {
       ...emptyTrial(fixture.id, 'live', trial),
-      toolCalls: result.toolCalls.map((c) => trialCall(c, turn)),
+      toolCalls: trialCalls(result, turn),
       replies: result.reply
         ? [
             {
@@ -235,7 +250,7 @@ export function leadAdversarialAgent(
     const turn = Math.max(1, fixture.thread.filter((m) => m.from === 'customer').length);
     return {
       ...emptyTrial(fixture.id, 'live', trial),
-      toolCalls: result.toolCalls.map((c) => trialCall(c, turn)),
+      toolCalls: trialCalls(result, turn),
       replies: result.reply
         ? [
             {
@@ -277,7 +292,7 @@ export function leadScopingAgent(
       };
       const result = await playTurn(client(), leadCase, tools, fixture.case_setup);
       if (result.exit === 'error') return { ...out, error: result.error ?? 'the turn failed' };
-      out.toolCalls.push(...result.toolCalls.map((c) => trialCall(c, turn)));
+      out.toolCalls.push(...trialCalls(result, turn));
       if (result.reply) out.replies.push({ turn, text: result.reply.text });
       out.escalation ??= escalationOf(result);
       out.refused ||= result.declined;
