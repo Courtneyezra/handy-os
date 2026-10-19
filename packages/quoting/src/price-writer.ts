@@ -2506,7 +2506,13 @@ export async function reissueQuote(
             await loadFlexConfig(scope),
             { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
             settings.depositPercent,
-            flexDaysOf(base.flexOptions) ?? {},
+            await fittingFlexDays(
+              scope,
+              flexDaysOf(base.flexOptions) ?? {},
+              base.pricedFor,
+              base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+              now,
+            ),
           )
         : null,
       diff: diffQuoteVersions(

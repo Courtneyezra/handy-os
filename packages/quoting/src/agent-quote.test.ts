@@ -551,7 +551,33 @@ describe('the quote agent’s draft', () => {
 
   it('carries agent metadata and tier prices through first reissue and renewal', async () => {
     const jobId = await newJob(seeded.first);
-    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    const offered = [
+      { date: '2026-11-12', routeReason: 'Adds two minutes to the route' },
+      { date: '2026-11-05', routeReason: 'The original nearby day' },
+      { date: '2026-11-10', routeReason: 'Adds twenty minutes to the route' },
+      { date: '2026-11-07', routeReason: 'A nearby weekend route' },
+      { date: '2026-11-11', routeReason: 'A route that later becomes unavailable' },
+    ];
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const day of offered)
+        await setTypedDay(
+          scope,
+          {
+            partyId: seeded.first.parties.contractor,
+            day: day.date,
+            isAvailable: true,
+            by: TEST,
+          },
+          new Date('2026-11-04T10:03:00Z'),
+        );
+    });
+    const draft = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, {
+        flexDays: { pick_a_day: offered, flex: offered, relax: offered },
+      }),
+    );
     await approveOrEditQuote(t.db, seeded.first, {
       versionId: draft.versionId,
       byPartyId: seeded.first.parties.contractor,
@@ -561,7 +587,20 @@ describe('the quote agent’s draft', () => {
     ))!;
     let opened = new Date('2026-11-04T10:00:00Z');
     for (const kind of ['uplift', 'renewal']) {
-      await withBusiness(t.db, seeded.first, (scope) => recordQuoteOpened(scope, previous, opened));
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await recordQuoteOpened(scope, previous, opened);
+        if (kind === 'renewal')
+          await setTypedDay(
+            scope,
+            {
+              partyId: seeded.first.parties.contractor,
+              day: '2026-11-11',
+              isAvailable: false,
+              by: TEST,
+            },
+            opened,
+          );
+      });
       const next = await reissueQuote(
         t.db,
         seeded.first,
@@ -586,9 +625,9 @@ describe('the quote agent’s draft', () => {
       });
       const options = version.flexOptions as FlexOptions;
       expect(options.baseTotalPence).toBe(version.totalPence);
-      expect(options.tiers.map((o) => o.days)).toEqual(
-        (previous.flexOptions as FlexOptions).tiers.map((o) => o.days),
-      );
+      const surviving =
+        kind === 'uplift' ? [offered[0], offered[2], offered[3], offered[4]] : [offered[0], offered[2]];
+      expect(options.tiers.map((o) => o.days)).toEqual([surviving, surviving, surviving]);
       expect(options.tiers.find((o) => o.tier === 'pick_a_day')!.totalPence).toBe(version.totalPence);
       expect(options.tiers.find((o) => o.tier === 'flex')!.totalPence).toBe(
         Math.round((version.totalPence * 0.9) / 100) * 100,

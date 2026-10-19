@@ -179,7 +179,7 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and the journey
   `draft-quote-flex-dates-reach-handyman`.
 
-First reissues and renewals retain the agent’s questions, explanation and pricing identity, recompute tier prices from the reissued total, and record the diff. Proved by `src/agent-quote.test.ts`; route preservation and capacity filtering are covered there too, and worker regeneration by `apps/worker/src/quote-agent-journeys.test.ts`.
+First reissues and renewals retain the agent’s questions, explanation and pricing identity, filter inherited days against capacity at reissue time while preserving surviving route order and reasons, recompute tier prices from the reissued total, and record the diff. Proved by `src/agent-quote.test.ts`; route preservation and capacity filtering are covered there too, and worker regeneration by `apps/worker/src/quote-agent-journeys.test.ts`.
 
 - **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
   `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
