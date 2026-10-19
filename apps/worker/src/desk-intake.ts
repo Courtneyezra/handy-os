@@ -89,7 +89,7 @@ import {
   type TurnMedia,
   type TurnWait,
 } from '@handy-os/desk';
-import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
+import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { type OpenCase } from '@handy-os/agents';
@@ -881,12 +881,13 @@ async function settleHandoff(
   const file = held.file;
   if (!file.turns.some((turn) => turn.id === row.id)) land(file, held.partyId, row, []);
   const turn = file.turns.find((turn) => turn.id === row.id)!;
+  const quote = await loadQuoteForJob(scope, jobId);
   const evidence =
     restrictedScopeReview(turnWords(row)) ??
-    (file.job.quoteRef
-      ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, file.job.quoteRef))
+    (quote
+      ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null);
-  if (evidence && file.job.quoteRef && file.scopeReviewTurnId !== row.id) {
+  if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     const versions = await reviewQuoteScope(scope, {
       jobId,
       turnId: row.id,

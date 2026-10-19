@@ -731,9 +731,14 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   ).toHaveLength(mode === 'blocked' ? 1 : 0);
 });
 
-it.each(['Thanks', 'The wall is tiled, not plaster'])(
-  'booked direct handoff records coverage and preserves material fences: %s',
-  async (words) => {
+it.each([
+  { words: 'Thanks', fresh: false },
+  { words: 'The wall is tiled, not plaster', fresh: false },
+  { words: 'Thanks', fresh: true },
+  { words: 'The wall is tiled, not plaster', fresh: true },
+])(
+  'booked direct handoff records coverage and preserves material fences: $words fresh=$fresh',
+  async ({ words, fresh }) => {
     const business = seeded.first;
     const now = () => NOW;
     const providers = createFakeProviders();
@@ -791,6 +796,35 @@ it.each(['Thanks', 'The wall is tiled, not plaster'])(
         by: partyActor(business.parties.operator),
       });
     });
+    let target = stored;
+    if (fresh) {
+      const dateRequest = await receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: business.customerPhone,
+          to: business.businessPhone,
+          body: 'Please change the date of my visit.',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      if (dateRequest.outcome !== 'recorded') throw new Error(dateRequest.outcome);
+      await workDeskQueue(t.db, business, {
+        providers,
+        now,
+        quietMs: 0,
+        desk: { client: new FakeModelClient({ router: () => routerReading() }) },
+      });
+      target = (await withBusiness(t.db, business, (scope) =>
+        openCaseFileOf(scope, business.parties.customer),
+      ))!;
+      expect(target.file.id).not.toBe(stored.file.id);
+      expect(target.jobId).toBe(quoted.jobId);
+      expect(target.file.job.quoteRef).toBeNull();
+      expect(target.file.turns.find((turn) => turn.id === dateRequest.turnId)?.handledBy).toBeTruthy();
+    }
     const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(
@@ -825,8 +859,12 @@ it.each(['Thanks', 'The wall is tiled, not plaster'])(
       result.turns.find(
         (entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId),
       )?.outcome,
-    ).toMatchObject({ outcome: 'routed', caseFileId: null, contractorPartyId: handyman });
-    const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, stored.file.id)))!;
+    ).toMatchObject({
+      outcome: 'routed',
+      caseFileId: fresh ? target.file.id : null,
+      contractorPartyId: handyman,
+    });
+    const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
     expect(after.jobId).toBe(quoted.jobId);
     expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
       body: words,
