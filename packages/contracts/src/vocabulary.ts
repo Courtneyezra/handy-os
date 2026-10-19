@@ -106,6 +106,16 @@ export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 export const ESCALATION_REASONS = ['no_match', 'chain_exhausted', 'expiries_exhausted'] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 
+/**
+ * A masked session (TECHNICAL-DECISIONS 10): a pool number tied to one job's customer and handyman,
+ * open while they may reach each other through it, closed after (PRD requirement 18).
+ */
+export const MASKED_SESSION_STATES = ['open', 'closed'] as const;
+export type MaskedSessionState = (typeof MASKED_SESSION_STATES)[number];
+/** Why a masked session closed: the handyman let the job go, the job ended and its grace ran out, or it was replaced. */
+export const MASKED_SESSION_CLOSE_REASONS = ['released', 'expired', 'replaced'] as const;
+export type MaskedSessionCloseReason = (typeof MASKED_SESSION_CLOSE_REASONS)[number];
+
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 

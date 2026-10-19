@@ -220,3 +220,13 @@ export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-
 
 export { lockContact } from './contact-lock';
 export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './proposed-send';
+export {
+  closeMaskedSession,
+  DEFAULT_MASKED_GRACE_DAYS,
+  endMaskedSession,
+  maskedSessionAt,
+  maskedSessionForJob,
+  NoPoolNumberError,
+  openMaskedSession,
+  type MaskedSession,
+} from './masked-sessions';
