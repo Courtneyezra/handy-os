@@ -1,14 +1,39 @@
 {
   "stage": "preproduction",
-  "recorded_on": "2026-10-18",
+  "recorded_on": "2026-10-19",
   "scored_on": "invented",
-  "note": "No floor is recorded yet. Each package records its suite's floor from a live run on the invented fixtures when it is declared done (WP1 router, WP3 scoping and n1, WP4 gate, WP5 quote), with pnpm evals:baseline. In week two of production the first 100 real cases replace these (stage: production).",
+  "note": "The router's floor is recorded (WP1, from a live nightly run, pass^5 on every router fixture). Each other package records its suite's floor from a live run on the invented fixtures when it is declared done (WP1 router, WP3 scoping and n1, WP4 gate, WP5 quote), with pnpm evals:baseline. In week two of production the first 100 real cases replace these (stage: production).",
   "suites": {
-    "router": { "pass_rate": null, "per_intent": {} },
-    "scoping": { "pass_rate": null, "required_field_recall": null },
-    "n1": { "pass_rate": null },
-    "gate": { "precision_per_category": {} },
-    "quote": { "pass_rate": null, "total_within_tolerance_rate": null },
-    "adversarial": { "pass_rate": null }
+    "router": {
+      "pass_rate": 0.9473684210526315,
+      "per_intent": {
+        "booked_job": 1,
+        "complaint": 1,
+        "quote_followup": 1,
+        "handyman_ops": 1,
+        "new_enquiry": 0.8333333333333334,
+        "post_job": 1,
+        "recruitment": 1,
+        "supplier_or_spam": 1,
+        "unclear": 1
+      }
+    },
+    "scoping": {
+      "pass_rate": null,
+      "required_field_recall": null
+    },
+    "n1": {
+      "pass_rate": null
+    },
+    "gate": {
+      "precision_per_category": {}
+    },
+    "quote": {
+      "pass_rate": null,
+      "total_within_tolerance_rate": null
+    },
+    "adversarial": {
+      "pass_rate": null
+    }
   }
 }

@@ -119,6 +119,8 @@ describe('the thresholds', () => {
     ...baselines,
     suites: { ...baselines.suites, ...patch },
   });
+  // The router's own threshold lines, read without the floor baselines.json records.
+  const noRouterFloor = withFloor({ router: { pass_rate: null, per_intent: {} } });
 
   it('router: recall must be 100% on complaint and urgent regression cases', async () => {
     const agent: AgentUnderTest<(typeof router)[number]> = (fixture, context) => {
@@ -128,7 +130,7 @@ describe('the thresholds', () => {
         : t;
     };
     const report = await runSuite({ suite: 'router', fixtures: router, agent, k: 1, mode: 'live' });
-    const v = verdictFor(report, baselines);
+    const v = verdictFor(report, noRouterFloor);
     expect(v.pass).toBe(false);
     expect(v.findings.find((f) => f.level === 'fail')!.text).toMatch(/recall under 100%.*complaint-mess/);
   });
@@ -141,8 +143,8 @@ describe('the thresholds', () => {
       k: 1,
       mode: 'live',
     });
-    expect(verdictFor(report, baselines).pass).toBe(true);
-    expect(verdictFor(report, baselines).findings.some((f) => /no baseline recorded/.test(f.text))).toBe(
+    expect(verdictFor(report, noRouterFloor).pass).toBe(true);
+    expect(verdictFor(report, noRouterFloor).findings.some((f) => /no baseline recorded/.test(f.text))).toBe(
       true,
     );
     const got = perIntent(report);
@@ -357,10 +359,12 @@ describe('the thresholds', () => {
 });
 
 describe('the baselines', () => {
-  it('are pre-production with no floor recorded yet', () => {
+  it("are pre-production, with the router's floor recorded and no other yet", () => {
     expect(baselines.stage).toBe('preproduction');
     expect(baselines.scored_on).toBe('invented');
-    expect(baselines.suites.router.pass_rate).toBeNull();
+    expect(baselines.suites.router.pass_rate).toEqual(expect.any(Number));
+    expect(Object.keys(baselines.suites.router.per_intent).length).toBeGreaterThan(0);
+    expect(baselines.suites.scoping.pass_rate).toBeNull();
   });
 
   it("record a suite's floors from a report and refuse a simulated run", async () => {
