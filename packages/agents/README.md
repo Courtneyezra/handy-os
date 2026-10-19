@@ -158,10 +158,11 @@ below names the test or journey that proves it.
   and `LEAD_TRANSITION_AUTONOMY`, and arguments as ids and counts only. Proved by
   [`loop.test.ts`](src/turn/loop.test.ts) and
   [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
-- **The gate seam.** Until WP4's gate function lands, `transition` to `ready` asks `seamGate`
-  (`src/turn/gate-seam.ts`): the job and where it is, at confidence 0.7. A ready case with no quote
-  agent wired is put on Ben's list to draft by hand (`ready_to_quote`); WP5's quote agent replaces
-  that through `LeadDeskDeps.onReady`. Proved by journey `scoping-to-gate-pass`.
+- **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
+  `@handy-os/domain`, including every required field and its confidence threshold. A ready case
+  whose quote is deferred or unavailable lands on Ben's list. Proved by
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
+  low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.
 - **Muted while held.** Proved by journey `ben-takes-thread-agent-muted`, and
   [`desk.test.ts`](src/desk.test.ts) for the pipeline.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
@@ -309,3 +310,5 @@ The lead tool tests cover unsupported clock ranges and call invitations before o
 `src/tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.
 
 Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and failure), `src/turn/desk-turn.test.ts` (Ben versus handyman), and the worker’s `src/lead-agent.test.ts` (the assigned handyman’s per-job thread).
+
+The lead `ready` action validates WP0’s job transition to `scoping`; the conversation still moves to `ready`. `chat_scoping` and `not_serviceable` are job stages, and unsupported work remains a proposal for Ben. Domain and desk transition tests cover the job moves and terminal refusal.

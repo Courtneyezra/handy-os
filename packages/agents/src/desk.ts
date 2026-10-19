@@ -1,3 +1,5 @@
+import { gate as taxonomyGate } from '@handy-os/domain';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
  * The desk: one pipeline per customer turn, with one exit.
  *
@@ -2934,7 +2936,15 @@ export class Desk implements DeskLike {
         ...(this.deps.lead!.onReady || !this.deps.quoting
           ? {}
           : {
-              onReady: async () => {
+              onReady: async (_file, leadCase) => {
+                const verdict = taxonomyGate(GATE_TAXONOMY, {
+                  ...leadCase.brief,
+                  questionsAsked: leadCase.questionsAsked,
+                });
+                if (verdict.verdict !== 'pass')
+                  throw new Error(
+                    `the taxonomy gate is incomplete: ${verdict.missing.map((field) => field.key).join(', ')}`,
+                  );
                 const drafted = await quote(
                   file,
                   turn,
@@ -2951,6 +2961,8 @@ export class Desk implements DeskLike {
                 );
                 calls.push(...drafted.calls);
                 if (drafted.error) throw new Error(drafted.error);
+                if (!file.job.quoteRef)
+                  throw new Error(drafted.note ?? 'quote drafting was deferred and needs review');
               },
             }),
       },

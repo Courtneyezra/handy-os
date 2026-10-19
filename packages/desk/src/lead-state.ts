@@ -26,7 +26,5 @@ export function leadStateOf(stage: Stage, opts: { jobDone?: boolean } = {}): Lea
       return opts.jobDone ? 'post_job' : 'booked';
     case 'done':
       return 'post_job';
-    case 'not_serviceable':
-      return 'not_serviceable';
   }
 }

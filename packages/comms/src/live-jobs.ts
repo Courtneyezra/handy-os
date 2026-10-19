@@ -34,6 +34,7 @@ const { assignments, documents, events, jobs, turns } = schema;
 export const LIVE_JOB_STAGES = [
   'enquiry',
   'scoping',
+  'chat_scoping',
   'quoted',
   'accepted',
   'scheduled',
@@ -42,7 +43,12 @@ export const LIVE_JOB_STAGES = [
 ] as const satisfies readonly JobStage[];
 
 /** Stages a job has ended in. A turn is never put on such a job, and its desk file is closed. */
-export const ENDED_JOB_STAGES = ['done', 'closed', 'cancelled'] as const satisfies readonly JobStage[];
+export const ENDED_JOB_STAGES = [
+  'done',
+  'closed',
+  'cancelled',
+  'not_serviceable',
+] as const satisfies readonly JobStage[];
 
 /** The words of a turn as the desk reads them. A new email's subject is part of what they wrote. */
 export function turnWords(turn: { channel: Channel; subject?: string | null; body: string }): string {

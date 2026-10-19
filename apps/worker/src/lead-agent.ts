@@ -1,3 +1,4 @@
+import { gate } from '@handy-os/domain';
 /**
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
@@ -10,12 +11,11 @@ import {
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
-  seamGate,
   type LeadDeskDeps,
   type LeadPorts,
   type QuoteSummary,
 } from '@handy-os/agents';
-import { systemActor, type LeadState } from '@handy-os/contracts';
+import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
@@ -30,6 +30,7 @@ import {
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
+  transitionJobStage,
   type CaseFile,
 } from '@handy-os/desk';
 import { loadQuoteForJob, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
@@ -215,16 +216,19 @@ export function leadAgentFor(
           version && version.status !== 'draft' ? await quoteLinkWasSent(scope, version.id) : false;
         const stage = job?.stage;
         const state =
-          stage === 'accepted' || stage === 'scheduled'
-            ? 'booked'
-            : stage === 'in_progress' || stage === 'verifying' || stage === 'done' || stage === 'closed'
-              ? 'post_job'
-              : sent
-                ? 'quoted'
-                : leadCase.state;
+          stage === 'not_serviceable'
+            ? 'not_serviceable'
+            : stage === 'accepted' || stage === 'scheduled'
+              ? 'booked'
+              : stage === 'in_progress' || stage === 'verifying' || stage === 'done' || stage === 'closed'
+                ? 'post_job'
+                : sent
+                  ? 'quoted'
+                  : leadCase.state;
         return {
           ...leadCase,
           state,
+          ...(job ? { jobStage: job.stage } : {}),
           quote: quote
             ? {
                 ref: quote.quoteId,
@@ -234,8 +238,20 @@ export function leadAgentFor(
         };
       });
     },
-    ports(file): LeadPorts {
+    ports(file, c): LeadPorts {
       return {
+        transitionStage: async (to) => {
+          if (!c.jobId) throw new Error('the case has no job to transition');
+          await withBusiness(db, context, (scope) =>
+            transitionJobStage(scope, {
+              jobId: c.jobId!,
+              to,
+              by: systemActor('lead'),
+              evidence: `case:${file.id}`,
+              at: now(),
+            }),
+          );
+        },
         facts: (topic) => approvedFacts(FACTS, topic),
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {
@@ -247,7 +263,10 @@ export function leadAgentFor(
         },
         proposeSlots: ({ jobId, within }) =>
           proposeSlots(db, context, jobId ?? file.contactJobId ?? null, within, now()),
-        gate: (brief) => seamGate(brief),
+        gate: (brief, c) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((field) => field.key) };
+        },
       };
     },
     async escalateHandyman(file, turn, jobId) {

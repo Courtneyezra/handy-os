@@ -1294,7 +1294,8 @@ async function manualJob(scope: BusinessScope, jobId: string) {
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job) throw new JobNotFoundError(jobId);
-  if (job.closedAt || !['enquiry', 'scoping'].includes(job.stage)) throw new ManualQuoteConflictError();
+  if (job.closedAt || !['enquiry', 'scoping', 'chat_scoping'].includes(job.stage))
+    throw new ManualQuoteConflictError();
   return job;
 }
 
@@ -2457,7 +2458,7 @@ export class QuoteAlreadyAcceptedError extends Error {
 }
 
 /** The stages at which a job's quote is still an offer. */
-const BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
+const BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 /**
  * A line copied onto a new version. The materials are their own rows. The two totals are worked out

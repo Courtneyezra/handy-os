@@ -288,8 +288,11 @@ export async function leadDeskTurn(
     await lead.openCase(file, turn, effect.note);
   }
   let held = false;
-  for (const effect of result.effects)
+  for (const effect of result.effects) {
+    if (effect.kind === 'transition' && effect.to === 'ready')
+      await lead.ports(file, leadCase).transitionStage?.('scoping');
     held = applyEffect(file, effect, leadCase, hooks, !!lead.onReady) || held;
+  }
   if (
     lead.onReady &&
     file.stage === 'ready' &&

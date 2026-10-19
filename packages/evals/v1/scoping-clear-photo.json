@@ -14,7 +14,7 @@
       "beats": [
         {
           "do": "customer",
-          "text": "Please replace this single kitchen mixer tap with the one I've supplied. NG1 1AA. Flexible timing. Text only please.",
+          "text": "Please replace this single kitchen mixer tap with the one I've supplied. NG1 1AA. There is clear access under the sink. Flexible timing. Text only please.",
           "media": ["dripping-tap.jpg"],
           "checkpoints": [
             {

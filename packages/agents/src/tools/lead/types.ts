@@ -11,6 +11,7 @@
 import type {
   AutonomyLevel,
   EscalationTarget,
+  JobStage,
   LeadState,
   LeadTool,
   StateConfigEntry,
@@ -66,6 +67,7 @@ export interface LeadCase {
   caseId: string;
   jobId: string | null;
   state: LeadState;
+  jobStage?: JobStage;
   thread: LeadMessage[];
   /** The channel of the turn being answered. */
   channel: LeadChannel;
@@ -127,6 +129,7 @@ export interface FactAnswer {
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
+  transitionStage?(to: JobStage): Promise<void>;
   /** Approved answers from the facts file on a topic. */
   escalate?(input: {
     target: EscalationTarget;

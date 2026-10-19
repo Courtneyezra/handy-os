@@ -6,11 +6,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
-import { StubDoor } from '../testing';
+import { StubDoor, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
-import { seamGate } from './gate-seam';
+import { gate } from '@handy-os/domain';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 
 type Step =
   { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown } | { error: string };
@@ -19,10 +20,16 @@ const final = (outcome = 'replied') => ({
   final: { rationale: 'Scoped the tap job.', outcome, declined: false },
 });
 
-function leadDoor(steps: Step[], over: Partial<LeadDeskDeps> = {}, held = () => false) {
+function leadDoor(
+  steps: Step[],
+  over: Partial<LeadDeskDeps> = {},
+  held = () => false,
+  overDoor: Partial<StubDoorOptions> = {},
+) {
   const decisions: LeadDecision[][] = [];
   const configs = stateConfigMap();
   const door = new StubDoor({
+    ...overDoor,
     callOffer: {
       enabled: async () => null,
       times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
@@ -32,14 +39,20 @@ function leadDoor(steps: Step[], over: Partial<LeadDeskDeps> = {}, held = () => 
       },
     },
     now: () => new Date('2026-10-20T10:00:00Z'),
-    models: { lead: ({ n }) => steps[n - 1] ?? final('silent') },
+    models: { ...overDoor.models, lead: ({ n }) => steps[n - 1] ?? final('silent') },
     threadHold: async () => ({
       held: held(),
       by: held() ? 'party:00000000-0000-4000-8000-000000000001' : null,
     }),
     lead: {
       config: (state) => configs.get(state) ?? null,
-      ports: () => ({ facts: () => [], gate: (brief) => seamGate(brief) }),
+      ports: () => ({
+        facts: () => [],
+        gate: (brief, c) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+        },
+      }),
       recordDecisions: async (_file, _turn, d) => {
         decisions.push(d);
       },
@@ -63,6 +76,8 @@ describe('the lead agent on the desk', () => {
                 fields: [
                   { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
                   { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
                 ],
               },
             },
@@ -79,7 +94,7 @@ describe('the lead agent on the desk', () => {
     );
     const { file, result, received } = await door.message({
       from: DRAMA_PHONE,
-      text: 'Please replace my kitchen tap, NG9 2AB',
+      text: 'Please replace my kitchen mixer tap, NG9 2AB. Yes, clear access under the sink.',
     });
     expect(result.delivered).toBe(true);
     expect(received).toEqual(['Thanks, that is everything we need for now.']);
@@ -89,6 +104,8 @@ describe('the lead agent on the desk', () => {
     expect(file.facts.filter((f) => f.by === 'agent:lead').map((f) => [f.key, f.confidence])).toEqual([
       ['job_type', 0.9],
       ['location', 0.95],
+      ['tap_type', 0.9],
+      ['under_sink_access', 0.9],
       ['category', 1],
     ]);
     expect(decisions[0]!.map((d) => d.action)).toEqual([
@@ -99,6 +116,97 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the specialists and the composer do not run.
     expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead']);
+  });
+
+  it.each([0.69, null])(
+    'keeps an incomplete or low-confidence tap brief in scoping (%s)',
+    async (confidence) => {
+      const { door } = leadDoor([
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                  ...(confidence === null
+                    ? []
+                    : [
+                        { key: 'job_type', value: 'replace tap', confidence: 0.9, evidence_message: 1 },
+                        { key: 'tap_type', value: 'mixer', confidence, evidence_message: 1 },
+                        { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                      ]),
+                ],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+          ],
+        },
+        final('silent'),
+      ]);
+      const { file } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Replace tap. Mixer. Yes access. NG9 2AB',
+      });
+      expect(file.stage).not.toBe('ready');
+      expect(file.job.quoteRef).toBeNull();
+    },
+  );
+
+  it('hands a deferred multi-task quote to Ben instead of stranding the ready case', async () => {
+    const draft = vi.fn(async () => {
+      throw new Error('a deferred intake must not draft');
+    });
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                ],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+            { name: 'send_message', input: { text: 'Ben will confirm the next step.', template: null } },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        quoting: { jobIdOf: () => 'job-1', draft: { draft } },
+        models: {
+          specialist: () => ({
+            lines: ['Replace kitchen tap', 'Fix gate latch'].map((title) => ({
+              title,
+              category: 'plumbing_minor',
+              qty: 1,
+              detail: null,
+              assumptions: [],
+              notIncluded: [],
+            })),
+            missing: [],
+          }),
+        },
+      },
+    );
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
+    });
+    expect(file.stage, JSON.stringify({ held: file.held, log: door.log })).toBe('ready');
+    expect(file.job.quoteRef).toBeNull();
+    expect(draft).not.toHaveBeenCalled();
+    expect(file.held.some((item) => /draft waits|asked once whether/.test(item.reason))).toBe(true);
   });
 
   it('skips an old scoping nudge after the case becomes ready', async () => {

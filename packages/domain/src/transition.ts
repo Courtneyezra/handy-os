@@ -16,6 +16,7 @@
 export const JOB_STAGE_ORDER = [
   'enquiry',
   'scoping',
+  'chat_scoping',
   'quoted',
   'accepted',
   'scheduled',
@@ -24,13 +25,15 @@ export const JOB_STAGE_ORDER = [
   'done',
   'closed',
   'cancelled',
+  'not_serviceable',
 ] as const;
 export type TransitionStage = (typeof JOB_STAGE_ORDER)[number];
 
 /** Every move a job may make, from each stage. A stage with no entry is terminal. */
 export const JOB_STAGE_MOVES: Readonly<Record<TransitionStage, readonly TransitionStage[]>> = {
-  enquiry: ['scoping', 'quoted', 'accepted', 'scheduled', 'cancelled'],
-  scoping: ['quoted', 'accepted', 'scheduled', 'cancelled'],
+  enquiry: ['chat_scoping', 'not_serviceable', 'scoping', 'quoted', 'accepted', 'scheduled', 'cancelled'],
+  scoping: ['chat_scoping', 'not_serviceable', 'quoted', 'accepted', 'scheduled', 'cancelled'],
+  chat_scoping: ['scoping', 'quoted', 'accepted', 'scheduled', 'not_serviceable', 'cancelled'],
   quoted: ['accepted', 'scheduled', 'scoping', 'cancelled'],
   accepted: ['scheduled', 'in_progress', 'verifying', 'done', 'quoted', 'cancelled'],
   scheduled: ['in_progress', 'verifying', 'done', 'accepted', 'cancelled'],
@@ -39,9 +42,10 @@ export const JOB_STAGE_MOVES: Readonly<Record<TransitionStage, readonly Transiti
   done: ['closed'],
   closed: [],
   cancelled: [],
+  not_serviceable: [],
 };
 
-export const TERMINAL_STAGES: readonly TransitionStage[] = ['closed', 'cancelled'];
+export const TERMINAL_STAGES: readonly TransitionStage[] = ['closed', 'cancelled', 'not_serviceable'];
 
 export function isTerminalStage(stage: TransitionStage): boolean {
   return JOB_STAGE_MOVES[stage].length === 0;
@@ -56,37 +60,6 @@ export function stageMoveAllowed(from: TransitionStage, to: TransitionStage): bo
   return JOB_STAGE_MOVES[from].includes(to);
 }
 
-/**
- * The lead agent's states (PRD.md section 8), in the order a case walks them; `not_serviceable` is
- * apart from the walk. The same words as `LEAD_STATES` in @handy-os/contracts, declared here because
- * the domain imports nothing; @handy-os/desk's tests hold the two lists equal.
- */
-export const LEAD_STATE_ORDER = [
-  'chat_scoping',
-  'ready',
-  'quoted',
-  'booked',
-  'post_job',
-  'not_serviceable',
-] as const;
-export type LeadStateName = (typeof LEAD_STATE_ORDER)[number];
-
-/**
- * Every move a case may make between the lead agent's states. A scoped case is ready; a ready case
- * may go back to scoping when something new comes in, or on to quoted; a quote the customer wants
- * changed goes back to scoping; an accepted quote is booked, and a booked job ends in `post_job`.
- * `not_serviceable` is reached only before a quote is out. `post_job` and `not_serviceable` are
- * terminal.
- */
-export const LEAD_STATE_MOVES: Readonly<Record<LeadStateName, readonly LeadStateName[]>> = {
-  chat_scoping: ['ready', 'not_serviceable'],
-  ready: ['chat_scoping', 'quoted', 'not_serviceable'],
-  quoted: ['chat_scoping', 'booked'],
-  booked: ['post_job'],
-  post_job: [],
-  not_serviceable: [],
-};
-
 /** One validated move, as the event records it. */
 export interface Move<S extends string> {
   from: S;
@@ -99,8 +72,6 @@ export interface Move<S extends string> {
 
 /** The move of a job, as the event records it. */
 export type StageTransition = Move<TransitionStage>;
-/** The move of a case between the lead agent's states. */
-export type LeadTransition = Move<LeadStateName>;
 
 export type TransitionRefusal =
   'same_stage' | 'terminal_stage' | 'move_not_allowed' | 'bad_evidence' | 'bad_actor';
@@ -109,7 +80,6 @@ export type MoveOutcome<S extends string> =
   { ok: true; change: Move<S> } | { ok: false; reason: TransitionRefusal; message: string };
 
 export type TransitionOutcome = MoveOutcome<TransitionStage>;
-export type LeadTransitionOutcome = MoveOutcome<LeadStateName>;
 
 const EVIDENCE = /^[a-z][a-z0-9_.-]*(?::[A-Za-z0-9_.:-]+)?$/;
 const ACTOR = /^(?:party:[0-9a-f-]{36}|agent:[a-z][a-z0-9_-]*|system:[a-z][a-z0-9_-]*)$/;
@@ -164,17 +134,4 @@ export function transition(
   evidence: string,
 ): TransitionOutcome {
   return validateMove(JOB_STAGE_MOVES, current.stage, to, actor, evidence);
-}
-
-/**
- * Validate one move of a case between the lead agent's states (the agent's `transition` tool, and
- * the people and payments that move a case on). Nothing is written here.
- */
-export function leadTransition(
-  current: { state: LeadStateName },
-  to: LeadStateName,
-  actor: string,
-  evidence: string,
-): LeadTransitionOutcome {
-  return validateMove(LEAD_STATE_MOVES, current.state, to, actor, evidence, 'case');
 }

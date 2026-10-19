@@ -11,7 +11,7 @@ import {
   type StateConfigEntry,
   type StateConfigFile,
 } from '@handy-os/contracts';
-import { LEAD_STATE_MOVES, LEAD_STATE_ORDER } from '@handy-os/domain';
+import { JOB_STAGE_ORDER } from '@handy-os/domain';
 import { schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -178,20 +178,19 @@ describe('the state config store', () => {
 });
 
 describe('the lead states', () => {
-  it('are the same words in the domain as in the contracts', () => {
-    expect([...LEAD_STATE_ORDER]).toEqual([...LEAD_STATES]);
-    expect(Object.keys(LEAD_STATE_MOVES).sort()).toEqual([...LEAD_STATES].sort());
+  it('keeps lead job stages in the job vocabulary', () => {
+    expect(JOB_STAGE_ORDER).toContain('chat_scoping');
+    expect(JOB_STAGE_ORDER).toContain('not_serviceable');
   });
 
-  it('read every stage as one lead state, and every lead state is read from some stage', () => {
+  it('reads conversation stages independently of the terminal job stage', () => {
     const reached = new Set(STAGES.map((stage) => leadStateOf(stage)));
-    expect([...reached].sort()).toEqual([...LEAD_STATES].sort());
+    expect([...reached].sort()).toEqual(LEAD_STATES.filter((s) => s !== 'not_serviceable').sort());
     expect(leadStateOf('first_contact')).toBe('chat_scoping');
     expect(leadStateOf('scoping')).toBe('chat_scoping');
     expect(leadStateOf('accepted')).toBe('quoted');
     expect(leadStateOf('done')).toBe('post_job');
     expect(leadStateOf('booked')).toBe('booked');
     expect(leadStateOf('booked', { jobDone: true })).toBe('post_job');
-    expect(leadStateOf('not_serviceable')).toBe('not_serviceable');
   });
 });

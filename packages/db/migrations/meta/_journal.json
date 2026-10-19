@@ -435,6 +435,20 @@
       "when": 1792383826937,
       "tag": "0060_guard_state_config",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792425999022,
+      "tag": "0061_calm_sleepwalker",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792426010274,
+      "tag": "0062_guard_lead_job_stages",
+      "breakpoints": true
     }
   ]
 }

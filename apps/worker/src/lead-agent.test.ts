@@ -293,6 +293,16 @@ describe('lead service boundaries', () => {
       humanHoldsThread: false,
     };
     const ports = leadAgentFor(t.db, business, () => at).ports(stored.file, leadCase);
+    expect(
+      ports.gate!(
+        {
+          category: 'tap_replacement',
+          fields: { postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 } },
+          questions: [],
+        },
+        leadCase,
+      ),
+    ).toEqual({ pass: false, missing: ['job_type', 'tap_type', 'under_sink_access'] });
     const dates = async (within: 'this_week' | 'next_week' | 'two_weeks') =>
       (await ports.proposeSlots!({ jobId: business.jobId, within })).map((s) => s.date);
     expect(await dates('this_week')).toEqual([

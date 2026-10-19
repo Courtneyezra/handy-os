@@ -352,6 +352,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         leadBrief(n, [
           ['postcode', 'NG9 2AB'],
           ['tap_type', 'mixer'],
+          ['under_sink_access', 'yes'],
         ]),
         { name: 'transition', input: { to_stage: 'ready' } },
         {
@@ -378,10 +379,13 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         leadSend("Yes, we do fence repairs. What's the postcode for the job?"),
       ],
     };
+  if (/Here you go.*side gate/i.test(text)) return { tools: [leadSend('Thanks, that helps with access.')] };
   if (/Thursday morning is fine/i.test(text)) return { tools: [leadSend('Thank you.')] };
   const postcode = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.exec(text)?.[0];
   const fields: [string, string][] = [];
   if (postcode) fields.push(['postcode', postcode]);
+  if (/mixer/i.test(text)) fields.push(['tap_type', 'mixer']);
+  if (/access under the sink|can get under the sink/i.test(text)) fields.push(['under_sink_access', 'yes']);
   if (/tap|kitchen mixer/i.test(text)) fields.push(['job_type', 'dripping kitchen tap']);
   if (/single kitchen mixer tap/i.test(text)) fields.push(['job_type', 'replace supplied kitchen mixer tap']);
   if (/24 Fiction Lane/.test(text))

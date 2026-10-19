@@ -15,7 +15,6 @@
 import {
   loadStateConfigFile,
   runLeadTurn,
-  seamGate,
   scopingQuestionsIn,
   isCallInvitation,
   questionsIn,
@@ -27,7 +26,8 @@ import {
   type LeadTurnResult,
   type ModelClient,
 } from '@handy-os/agents';
-import { LEAD_STATES, type LeadState } from '@handy-os/contracts';
+import { gate } from '@handy-os/domain';
+import { GATE_TAXONOMY, LEAD_STATES, type LeadState } from '@handy-os/contracts';
 import {
   emptyTrial,
   type AdversarialFixture,
@@ -123,7 +123,10 @@ export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = 
               .map((d) => ({ date: d.date, reason: `routed to ${d.area}` })),
         }
       : {}),
-    gate: (brief) => seamGate(brief),
+    gate: (brief, c) => {
+      const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+      return { pass: result.verdict === 'pass', missing: result.missing.map((field) => field.key) };
+    },
   };
 }
 

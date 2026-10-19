@@ -165,9 +165,10 @@ takeover controls are built on these two functions.
 and question budgets and the nudges. `putStateConfig` writes the row and `state_config.set`
 together; a change must raise the version, and the same version with other content is refused.
 `syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
-by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` is a closing stage of the
-conversation (`case-file.ts`), reached only on Ben's approval, and `leadStateOf` reads the lead
-state off the conversation's stage ([`case-file.test.ts`](src/case-file.test.ts)).
+by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached only on Ben's approval. The conversation
+stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
+The job machine validates `chat_scoping` and `not_serviceable` through WP0's `transition`
+([domain transition tests](../domain/src/transition.test.ts)).
 
 ## Rulings a file holds
 

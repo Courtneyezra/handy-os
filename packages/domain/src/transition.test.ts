@@ -4,12 +4,8 @@ import {
   isTerminalStage,
   JOB_STAGE_MOVES,
   JOB_STAGE_ORDER,
-  LEAD_STATE_MOVES,
-  LEAD_STATE_ORDER,
-  leadTransition,
   stageMoveAllowed,
   transition,
-  validateMove,
 } from './transition';
 
 const ACTOR = 'system:test';
@@ -87,67 +83,20 @@ describe('the job state machine', () => {
   });
 });
 
-describe('the lead agent’s state machine', () => {
-  it('names every state once, and every move names a state', () => {
-    expect(Object.keys(LEAD_STATE_MOVES).sort()).toEqual([...LEAD_STATE_ORDER].sort());
-    for (const moves of Object.values(LEAD_STATE_MOVES))
-      for (const to of moves) expect(LEAD_STATE_ORDER).toContain(to);
-  });
-
-  it('walks a case from scoping to after the job', () => {
-    const walk = ['chat_scoping', 'ready', 'quoted', 'booked', 'post_job'] as const;
-    for (let i = 0; i + 1 < walk.length; i++) {
-      const out = leadTransition({ state: walk[i]! }, walk[i + 1]!, ACTOR, 'test:walk');
-      expect(out.ok, `${walk[i]} -> ${walk[i + 1]}`).toBe(true);
-    }
-  });
-
-  it('goes back to scoping from ready and quoted, and closes as not serviceable only before a quote', () => {
-    expect(leadTransition({ state: 'ready' }, 'chat_scoping', ACTOR, 'test:back').ok).toBe(true);
-    expect(leadTransition({ state: 'quoted' }, 'chat_scoping', ACTOR, 'test:back').ok).toBe(true);
-    expect(leadTransition({ state: 'chat_scoping' }, 'not_serviceable', ACTOR, 'test:close').ok).toBe(true);
-    expect(leadTransition({ state: 'ready' }, 'not_serviceable', ACTOR, 'test:close').ok).toBe(true);
-    expect(leadTransition({ state: 'quoted' }, 'not_serviceable', ACTOR, 'test:close')).toMatchObject({
+describe('lead job stages', () => {
+  it('scopes chat through the job machine and closes unsupported work before quoting', () => {
+    expect(transition({ stage: 'enquiry' }, 'chat_scoping', ACTOR, 'test:chat').ok).toBe(true);
+    expect(transition({ stage: 'chat_scoping' }, 'scoping', ACTOR, 'test:ready').ok).toBe(true);
+    for (const stage of ['enquiry', 'scoping', 'chat_scoping'] as const)
+      expect(transition({ stage }, 'not_serviceable', ACTOR, 'test:close').ok).toBe(true);
+    expect(transition({ stage: 'quoted' }, 'not_serviceable', ACTOR, 'test:late')).toMatchObject({
       ok: false,
       reason: 'move_not_allowed',
     });
-    expect(leadTransition({ state: 'chat_scoping' }, 'booked', ACTOR, 'test:skip')).toMatchObject({
+    expect(transition({ stage: 'not_serviceable' }, 'chat_scoping', ACTOR, 'test:terminal')).toMatchObject({
       ok: false,
-      reason: 'move_not_allowed',
-      message:
-        'chat_scoping -> booked is not a move the case makes; from chat_scoping it may go to ready, not_serviceable',
+      reason: 'terminal_stage',
     });
-  });
-
-  it('refuses a move out of a terminal state, the same state, bad evidence and a bad actor', () => {
-    for (const state of ['post_job', 'not_serviceable'] as const)
-      expect(leadTransition({ state }, 'chat_scoping', ACTOR, 'test:terminal')).toMatchObject({
-        ok: false,
-        reason: 'terminal_stage',
-        message: `a ${state} case does not move; chat_scoping is refused`,
-      });
-    expect(leadTransition({ state: 'ready' }, 'ready', ACTOR, 'test:same')).toMatchObject({
-      reason: 'same_stage',
-      message: 'the case is already ready',
-    });
-    expect(leadTransition({ state: 'ready' }, 'quoted', ACTOR, 'the customer said yes')).toMatchObject({
-      reason: 'bad_evidence',
-    });
-    expect(leadTransition({ state: 'ready' }, 'quoted', 'ben', 'test:actor')).toMatchObject({
-      reason: 'bad_actor',
-    });
-    expect(leadTransition({ state: 'chat_scoping' }, 'ready', 'agent:lead', 'casefile:1')).toEqual({
-      ok: true,
-      change: { from: 'chat_scoping', to: 'ready', actor: 'agent:lead', evidence: 'casefile:1' },
-    });
-  });
-
-  it('validates the job’s moves with the same rule and the same words', () => {
-    expect(validateMove(JOB_STAGE_MOVES, 'closed', 'done', ACTOR, 'test:terminal')).toEqual(
-      transition({ stage: 'closed' }, 'done', ACTOR, 'test:terminal'),
-    );
-    expect(transition({ stage: 'closed' }, 'done', ACTOR, 'test:terminal')).toMatchObject({
-      message: 'a closed job does not move; done is refused',
-    });
+    expect(isTerminalStage('not_serviceable')).toBe(true);
   });
 });

@@ -55,7 +55,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', () => {
-  it('answers a sent quote with its link without another journey configuring the origin', async () => {
+  it('answers a taxonomy-scoped sent quote with its link without another journey configuring the origin', async () => {
     const isolated = await createTestDatabase();
     try {
       const seeded = (await seedTestBusinesses(isolated.db)).first;

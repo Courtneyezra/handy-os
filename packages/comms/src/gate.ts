@@ -1639,7 +1639,7 @@ export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promis
       ),
     )
     .limit(1);
-  if (!version || !['enquiry', 'scoping', 'quoted'].includes(version.stage)) return false;
+  if (!version || !['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(version.stage)) return false;
   const statuses = await sendStatuses(scope, [
     `quote.link:${version.id}`,
     `quote.link:${version.id}:template`,

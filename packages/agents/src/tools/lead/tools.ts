@@ -18,7 +18,7 @@ import {
   type LeadTool,
 } from '@handy-os/contracts';
 import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
-import { leadTransition } from '@handy-os/domain';
+import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
 import type {
@@ -431,8 +431,22 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     const autonomy = LEAD_TRANSITION_AUTONOMY[args.to_stage];
     if (autonomy === 'never')
       return refuse(`a case moves to ${args.to_stage} by a person or a payment, never by the agent`);
-    const move = leadTransition({ state: c.state }, args.to_stage, 'agent:lead', `case:${c.caseId}`);
-    if (!move.ok) return refuse(move.message);
+    if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
+    const from =
+      c.jobStage ??
+      (
+        {
+          chat_scoping: 'chat_scoping',
+          ready: 'scoping',
+          quoted: 'quoted',
+          booked: 'scheduled',
+          post_job: 'done',
+          not_serviceable: 'not_serviceable',
+        } as const
+      )[c.state];
+    const to = args.to_stage === 'ready' ? 'scoping' : 'not_serviceable';
+    const move = jobTransition({ stage: from }, to, 'agent:lead', `case:${c.caseId}`);
+    if (!move.ok && !(move.reason === 'same_stage' && args.to_stage === 'ready')) return refuse(move.message);
     if (args.to_stage === 'ready') {
       if (ctx.state.reply && questionsIn(ctx.state.reply.text).length)
         return refuse(

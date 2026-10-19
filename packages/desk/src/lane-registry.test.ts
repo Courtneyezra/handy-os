@@ -19,10 +19,8 @@ import {
 
 describe('the lane registry', () => {
   it('gives every intent in the catalogue at most two lanes at every stage, or a way the page handles it without one', () => {
-    // A file closed as not serviceable is never where a turn lands (a later message opens a new
-    // conversation), so no lane serves at it; were one routed there, it would be held as "no lane".
     for (const intent of INTENTS) {
-      for (const stage of STAGES.filter((s) => s !== 'not_serviceable')) {
+      for (const stage of STAGES) {
         const lanes = lanesFor(intent, stage);
         expect(lanes.length, `${intent} at ${stage}`).toBeLessThanOrEqual(2);
         expect(lanes.length > 0 || !!WITHOUT_A_LANE[intent], `${intent} at ${stage}`).toBe(true);

@@ -40,31 +40,18 @@ import { noteHold } from './trace-notes';
 // ---------------------------------------------------------------- the record
 
 /**
- * The walk of a file, then `not_serviceable`, which is apart from it: a case closed as work the
- * business does not do (PRD.md section 8), which the lead agent proposes and Ben approves.
+ * The stages of the desk's conversation, separate from the job's lifecycle.
  */
-export const STAGES = [
-  'first_contact',
-  'scoping',
-  'ready',
-  'quoted',
-  'accepted',
-  'booked',
-  'done',
-  'not_serviceable',
-] as const;
+export const STAGES = ['first_contact', 'scoping', 'ready', 'quoted', 'accepted', 'booked', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
 
 /**
  * The moves the stages allow: forward one step, back to scoping while nothing is quoted, and done
- * from anywhere but `not_serviceable`. Any open file may close as not serviceable, and nothing moves
- * out of it. The walk is otherwise forward only; the single step back is the stale-quote reopen,
+ * from anywhere. The walk is otherwise forward only; the single step back is the stale-quote reopen,
  * which `reopenStaleClosed` asks `setStage` for and `isStaleQuoteReopen` names.
  */
 export function stageMoveAllowed(from: Stage, to: Stage): boolean {
   if (from === to) return false;
-  if (from === 'not_serviceable') return false;
-  if (to === 'not_serviceable') return !isClosed(from);
   if (to === 'done') return true;
   const i = STAGES.indexOf(from);
   const j = STAGES.indexOf(to);
@@ -74,7 +61,7 @@ export function stageMoveAllowed(from: Stage, to: Stage): boolean {
 }
 
 /**
- * The stages that close a file: the job is booked or done, or the work is not the business's
+ * The stages that close a file: the job is booked or done
  * (answer 112; the page's `§state` "The Conversation", X22). A closed file is never where a person's next turn lands (store.ts
  * `newestOpenFor`), so a later message opens a new conversation, which starts from the Person
  * (person-context.ts): the closed one's job, quote and booking reach it as context, so after booking
@@ -82,7 +69,7 @@ export function stageMoveAllowed(from: Stage, to: Stage): boolean {
  * acceptance (file-close.ts, answer 125) and by hand (`closeByHand`). A booked file's clocks still
  * run (channels/live-clock.ts), because a hold on it is still Ben's.
  */
-export const CLOSED_STAGES: readonly Stage[] = ['booked', 'done', 'not_serviceable'];
+export const CLOSED_STAGES: readonly Stage[] = ['booked', 'done'];
 
 export function isClosed(stage: Stage): boolean {
   return CLOSED_STAGES.includes(stage);

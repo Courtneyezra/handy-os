@@ -57,6 +57,7 @@ export function dayTimeLabel(iso: string): string {
 export const STAGE_LABELS: Record<JobStage, string> = {
   enquiry: 'Enquiry',
   scoping: 'Scoping',
+  chat_scoping: 'Scoping in chat',
   quoted: 'Quoted',
   accepted: 'Accepted',
   scheduled: 'Booked',
@@ -65,6 +66,7 @@ export const STAGE_LABELS: Record<JobStage, string> = {
   done: 'Done',
   closed: 'Closed',
   cancelled: 'Cancelled',
+  not_serviceable: 'Not serviceable',
 };
 
 export const OFFER_RESPONSE_LABELS: Record<OfferResponse, string> = {
