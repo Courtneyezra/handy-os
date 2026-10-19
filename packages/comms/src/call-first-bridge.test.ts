@@ -246,6 +246,19 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
       expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeGreaterThan(-1);
       expect(twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(twiml.indexOf('<Record '));
       expect(providers.messaging.sent.some((message) => message.to === customer.phone)).toBe(!landline);
+      const readCall = async () => {
+        const [call] = await t.admin<{ status: string; ended_at: Date; turn_id: string | null }>(
+          `select c.status, c.ended_at, c.turn_id from calls c
+           join bridge_calls b on b.business_id=c.business_id and b.call_id=c.id
+           where b.business_id=$1 and b.id=$2`,
+          [business.businessId, placed.bridgeId],
+        );
+        return call!;
+      };
+      const missed = await readCall();
+      expect(missed.status).toBe('no_answer');
+      expect(missed.ended_at).toEqual(now);
+      now = new Date(now.getTime() + 60_000);
       const callSid = await parent(placed.bridgeId);
       await recordCallRecording(t.db, business, {
         providerCallId: callSid,
@@ -254,6 +267,18 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
       const transcriber = createFakeTranscriber('[Ben]: Customer did not answer.');
       await noteBridgeRecording(t.db, business, callSid, deps({ transcriber }));
       expect(transcriber.calls).toHaveLength(1);
+      const attached = await readCall();
+      expect(attached.status).toBe(missed.status);
+      expect(attached.ended_at).toEqual(missed.ended_at);
+      expect(attached.turn_id).not.toBeNull();
+      const completed = await t.admin(
+        `select e.id from events e join bridge_calls b
+         on b.business_id=e.business_id and b.call_id=e.subject_id
+         where b.business_id=$1 and b.id=$2 and e.type='call.status_changed'
+         and e.payload->>'to'='completed'`,
+        [business.businessId, placed.bridgeId],
+      );
+      expect(completed).toEqual([]);
     },
   );
 

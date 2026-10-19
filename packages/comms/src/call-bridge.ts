@@ -1477,7 +1477,7 @@ async function pointCallAtTurn(
     .for('update')
     .limit(1);
   // A voicemail is on a call nobody answered: it gets its words, and stays a missed call.
-  const ends = row.status !== 'missed' && call?.status !== 'completed';
+  const ends = row.status === 'completed' && call?.status !== 'completed';
   if (!call || (call.turnId === turnId && (call.status === 'completed' || !ends))) return;
   await scope.tx
     .update(calls)

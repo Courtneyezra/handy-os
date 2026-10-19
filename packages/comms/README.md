@@ -86,3 +86,6 @@ the recording callback and are proved by `src/call-first-bridge.test.ts`.
 New unanswered inbound leads receive one call task on their conversation at call creation, with
 arrival time and a turn reference that later holds their voicemail. `src/call-first-bridge.test.ts`
 proves both missed-call and voicemail paths, repeat callbacks and pool configuration refusal.
+
+Transcribing Ben’s note after an unanswered customer call preserves its missed outcome and end time,
+proved by `src/call-first-bridge.test.ts`.
