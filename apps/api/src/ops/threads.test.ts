@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type ApiRouteKey } from '@handy-os/contracts';
-import { ensureConversation } from '@handy-os/comms';
+import { ensureConversation, receiveMessage, holdForWhichJob } from '@handy-os/comms';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -80,6 +80,64 @@ const ask = (key: ApiRouteKey, params: Record<string, string>, as = 'operator') 
 };
 
 describe('taking and releasing a thread', () => {
+  it('includes held channel messages not yet in a case, once and in order', async () => {
+    const arrivals = [];
+    for (const [index, channel] of (['whatsapp', 'sms'] as const).entries()) {
+      const result = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel,
+          from: '+447700900949',
+          to: seeded.first.businessPhone,
+          providerMessageId: `held-thread-${randomUUID()}`,
+          body: index === 0 ? 'The first job has a problem.' : 'I want to complain about the other job.',
+        },
+        { now: () => new Date(NOW.getTime() + index * 1000) },
+      );
+      if (result.outcome !== 'recorded') throw new Error('turn not recorded');
+      arrivals.push(result);
+    }
+    const first = arrivals[0]!;
+    const second = arrivals[1]!;
+    expect(second.conversationId).toBe(first.conversationId);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const arrival of arrivals)
+        await holdForWhichJob(scope, {
+          turnIds: [arrival.turnId],
+          jobIds: [seeded.first.jobId, randomUUID()],
+          by,
+        });
+    });
+    const read = async () =>
+      API_ROUTES.deskThread.response.parse(
+        await (await ask('deskThread', { conversationId: first.conversationId })).json(),
+      );
+    const before = await read();
+    expect(before.messages.map((turn) => turn.body)).toEqual([
+      'The first job has a problem.',
+      'I want to complain about the other job.',
+    ]);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const { file } = openConversation(
+        { personId: first.partyId, text: before.messages[0]!.body, at: NOW.toISOString() },
+        {
+          newId: (prefix) => (prefix === 'turn' ? first.turnId : randomUUID()),
+        },
+      );
+      await createCaseFile(scope, {
+        file,
+        conversationId: first.conversationId,
+        partyId: first.partyId,
+        jobId: null,
+        by,
+      });
+    });
+    expect((await read()).messages).toEqual(before.messages);
+    expect((await ask('deskThread', { conversationId: first.conversationId }, 'handyman')).status).toBe(403);
+    expect((await ask('deskThread', { conversationId: seeded.second.conversationId })).status).toBe(404);
+  });
+
   it('releasing the thread resolves its escalation and releases the case hold', async () => {
     const { file } = openConversation(
       { personId: seeded.first.parties.tenant, text: 'Please call urgently' },

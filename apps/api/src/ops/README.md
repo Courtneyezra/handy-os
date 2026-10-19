@@ -23,3 +23,7 @@ settlement. A paid invoice clears its failure card even after delayed failures. 
 Review cases expose their conversation id, and review and escalation screens render the thread
 through `deskThread` and the existing case-file reader. Proved by `ladder.test.ts`, `threads.test.ts`,
 and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`.
+
+The conversation includes unresolved channel holds as well as case-file turns, deduplicated by
+turn id and ordered by time. Proved by `threads.test.ts`: "includes held channel messages not yet
+in a case, once and in order".
