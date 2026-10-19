@@ -138,9 +138,7 @@ describe('lead.nudges', () => {
           // The first 10ms deadline may already have elapsed when recv starts,
           // in which case DBOS has no first sleep to record.
           expect(
-            steps?.some(
-              (step) => step.name === 'DBOS.sleep' && step.functionID > firstNudge!.functionID,
-            ),
+            steps?.some((step) => step.name === 'DBOS.sleep' && step.functionID > firstNudge!.functionID),
           ).toBe(true);
           expect(ranFor(input)).toEqual([1]);
         },

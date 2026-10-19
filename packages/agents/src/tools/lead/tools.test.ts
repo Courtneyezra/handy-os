@@ -67,12 +67,7 @@ describe('the guards', () => {
 
   it('refuses an empty template id without staging a reply', async () => {
     const ctx = toolContext();
-    const result = await runLeadTool(
-      'send_message',
-      { text: 'Just checking in.', template: '' },
-      ALL,
-      ctx,
-    );
+    const result = await runLeadTool('send_message', { text: 'Just checking in.', template: '' }, ALL, ctx);
     expect(result.refused).toBeDefined();
     expect(ctx.state.reply).toBeNull();
     expect(ctx.effects).toEqual([]);
