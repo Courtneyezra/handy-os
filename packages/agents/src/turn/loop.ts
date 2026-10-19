@@ -186,7 +186,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     error: string | null = null,
     declined = false,
   ): LeadTurnResult => {
-    // A failed turn applies nothing and sends nothing: what it staged is dropped with it.
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
     const said = oneLine(rationale, `the turn ended: ${exit}`);
@@ -199,10 +198,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       outcome: reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
       declined,
       decisions: decisionsOf(
-        exit === 'error' ? [] : toolCalls,
+        toolCalls,
         exit === 'error' ? 'failed' : reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
         said,
-      ),
+      ).filter((decision) => exit !== 'error' || decision.tool === 'escalate' || decision.tool === null),
       calls,
       error,
     };

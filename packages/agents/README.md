@@ -309,3 +309,5 @@ The lead tool tests cover unsupported clock ranges and call invitations before o
 `tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.
 
 Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and failure), `src/turn/desk-turn.test.ts` (Ben versus handyman), and the worker’s `src/lead-agent.test.ts` (the assigned handyman’s per-job thread).
+
+`src/turn/loop.test.ts` proves that completed Ben and handyman handoffs retain their decision audit after a later provider failure, while staged replies and refused dispatches do not become completed-action decisions.

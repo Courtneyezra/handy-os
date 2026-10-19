@@ -111,6 +111,51 @@ describe('the lead turn loop', () => {
     expect(result.decisions.map((d) => d.action)).toEqual(['turn.failed']);
   });
 
+  it.each(['ben', 'handyman'] as const)(
+    'retains the audit only for completed %s dispatch after a model failure',
+    async (target) => {
+      for (const succeeds of [true, false]) {
+        const dispatched: string[] = [];
+        const reason = target === 'handyman' ? 'quote_clarification' : 'complaint';
+        const client = scripted([
+          {
+            tools: [
+              { name: 'send_message', input: { text: 'Thanks, noted.', template: null } },
+              { name: 'escalate', input: { target, reason, note: 'Please clarify the work.' } },
+            ],
+          },
+          { error: 'overloaded' },
+        ]);
+        const result = await turn(client, {
+          leadCase: leadCase({ quote: { ref: 'q1', status: 'sent' } }),
+          ports: {
+            facts: () => [],
+            escalate: async () => {
+              if (!succeeds) return { ok: false, reason: 'dispatch failed' };
+              dispatched.push(target);
+              return { ok: true };
+            },
+          },
+        });
+        expect(dispatched).toEqual(succeeds ? [target] : []);
+        expect(result.exit).toBe('error');
+        expect(result.reply).toBeNull();
+        expect(result.effects).toEqual([]);
+        expect(result.decisions.map((d) => d.action)).toEqual(
+          succeeds ? ['escalate', 'turn.failed'] : ['turn.failed'],
+        );
+        if (succeeds)
+          expect(result.decisions[0]).toMatchObject({
+            tool: 'escalate',
+            arguments: { target, reason },
+            autonomy: 'auto',
+            step: 2,
+          });
+        expect(result.decisions.at(-1)?.arguments).toEqual({ tools: 2, refused: succeeds ? 0 : 1 });
+      }
+    },
+  );
+
   it('excludes free text even when it looks like an identifier', async () => {
     const client = scripted([
       {
