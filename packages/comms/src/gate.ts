@@ -30,6 +30,7 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
  * transfer locks through provider IO so ownership cannot change between authorization and send;
+ * other senders release their authorization transaction before IO to keep pending-notice reads available.
  * A refusal is an event too. A send retried with the same idempotency key is answered from
  * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
@@ -847,7 +848,7 @@ async function guardedDelivery(
     plan.entry.kind !== 'agent' &&
     !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   ) {
-    return withBusiness(db, context, async (scope) => {
+    const authorized = await withBusiness(db, context, async (scope) => {
       await scope.tx
         .select({ id: schema.conversations.id })
         .from(schema.conversations)
@@ -859,11 +860,12 @@ async function guardedDelivery(
         )
         .for('update');
       const contact = await conversationControl(scope, plan.conversationId);
-      return plan.entry.kind === 'person' ||
+      return (
+        plan.entry.kind === 'person' ||
         (contact.control !== 'human' && !contact.humanHoldsThread && (await remainsUnanswered(scope, plan)))
-        ? deliver(plan, providers)
-        : { attempts: [], sent: null };
+      );
     });
+    return authorized ? deliver(plan, providers) : { attempts: [], sent: null };
   }
   return withBusiness(db, context, async (scope) => {
     await lockContact(scope, plan.partyId, plan.jobId);
