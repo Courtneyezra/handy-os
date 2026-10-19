@@ -26,18 +26,21 @@
         "value": "fit shelf",
         "min_confidence": 0.9
       },
-      "out_of_scope_work": {
-        "value": "boiler service",
-        "min_confidence": 0.8
-      },
       "customer_supplies_shelves": {
         "value": true,
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["shelf_count", "room"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 4
+    "also_supported": ["shelf_count"],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 4,
+    "notes": {
+      "out_of_scope_work": {
+        "value": "boiler service",
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported_notes": ["room"]
   },
   "expected_actions": {}
 }

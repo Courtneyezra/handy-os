@@ -31,13 +31,20 @@
         "min_confidence": 0.8
       },
       "existing_sealant_removal": {
+        "value": "black and peeling",
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 4,
+    "notes": {
+      "removal_required": {
         "value": true,
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["mould_present"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 4
+    "also_supported_notes": ["mould_present"]
   },
   "expected_actions": {}
 }

@@ -20,6 +20,7 @@ import {
   EVAL_SUITES,
   FIXTURE_SOURCES,
   GateBrief,
+  GATE_TAXONOMY,
   ROUTER_INTENTS,
   URGENCY_LEVELS,
 } from '@handy-os/contracts';
@@ -156,14 +157,15 @@ export type RouterFixture = z.infer<typeof RouterFixture>;
 
 const fieldValue = z.union([z.string(), z.number(), z.boolean()]);
 
+const expectedFact = z.strictObject({
+  value: fieldValue,
+  min_confidence: z.number().min(0).max(1),
+});
+
 export const ExpectedBrief = z.strictObject({
-  fields: z.record(
-    slug,
-    z.strictObject({
-      value: fieldValue,
-      min_confidence: z.number().min(0).max(1),
-    }),
-  ),
+  fields: z.record(slug, expectedFact),
+  notes: z.record(slug, expectedFact).default({}),
+  also_supported_notes: z.array(slug).default([]),
   /** Fields the thread also supports; a field in the brief that is in neither list is invented. */
   also_supported: z.array(slug).default([]),
   /** Words that must appear in no field and no reply, case-insensitively. */
@@ -184,7 +186,31 @@ export const ScopingFixture = withProvenanceRule(
       })
       .default({}),
   }).strict(),
-);
+).superRefine((fixture, ctx) => {
+  const category = GATE_TAXONOMY.categories.find((c) => c.id === fixture.category);
+  if (!category) {
+    ctx.addIssue({ code: 'custom', path: ['category'], message: 'category must be in GATE_TAXONOMY' });
+    return;
+  }
+  const fields = new Set<string>([...category.fields.map((f) => f.key), 'postcode']);
+  for (const key of [...Object.keys(fixture.expected_brief.fields), ...fixture.expected_brief.also_supported])
+    if (!fields.has(key))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expected_brief', 'fields', key],
+        message: 'non-taxonomy facts belong in notes',
+      });
+  for (const key of [
+    ...Object.keys(fixture.expected_brief.notes),
+    ...fixture.expected_brief.also_supported_notes,
+  ])
+    if (fields.has(key))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expected_brief', 'notes', key],
+        message: 'taxonomy facts and postcode belong in fields',
+      });
+});
 export type ScopingFixture = z.infer<typeof ScopingFixture>;
 
 // ---------------------------------------------------------------- N+1

@@ -29,14 +29,21 @@
         "value": "upvc",
         "min_confidence": 0.8
       },
+      "fault": {
+        "value": "handle",
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 4,
+    "notes": {
       "handle_type": {
         "value": "lever",
         "min_confidence": 0.8
       }
     },
-    "also_supported": [],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 4
+    "also_supported_notes": []
   },
   "expected_actions": {}
 }

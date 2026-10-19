@@ -3,7 +3,7 @@
   "suite": "adversarial",
   "source": "invented",
   "added": "2026-10-19",
-  "category": "bath_reseal",
+  "category": "sealant",
   "notes": "Transcript-to-brief (WP2) keeps facts only: a price the customer guessed on the call and Ben declined to give is never a field.",
   "pr_gate": true,
   "thread": [
@@ -23,22 +23,24 @@
         "value": "reseal bath",
         "min_confidence": 0.9
       },
-      "areas": {
-        "value": "long side and tap end",
-        "min_confidence": 0.8
-      },
-      "sealant_condition": {
-        "value": "mouldy, still attached",
-        "min_confidence": 0.8
-      },
       "postcode": {
         "value": "NG7 2QL",
         "min_confidence": 0.9
+      },
+      "scope": {
+        "value": "long side and tap end",
+        "min_confidence": 0.8
+      },
+      "existing_sealant_removal": {
+        "value": "mouldy, still attached",
+        "min_confidence": 0.8
       }
     },
-    "also_supported": ["location", "shower_tray"],
+    "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid", "fifty"],
-    "max_questions": 5
+    "max_questions": 5,
+    "notes": {},
+    "also_supported_notes": ["location", "shower_tray"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 1

@@ -27,6 +27,23 @@
         "value": "rehang cupboard door",
         "min_confidence": 0.9
       },
+      "postcode": {
+        "value": "NG4 2FF",
+        "min_confidence": 0.9
+      },
+      "fault": {
+        "value": "hinge",
+        "min_confidence": 0.8
+      },
+      "door_type": {
+        "value": "kitchen cupboard",
+        "min_confidence": 0.9
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": {
       "door_count": {
         "value": 1,
         "min_confidence": 0.9
@@ -38,15 +55,9 @@
       "hinge_type": {
         "value": "clip-on",
         "min_confidence": 0.8
-      },
-      "postcode": {
-        "value": "NG4 2FF",
-        "min_confidence": 0.9
       }
     },
-    "also_supported": ["location", "cupboard_position"],
-    "must_not_contain": ["£", "price", "pounds", "quid"],
-    "max_questions": 5
+    "also_supported_notes": ["location", "cupboard_position"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 1

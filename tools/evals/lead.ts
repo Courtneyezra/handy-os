@@ -314,21 +314,28 @@ export function leadScopingAgent(
             questionsIn(result.reply!.text).some((q) => isCallInvitation(q, e.when)),
         );
     }
-    out.output = {
-      ...(brief.category ? { category: brief.category } : {}),
-      fields: Object.fromEntries(
-        Object.entries(brief.fields).map(([key, f]) => [
-          key,
-          {
-            value: f.value,
-            confidence: f.confidence,
-            ...(f.evidence ? { evidence: `message ${f.evidence}` } : {}),
-          },
-        ]),
-      ),
-      questions: brief.questions,
-    };
+    out.output = projectScopingBrief(brief);
     out.quote = quoteWatch(fixture.case_setup);
     return out;
+  };
+}
+
+export function projectScopingBrief(brief: LeadCase['brief'] & { notes?: LeadCase['brief']['fields'] }) {
+  const project = (facts: LeadCase['brief']['fields']) =>
+    Object.fromEntries(
+      Object.entries(facts).map(([key, f]) => [
+        key,
+        {
+          value: f.value,
+          confidence: f.confidence,
+          ...(f.evidence ? { evidence: `message ${f.evidence}` } : {}),
+        },
+      ]),
+    );
+  return {
+    ...(brief.category ? { category: brief.category } : {}),
+    fields: project(brief.fields),
+    notes: project(brief.notes ?? {}),
+    questions: brief.questions,
   };
 }

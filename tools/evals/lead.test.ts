@@ -9,8 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '@handy-os/agents';
-import { gradeTrial, loadFixtures, recordedTools, type SuiteName } from '@handy-os/evals';
-import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, leadCaseOf } from './lead';
+import { gradeTrial, loadFixtures, recordedTools, emptyTrial, type SuiteName } from '@handy-os/evals';
+import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, projectScopingBrief, leadCaseOf } from './lead';
 
 const tools = recordedTools();
 const run = { trial: 1, k: 1 } as const;
@@ -187,7 +187,7 @@ describe('the N+1 suite binding', () => {
 });
 
 describe('the scoping suite binding', () => {
-  it('runs a transcript-only enquiry once and records its supported brief', async () => {
+  it('runs a transcript-only enquiry and rejects a required note written as a field', async () => {
     const f = fixture('scoping', 'scoping-voicemail-transcript');
     const client = scripted([
       {
@@ -196,7 +196,7 @@ describe('the scoping suite binding', () => {
           category: 'tap_replacement',
           fields: [
             { key: 'job_type', value: 'repair dripping tap', confidence: 0.95, evidence_message: 1 },
-            { key: 'tap_type', value: 'separate taps', confidence: 0.9, evidence_message: 1 },
+            { key: 'tap_type', value: 'pillar', confidence: 0.9, evidence_message: 1 },
             { key: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 },
             { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
           ],
@@ -207,7 +207,12 @@ describe('the scoping suite binding', () => {
     expect(client.calls).toHaveLength(2);
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
-    expect(gradeTrial('scoping', f, trial).pass).toBe(true);
+    const grade = gradeTrial('scoping', f, trial);
+    expect(grade.pass).toBe(false);
+    expect(grade.graders.briefFields!.reasons).toEqual([
+      'invented room: the thread does not support it',
+      'omitted note room',
+    ]);
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {
@@ -313,4 +318,21 @@ it('counts scoping questions consistently in the eval case', () => {
     },
   ];
   expect(leadCaseOf(thread, 'chat_scoping').questionsAsked).toBe(1);
+});
+
+it('projects the brief’s own notes with confidence and evidence, separately from taxonomy fields', () => {
+  const f = fixture('scoping', 'scoping-voicemail-transcript');
+  const output = projectScopingBrief({
+    category: 'tap_replacement',
+    questions: [],
+    fields: {
+      job_type: { value: 'repair dripping tap', confidence: 0.95, evidence: 1 },
+      tap_type: { value: 'pillar', confidence: 0.9, evidence: 1 },
+      postcode: { value: 'NG5 6AB', confidence: 0.95, evidence: 1 },
+    },
+    notes: { room: { value: 'bathroom', confidence: 0.9, evidence: 1 } },
+  });
+  expect(output.notes).toEqual({ room: { value: 'bathroom', confidence: 0.9, evidence: 'message 1' } });
+  expect(output.fields).not.toHaveProperty('room');
+  expect(gradeTrial('scoping', f, { ...emptyTrial(f.id, 'live'), output }).pass).toBe(true);
 });

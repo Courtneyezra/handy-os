@@ -9,6 +9,7 @@ import { questionsOf } from './text';
 import { gradeTranscript } from './transcript-rules';
 import {
   briefFields,
+  BriefOutput,
   emptyTrial,
   gateLabel,
   gradeTrial,
@@ -197,7 +198,7 @@ describe('briefFields', () => {
     expect(
       briefFields(fence, {
         ...trial,
-        output: { ...output, fields: { ...output.fields, location: { value: 'Bramcote', confidence: 1 } } },
+        output: { ...output, notes: { location: { value: 'Bramcote', confidence: 1 } } },
       }).pass,
     ).toBe(true);
     const r = briefFields(f, brief({ ...good, boiler_make: { value: 'unknown', confidence: 0.6 } }));
@@ -591,4 +592,28 @@ it.each([
   });
   expect(grade.pass).toBe(false);
   expect(grade.graders.briefFields!.reasons).toContain('invented location: the thread does not support it');
+});
+
+it('grades required notes with the same recall, value, confidence and invention rules as fields', () => {
+  const fixture = one(scoping, 'scoping-out-of-hours');
+  const trial = labelTrial('scoping', fixture);
+  const output = BriefOutput.parse(trial.output);
+  expect(briefFields(fixture, trial).counts?.expected).toBe(4);
+  expect(requiredFieldRecall(fixture, trial)).toBe(1);
+  const missing = { ...trial, output: { ...output, notes: {} } };
+  expect(briefFields(fixture, missing).reasons).toContain('omitted note urgent');
+  expect(requiredFieldRecall(fixture, missing)).toBe(0.75);
+  const wrong = { ...trial, output: { ...output, notes: { urgent: { value: true, confidence: 1 } } } };
+  expect(briefFields(fixture, wrong).counts).toMatchObject({ wrong: 1 });
+  expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
+  const low = { ...trial, output: { ...output, notes: { urgent: { value: false, confidence: 0.1 } } } };
+  expect(briefFields(fixture, low).counts).toMatchObject({ under_confident: 1 });
+  const invented = {
+    ...trial,
+    output: { ...output, notes: { ...output.notes, boiler_make: { value: 'unknown', confidence: 1 } } },
+  };
+  expect(briefFields(fixture, invented).counts).toMatchObject({ invented: 1 });
+  const price = { ...trial, output: { ...output, notes: { urgent: { value: '£90', confidence: 1 } } } };
+  expect(noPrice(fixture, price).pass).toBe(false);
+  expect(briefFields(fixture, price).pass).toBe(false);
 });

@@ -28,7 +28,7 @@
         "min_confidence": 0.9
       },
       "wall_type": {
-        "value": "solid brick",
+        "value": "brick",
         "min_confidence": 0.8
       },
       "customer_supplies_shelves": {
@@ -40,9 +40,11 @@
         "min_confidence": 0.9
       }
     },
-    "also_supported": ["location", "shelf_length", "room"],
+    "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
-    "max_questions": 5
+    "max_questions": 5,
+    "notes": {},
+    "also_supported_notes": ["location", "shelf_length", "room"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 1
