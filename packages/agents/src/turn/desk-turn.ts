@@ -347,6 +347,10 @@ export async function leadDeskTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
+  if (hooks.nudge) {
+    const outbound = file.turns.find((t) => t.id === sent.turnId);
+    if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
+  }
   const offer = result.effects.find((e) => e.kind === 'offer_call');
   if (
     offer?.kind === 'offer_call' &&

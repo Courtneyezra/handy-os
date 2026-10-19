@@ -9,7 +9,7 @@
  * here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   loadStateConfigFile,
   runLeadTool,
@@ -44,6 +44,7 @@ import {
 } from '@handy-os/desk';
 import { setStandingDay } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
 
 let t: TestDatabase;
@@ -538,7 +539,19 @@ describe('a nudge falling due', () => {
         };
       },
     });
-    const deps = worker(client);
+    const schedules: LeadNudgesInput[] = [];
+    const cancel = vi.fn(async () => {});
+    const leadNudges: LeadNudges = {
+      start: async (input) => {
+        schedules.push(input);
+        return {} as Awaited<ReturnType<LeadNudges['start']>>;
+      },
+      cancel,
+      handle: () => {
+        throw new Error('unused handle');
+      },
+    };
+    const deps = { ...worker(client), leadNudges };
     await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
     later(QUIET_MS);
     await workDeskQueue(t.db, business, deps);
@@ -548,6 +561,7 @@ describe('a nudge falling due', () => {
          and direction = 'outbound' order by created_at desc limit 1`,
       [caseFileId],
     );
+    expect(schedules[0]?.fromTurnId).toBe(reply!.id);
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
     later(4 * 60 * 60 * 1000);
     expect(
@@ -583,7 +597,16 @@ describe('a nudge falling due', () => {
     ).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(3);
 
+    const persisted = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const latest = persisted!.file.turns.filter((turn) => turn.direction === 'outbound').at(-1)!;
+    expect(latest.id).not.toBe(reply!.id);
+    expect(latest.nudgeFromTurnId).toBe(reply!.id);
     await writesIn(phone, 'Yes a mixer');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(cancel).toHaveBeenCalledWith(business.businessId, caseFileId, reply!.id, 'reply');
+    expect(cancel.mock.calls.some((call) => (call as unknown[])[2] === latest.id)).toBe(false);
+    const sentBeforeLaterNudge = wiresTo(phone).length;
     expect(
       await due({
         businessId: business.businessId,
@@ -593,7 +616,7 @@ describe('a nudge falling due', () => {
         workingHoursOnly: false,
       }),
     ).toBe('skipped');
-    expect(wiresTo(phone)).toHaveLength(3);
+    expect(wiresTo(phone)).toHaveLength(sentBeforeLaterNudge);
   });
 });
 

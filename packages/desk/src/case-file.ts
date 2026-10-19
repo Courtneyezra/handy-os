@@ -188,6 +188,7 @@ export interface Turn {
    * recorded, which answer everything before them (`customerTurnUnanswered`).
    */
   answers?: string[];
+  nudgeFromTurnId?: string;
   /**
    * Inbound call turns from the telephony intake only: the `calls` row the turn was made from.
    * The same call passed again (its transcript and summary landing after hang-up) fills in this

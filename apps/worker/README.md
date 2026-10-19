@@ -188,3 +188,8 @@ select Europe/London calendar windows before filtering diary capacity (PRD requi
 The lead quote reader selects the latest approved version with confirmed outbound delivery, including
 an approved version superseded by a draft. Unsent approvals and drafts supply no customer-facing
 figures. The mid-turn replacement regression is covered by [lead-agent tests](src/lead-agent.test.ts).
+
+Each nudge turn retains the original schedule's `fromTurnId` on the case record. A customer reply
+cancels that schedule rather than one keyed by the nudge's own outbound turn. The persistence,
+cancellation-target and later-delivery regression is in [lead-agent tests](src/lead-agent.test.ts);
+[durable workflow tests](src/dbos/lead-nudges.test.ts) prove a stop after the first nudge ends the rest.

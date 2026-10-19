@@ -189,7 +189,8 @@ export function leadAgentFor(
             },
             async replied(file) {
               const last = agentTurns(file).at(-1);
-              if (last) await nudges.cancel(context.businessId, file.id, last.id, 'reply');
+              if (last)
+                await nudges.cancel(context.businessId, file.id, last.nudgeFromTurnId ?? last.id, 'reply');
             },
           },
         }
