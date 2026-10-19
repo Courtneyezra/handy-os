@@ -52,6 +52,7 @@ export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as c
 const RE_CONTACT_DETAIL =
   /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+export const CALL_NEXT_MORNING_OFFER = 'Would you like Ben to call next working morning?';
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 /** Every figure of money in a text, in pence. */
@@ -87,6 +88,8 @@ function weekdayOf(date: string): string {
 /** What a reply says about dates and times that the diary did not give this turn, or null. */
 export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
   let remaining = text.replace(new RegExp(RE_FIGURE.source, 'gi'), '');
+  if (ctx.effects.some((e) => e.kind === 'offer_call' && e.when === 'next_working_morning'))
+    remaining = remaining.replaceAll(CALL_NEXT_MORNING_OFFER, '');
   const allowed = new Set(ctx.state.slots.map((s) => s.date));
   remaining = remaining.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => (allowed.has(date) ? '' : date));
   remaining = remaining.replace(/\b(?:today|tomorrow)\b/gi, (word) => {
@@ -201,7 +204,11 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
       return refuse('outside working hours the call is offered for the next working morning');
     ctx.effects.push({ kind: 'offer_call', when: args.when });
     c.callOffered = true;
-    return ok({ offered: args.when, note: 'the offer is recorded; make it in your one reply' });
+    return ok({
+      offered: args.when,
+      ...(args.when === 'next_working_morning' ? { wording: CALL_NEXT_MORNING_OFFER } : {}),
+      note: 'make the offer in your one reply; use the exact wording when supplied',
+    });
   },
 };
 

@@ -176,3 +176,5 @@ Capturing a real VROOM response from invented inputs remains a follow-up.
 
 For queued Flex regeneration and inherited-day revalidation, see the
 [quoting contract](../../packages/quoting/README.md#the-quote-agents-draft-wp5).
+
+`src/lead-agent.test.ts` proves sparse calendar ranges, replay of each scheduled nudge without another send, and refusal of a nudge when the customer replies during generation.

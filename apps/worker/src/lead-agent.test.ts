@@ -229,6 +229,24 @@ describe('lead service boundaries', () => {
       '2026-11-02',
     ]);
     expect(await dates('two_weeks')).toEqual([...(await dates('this_week')), ...(await dates('next_week'))]);
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: dayOfWeek === 1,
+            by: systemActor('test'),
+          },
+          new Date(at.getTime() + 1_000),
+        );
+    });
+    expect(await dates('this_week')).toEqual(['2026-10-26']);
+    expect(await dates('next_week')).toEqual(['2026-11-02']);
+    expect(await dates('two_weeks')).toEqual(['2026-10-26', '2026-11-02']);
   });
 
   it('opens one separate case on a retried side intent and keeps the current case', async () => {
@@ -253,6 +271,37 @@ describe('lead service boundaries', () => {
 });
 
 describe('a nudge falling due', () => {
+  it('does not send when the customer replies while the nudge model is running', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      lead: async ({ messages, user }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        const nudge = user.includes('trigger: no reply');
+        if (nudge) await writesIn(phone, 'I have answered while the nudge was being written');
+        return {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: nudge ? 'Just checking in.' : 'Is it a mixer tap?', template: null },
+            },
+          ],
+        };
+      },
+    });
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    later(4 * 60 * 60 * 1000);
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: from.id, nudge: 1 })).toBe(
+      'skipped',
+    );
+    expect(wiresTo(phone)).toHaveLength(1);
+  });
   it('runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
@@ -286,11 +335,21 @@ describe('a nudge falling due', () => {
     );
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Is it a mixer tap?', 'Just checking in on the tap.']);
 
+    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 1 })).toBe(
+      'sent',
+    );
+    expect(wiresTo(phone)).toHaveLength(2);
+    later(1_000);
+    expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 2 })).toBe(
+      'sent',
+    );
+    expect(wiresTo(phone)).toHaveLength(3);
+
     await writesIn(phone, 'Yes a mixer');
     expect(await due({ businessId: business.businessId, caseFileId, fromTurnId: reply!.id, nudge: 2 })).toBe(
       'skipped',
     );
-    expect(wiresTo(phone)).toHaveLength(2);
+    expect(wiresTo(phone)).toHaveLength(3);
   });
 });
 

@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, inboundHoldingBody, partyActor, systemActor, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   failure,
@@ -22,6 +22,7 @@ import {
   recordMarketingConsent,
   recordOptOut,
 } from '@handy-os/identity';
+import { takeThread } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
@@ -118,6 +119,26 @@ async function typedParty(addresses: Array<{ kind: 'phone_e164' | 'email'; value
   });
 }
 
+function afterPlan(workAfterPlan: () => Promise<void>): Database {
+  let intercepted = false;
+  return new Proxy(t.db, {
+    get(db, key) {
+      if (key !== 'transaction') {
+        const value: unknown = Reflect.get(db, key);
+        return typeof value === 'function' ? value.bind(db) : value;
+      }
+      return async (work: Parameters<Database['transaction']>[0]) => {
+        const result = await db.transaction(work);
+        if (!intercepted) {
+          intercepted = true;
+          await workAfterPlan();
+        }
+        return result;
+      };
+    },
+  });
+}
+
 const reply = (toPartyId: string, over: Partial<OutboundMessage> = {}): OutboundMessage => ({
   sender: 'desk.human_reply',
   approver: operator,
@@ -161,6 +182,73 @@ const off = async (sender: SenderKey, business: SeededBusiness = seeded.first) =
 function expectRefused(result: SendResult, reason: string) {
   expect(result).toMatchObject({ outcome: 'refused', reason });
 }
+
+describe('delivery preconditions under the contact lock', () => {
+  it.each(['agent.desk', 'system.notification'] as const)(
+    'blocks %s when the thread is held after planning',
+    async (sender) => {
+      const customer = await whatsappCustomer();
+      const conversation = await withBusiness(t.db, seeded.first, (scope) =>
+        conversationOf(scope, customer.partyId),
+      );
+      const db = afterPlan(async () => {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          takeThread(scope, {
+            conversationId: conversation!.conversationId,
+            by: operator,
+            idempotencyKey: `race:${randomUUID()}`,
+          }),
+        );
+      });
+      const result = await sendMessage(
+        db,
+        seeded.first,
+        reply(customer.partyId, {
+          sender,
+          approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('notification'),
+          runId: 'run-hold-race',
+        }),
+        { providers, now: () => NOW },
+      );
+      expect(result.outcome).toBe('failed');
+      expect(wires(customer.phone)).toEqual([]);
+      expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+    },
+  );
+
+  it('blocks an unanswered send when an inbound turn commits after planning at the same timestamp', async () => {
+    const customer = await whatsappCustomer();
+    const original = await send(reply(customer.partyId));
+    if (original.outcome !== 'sent') throw new Error('no source message');
+    const db = afterPlan(async () => {
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${customer.phone}`,
+          to: `whatsapp:${seeded.first.businessPhone}`,
+          body: 'Answered',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => NOW },
+      );
+    });
+    const result = await sendMessage(
+      db,
+      seeded.first,
+      reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'run-nudge-race',
+        unansweredSince: original.turnId,
+      }),
+      { providers, now: () => NOW },
+    );
+    expect(result.outcome).toBe('failed');
+    expect(wires(customer.phone)).toHaveLength(1);
+  });
+});
 
 describe('outbound punctuation at the one gate', () => {
   it.each(['whatsapp'] as const)(

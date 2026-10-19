@@ -290,7 +290,7 @@ export function leadNudgeDue(
   deskOf: () => Desk,
   now: () => Date = () => new Date(),
 ): (due: LeadNudgeDue) => Promise<'sent' | 'skipped'> {
-  return async ({ caseFileId, fromTurnId }) => {
+  return async ({ caseFileId, fromTurnId, nudge }) => {
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
@@ -318,7 +318,7 @@ export function leadNudgeDue(
     if (!held) return 'skipped';
     const from = held.file.turns.findIndex((t) => t.id === fromTurnId);
     if (from < 0 || held.file.turns.slice(from + 1).some((t) => t.direction === 'inbound')) return 'skipped';
-    const result = await deskOf().nudge(held.file);
+    const result = await deskOf().nudge(held.file, { fromTurnId, nudge });
     await withBusiness(db, context, (scope) =>
       saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
     );

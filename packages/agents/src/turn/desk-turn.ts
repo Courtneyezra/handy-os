@@ -72,6 +72,7 @@ export interface LeadDeskDeps {
 /** What the desk lends the lead turn: its one exit, its holds and its clock. */
 export interface DeskHooks {
   now: Date;
+  nudge?: { fromTurnId: string; nudge: number };
   runId: string;
   jobId: string | null;
   client: ModelClient;
@@ -81,6 +82,7 @@ export interface DeskHooks {
     window: WindowState;
     bubbles: RenderedBubble[];
     key: string;
+    unansweredSince?: string;
     template: { id: string; variables: Record<string, string> } | null;
   }): Promise<
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
@@ -297,7 +299,8 @@ export async function leadDeskTurn(
     channel,
     window,
     bubbles,
-    key: `${turn.id}:lead${trigger === 'nudge' ? ':nudge' : ''}`,
+    key: hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`,
+    ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
     template,
   });
   if (!sent.ok) {

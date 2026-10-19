@@ -30,8 +30,7 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
  * transfer locks through provider IO so ownership cannot change between authorization and send;
- * other delivery releases its authorization transaction before IO to keep pending-notice reads
- * available. A refusal is an event too. A send retried with the same idempotency key is answered from
+ * A refusal is an event too. A send retried with the same idempotency key is answered from
  * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
  * what went. The one gap this leaves is a process that dies between the provider's answer and the
@@ -165,6 +164,7 @@ export interface OutboundMessage {
   runId?: string;
   contactRevision?: string;
   datePicker?: boolean;
+  unansweredSince?: string;
   jobId?: string;
 }
 
@@ -267,6 +267,7 @@ interface Plan {
   runId: string | null;
   approver: Actor;
   datePicker?: boolean;
+  unansweredSince?: string;
 }
 
 interface Delivery {
@@ -620,6 +621,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       channel,
       sender: message.sender,
       ...(message.datePicker ? { datePicker: true } : {}),
+      ...(message.unansweredSince ? { unansweredSince: message.unansweredSince } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(jobId ? { jobId } : {}),
     },
@@ -653,6 +655,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       runId: message.runId ?? null,
       approver: who,
       datePicker: message.datePicker,
+      unansweredSince: message.unansweredSince,
     },
   };
 }
@@ -800,6 +803,39 @@ async function attempt(channel: MessageChannel, send: () => Promise<{ id: string
 const sentBy = (a: SendAttempt): Delivery['sent'] =>
   a.ok && a.deliveryId ? { channel: a.channel, deliveryId: a.deliveryId } : null;
 
+async function remainsUnanswered(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  if (!plan.unansweredSince) return true;
+  const [source] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        eq(turns.id, plan.unansweredSince),
+        eq(turns.conversationId, plan.conversationId),
+        eq(turns.direction, 'outbound'),
+      ),
+    );
+  if (!source) return false;
+  const [inbound] = await scope.tx
+    .select({ id: turns.id })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        eq(turns.conversationId, plan.conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(events.seq, source.seq),
+      ),
+    )
+    .limit(1);
+  return !inbound;
+}
+
 async function guardedDelivery(
   db: Database,
   context: BusinessContext,
@@ -811,11 +847,23 @@ async function guardedDelivery(
     plan.entry.kind !== 'agent' &&
     !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   ) {
-    const allowed = await withBusiness(db, context, async (scope) => {
+    return withBusiness(db, context, async (scope) => {
+      await scope.tx
+        .select({ id: schema.conversations.id })
+        .from(schema.conversations)
+        .where(
+          and(
+            eq(schema.conversations.businessId, scope.businessId),
+            eq(schema.conversations.id, plan.conversationId),
+          ),
+        )
+        .for('update');
       const contact = await conversationControl(scope, plan.conversationId);
-      return contact.control !== 'human' || plan.entry.kind === 'person';
+      return plan.entry.kind === 'person' ||
+        (contact.control !== 'human' && !contact.humanHoldsThread && (await remainsUnanswered(scope, plan)))
+        ? deliver(plan, providers)
+        : { attempts: [], sent: null };
     });
-    return allowed ? deliver(plan, providers) : { attempts: [], sent: null };
   }
   return withBusiness(db, context, async (scope) => {
     await lockContact(scope, plan.partyId, plan.jobId);
@@ -836,6 +884,8 @@ async function guardedDelivery(
     )
       return { attempts: [], sent: null };
     const contact = await conversationControl(scope, plan.conversationId);
+    if (contact.humanHoldsThread && plan.entry.kind !== 'person') return { attempts: [], sent: null };
+    if (!(await remainsUnanswered(scope, plan))) return { attempts: [], sent: null };
     if (
       plan.postCallFollowup &&
       contact.control === 'handyman' &&
@@ -1309,6 +1359,7 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
 interface RecordedSend {
   postCallFollowup?: boolean;
   datePicker?: boolean;
+  unansweredSince?: string;
   sender: string | null;
   idempotencyKey: string | null;
 }
@@ -1331,6 +1382,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
   return {
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
+    unansweredSince: (recorded?.payload as { unansweredSince?: string } | undefined)?.unansweredSince,
     sender: sender ?? null,
     idempotencyKey: recorded?.key.startsWith(prefix) ? recorded.key.slice(prefix.length) : null,
   };
@@ -1558,6 +1610,7 @@ async function fallbackPlan(
     runId: turn.runId,
     approver: turn.approver as Actor,
     datePicker: recorded.datePicker,
+    unansweredSince: recorded.unansweredSince,
   };
 }
 

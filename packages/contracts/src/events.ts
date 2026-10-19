@@ -467,6 +467,7 @@ export const EVENT_REGISTRY = {
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
       datePicker: z.boolean().optional(),
+      unansweredSince: id.optional(),
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),

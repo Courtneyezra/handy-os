@@ -318,6 +318,27 @@ describe('the guards', () => {
     );
   });
 
+  it('allows the authorized out-of-hours call wording without authorizing a job date', async () => {
+    const text = 'Would you like Ben to call next working morning?';
+    const make = () => toolContext(leadCase({ workingHours: false }));
+    const authorized = make();
+    const offered = await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, authorized);
+    expect(offered.result).toMatchObject({ wording: text });
+    expect(
+      (await runLeadTool('send_message', { text, template: null }, ALL, authorized)).refused,
+    ).toBeUndefined();
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, make())).refused).toMatch(
+      /diary did not give/,
+    );
+    for (const extra of ['We can do the job next working morning.', 'We can come tomorrow at 9am.']) {
+      const ctx = make();
+      await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
+      expect(
+        (await runLeadTool('send_message', { text: `${text} ${extra}`, template: null }, ALL, ctx)).refused,
+      ).toMatch(/diary did not give/);
+    }
+  });
+
   it('offers a call once, never to a text-only customer, and for the next morning out of hours', async () => {
     const ctx = toolContext();
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();

@@ -144,9 +144,15 @@ export async function setConversationControl(
 export async function conversationControl(
   scope: BusinessScope,
   conversationId: string,
-): Promise<{ control: ConversationControl; by: Actor | null; since: Date | null; revision: string }> {
+): Promise<{
+  control: ConversationControl;
+  humanHoldsThread: boolean;
+  by: Actor | null;
+  since: Date | null;
+  revision: string;
+}> {
   const [row] = await scope.tx
-    .select({ control: conversations.control })
+    .select({ control: conversations.control, humanHoldsThread: conversations.humanHoldsThread })
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
   if (!row) throw new Error(`no conversation ${conversationId} in this business`);
@@ -165,6 +171,7 @@ export async function conversationControl(
     .limit(1);
   return {
     control: row.control,
+    humanHoldsThread: row.humanHoldsThread,
     by: (changed?.actor as Actor | undefined) ?? null,
     since: changed?.occurredAt ?? null,
     revision: changed?.id ?? 'contact.initial',

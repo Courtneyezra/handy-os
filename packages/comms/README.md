@@ -89,3 +89,5 @@ proves both missed-call and voicemail paths, repeat callbacks and pool configura
 
 Transcribing Ben’s note after an unanswered customer call preserves its missed outcome and end time,
 proved by `src/call-first-bridge.test.ts`.
+
+`src/gate.test.ts` proves that a thread hold committed between planning and delivery blocks both agent and notification sends, and that a later inbound event blocks an unanswered send even at the same timestamp.

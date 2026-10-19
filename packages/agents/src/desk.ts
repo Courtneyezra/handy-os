@@ -2777,10 +2777,10 @@ export class Desk implements DeskLike {
    * same stops as a customer's turn. Without the lead agent, or with the conversation closed, held by
    * a person or stopped, nothing goes.
    */
-  async nudge(file: CaseFile): Promise<DeskResult> {
+  async nudge(file: CaseFile, scheduled: { fromTurnId: string; nudge: number }): Promise<DeskResult> {
     const runId = `run_${randomUUID()}`;
     const party = file.parties[0];
-    const turn = file.turns.at(-1);
+    const turn = file.turns.find((t) => t.id === scheduled.fromTurnId);
     if (!party || !turn) throw new Error(`conversation ${file.id} has no party or no turn`);
     const quiet = (note: string) => this.nothing(file, party.personId, runId, [], `nudge: ${note}`);
     if (!this.deps.lead) return quiet('the lead agent is not running');
@@ -2800,7 +2800,7 @@ export class Desk implements DeskLike {
       pickerOnly: false,
       escalation: [],
     };
-    return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge');
+    return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge', scheduled);
   }
 
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
@@ -2918,6 +2918,7 @@ export class Desk implements DeskLike {
     ctx: RunContext,
     calls: ModelCallRecord[],
     trigger: LeadTrigger = 'inbound',
+    nudge?: { fromTurnId: string; nudge: number },
   ): Promise<DeskResult> {
     const outcome = await leadDeskTurn(
       file,
@@ -2950,6 +2951,7 @@ export class Desk implements DeskLike {
       },
       {
         now: this.now(),
+        nudge,
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         client,
@@ -3017,6 +3019,7 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      unansweredSince?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
     },
@@ -3070,6 +3073,7 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      unansweredSince?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
     },
@@ -3097,6 +3101,7 @@ export class Desk implements DeskLike {
       result = await this.deps.gate.send({
         sender: DESK_SENDER,
         ...(input.datePicker ? { datePicker: true } : {}),
+        ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),
@@ -3104,7 +3109,7 @@ export class Desk implements DeskLike {
         channel: input.channel,
         body: input.bubbles.map((b) => b.text).join(BUBBLE_BREAK),
         lines: input.lines,
-        idempotencyKey: refusals ? `${key}:after-refusal-${refusals}` : key,
+        idempotencyKey: refusals && !input.unansweredSince ? `${key}:after-refusal-${refusals}` : key,
         runId: input.runId,
         ...(input.template ? { template: input.template } : {}),
       });
@@ -3127,6 +3132,8 @@ export class Desk implements DeskLike {
     const lines = !result.duplicate
       ? input.lines
       : (result.lines ?? input.lines.filter((l) => l.kind === 'call_offer'));
+    if (result.duplicate && file.turns.some((t) => t.id === result.turnId))
+      return { ok: true, turnId: result.turnId, channel: result.channel, bubbles, lines, duplicate: true };
     // A reply is never dated before the turn it answers: a provider's own timestamp can run ahead of this clock.
     const last = file.turns[file.turns.length - 1];
     const at = new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
