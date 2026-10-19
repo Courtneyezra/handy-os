@@ -187,6 +187,29 @@ describe('the N+1 suite binding', () => {
 });
 
 describe('the scoping suite binding', () => {
+  it('runs a transcript-only enquiry once and records its supported brief', async () => {
+    const f = fixture('scoping', 'scoping-voicemail-transcript');
+    const client = scripted([
+      {
+        name: 'update_brief',
+        input: {
+          category: 'tap_replacement',
+          fields: [
+            { key: 'job_type', value: 'repair dripping tap', confidence: 0.95, evidence_message: 1 },
+            { key: 'tap_type', value: 'separate taps', confidence: 0.9, evidence_message: 1 },
+            { key: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 },
+            { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
+          ],
+        },
+      },
+    ]);
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    expect(client.calls).toHaveLength(2);
+    expect(trial.toolCalls).toHaveLength(1);
+    expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
+    expect(gradeTrial('scoping', f, trial).pass).toBe(true);
+  });
+
   it('replays the thread turn by turn and grades the brief it ends with', async () => {
     const f = fixture('scoping', 'scoping-tap-swap-001');
     const fields: Record<number, [string, string, number][]> = {

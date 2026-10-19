@@ -174,7 +174,7 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
-  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it.
+  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A transcript-only enquiry runs one turn over the transcript and recorded thread; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
 
 ## The case router (WP1)
 

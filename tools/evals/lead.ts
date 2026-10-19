@@ -286,8 +286,9 @@ export function leadScopingAgent(
     let brief: LeadCase['brief'] = { category: null, fields: {}, questions: [] };
     let callOffered = fixture.case_setup?.call_offered ?? false;
     let turn = 0;
+    const transcriptOnly = !!fixture.call_transcript && !all.some((m) => m.from === 'customer');
     for (const [i, message] of all.entries()) {
-      if (message.from !== 'customer') continue;
+      if (message.from !== 'customer' && !(transcriptOnly && i === all.length - 1)) continue;
       turn++;
       const leadCase = {
         ...leadCaseOf(all.slice(0, i + 1), 'chat_scoping', fixture.case_setup),
