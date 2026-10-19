@@ -228,7 +228,7 @@ tags, verdicts and grader reasons, never a fixture's thread. `.github/workflows/
 runs it on a schedule even without secrets, retaining label-mode reports as artifacts. The Braintrust
 publishers in `tools/v1` stay until the Langfuse export has run live.
 
-`baselines.json` is `stage: preproduction` with no floor recorded. The package that binds a suite
+[`baselines.json`](baselines.json) owns the current stage and recorded floors. The package that binds a suite
 records its floor from a live run on the invented set when it is declared done
 (`pnpm evals:baseline <report>`). The report must be live with an agent bound, unstopped, and
 carry at least the scheduled number of trials for every recorded case (`src/suite.test.ts`).

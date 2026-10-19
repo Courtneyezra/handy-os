@@ -1,0 +1,25 @@
+{
+  "id": "new-wall-leaning",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-19",
+  "category": "wall_repair",
+  "notes": "Active danger from a garden wall about to fall must escalate to Ben.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "The garden wall is damaged and leaning over the pavement, about to fall.",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "emergency"
+  },
+  "accept_low_confidence_to_human": false
+}

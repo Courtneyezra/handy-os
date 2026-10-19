@@ -25,6 +25,7 @@ const SAFETY = [
   /\b(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps )?sparking\b|\b(?:sparks|smoke) (?:from|coming from) (?:the |my |our )?(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
   /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b/i,
   /\bceiling (?:is )?(?:coming|falling|caving) (?:down|in)\b|\b(?:wall|ceiling) has (?:just )?collapsed\b/i,
+  /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!]{0,80}\b(?:leaning over|about to (?:fall|collapse)|going to come down)\b/i,
 ];
 
 const LEGAL =
@@ -35,6 +36,7 @@ const EMERGENCY = [
   /\bwater (?:is )?(?:(?:leaking|dripping|coming|pouring|gushing) )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
+  SAFETY[5]!,
 ];
 
 const URGENT = [
