@@ -281,7 +281,7 @@ const leadBrief = (n: number, fields: [string, string][]) => ({
     ...Object.fromEntries(
       fields
         .filter(([key]) => ['service_address', 'customer_timeframe'].includes(key))
-        .map(([key, value]) => [key, { value, confidence: 0.9, evidence_message: n }]),
+        .map(([key, value]) => [key, { value: JSON.parse(value), confidence: 0.9, evidence_message: n }]),
     ),
   },
 });

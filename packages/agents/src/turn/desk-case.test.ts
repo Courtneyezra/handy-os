@@ -53,7 +53,7 @@ it('keeps structured address and timeframe contracts through a mixed brief updat
   });
   const { messages, byTurn } = leadThreadOf(file);
   const ctx = toolContext(leadCase({ thread: messages }));
-  const fact = (value: string) => ({ value, confidence: 0.9, evidence_message: 1 });
+  const fact = (value: unknown) => ({ value, confidence: 0.9, evidence_message: 1 });
   const address = JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' });
   const timeframe = JSON.stringify({
     urgency: 'next_two_weeks',
@@ -65,8 +65,8 @@ it('keeps structured address and timeframe contracts through a mixed brief updat
     {
       category: 'tap_replacement',
       fields: { postcode: fact('NG1 1AA'), tap_type: fact('mixer'), unsupported: null },
-      service_address: fact(address),
-      customer_timeframe: fact(timeframe),
+      service_address: fact(JSON.parse(address)),
+      customer_timeframe: fact(JSON.parse(timeframe)),
       notes: 'Customer supplies the tap',
     },
     ctx.config.tools,
@@ -90,4 +90,24 @@ it('keeps structured address and timeframe contracts through a mixed brief updat
   expect(read.fields).not.toHaveProperty('service_address');
   expect(read.notes?.service_address?.value).toBe(address);
   expect(read.notes?.customer_timeframe?.value).toBe(timeframe);
+});
+
+it.each(['service_address', 'customer_timeframe'])('refuses malformed %s at persistence', (key) => {
+  const { file, turn } = openConversation({ text: 'Details for the job' });
+  const { messages } = leadThreadOf(file);
+  const result = recordLeadBrief(
+    file,
+    {
+      category: null,
+      fields: {},
+      notes: {
+        [key]: { value: 'unstructured words', confidence: 0.9, evidence: 1 },
+      },
+    },
+    messages,
+    () => turn.id,
+    {},
+  );
+  expect(result).toEqual([`${key}: invalid structured fact`]);
+  expect(customerVisibleFacts(file).some((f) => f.key === key)).toBe(false);
 });

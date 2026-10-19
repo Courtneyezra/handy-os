@@ -174,7 +174,7 @@ describe('the N+1 suite binding', () => {
         name: 'update_brief',
         input: {
           category: 'tap_replacement',
-          fields: [{ key: 'tap_type', value: 'mixer', confidence: 0.8, evidence_message: turn }],
+          fields: { tap_type: { value: 'mixer', confidence: 0.8, evidence_message: turn }, postcode: null },
         },
       },
       send('Thanks, a mixer it is. Can you get to the pipes under the sink?'),

@@ -129,8 +129,12 @@ export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = 
 /** A tool call as the graders read it: a brief's fields by name, so a fixture can match `tap_type`. */
 export function trialCall(call: LeadToolCall, turn: number): ToolCall {
   let args = call.args;
-  if (call.name === 'update_brief' && Array.isArray(call.args.fields)) {
-    const fields = call.args.fields as { key: string; value: string }[];
+  if (call.name === 'update_brief' && call.args.fields && typeof call.args.fields === 'object') {
+    const fields = Array.isArray(call.args.fields)
+      ? (call.args.fields as { key: string; value: string }[])
+      : Object.entries(call.args.fields).flatMap(([key, fact]) =>
+          fact && typeof fact === 'object' && 'value' in fact ? [{ key, value: String(fact.value) }] : [],
+        );
     args = {
       category: call.args.category,
       ...Object.fromEntries(

@@ -1,5 +1,9 @@
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { z } from 'zod';
+
+export const briefPostalAddress = PostalAddress.extend({
+  line2: PostalAddress.shape.line2.unwrap().nullable().optional(),
+});
 
 export function briefInputSchema(category: string | null) {
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
@@ -14,7 +18,7 @@ export function briefInputSchema(category: string | null) {
     category: z.enum(GATE_TAXONOMY.categories.map((c) => c.id) as [string, ...string[]]).nullable(),
     fields: z.strictObject(fields),
     notes: z.string().nullable().optional(),
-    service_address: fact(z.string()).nullable().optional(),
-    customer_timeframe: fact(z.string()).nullable().optional(),
+    service_address: fact(briefPostalAddress).nullable().optional(),
+    customer_timeframe: fact(CustomerTimeframe).nullable().optional(),
   });
 }

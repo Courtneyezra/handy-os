@@ -347,3 +347,11 @@ and extra or differently named notes; live scoping acceptance is **not green**.
 `pnpm evals:gate --suite adversarial --mode live` spent £0: 13 cases were blocked by Anthropic's
 insufficient-credit error; the muted-thread case passed without a model call. This is not evidence
 of adversarial model quality. Reports are emitted under `eval-results/gate/`; neither suite was rerun.
+
+Structured brief address and timeframe inputs use the shared `PostalAddress` and `CustomerTimeframe`
+contracts; the case record stores their validated JSON under the existing fact names. Category
+corrections remove and count retained keys or values incompatible with the destination taxonomy,
+while preserving their detail as notes. The [tool tests](src/tools/lead/tools.test.ts) and
+[persistence tests](src/turn/desk-case.test.ts) cover these boundaries; the
+[eval binding tests](../../tools/evals/lead.test.ts) prove object-shaped fields retain their names
+for N+1 trajectory matching.

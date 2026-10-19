@@ -12,6 +12,7 @@
  */
 import {
   APPROVED_TEMPLATES,
+  CustomerTimeframe,
   GATE_TAXONOMY,
   ESCALATION_TARGETS,
   LEAD_STATES,
@@ -22,6 +23,7 @@ import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
+import { briefPostalAddress } from './brief-schema';
 import type {
   BriefField,
   BriefValue,
@@ -296,11 +298,21 @@ const updateBrief: LeadToolDef<{
         .nullable()
         .optional(),
       service_address: z
-        .strictObject({ value: z.string(), confidence: z.number(), evidence_message: z.number().int() })
+        .strictObject({
+          value: briefPostalAddress.transform(({ line2, ...value }) =>
+            JSON.stringify({ ...value, ...(line2 == null ? {} : { line2 }) }),
+          ),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        })
         .nullable()
         .optional(),
       customer_timeframe: z
-        .strictObject({ value: z.string(), confidence: z.number(), evidence_message: z.number().int() })
+        .strictObject({
+          value: CustomerTimeframe.transform((value) => JSON.stringify(value)),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        })
         .nullable()
         .optional(),
     }),
@@ -364,7 +376,13 @@ const updateBrief: LeadToolDef<{
     }
     if (category !== ctx.leadCase.brief.category) {
       for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
-        if (!allowed.has(key)) notes[key] ??= field;
+        if (
+          !allowed.has(key) ||
+          taxonomy?.fields.find((f) => f.key === key)?.values?.includes(String(field.value)) === false
+        ) {
+          dropped.push(key);
+          if (!fields[key]) notes[key] ??= field;
+        }
       for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
         if (
           allowed.has(key) &&

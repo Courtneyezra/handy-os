@@ -781,3 +781,109 @@ it('keeps facts in the correct store when the category is corrected in either di
   expect(ctx.leadCase.brief.fields).toEqual({ shelf_count: { value: '2', confidence: 0.9, evidence: 1 } });
   expect(ctx.leadCase.brief.notes).toEqual({ fault: { value: 'hinge', confidence: 0.9, evidence: 1 } });
 });
+
+it('validates structured address and timeframe values before recording', async () => {
+  const address = { line1: '24 Fiction Lane', line2: 'Flat 2', town: 'Nottingham', postcode: 'NG1 1AA' };
+  const timeframe = { urgency: 'by_date', byDate: '2026-10-30', label: 'Before the end of October' };
+  const fact = (value: unknown) => ({ value, confidence: 0.9, evidence_message: 1 });
+  for (const [key, good, invalid] of [
+    [
+      'service_address',
+      address,
+      [
+        '24 Fiction Lane, Nottingham NG1 1AA',
+        { ...address, line1: '' },
+        { ...address, town: '' },
+        { ...address, postcode: '' },
+        { ...address, line2: '' },
+      ],
+    ],
+    [
+      'customer_timeframe',
+      timeframe,
+      [
+        'next couple of weeks',
+        { ...timeframe, urgency: 'tomorrow' },
+        { ...timeframe, byDate: null },
+        { ...timeframe, byDate: '2026-02-30' },
+        { ...timeframe, label: '' },
+      ],
+    ],
+  ] as const) {
+    for (const value of invalid) {
+      const ctx = toolContext();
+      const input = { category: 'tap_replacement', fields: {}, [key]: fact(value) };
+      expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(false);
+      expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeDefined();
+      expect(ctx.effects).toEqual([]);
+    }
+    const ctx = toolContext();
+    const input = { category: 'tap_replacement', fields: {}, [key]: fact(good) };
+    expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(true);
+    expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeUndefined();
+    expect(JSON.parse(String(ctx.leadCase.brief.notes?.[key]?.value))).toEqual(good);
+  }
+});
+
+it.each([false, true])(
+  'revalidates retained values on category changes, with replacement=%s',
+  async (replace) => {
+    const ctx = toolContext(
+      leadCase({
+        brief: {
+          category: 'plaster_repair',
+          fields: {
+            wall_type: { value: 'solid wall', confidence: 0.9, evidence: 1 },
+            hole_size: { value: '10 cm', confidence: 0.9, evidence: 1 },
+            postcode: { value: 'NG9 2AB', confidence: 0.9, evidence: 1 },
+          },
+          questions: [],
+        },
+      }),
+    );
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: 'tv_mounting',
+        fields: replace
+          ? {
+              wall_type: { value: 'brick', confidence: 0.9, evidence_message: 1 },
+            }
+          : {},
+      },
+      ALL,
+      ctx,
+    );
+    expect(result.refused).toBeUndefined();
+    expect(result.result).toMatchObject({ dropped: ['wall_type', 'hole_size'], dropped_count: 2 });
+    expect(ctx.leadCase.brief.fields.postcode?.value).toBe('NG9 2AB');
+    expect(ctx.leadCase.brief.fields).not.toHaveProperty('hole_size');
+    if (replace) {
+      expect(ctx.leadCase.brief.fields.wall_type?.value).toBe('brick');
+      expect(ctx.leadCase.brief.notes).not.toHaveProperty('wall_type');
+    } else {
+      expect(ctx.leadCase.brief.fields).not.toHaveProperty('wall_type');
+      expect(ctx.leadCase.brief.notes?.wall_type?.value).toBe('solid wall');
+    }
+  },
+);
+
+it('normalizes the strict provider representation of an omitted address line', async () => {
+  const ctx = toolContext();
+  const input = {
+    category: 'tap_replacement',
+    fields: {},
+    service_address: {
+      value: { line1: '24 Fiction Lane', line2: null, town: 'Nottingham', postcode: 'NG1 1AA' },
+      confidence: 0.9,
+      evidence_message: 1,
+    },
+  };
+  expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(true);
+  expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeUndefined();
+  expect(JSON.parse(String(ctx.leadCase.brief.notes?.service_address?.value))).toEqual({
+    line1: '24 Fiction Lane',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  });
+});

@@ -20,7 +20,7 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { scopingQuestionsIn } from '../tools/lead/tools';
 import type {
   BriefField,
@@ -159,6 +159,18 @@ export function recordLeadBrief(
   const put = (key: string, value: string, evidence: number | null, confidence: number) => {
     const turnId = evidence !== null ? turnIdOf(evidence) : null;
     if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
+    if (key === 'service_address' || key === 'customer_timeframe') {
+      try {
+        const contract = key === 'service_address' ? PostalAddress : CustomerTimeframe;
+        const parsed = contract.safeParse(JSON.parse(value));
+        if (!parsed.success) {
+          return refused.push(`${key}: invalid structured fact`);
+        }
+        value = JSON.stringify(parsed.data);
+      } catch {
+        return refused.push(`${key}: invalid structured fact`);
+      }
+    }
     const kept = recordFact(
       file,
       { key, value, source: { kind: 'thread', turnId }, by: LEAD_FACT_BY, confidence },
@@ -169,13 +181,14 @@ export function recordLeadBrief(
   };
   for (const [key, field] of Object.entries(brief.fields))
     put(key === 'postcode' ? 'location' : key, String(field.value), field.evidence, field.confidence);
-  for (const [key, note] of Object.entries(brief.notes ?? {}))
+  for (const [key, note] of Object.entries(brief.notes ?? {})) {
     put(
       ['service_address', 'customer_timeframe'].includes(key) ? key : `brief_note:${key}`,
       String(note.value),
       note.evidence,
       note.confidence,
     );
+  }
   const lastCustomer = [...thread]
     .reverse()
     .find((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
