@@ -143,6 +143,46 @@ describe('the lead agent in the worker', () => {
     expect(log.every((d) => d.rationale === 'Asked the one open question.')).toBe(true);
   });
 
+  it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                {
+                  name: 'flag_human',
+                  input: {
+                    reason: 'customer_request',
+                    note: 'Customer asks to reschedule without a booking.',
+                  },
+                },
+                { name: 'send_message', input: { text: 'Ben will help with your request.', template: null } },
+              ],
+            },
+    });
+    await writesIn(phone, 'I need to reschedule');
+    later(QUIET_MS);
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
+    expect(wiresTo(phone).map((message) => message.body)).toEqual(['Ben will help with your request.']);
+    const caseFileId = await openCaseOf(phone);
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId));
+    expect(log.map((decision) => decision.action)).toEqual([
+      'turn.date_picker',
+      'flag_human',
+      'send_message',
+      'turn.replied',
+    ]);
+    const keys = await t.admin<{ key: string }>(
+      `select idempotency_key as key from events where business_id = $1 and subject_id = $2 and type = 'agent.decided' order by seq`,
+      [business.businessId, caseFileId],
+    );
+    expect(keys.map((row) => Number(row.key.split(':').at(-1)))).toEqual([1, 2, 3, 4]);
+    expect(new Set(keys.map((row) => row.key.slice(0, row.key.lastIndexOf(':')))).size).toBe(1);
+  });
+
   it('routes a clarification through the assigned handyman job thread', async () => {
     const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
     if (!held) throw new Error('missing seed case');

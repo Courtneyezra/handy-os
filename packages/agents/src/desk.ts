@@ -360,6 +360,7 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 
 interface RunContext {
   runId: string;
+  decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
   turnId: string;
   specialists: SpecialistReturn[];
@@ -799,6 +800,7 @@ export class Desk implements DeskLike {
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: turn.id, runId });
     const ctx: RunContext = {
       runId,
+      decisionStep: 0,
       turnId: turn.id,
       specialists: [],
       lateArrivals: opts.lateArrivals ?? null,
@@ -1026,7 +1028,8 @@ export class Desk implements DeskLike {
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead) {
       if (dateChangeMatch(turn.body)) {
-        await this.deps.lead.recordDecisions(
+        await this.recordLeadDecisions(
+          ctx,
           file,
           { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
           [
@@ -1055,7 +1058,8 @@ export class Desk implements DeskLike {
         });
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
         else if (answer) {
-          await this.deps.lead.recordDecisions(
+          await this.recordLeadDecisions(
+            ctx,
             file,
             { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
             [
@@ -2799,6 +2803,7 @@ export class Desk implements DeskLike {
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
     const ctx: RunContext = {
       runId,
+      decisionStep: 0,
       turnId: turn.id,
       specialists: [],
       lateArrivals: null,
@@ -2917,6 +2922,20 @@ export class Desk implements DeskLike {
     return null;
   }
 
+  private recordLeadDecisions(
+    ctx: RunContext,
+    ...[file, turn, decisions]: Parameters<LeadDeskDeps['recordDecisions']>
+  ): Promise<void> {
+    return this.deps.lead!.recordDecisions(
+      file,
+      turn,
+      decisions.map((decision) => ({
+        ...decision,
+        step: ++ctx.decisionStep,
+      })),
+    );
+  }
+
   private async leadTurn(
     file: CaseFile,
     turn: Turn,
@@ -2933,6 +2952,7 @@ export class Desk implements DeskLike {
       party,
       {
         ...this.deps.lead!,
+        recordDecisions: (...args) => this.recordLeadDecisions(ctx, ...args),
         ...(this.deps.lead!.onReady || !this.deps.quoting
           ? {}
           : {
