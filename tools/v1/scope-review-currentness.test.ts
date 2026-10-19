@@ -736,9 +736,17 @@ it.each([
   { words: 'The wall is tiled, not plaster', fresh: false },
   { words: 'Thanks', fresh: true },
   { words: 'The wall is tiled, not plaster', fresh: true },
+  { words: 'Please change the date of my visit. The wall is tiled, not plaster', fresh: true, hint: null },
+  {
+    words: 'Please change the date of my visit. The wall is tiled, not plaster',
+    fresh: true,
+    hint: undefined,
+  },
 ])(
   'booked direct handoff records coverage and preserves material fences: $words fresh=$fresh',
-  async ({ words, fresh }) => {
+  async (entry) => {
+    const { words, fresh } = entry;
+    const combined = words.startsWith('Please change');
     const business = seeded.first;
     const now = () => NOW;
     const providers = createFakeProviders();
@@ -826,13 +834,16 @@ it.each([
       expect(target.file.turns.find((turn) => turn.id === dateRequest.turnId)?.handledBy).toBeTruthy();
     }
     const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
-    for (const step of ['on_my_way', 'arrived'] as const)
-      await reportProgress(
-        t.db,
-        business,
-        { jobId: quoted.jobId, byPartyId: handyman, step },
-        { providers, now },
-      );
+    const arrive = async () => {
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(
+          t.db,
+          business,
+          { jobId: quoted.jobId, byPartyId: handyman, step },
+          { providers, now },
+        );
+    };
+    if (!combined) await arrive();
     const inbound = await receiveMessage(
       t.db,
       business,
@@ -847,29 +858,55 @@ it.each([
     );
     if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
     const models = vi.fn(() => {
-      throw new Error('handoff must not call a model');
+      if (!combined) throw new Error('handoff must not call a model');
+      return routerReading({
+        intent: 'changing_booked_date',
+        exception: 'date_change',
+        asks: [{ intent: 'changing_booked_date', words: 'Please change the date of my visit.' }],
+        ...('hint' in entry && entry.hint === null ? { scopeAmendment: null } : {}),
+      });
     });
     const result = await workDeskQueue(t.db, business, {
       providers,
       now,
       quietMs: 0,
+      publicBaseUrl: 'https://web.example.invalid',
       desk: { client: new FakeModelClient({ router: models }) },
     });
     expect(
       result.turns.find(
         (entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId),
       )?.outcome,
-    ).toMatchObject({
-      outcome: 'routed',
-      caseFileId: fresh ? target.file.id : null,
-      contractorPartyId: handyman,
-    });
+    ).toMatchObject(
+      combined
+        ? { outcome: 'handled', result: { decision: 'send' } }
+        : {
+            outcome: 'routed',
+            caseFileId: fresh ? target.file.id : null,
+            contractorPartyId: handyman,
+          },
+    );
     const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
     expect(after.jobId).toBe(quoted.jobId);
     expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
       body: words,
-      handledBy: `routed:${handyman}`,
+      handledBy: combined ? expect.any(String) : `routed:${handyman}`,
     });
+    if (combined) {
+      expect(after.file.job.quoteRef).toBeNull();
+      expect(after.file.scopeReviewTurnId).toBe(inbound.turnId);
+      const review = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
+        (row) =>
+          row.kind === 'held' &&
+          row.context.recovery?.itemId ===
+            after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.id,
+      );
+      expect(review).toMatchObject({ jobId: quoted.jobId });
+      expect(
+        after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.approver,
+      ).toEqual({ kind: 'human', id: 'ben' });
+      await arrive();
+    }
     const view = await routes(
       new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.view.replace(':token', quoted.token)}`),
     );
@@ -903,6 +940,7 @@ it.each([
     expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId))).toEqual(
       history,
     );
-    expect(models).not.toHaveBeenCalled();
+    if (combined) expect(models).toHaveBeenCalledTimes(1);
+    else expect(models).not.toHaveBeenCalled();
   },
 );

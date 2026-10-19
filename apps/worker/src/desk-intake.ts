@@ -320,6 +320,21 @@ export async function handleInboundTurn(
   const { file } = held;
   let result: DeskResult;
   try {
+    if (held.jobId)
+      await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        await assertBurstCurrent(scope, held.file.id, holder, now());
+        const reviewed = file.scopeReviewTurnId;
+        for (const id of turnIds) {
+          const [row] = await scope.tx
+            .select()
+            .from(turns)
+            .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
+          if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
+        }
+        if (file.scopeReviewTurnId !== reviewed)
+          Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
+      });
     // A booked job's date change is the desk's only when it answers with the picker; anything else stays his.
     let read: DeskResult | null = null;
     if (!route || route.pickerFirst || prepared.classification?.escalations.length) {
@@ -346,14 +361,10 @@ export async function handleInboundTurn(
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
-        if (held.jobId)
-          for (const id of turnIds) {
-            const [row] = await scope.tx
-              .select()
-              .from(turns)
-              .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
-            if (row) await settleHandoff(scope, row, held.jobId, `routed:${route.to}`, now(), held);
-          }
+        for (const id of turnIds) {
+          const turn = file.turns.find((turn) => turn.id === id);
+          if (turn) turn.handledBy = `routed:${route.to}`;
+        }
         file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
       });
@@ -881,6 +892,18 @@ async function settleHandoff(
   const file = held.file;
   if (!file.turns.some((turn) => turn.id === row.id)) land(file, held.partyId, row, []);
   const turn = file.turns.find((turn) => turn.id === row.id)!;
+  await reviewHandoff(scope, row, jobId, file, now);
+  turn.handledBy = handledBy;
+  if (save) await saveCaseFile(scope, held, { by: DESK_INTAKE, now });
+}
+
+async function reviewHandoff(
+  scope: BusinessScope,
+  row: TurnRow,
+  jobId: string,
+  file: CaseFile,
+  now: Date,
+): Promise<void> {
   const quote = await loadQuoteForJob(scope, jobId);
   const evidence =
     restrictedScopeReview(turnWords(row)) ??
@@ -915,8 +938,6 @@ async function settleHandoff(
       };
     file.scopeReviewTurnId = row.id;
   }
-  turn.handledBy = handledBy;
-  if (save) await saveCaseFile(scope, held, { by: DESK_INTAKE, now });
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
