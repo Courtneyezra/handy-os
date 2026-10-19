@@ -118,8 +118,10 @@ export function decisionArguments(call: LeadToolCall): Record<string, string | n
     const value = call.args[key];
     if (typeof value === 'string') out[key] = value;
   }
-  if (call.name === 'update_brief' && Array.isArray(call.args.fields))
-    out.fields_count = call.args.fields.length;
+  if (call.name === 'update_brief' && call.args.fields && typeof call.args.fields === 'object')
+    out.fields_count = Array.isArray(call.args.fields)
+      ? call.args.fields.length
+      : Object.values(call.args.fields).filter((f) => f !== null).length;
   if (call.name === 'record_response' && Array.isArray(call.args.line_ids))
     out.line_ids_count = call.args.line_ids.length;
   if (call.name === 'send_message' && typeof call.args.text === 'string') out.chars = call.args.text.length;
@@ -217,7 +219,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
-  const tools = leadToolDefinitions(config.tools);
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
@@ -230,7 +231,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         effort: 'medium',
         system,
         messages,
-        tools,
+        tools: leadToolDefinitions(config.tools, leadCase.brief.category),
         final: LeadTurnAnswer,
         context: input.context,
       });

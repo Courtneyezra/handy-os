@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. A change bumps version and runs the gate suite.",
   "question_budget": 5,
@@ -22,7 +22,8 @@
           "key": "tap_type",
           "label": "Mixer, pillar or monobloc",
           "evidence": "photo",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["mixer", "pillar", "monobloc"]
         },
         {
           "key": "under_sink_access",
@@ -37,13 +38,24 @@
       "label": "Put up shelves",
       "job_category": "shelving",
       "fields": [
-        { "key": "job_type", "label": "What is being put up", "evidence": "answer", "min_confidence": 0.8 },
-        { "key": "shelf_count", "label": "How many shelves", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "job_type",
+          "label": "What is being put up",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "shelf_count",
+          "label": "How many shelves",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
         {
           "key": "wall_type",
           "label": "Plasterboard, brick or block",
           "evidence": "photo",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["plasterboard", "brick", "block"]
         },
         {
           "key": "customer_supplies_shelves",
@@ -64,7 +76,12 @@
           "evidence": "answer",
           "min_confidence": 0.8
         },
-        { "key": "panel_count", "label": "How many panels", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "panel_count",
+          "label": "How many panels",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
         {
           "key": "panel_height_ft",
           "label": "Panel height",
@@ -143,7 +160,8 @@
           "key": "fault",
           "label": "Sticking, hinge, handle or lock",
           "evidence": "answer",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["sticking", "hinge", "handle", "lock"]
         }
       ]
     },
@@ -162,7 +180,8 @@
           "key": "fan_mount",
           "label": "Wall, ceiling or window",
           "evidence": "photo",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["wall", "ceiling", "window"]
         },
         {
           "key": "like_for_like",
@@ -177,7 +196,12 @@
       "label": "Patch plaster",
       "job_category": "plastering",
       "fields": [
-        { "key": "job_type", "label": "What needs patching", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "job_type",
+          "label": "What needs patching",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
         {
           "key": "hole_size",
           "label": "How big the damage is",
@@ -188,7 +212,8 @@
           "key": "wall_type",
           "label": "Plasterboard or solid wall",
           "evidence": "photo",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["plasterboard", "solid wall"]
         },
         {
           "key": "repaint",
@@ -203,8 +228,18 @@
       "label": "Reseal a bath, shower or sink",
       "job_category": "silicone_sealant",
       "fields": [
-        { "key": "job_type", "label": "What is being resealed", "evidence": "answer", "min_confidence": 0.8 },
-        { "key": "scope", "label": "Which edges, and how long", "evidence": "answer", "min_confidence": 0.7 },
+        {
+          "key": "job_type",
+          "label": "What is being resealed",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "scope",
+          "label": "Which edges, and how long",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
         {
           "key": "existing_sealant_removal",
           "label": "The state of the old sealant",
@@ -218,13 +253,24 @@
       "label": "Mount a TV",
       "job_category": "tv_mounting",
       "fields": [
-        { "key": "job_type", "label": "Mount a TV, and where", "evidence": "answer", "min_confidence": 0.8 },
-        { "key": "tv_size_in", "label": "Screen size", "evidence": "measurement", "min_confidence": 0.7 },
+        {
+          "key": "job_type",
+          "label": "Mount a TV, and where",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "tv_size_in",
+          "label": "Screen size",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
         {
           "key": "wall_type",
           "label": "Plasterboard, brick or block",
           "evidence": "photo",
-          "min_confidence": 0.7
+          "min_confidence": 0.7,
+          "values": ["plasterboard", "brick", "block"]
         },
         {
           "key": "bracket_supplied",
@@ -251,7 +297,12 @@
           "evidence": "answer",
           "min_confidence": 0.8
         },
-        { "key": "item_count", "label": "How many items", "evidence": "answer", "min_confidence": 0.8 },
+        {
+          "key": "item_count",
+          "label": "How many items",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
         {
           "key": "item_type",
           "label": "Which items, by maker and product",

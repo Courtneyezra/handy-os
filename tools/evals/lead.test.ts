@@ -199,7 +199,7 @@ describe('the scoping suite binding', () => {
             { key: 'tap_type', value: 'pillar', confidence: 0.9, evidence_message: 1 },
             { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
           ],
-          notes: [{ key: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 }],
+          notes: 'bathroom',
         },
       },
     ]);
@@ -208,9 +208,7 @@ describe('the scoping suite binding', () => {
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
-    expect((trial.output as { notes: unknown }).notes).toEqual({
-      room: { value: 'bathroom', confidence: 0.9, evidence: 'message 1' },
-    });
+    expect((trial.output as { notes: unknown }).notes).toBe('bathroom');
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {
@@ -318,7 +316,7 @@ it('counts scoping questions consistently in the eval case', () => {
   expect(leadCaseOf(thread, 'chat_scoping').questionsAsked).toBe(1);
 });
 
-it('projects the brief’s own notes with confidence and evidence, separately from taxonomy fields', () => {
+it('projects note text separately from taxonomy fields', () => {
   const f = fixture('scoping', 'scoping-voicemail-transcript');
   const output = projectScopingBrief({
     category: 'tap_replacement',
@@ -330,7 +328,7 @@ it('projects the brief’s own notes with confidence and evidence, separately fr
     },
     notes: { room: { value: 'bathroom', confidence: 0.9, evidence: 1 } },
   });
-  expect(output.notes).toEqual({ room: { value: 'bathroom', confidence: 0.9, evidence: 'message 1' } });
+  expect(output.notes).toBe('bathroom');
   expect(output.fields).not.toHaveProperty('room');
   expect(gradeTrial('scoping', f, { ...emptyTrial(f.id, 'live'), output }).pass).toBe(true);
 });

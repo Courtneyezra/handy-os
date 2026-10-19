@@ -102,7 +102,7 @@ const briefFacts = z.record(
 export const BriefOutput = z.object({
   category: z.string().optional(),
   fields: briefFacts,
-  notes: briefFacts.default({}),
+  notes: z.string().default(''),
   /** The questions still open, in the agent's words. */
   questions: z.array(z.string()).default([]),
 });

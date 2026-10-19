@@ -335,7 +335,10 @@ export function projectScopingBrief(brief: LeadCase['brief']) {
   return {
     ...(brief.category ? { category: brief.category } : {}),
     fields: project(brief.fields),
-    notes: project(brief.notes ?? {}),
+    notes: Object.entries(brief.notes ?? {})
+      .filter(([key]) => !['service_address', 'customer_timeframe'].includes(key))
+      .map(([, f]) => String(f.value))
+      .join('\n'),
     questions: brief.questions,
   };
 }

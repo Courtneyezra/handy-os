@@ -2,11 +2,13 @@
  * The lead agent's tools as the turn loop mounts and runs them: the strict provider definitions of
  * the tools a state mounts, and one call run through its schema, its precondition and its guard.
  */
-import { LEAD_TOOLS, type LeadTool } from '@handy-os/contracts';
+import { GATE_TAXONOMY, LEAD_TOOLS, type LeadTool } from '@handy-os/contracts';
 import { z } from 'zod';
 import { providerToolDefinition, type ProviderToolDefinition } from '../../models/provider-tools';
 import type { ToolInputSchema } from '../servers';
 import { LEAD_TOOL_DEFS } from './tools';
+import { briefInputSchema } from './brief-schema';
+export { briefInputSchema } from './brief-schema';
 import type { LeadToolContext, ToolRun } from './types';
 
 export * from './business-facts';
@@ -17,10 +19,18 @@ export const isLeadTool = (name: string): name is LeadTool =>
   (LEAD_TOOLS as readonly string[]).includes(name);
 
 /** The provider's strict definitions of the tools mounted in a state, in the vocabulary's order. */
-export function leadToolDefinitions(mounted: readonly LeadTool[]): ProviderToolDefinition[] {
+export function leadToolDefinitions(
+  mounted: readonly LeadTool[],
+  category: string | null = null,
+): ProviderToolDefinition[] {
   return LEAD_TOOLS.filter((name) => mounted.includes(name)).map((name) => {
     const def = LEAD_TOOL_DEFS[name];
-    const inputSchema = { ...(z.toJSONSchema(def.input) as Record<string, unknown>) };
+    const inputSchema = {
+      ...(z.toJSONSchema(name === 'update_brief' ? briefInputSchema(category) : def.input) as Record<
+        string,
+        unknown
+      >),
+    };
     delete inputSchema.$schema;
     return providerToolDefinition({
       name,
@@ -63,7 +73,25 @@ export async function runLeadTool(
     precondition?: 'contact_identity';
     run: (args: unknown, ctx: LeadToolContext) => Promise<ToolRun> | ToolRun;
   };
-  const parsed = def.input.safeParse(input);
+  const dropped: string[] = [];
+  let prepared = input;
+  if (name === 'update_brief') {
+    const category = input.category ?? ctx.leadCase.brief.category;
+    const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+    const allowed = new Set(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+    const keep = (key: string) => {
+      if (allowed.has(key)) return true;
+      dropped.push(key);
+      return false;
+    };
+    const fields = Array.isArray(input.fields)
+      ? input.fields.filter((f) => f && typeof f === 'object' && keep(String(f.key)))
+      : input.fields && typeof input.fields === 'object'
+        ? Object.fromEntries(Object.entries(input.fields).filter(([key]) => keep(key)))
+        : input.fields;
+    prepared = { ...input, fields };
+  }
+  const parsed = def.input.safeParse(prepared);
   if (!parsed.success)
     return refused(`the arguments do not fit ${name}: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
   if (def.precondition && !preconditions.includes(def.precondition))
@@ -78,6 +106,11 @@ export async function runLeadTool(
       ok: false,
       refused: `the tool failed: ${error instanceof Error ? error.message : String(error)}`,
     };
+  }
+  if (run.ok && name === 'update_brief' && dropped.length) {
+    const result = run.result as { dropped: string[]; dropped_count: number };
+    result.dropped.push(...dropped);
+    result.dropped_count = result.dropped.length;
   }
   return run.ok
     ? { name, args: input, preconditions, result: run.result }

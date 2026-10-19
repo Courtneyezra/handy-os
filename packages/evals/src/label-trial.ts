@@ -37,12 +37,9 @@ export function scopingLabelTrial(f: ScopingFixture, trial = 1): Trial {
     ...emptyTrial(f.id, 'label', trial),
     output: {
       category: f.category,
-      notes: Object.fromEntries(
-        Object.entries(f.expected_brief.notes).map(([k, v]) => [
-          k,
-          { value: v.value, confidence: v.min_confidence },
-        ]),
-      ),
+      notes: Object.values(f.expected_brief.notes)
+        .map((v) => String(v.value))
+        .join('; '),
       fields: Object.fromEntries(
         Object.entries(f.expected_brief.fields).map(([k, v]) => [
           k,

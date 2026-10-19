@@ -326,13 +326,17 @@ The desk authorizes the customer-wide daily reply budget before deterministic re
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.
 
-Scoping fields are checked against the chosen `GATE_TAXONOMY` category, with postcode retained as
-a conversation prerequisite. Other supported facts use `update_brief.notes`, carrying the same
-confidence and source message as fields. Both stores reject prices, contact details and unsupported
-sources. Case facts persist notes under `brief_note:` and read them back separately; the emitted
-case prompt and eval projection both carry those notes. Category corrections retain facts while
-reclassifying them against the corrected category. Proved by [tool tests](src/tools/lead/tools.test.ts),
-[case round-trip tests](src/turn/desk-case.test.ts) and [eval binding tests](../../tools/evals/lead.test.ts).
+Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
+value vocabularies already named by its labels). Select a category before filling its refreshed
+schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
+dropped and counted without losing valid fields. Other supported detail uses one `notes` string;
+the eval projection emits text, and required-note recall checks the expected values in that text.
+Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
+`service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
+Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
+[eval binding tests](../../tools/evals/lead.test.ts) and [grader tests](../evals/src/graders/graders.test.ts).
+No live calls were made for R43/R44: the provider account has insufficient credit, and live scoping
+and adversarial acceptance remain unproven.
 
 R33b validation on 19 October 2026: focused scripted tool, turn-loop, desk-turn, persistence and
 binding tests passed. Each live suite was attempted once at k=3 through `beginGuard`, after checking

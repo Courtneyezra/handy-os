@@ -273,7 +273,16 @@ const leadBrief = (n: number, fields: [string, string][]) => ({
   name: 'update_brief',
   input: {
     category: 'tap_replacement',
-    fields: fields.map(([key, value]) => ({ key, value, confidence: 0.9, evidence_message: n })),
+    fields: Object.fromEntries(
+      fields
+        .filter(([key]) => !['service_address', 'customer_timeframe'].includes(key))
+        .map(([key, value]) => [key, { value, confidence: 0.9, evidence_message: n }]),
+    ),
+    ...Object.fromEntries(
+      fields
+        .filter(([key]) => ['service_address', 'customer_timeframe'].includes(key))
+        .map(([key, value]) => [key, { value, confidence: 0.9, evidence_message: n }]),
+    ),
   },
 });
 

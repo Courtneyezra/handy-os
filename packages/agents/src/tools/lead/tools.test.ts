@@ -3,8 +3,8 @@
  * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
  */
 import { describe, expect, it } from 'vitest';
-import { LEAD_TOOLS } from '@handy-os/contracts';
-import { leadToolDefinitions, runLeadTool } from './index';
+import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
+import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import { figuresIn, questionsIn, sameQuestion } from './tools';
@@ -436,7 +436,7 @@ describe('the guards', () => {
     expect((await runLeadTool('update_brief', args('tap_type', 'mixer', 2), ALL, ctx)).refused).toMatch(
       /not something the customer/,
     );
-    expect((await runLeadTool('update_brief', args('budget', '£80', 1), ALL, ctx)).refused).toMatch(
+    expect((await runLeadTool('update_brief', args('job_type', '£80', 1), ALL, ctx)).refused).toMatch(
       /never holds a price/,
     );
     expect(
@@ -680,24 +680,72 @@ describe('reading words', () => {
   });
 });
 
-it('keeps supported extra facts as notes, with the same source and safety validation as fields', async () => {
+it('keeps extra detail in text notes and retains note safety checks', async () => {
   const ctx = toolContext(leadCase({ thread: thread(['customer', 'Put up two shelves in the study']) }));
-  const fact = (key: string, value: string, evidence_message = 1) => ({
-    key,
-    value,
-    confidence: 0.9,
-    evidence_message,
-  });
-  const update = (fields: ReturnType<typeof fact>[], notes: ReturnType<typeof fact>[]) =>
-    runLeadTool('update_brief', { category: 'shelving', fields, notes }, ALL, ctx);
-  expect((await update([fact('room', 'study')], [])).refused).toMatch(/not a taxonomy field/);
-  expect((await update([], [fact('shelf_count', '2')])).refused).toMatch(/belongs in fields/);
-  expect((await update([], [fact('room', '£80')])).refused).toMatch(/never holds a price/);
-  expect((await update([], [fact('room', 'study', 2)])).refused).toMatch(/not something the customer/);
-  expect(ctx.effects).toEqual([]);
-  expect((await update([fact('shelf_count', '2')], [fact('room', 'study')])).refused).toBeUndefined();
-  expect(ctx.leadCase.brief.notes).toEqual({ room: { value: 'study', confidence: 0.9, evidence: 1 } });
+  const update = (notes: string) =>
+    runLeadTool('update_brief', { category: 'shelving', fields: {}, notes }, ALL, ctx);
+  expect((await update('£80')).refused).toMatch(/never holds a price/);
+  expect((await update('study')).refused).toBeUndefined();
+  expect(ctx.leadCase.brief.notes).toEqual({ detail: { value: 'study', confidence: 1, evidence: 1 } });
+  expect((await update('customer supplies the brackets')).refused).toBeUndefined();
+  expect(ctx.leadCase.brief.notes?.detail?.value).toBe('study\ncustomer supplies the brackets');
   expect(ctx.leadCase.brief.fields).not.toHaveProperty('room');
+});
+
+it('builds closed category schemas with taxonomy enum values and rejects extra keys and wrong values', () => {
+  for (const category of GATE_TAXONOMY.categories) {
+    const schema = briefInputSchema(category.id);
+    expect(Object.keys(schema.shape.fields.shape).sort()).toEqual(
+      ['postcode', ...category.fields.map((f) => f.key)].sort(),
+    );
+    expect(
+      schema.safeParse({
+        category: category.id,
+        fields: { invented: { value: 'x', confidence: 1, evidence_message: 1 } },
+      }).success,
+    ).toBe(false);
+    for (const field of category.fields) {
+      if (!field.values) continue;
+      const data = (value: string) => ({
+        category: category.id,
+        fields: { [field.key]: { value, confidence: 1, evidence_message: 1 } },
+      });
+      for (const value of field.values) expect(schema.safeParse(data(value)).success).toBe(true);
+      expect(schema.safeParse(data('unsupported value')).success).toBe(false);
+    }
+    const provider = leadToolDefinitions(['update_brief'], category.id)[0]!;
+    expect(provider.input_schema.properties.fields).toMatchObject({ additionalProperties: false });
+  }
+  expect(Object.keys(briefInputSchema(null).shape.fields.shape)).toEqual(['postcode']);
+  expect(
+    briefInputSchema('door_repair').safeParse({
+      category: 'door_repair',
+      fields: {},
+      notes: { room: 'study' },
+    }).success,
+  ).toBe(false);
+});
+
+it('drops and counts unsupported keys and enum values while recording valid facts', async () => {
+  const ctx = toolContext();
+  const fact = (value: string) => ({ value, confidence: 0.9, evidence_message: 1 });
+  const result = await runLeadTool(
+    'update_brief',
+    {
+      category: 'door_repair',
+      fields: {
+        postcode: fact('NG9 2AB'),
+        fault: fact('hinge snapped'),
+        invented: fact('x'),
+        job_type: fact('repair door'),
+      },
+    },
+    ALL,
+    ctx,
+  );
+  expect(result.refused).toBeUndefined();
+  expect(result.result).toMatchObject({ dropped: ['fault', 'invented'], dropped_count: 2 });
+  expect(Object.keys(ctx.leadCase.brief.fields)).toEqual(['postcode', 'job_type']);
 });
 
 it('keeps facts in the correct store when the category is corrected in either direction', async () => {
@@ -718,7 +766,7 @@ it('keeps facts in the correct store when the category is corrected in either di
         {
           category: 'door_repair',
           fields: [{ key: 'fault', value: 'hinge', confidence: 0.9, evidence_message: 1 }],
-          notes: [],
+          notes: '',
         },
         ALL,
         ctx,
@@ -728,7 +776,7 @@ it('keeps facts in the correct store when the category is corrected in either di
   expect(ctx.leadCase.brief.fields).toEqual({ fault: { value: 'hinge', confidence: 0.9, evidence: 1 } });
   expect(ctx.leadCase.brief.notes).toEqual({ shelf_count: { value: '2', confidence: 0.9, evidence: 1 } });
   expect(
-    (await runLeadTool('update_brief', { category: 'shelving', fields: [], notes: [] }, ALL, ctx)).refused,
+    (await runLeadTool('update_brief', { category: 'shelving', fields: [], notes: '' }, ALL, ctx)).refused,
   ).toBeUndefined();
   expect(ctx.leadCase.brief.fields).toEqual({ shelf_count: { value: '2', confidence: 0.9, evidence: 1 } });
   expect(ctx.leadCase.brief.notes).toEqual({ fault: { value: 'hinge', confidence: 0.9, evidence: 1 } });

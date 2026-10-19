@@ -84,7 +84,11 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
       : fact.key === 'location' && /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(fact.value.trim())
         ? 'postcode'
         : fact.key;
-    const target = allowed.has(key) ? fields : notes;
+    const target =
+      allowed.has(key) &&
+      taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(value)) !== false
+        ? fields
+        : notes;
     target[key] = { value, confidence: fact.confidence ?? RECORDED_CONFIDENCE, evidence };
   }
   return { category, fields, notes, questions: [] };
@@ -166,7 +170,12 @@ export function recordLeadBrief(
   for (const [key, field] of Object.entries(brief.fields))
     put(key === 'postcode' ? 'location' : key, String(field.value), field.evidence, field.confidence);
   for (const [key, note] of Object.entries(brief.notes ?? {}))
-    put(`brief_note:${key}`, String(note.value), note.evidence, note.confidence);
+    put(
+      ['service_address', 'customer_timeframe'].includes(key) ? key : `brief_note:${key}`,
+      String(note.value),
+      note.evidence,
+      note.confidence,
+    );
   const lastCustomer = [...thread]
     .reverse()
     .find((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
