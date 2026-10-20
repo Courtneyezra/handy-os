@@ -9,6 +9,7 @@ import { gate } from '@handy-os/domain';
 import { createHash } from 'node:crypto';
 import {
   approvedFacts,
+  leadCaseOf,
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
@@ -169,7 +170,10 @@ async function proposeSlots(
 
 /** The agent's own messages on a conversation, newest last: what a nudge schedule runs from. */
 const agentTurns = (file: CaseFile) =>
-  file.turns.filter((t) => t.direction === 'outbound' && t.approver?.startsWith('agent:'));
+  file.turns.filter(
+    (t) =>
+      t.direction === 'outbound' && (t.approver?.startsWith('agent:') || t.runId?.startsWith('approved:')),
+  );
 
 export function leadAgentFor(
   db: Database,
@@ -438,4 +442,25 @@ export function leadNudgeDue(
     if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
   };
+}
+
+export async function startApprovedReplyNudges(
+  db: Database,
+  context: BusinessContext,
+  input: { caseFileId: string; fromTurnId: string },
+  nudges: LeadNudges,
+  now: Date,
+): Promise<void> {
+  const stored = await withBusiness(db, context, (scope) => loadCaseFile(scope, input.caseFileId));
+  const turn = stored?.file.turns.find((t) => t.id === input.fromTurnId);
+  const party = stored?.file.parties.find((p) => p.personId === turn?.partyId);
+  if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
+  const lead = leadAgentFor(db, context, () => now, nudges);
+  const current = leadCaseOf(stored.file, turn, party, {
+    now,
+    jobId: stored.file.contactJobId ?? stored.jobId,
+  });
+  const config = await lead.config((await lead.enrich!(stored.file, current)).state);
+  if (config?.nudges.length)
+    await lead.nudges!.sent(stored.file, { turnId: turn.id, sentAt: turn.at, nudges: config.nudges });
 }

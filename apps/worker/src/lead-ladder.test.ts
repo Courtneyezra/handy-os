@@ -10,7 +10,7 @@
  * here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { receiveMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -31,8 +31,14 @@ import {
   readCommunicationRecovery,
   readDecisionLog,
   resolveCommunicationRecovery,
+  stateConfigFor,
   type OpenException,
 } from '@handy-os/desk';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { createFakeNotifier } from '@handy-os/orchestration/testing';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
+import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -115,7 +121,35 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
   it('holds sends from the next turn after a demotion, without a restart, for Ben to approve or decline', async () => {
     const ben = partyActor(business.parties.operator);
     // One worker for every turn: nothing is rebuilt or restarted between them.
-    const deps: DeskWorkerDeps = { providers, now, desk: { client: scriptedLead() }, leadAgent: true };
+    const schedules: LeadNudgesInput[] = [];
+    const cancel = vi.fn(async () => {});
+    const nudges: LeadNudges = {
+      start: async (input) => {
+        schedules.push(input);
+        return {} as Awaited<ReturnType<LeadNudges['start']>>;
+      },
+      cancel,
+      handle: () => {
+        throw new Error('unused handle');
+      },
+    };
+    const queue = createWorker({
+      db: t.db,
+      clock: now,
+      handlers: queueHandlers({
+        db: t.db,
+        notifier: createFakeNotifier(),
+        payments: createFakePaymentProvider(),
+        leadNudges: () => nudges,
+      }),
+    });
+    const deps: DeskWorkerDeps = {
+      providers,
+      now,
+      desk: { client: scriptedLead() },
+      leadAgent: true,
+      leadNudges: nudges,
+    };
 
     await writesIn('My kitchen tap drips all the time. NG9 2AB');
     const first = await workDeskQueue(t.db, business, deps);
@@ -147,6 +181,9 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
       'approve',
     ]);
 
+    expect(schedules).toHaveLength(1);
+    const approvedAt = now().toISOString();
+
     // Ben approves: the words go through the gate as written, in his name, and the card closes.
     const approved = await sendProposedReply(
       t.db,
@@ -155,6 +192,16 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
       { providers, now },
     );
     expect(approved).toMatchObject({ outcome: 'sent' });
+    expect(await queue.runDue()).toMatchObject({ done: 1, retried: 0, dead: 0 });
+    const config = await withBusiness(t.db, business, (scope) => stateConfigFor(scope, 'chat_scoping'));
+    expect(schedules[1]).toEqual({
+      businessId: business.businessId,
+      caseFileId: fileId,
+      fromTurnId: approved!.outcome === 'sent' ? approved.turnId : null,
+      sentAt: approvedAt,
+      nudges: config!.nudges,
+    });
+    expect(schedules).toHaveLength(2);
     expect(wired()).toEqual([QUESTIONS[0], QUESTIONS[1]]);
     await withBusiness(t.db, business, async (scope) => {
       expect(await openException(scope, held.card.key)).toBeNull();
@@ -170,6 +217,12 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
     await writesIn('From the spout.');
     const third = await workDeskQueue(t.db, business, deps);
     expect(third.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
+    expect(cancel).toHaveBeenLastCalledWith(
+      business.businessId,
+      fileId,
+      approved!.outcome === 'sent' ? approved.turnId : null,
+      'reply',
+    );
     const next = await approvalCard(fileId);
     expect(next.item.proposal?.body).toBe(QUESTIONS[2]);
     expect(
@@ -183,6 +236,8 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
         }),
       ),
     ).toBe(true);
+    expect(await queue.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    expect(schedules).toHaveLength(2);
     expect(wired()).toEqual([QUESTIONS[0], QUESTIONS[1]]);
     await withBusiness(t.db, business, async (scope) => {
       expect(await openException(scope, next.card.key)).toBeNull();
