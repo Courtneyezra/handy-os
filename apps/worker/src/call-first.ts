@@ -10,7 +10,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   benOnAJobLineText,
   emergencySafetyAdvice,
@@ -38,6 +38,7 @@ export function callFirst(
   context: BusinessContext,
   bridge: BridgeDeps | undefined,
   now: () => Date,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): NonNullable<DeskDeps['callOffer']> {
   let off = false;
   const read = <T>(fn: Parameters<typeof withBusiness<T>>[2]) => withBusiness(db, context, fn);
@@ -86,7 +87,7 @@ export function callFirst(
           db,
           context,
           { conversationId: stored.conversationId, runId: key, jobId: stored.jobId },
-          { ...bridge, now },
+          { ...bridge, now, assertCurrent },
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
@@ -94,6 +95,7 @@ export function callFirst(
         read(async (scope) => {
           const stored = await loadCaseFile(scope, file.id);
           if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
+          await assertCurrent?.(scope);
           return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId);
         }),
     },

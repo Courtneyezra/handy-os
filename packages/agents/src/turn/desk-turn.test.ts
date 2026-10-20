@@ -72,9 +72,7 @@ describe('the lead agent on the desk', () => {
     ['router escalation', /to Ben first: complaint/],
   ] as const)('records exactly one terminal decision for %s', async (exit, rationale) => {
     let held = exit !== 'existing opt-out';
-    const { door, decisions } = leadDoor([], {}, () => held, {
-      detectOptOut: (body) => (body === 'STOP' ? { keyword: 'STOP' } : null),
-    });
+    const { door, decisions } = leadDoor([], {}, () => held);
     const first = await door.message({
       from: DRAMA_PHONE,
       text: exit === 'existing opt-out' ? 'STOP' : 'Hello',

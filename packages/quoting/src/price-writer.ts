@@ -52,6 +52,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  hasPendingQuoteInput,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
@@ -827,6 +828,7 @@ async function vatRateFor(scope: BusinessScope, settings: PricingSettings): Prom
 // ---------------------------------------------------------------- the engine's draft
 
 export interface DraftQuoteInput {
+  expectedScopeVersion?: number;
   jobId: string;
   /** What the estimator measured. It carries no price. */
   estimate: QuoteEstimate;
@@ -838,6 +840,7 @@ export interface DraftQuoteInput {
 }
 
 export interface DraftQuoteDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   llm: ModelClient;
   retryDelayMs?: number;
 }
@@ -899,9 +902,17 @@ export async function draftQuote(
   const before = await withBusiness(db, context, async (scope) => {
     const found = await findEngineDraft(scope, input.jobId);
     if (!found) throw new JobNotFoundError(input.jobId);
-    if (found.existing) return { existing: found.existing };
+    if (input.expectedScopeVersion != null && input.expectedScopeVersion !== found.scopeVersion)
+      throw new StaleQuoteScopeError(input.jobId);
+    if (found.existing) return { existing: found.existing, scopeVersion: found.scopeVersion };
+    await deps.assertCurrent?.(scope);
     const { settings } = await loadPricingSettings(scope);
-    return { existing: null, settings, skuLookup: await loadSkuLookup(scope) };
+    return {
+      existing: null,
+      scopeVersion: found.scopeVersion,
+      settings,
+      skuLookup: await loadSkuLookup(scope),
+    };
   });
   if (before.existing) return before.existing;
 
@@ -912,7 +923,15 @@ export async function draftQuote(
     retryDelayMs: deps.retryDelayMs,
   });
 
-  return withBusiness(db, context, (scope) => storeEngineDraft(scope, input, priced, before.settings));
+  return withBusiness(db, context, async (scope) => {
+    await deps.assertCurrent?.(scope);
+    return storeEngineDraft(
+      scope,
+      { ...input, expectedScopeVersion: before.scopeVersion },
+      priced,
+      before.settings,
+    );
+  });
 }
 
 /** Synthetic fixture entry point; production must use draftQuote's transactions. */
@@ -946,8 +965,10 @@ async function storeEngineDraft(
     .for('update');
   const found = await findEngineDraft(scope, input.jobId);
   if (!found) throw new JobNotFoundError(input.jobId);
-  if (found.existing) return found.existing;
   const { scopeVersion } = found;
+  if (input.expectedScopeVersion != null && scopeVersion !== input.expectedScopeVersion)
+    throw new StaleQuoteScopeError(input.jobId);
+  if (found.existing) return found.existing;
   const versionId = randomUUID();
   let [quote] = await scope.tx
     .select({ id: quotes.id })
@@ -1050,6 +1071,7 @@ export interface AgentDraftLine {
 }
 
 export interface AgentDraftInput {
+  expectedScopeVersion?: number;
   jobId: string;
   /** The handyman the draft is priced for: his rate card, else the business default. */
   pricedForPartyId: string | null;
@@ -1085,21 +1107,17 @@ export async function draftAgentQuote(
   context: BusinessContext,
   input: AgentDraftInput,
   now: Date = new Date(),
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
   return withBusiness(db, context, async (scope) => {
-    const [job] = await scope.tx
-      .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
-      .for('update');
-    if (!job) throw new JobNotFoundError(input.jobId);
     let [quote] = await scope.tx
       .select({ id: quotes.id })
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
-    if (quote) {
+    const receipt = async (): Promise<DraftedQuote | null> => {
+      if (!quote) return null;
       const [again] = await scope.tx
         .select({ id: quoteVersions.id, versionNo: quoteVersions.versionNo })
         .from(quoteVersions)
@@ -1116,7 +1134,31 @@ export async function draftAgentQuote(
         );
       if (again)
         return { quoteId: quote.id, versionId: again.id, versionNo: again.versionNo, created: false };
-    } else {
+      return null;
+    };
+    const previous = await receipt();
+    if (previous) return previous;
+    await assertCurrent?.(scope);
+    const [job] = await scope.tx
+      .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+      .for('update');
+    if (!job) throw new JobNotFoundError(input.jobId);
+    [quote] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+    const concurrent = await receipt();
+    if (concurrent) return concurrent;
+    if (input.expectedScopeVersion != null && job.scopeVersion !== input.expectedScopeVersion)
+      throw new StaleQuoteScopeError(input.jobId);
+    if (input.sourceVersionId) {
+      const source = await loadQuoteVersion(scope, input.sourceVersionId);
+      if (!source || source.jobId !== input.jobId) throw new StaleQuoteScopeError(input.sourceVersionId);
+      await assertQuoteScopeCurrent(scope, source);
+    }
+    if (!quote) {
       quote = { id: randomUUID() };
       await scope.tx
         .insert(quotes)
@@ -1705,6 +1747,7 @@ async function priceEdit(
   const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!base) throw new QuoteVersionNotFoundError(input.versionId);
   const editor = await authorise(scope, input.byPartyId, base.jobId);
+  await assertQuoteScopeCurrent(scope, base);
   if (
     base.status !== 'draft' &&
     base.status !== 'approved' &&
@@ -2200,6 +2243,7 @@ export async function decideHeldQuote(
     const principal = isUuid(input.byPartyId) ? await loadPrincipal(scope, input.byPartyId) : null;
     if (!principal || !can(principal, 'approvals.decide'))
       throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
+    await assertQuoteScopeCurrent(scope, held);
     if (held.status !== 'held')
       throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
     const by = partyActor(input.byPartyId);
@@ -2414,6 +2458,7 @@ export async function acceptOfferedWithin(
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
   const by = await authoriseOffered(scope, input.byPartyId, version.jobId);
   if (version.status === 'approved') return offeredDecision(version, 'approved');
+  await assertQuoteScopeCurrent(scope, version);
   if (version.status !== 'offered')
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
   // Held until this transaction ends, and only while it is still offered: a decline or a withdrawal
@@ -2733,6 +2778,7 @@ export async function reissueQuote(
   return withBusiness(db, context, async (scope) => {
     const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
     if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+    await assertQuoteScopeCurrent(scope, base);
     if (base.status !== 'approved')
       throw new StaleQuoteVersionError(base.id, base.status, 'the approved version that stands');
     const [job] = await scope.tx
@@ -3128,4 +3174,85 @@ export async function recordImportedQuote(
     idempotencyKey,
   });
   return { quoteId, versionId, versionNo: 1, created: true };
+}
+
+/** Historical versions remain readable; new consequential decisions require the current scope. */
+export async function assertQuoteScopeCurrent(
+  scope: BusinessScope,
+  version: { id: string; jobId: string; scopeVersion: number },
+): Promise<void> {
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
+    .for('no key update');
+  if (
+    !job ||
+    job.scopeVersion !== version.scopeVersion ||
+    (await hasPendingQuoteInput(scope, version.jobId, version.id))
+  )
+    throw new StaleQuoteScopeError(version.id);
+}
+
+export class StaleQuoteScopeError extends Error {
+  constructor(readonly versionId: string) {
+    super(`quote version ${versionId} no longer describes the current scope: review the changed work`);
+    this.name = 'StaleQuoteScopeError';
+  }
+}
+
+/** A sourced amendment invalidates the priced scope, while preserving its words and price history. */
+export async function reviewQuoteScope(
+  scope: BusinessScope,
+  input: { jobId: string; turnId: string; by: Actor; pendingOnly?: boolean },
+): Promise<Array<{ id: string; quoteId: string }>> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  if (!job) return [];
+  const versions = await scope.tx
+    .select({
+      id: quoteVersions.id,
+      quoteId: quoteVersions.quoteId,
+      status: quoteVersions.status,
+      scopeVersion: quoteVersions.scopeVersion,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, job.id)));
+  if (!['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return versions;
+  if (
+    input.pendingOnly &&
+    (versions.some((version) => version.scopeVersion === job.scopeVersion && version.status === 'approved') ||
+      !versions.some(
+        (version) =>
+          version.scopeVersion === job.scopeVersion && ['draft', 'offered', 'held'].includes(version.status),
+      ))
+  )
+    return versions;
+  const previous = job.scope as Record<string, unknown>;
+  const sources = Array.isArray(previous.scopeReviewTurnIds) ? previous.scopeReviewTurnIds : [];
+  if (sources.includes(input.turnId)) return versions;
+  const scopeVersion = job.scopeVersion + 1;
+  await scope.tx
+    .update(jobs)
+    .set({
+      scopeVersion,
+      scope: { ...previous, scopeReviewTurnIds: [...sources, input.turnId] },
+    })
+    .where(mine);
+  const affected = versions.filter((version) => version.scopeVersion === job.scopeVersion);
+  for (const version of affected)
+    await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: input.by });
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { scopeVersion },
+    jobId: job.id,
+    idempotencyKey: `job.scope_review:${job.id}:${input.turnId}`,
+  });
+  return versions;
 }

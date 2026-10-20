@@ -265,7 +265,7 @@ describe('the Twilio message webhook', () => {
       `select c.scope from consents c join party_identifiers i on i.id = c.party_identifier_id where i.value = $1`,
       [phone],
     );
-    expect(optOuts).toEqual([{ scope: 'marketing' }]);
+    expect(optOuts).toEqual([{ scope: 'all' }]);
   });
 
   it.each(['image/jpeg', 'video/mp4'])(

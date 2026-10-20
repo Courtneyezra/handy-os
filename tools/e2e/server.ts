@@ -1,5 +1,5 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
-import { seedQuoteReviewFixtures } from './quote-review-fixtures';
+import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -28,7 +28,9 @@ const now = () => new Date('2026-10-07T10:00:00Z');
 const secret = 'iphone_synthetic_webhook_only';
 const database = await createTestDatabase();
 const business = (await seedTestBusinesses(database.db)).first;
-const dashboard = await seedDashboardFixtures(database.db, business, now());
+const dashboard = await seedDashboardFixtures(database.db, business, now(), (jobId) =>
+  seedOfferQuote(database.db, business, jobId),
+);
 const handyman = await seedFixtureHandyman(database.db, business, 'Sam Sample', now());
 const quote = await seedQuoteFixture(database.db, business, { handyman });
 // WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
@@ -98,7 +100,6 @@ const payments = {
 const providers = createFakeProviders();
 const photos = memoryObjectStore();
 await seedQuoteReviewFixtures(database.db, business, {
-  offeredJobId: dashboard.jobs.doors,
   draftJobId: draft.jobId,
   photos,
 });

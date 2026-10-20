@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
+import { loadQuoteForJob } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { JobNotFoundError, matchJob, type JobMatcher } from './matcher';
 import {
@@ -104,6 +105,7 @@ async function twoHandymenAndAJob() {
 describe('offered and accepted', () => {
   it('puts the job to the nearest handyman for thirty minutes, and his yes makes him the job’s lead', async () => {
     const { near, jobId, skill } = await twoHandymenAndAJob();
+    const versionId = (await inFirst((scope) => loadQuoteForJob(scope, jobId)))!.current!.id;
     const first = offeredTo(await start(jobId));
     expect(first).toMatchObject({ contractorPartyId: near, rank: 1, expiresAt: minutesAfter(NOW, 30) });
 
@@ -138,7 +140,11 @@ describe('offered and accepted', () => {
     ).toEqual([{ contractor_party_id: near, offer_id: first.offerId, role: 'lead', released_at: null }]);
 
     expect(await eventsOf(jobId)).toEqual([
-      { type: 'offer.made', actor: DESK, payload: { jobId, contractorPartyId: near, rank: 1 } },
+      {
+        type: 'offer.made',
+        actor: DESK,
+        payload: { jobId, contractorPartyId: near, rank: 1, quoteVersionId: versionId },
+      },
       { type: 'offer.responded', actor: partyActor(near), payload: { response: 'accepted' } },
       {
         type: 'assignment.made',

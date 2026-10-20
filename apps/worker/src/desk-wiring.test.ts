@@ -37,8 +37,8 @@ import {
 } from '@handy-os/db/testing';
 import {
   invariantViolations,
+  listOpenExceptions,
   openCaseFileOf,
-  optOutItem,
   saveCaseFile,
   scopedReady,
   setStage,
@@ -269,13 +269,12 @@ describe('a WhatsApp lead', () => {
     // The queue is the business's own: the other business's worker is handed nothing.
     expect((await workDeskQueue(t.db, seeded.second, worker(client))).turns).toEqual([]);
 
-    // Inside the quiet window they may still be typing (ruling 91): nothing is read yet.
     const early = only((await workDeskQueue(t.db, business, worker(client))).turns);
     expect(early).toEqual({
       turnId: lead.turnId,
       outcome: { outcome: 'waiting', until: new Date(clock + QUIET_MS) },
     });
-    expect(client.calls).toHaveLength(0);
+    expect(client.calls.map((call) => call.role)).toEqual(['router']);
 
     later(QUIET_MS);
     const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
@@ -333,7 +332,7 @@ describe('a WhatsApp lead', () => {
     // The turn is off the queue, and a later pass finds nothing to do.
     expect(await queueRow(lead.turnId)).toMatchObject({ status: 'delivered', attempts: 0 });
     expect((await workDeskQueue(t.db, business, worker(client))).turns).toEqual([]);
-    expect(client.calls.map((c) => c.role)).toEqual(['router', 'specialist', 'composer']);
+    expect(client.calls.map((c) => c.role)).toEqual(['router', 'router', 'specialist', 'composer']);
   });
 
   it('gets one reply to a quick run of messages', async () => {
@@ -354,7 +353,7 @@ describe('a WhatsApp lead', () => {
       { turnId: job.turnId, outcome: { outcome: 'skipped', reason: 'already_handled' } },
     ]);
     expect(wiresTo(phone)).toHaveLength(1);
-    expect(client.calls.filter((c) => c.role === 'router')).toHaveLength(1);
+    expect(client.calls.filter((c) => c.role === 'router')).toHaveLength(3);
     const { file } = await storedFor(hello.partyId);
     expect(file.turns.at(-1)).toMatchObject({ direction: 'outbound', answers: [hello.turnId, job.turnId] });
   });
@@ -415,15 +414,20 @@ describe('a worker that stops between the send and the record', () => {
         nextSlots: async () => ({ ok: true as const, slots: reads++ ? OTHER_DAY : SLOTS }),
       },
     };
+    let deskReads = 0;
     const client = new FakeModelClient({
-      router: ({ n }) =>
-        routerReading(
+      router: ({ system }) => {
+        if (system.startsWith('Classify communication consent'))
+          return { communication: { kind: 'none', confidence: 1 } };
+        const n = ++deskReads;
+        return routerReading(
           n === 1
             ? {}
             : n === 2
               ? { turnKind: 'answer' }
               : { continuity: 'further_job', turnKind: 'enquiry' },
-        ),
+        );
+      },
       specialist: ({ n }) =>
         scopingReading({
           facts: [{ key: 'job_type', value: TAP }, ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : [])],
@@ -742,7 +746,7 @@ describe('every channel a lead can arrive on', () => {
       body: inboundHoldingBody(business.businessPhone),
     });
     expect((await turnsOf(lead.conversationId)).map((turn) => turn.channel)).toEqual(['sms', 'sms']);
-    expect(client.calls).toEqual([]);
+    expect(client.calls.map((call) => call.role)).toEqual(['router']);
   });
 
   it('keeps a second SMS on the human queue without another holding reply', async () => {
@@ -757,7 +761,7 @@ describe('every channel a lead can arrive on', () => {
     const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
     expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'not_conversational' });
     expect(wiresTo(phone).map((m) => m.body)).toEqual([inboundHoldingBody(business.businessPhone)]);
-    expect(client.calls).toEqual([]);
+    expect(client.calls.map((call) => call.role)).toEqual(['router', 'router']);
   });
 
   it('answers an email on its thread, at once', async () => {
@@ -819,7 +823,7 @@ describe('who the desk does not answer', () => {
     const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
     expect(outcome).toEqual({ outcome: 'skipped', reason: 'not_a_customer' });
     expect(wiresTo(business.contractorPhone)).toEqual([]);
-    expect(client.calls).toEqual([]);
+    expect(client.calls.map((call) => call.role)).toEqual(['router']);
     expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId))).toBeNull();
     expect(await queueRow(arrived.turnId)).toMatchObject({ status: 'delivered' });
   });
@@ -828,15 +832,27 @@ describe('who the desk does not answer', () => {
     const phone = mobile();
     const client = tapModels(['Thanks.']);
     const stop = await writesIn(phone, 'STOP');
-    expect(stop.optOut).toBe('marketing');
+    expect(stop.optOut).toBe('all');
     later(QUIET_MS);
     const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
-    expect(outcome).toMatchObject({ outcome: 'handled', result: { decision: 'hold', delivered: false } });
+    expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'communication_held' });
     expect(wiresTo(phone)).toEqual([]);
     expect(client.calls).toEqual([]);
-    const { file } = await storedFor(stop.partyId);
-    expect(file.held).toHaveLength(1);
-    expect(optOutItem(file)).not.toBeNull();
+    expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, stop.partyId))).toBeNull();
+    const cards = await withBusiness(t.db, business, listOpenExceptions);
+    expect(cards.find((card) => card.conversationId === stop.conversationId)).toMatchObject({
+      reason: 'communication_unresolved_hold',
+      context: {
+        recovery: {
+          turnId: stop.turnId,
+          communicationReview: {
+            requiresConfirmation: false,
+            sourceTurnIds: [stop.turnId],
+            proposedKind: 'all_contact',
+          },
+        },
+      },
+    });
   });
 
   it('composes nothing while a person holds the customer', async () => {

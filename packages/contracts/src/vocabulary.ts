@@ -119,7 +119,7 @@ export type MaskedSessionCloseReason = (typeof MASKED_SESSION_CLOSE_REASONS)[num
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
-export const CONSENT_SCOPES = ['marketing', 'all'] as const;
+export const CONSENT_SCOPES = ['marketing', 'all', 'call'] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
 export const DOCUMENT_KINDS = [

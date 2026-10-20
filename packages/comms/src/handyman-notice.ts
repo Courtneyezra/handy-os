@@ -12,7 +12,7 @@
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
-import { raiseMessageUnsent } from '@handy-os/desk';
+import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -52,6 +52,7 @@ function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): s
 export type HandymanNoticeKind = keyof typeof LEADS;
 
 export interface HandymanNotice {
+  quoteVersionId?: string;
   jobId: string;
   contractorPartyId: string;
   kind: HandymanNoticeKind;
@@ -65,7 +66,8 @@ export function isSafeHandymanNotice(text: string): boolean {
 }
 
 export type NoticeResult =
-  SendResult | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' };
+  | SendResult
+  | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' | 'obsolete_quote' };
 
 /** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
 export const holdHandymanNotice = (
@@ -168,6 +170,7 @@ export async function notifyHandyman(
     return {
       message: {
         sender: 'system.handyman_notice' as const,
+        ...(notice.quoteVersionId ? { quoteVersionId: notice.quoteVersionId } : {}),
         approver: systemActor('handyman_notice'),
         toPartyId: notice.contractorPartyId,
         body,
@@ -194,7 +197,50 @@ export async function notifyHandyman(
     await holdHandymanNotice(db, context, notice, 'providers_unconfigured', deps.now);
     return { outcome: 'skipped', reason: 'providers_unconfigured' };
   }
-  const result = await sendMessage(db, context, prepared.message, { ...deps, providers: deps.providers });
+  const assertCurrent = async (scope: BusinessScope) => {
+    await deps.assertCurrent?.(scope);
+    if (notice.kind !== 'quote_to_approve' || !notice.quoteVersionId) return;
+    const [current] = await scope.tx
+      .select({ id: schema.quoteVersions.id })
+      .from(schema.quoteVersions)
+      .innerJoin(
+        schema.quotes,
+        and(
+          eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+          eq(schema.quotes.id, schema.quoteVersions.quoteId),
+        ),
+      )
+      .innerJoin(jobs, and(eq(jobs.businessId, schema.quotes.businessId), eq(jobs.id, schema.quotes.jobId)))
+      .where(
+        and(
+          eq(jobs.businessId, scope.businessId),
+          eq(jobs.id, notice.jobId),
+          eq(schema.quoteVersions.id, notice.quoteVersionId),
+          eq(schema.quoteVersions.status, 'draft'),
+          eq(schema.quoteVersions.scopeVersion, jobs.scopeVersion),
+        ),
+      )
+      .for('no key update', { of: jobs });
+    if (!current || (await hasPendingQuoteInput(scope, notice.jobId, notice.quoteVersionId))) {
+      const error = new Error('the quote notice describes an obsolete scope or version');
+      error.name = 'ObsoleteHandymanQuoteError';
+      throw error;
+    }
+  };
+  let result: SendResult;
+  try {
+    result = await sendMessage(db, context, prepared.message, {
+      ...deps,
+      providers: deps.providers,
+      ...((notice.kind === 'quote_to_approve' && notice.quoteVersionId) || deps.assertCurrent
+        ? { assertCurrent }
+        : {}),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'ObsoleteHandymanQuoteError')
+      return { outcome: 'skipped', reason: 'obsolete_quote' };
+    throw error;
+  }
   if (result.outcome === 'refused' || result.outcome === 'pending')
     await holdHandymanNotice(
       db,

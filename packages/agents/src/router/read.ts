@@ -141,6 +141,7 @@ async function readRoute(
             .join('; ')}.`,
         ]
       : []),
+    `Full source input to classify: ${turn.body}`,
     `Thread (the turn to route is marked >>):`,
     threadFor(file, turn),
     turn.media.length ? `The marked turn carries ${mediaCountLabel(turn.media)}.` : '',
@@ -154,15 +155,27 @@ async function readRoute(
     system: ROUTER_SYSTEM,
     user,
     schema: routerOutputSchema,
-    maxTokens: 500,
+    maxTokens: 1500,
   });
-  const reading = res.output;
+  const reading = res.output
+    ? { ...res.output, communication: hooks.communication ?? res.output.communication }
+    : null;
   // The fallback route (answer 170), and the route of a turn nobody can classify (X30): Scoping before ready, Service after.
   const unclassified = unclassifiedLane(file.stage);
-  const said: Intent | null = reading?.intent ?? null;
+  let said: Intent | null = reading?.intent ?? null;
   const asks = reading
-    ? reading.asks.map((a) => ({ intent: a.intent, asked: a.words.trim() || turn.body.slice(0, 200) }))
+    ? reading.asks.map((a) => ({
+        intent: a.intent,
+        asked: a.words.trim() || turn.body.slice(0, 200),
+        ...(a.preference !== undefined ? { preference: a.preference } : {}),
+      }))
     : [];
+  if (reading?.communication.kind !== 'all_contact') {
+    for (const ask of asks) {
+      if (ask.intent === 'stop_messaging') ask.intent = 'change_of_details';
+    }
+    if (said === 'stop_messaging') said = asks[0]?.intent ?? 'change_of_details';
+  }
   if (said && !asks.some((a) => a.intent === said))
     asks.unshift({ intent: said, asked: turn.body.slice(0, 200) });
   // A reading that names no subject at all, from someone other than a customer, is a message meant for someone else (answer 147).
@@ -265,6 +278,10 @@ async function readRoute(
   };
   return {
     ...rest,
+    ...(reading ? { communication: reading.communication } : {}),
+    ...(file.job.quoteRef && reading?.scopeAmendment && turn.body.includes(reading.scopeAmendment.words)
+      ? { scopeAmendment: reading.scopeAmendment }
+      : {}),
     continuity,
     intent,
     asks,

@@ -364,8 +364,13 @@ export const EVENT_REGISTRY = {
   },
   'offer.made': {
     subject: 'offers',
-    version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id, rank: z.number().int().min(1) }),
+    version: 2,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      rank: z.number().int().min(1),
+      quoteVersionId: id.optional(),
+    }),
   },
   'offer.responded': {
     subject: 'offers',
@@ -461,18 +466,21 @@ export const EVENT_REGISTRY = {
   },
   'turn.recorded': {
     subject: 'turns',
-    version: 2,
+    version: 3,
     payload: z.strictObject({
       conversationId: id,
       direction: z.enum(TURN_DIRECTIONS),
       channel: z.enum(CHANNELS),
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
+      scopeVersion: z.number().int().nonnegative().optional(),
+      quoteVersionId: id.optional(),
       datePicker: z.boolean().optional(),
       unansweredSince: id.optional(),
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
+      candidateJobIds: z.array(id).optional(),
     }),
     // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
     outbox: [DESK_INBOUND_TOPIC],
@@ -625,7 +633,11 @@ export const EVENT_REGISTRY = {
   'turn.held_for_job': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobIds: z.array(id).min(1), turnIds: z.array(id).min(1) }),
+    payload: z.strictObject({
+      jobIds: z.array(id).min(1),
+      turnIds: z.array(id).min(1),
+      materialReviewRequired: z.boolean().optional(),
+    }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },
@@ -1063,6 +1075,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       resolution: z.enum(EXCEPTION_RESOLUTIONS),
+      communicationDecision: z.enum(['confirm_opt_out', 'decline_opt_out']).optional(),
       refundReason: z.enum(REFUND_REASONS).optional(),
     }),
   },

@@ -2,6 +2,12 @@
 import { z } from 'zod';
 import { CONTINUITIES, EXCEPTIONS, INTENTS, PARTIES, STAGES, TURN_KINDS } from '@handy-os/desk';
 
+export const communicationSchema = z.object({
+  kind: z.enum(['none', 'call_only', 'all_contact', 'delivery_status']),
+  confidence: z.number().finite().min(0).max(1),
+});
+export type CommunicationVerdict = z.infer<typeof communicationSchema>;
+
 /**
  * The installed Anthropic SDK's zod helper sends each enum to the model only as a description, so the model
  * sometimes writes an exception name where an intent belongs. Such a reading fails to parse and takes the
@@ -12,11 +18,14 @@ import { CONTINUITIES, EXCEPTIONS, INTENTS, PARTIES, STAGES, TURN_KINDS } from '
  * fails for other reasons too, and the hold stands for all of them.
  */
 export const routerOutputSchema = z.object({
+  communication: communicationSchema,
   continuity: z.enum(CONTINUITIES),
   /** The conversation's intent after this turn; null when the turn cannot be classified. */
   intent: z.enum(INTENTS).nullable(),
   /** Every subject the turn asks about, primary first, each with the customer's own words for it. */
-  asks: z.array(z.object({ intent: z.enum(INTENTS), words: z.string() })).max(6),
+  asks: z
+    .array(z.object({ intent: z.enum(INTENTS), words: z.string(), preference: z.boolean().optional() }))
+    .max(6),
   proposedStage: z.enum(STAGES),
   party: z.enum(PARTIES),
   exception: z.enum(EXCEPTIONS).nullable(),
@@ -29,5 +38,9 @@ export const routerOutputSchema = z.object({
    * leaves it out still parses and routes.
    */
   companyName: z.string().nullable().optional(),
+  scopeAmendment: z
+    .object({ words: z.string().min(1) })
+    .nullable()
+    .optional(),
 });
 export type RawRouterOutput = z.infer<typeof routerOutputSchema>;

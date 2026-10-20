@@ -21,7 +21,15 @@
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
  */
 import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
-import { queueSchema, withBusiness, type BusinessScope, type Database, type Transaction } from '@handy-os/db';
+import {
+  APP_ROLE,
+  queueSchema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+  type Transaction,
+} from '@handy-os/db';
+import { LostQueueClaimError, type ClaimGuard } from './claim';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
@@ -36,6 +44,7 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
   payload: QueueJobPayload<T>;
   /** Which try this is, from 1. */
   attempt: number;
+  claim?: ClaimGuard;
 }
 
 /** Runs one kind of queued work. It may be run more than once for the same job. */
@@ -236,6 +245,24 @@ export function createWorker(options: WorkerOptions): Worker {
       type: row.type,
       payload: payload.data,
       attempt: row.attempts,
+      claim: {
+        assertCurrent: async (scope) => {
+          if (scope.businessId !== row.businessId) throw new LostQueueClaimError();
+          let owned;
+          await scope.tx.execute(sql`reset role`);
+          try {
+            [owned] = await scope.tx
+              .select({ lockedUntil: queueJobs.lockedUntil })
+              .from(queueJobs)
+              .where(mine(row, clock()))
+              .for('update');
+          } finally {
+            await scope.tx.execute(sql`set local role ${sql.identifier(APP_ROLE)}`);
+          }
+          if (!owned?.lockedUntil || owned.lockedUntil.getTime() <= clock().getTime())
+            throw new LostQueueClaimError();
+        },
+      },
     };
     // Claimed more often than it may be tried: every worker that took it died holding it.
     if (row.attempts > row.maxAttempts)

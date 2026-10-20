@@ -43,7 +43,7 @@ beforeAll(async () => {
 });
 afterAll(() => client.close());
 
-it('batches accumulated work without read locks and retains mutation locks and pay access', async () => {
+it('batches accumulated work with currentness locks and retains mutation locks and pay access', async () => {
   const by = systemActor('test');
   const now = new Date('2026-10-09T12:00:00Z');
   const { first, second } = await seedTestBusinesses(db);
@@ -157,7 +157,8 @@ it('batches accumulated work without read locks and retains mutation locks and p
     expect(await jobPay(scope, first.parties.contractor, fixture.jobId)).toEqual(approved);
     expect((await deskJobMoney(scope, fixture.jobId)).approvedPayPence).toBe(approved?.approvedPayPence);
     await handymanWork(scope, first.parties.contractor, now, NO_DRAFT_QUOTES);
-    expect(await locks(scope)).toEqual([]);
+    // Quote currentness locks the job; invoice locks remain exclusive to money mutations.
+    expect(await locks(scope)).toEqual([{ table_name: 'jobs' }]);
     expect(await jobPay(scope, first.parties.vatContractor, fixture.jobId)).toBeNull();
     expect(await jobPay(scope, second.parties.contractor, fixture.jobId)).toBeNull();
     expect((await jobPays(scope, first.parties.contractor, [second.jobId])).size).toBe(0);

@@ -34,6 +34,7 @@ import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@ha
 import {
   approveOrEditQuote,
   draftAgentQuote,
+  reviewQuoteScope,
   decideHeldQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
@@ -444,6 +445,134 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(second.awaitingAnswers).toBe(true);
   });
 
+  it.each(['withdrawal', 'pending', 'retry'] as const)(
+    'fences queued redraft currentness while preserving receipts: %s',
+    async (mode) => {
+      const jobId = await addTestJob(t.db, business, {
+        customerPartyId: business.parties.customer,
+        postcode: 'NG9 1AA',
+        skills: ['plumbing_minor'],
+        location: milesNorth(2),
+        priced: false,
+      });
+      const first = await draftAgentQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          pricedForPartyId: null,
+          lines: [
+            {
+              lineKey: 'tap',
+              description: 'Repair the tap',
+              category: 'plumbing_minor',
+              minutes: 90,
+              materials: [],
+              confidence: 0.9,
+              assumptions: [],
+            },
+          ],
+          openQuestions: [],
+          explanation: 'Repair the tap',
+          flexDays: {},
+          attemptKey: randomUUID(),
+        },
+        NOW,
+      );
+      await recordQuoteClarification(t.db, business, {
+        versionId: first.versionId,
+        byPartyId: business.parties.operator,
+        text: 'Valve confirmed.',
+      });
+      const before = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId));
+      const newerInput = async () =>
+        withBusiness(t.db, business, async (scope) => {
+          const conversationId = randomUUID();
+          await scope.tx.insert(schema.conversations).values({
+            id: conversationId,
+            businessId: scope.businessId,
+            partyId: business.parties.customer,
+            jobId,
+          });
+          await appendEvent(scope, {
+            type: 'conversation.opened',
+            actor: systemActor('test'),
+            subjectId: conversationId,
+            payload: { partyId: business.parties.customer },
+            idempotencyKey: conversationId,
+            jobId,
+          });
+          const turnId = randomUUID();
+          await scope.tx.insert(schema.turns).values({
+            id: turnId,
+            businessId: scope.businessId,
+            conversationId,
+            direction: 'inbound',
+            channel: 'whatsapp',
+            partyIdentifierId: business.customerPhoneIdentifierId,
+            status: 'received',
+            body: 'Cancel all the work.',
+            retentionClass: 'conversation',
+            jobId,
+          });
+          await appendEvent(scope, {
+            type: 'turn.recorded',
+            actor: systemActor('test'),
+            subjectId: turnId,
+            payload: { conversationId, direction: 'inbound', channel: 'whatsapp', jobId },
+            idempotencyKey: turnId,
+            jobId,
+          });
+          if (mode !== 'pending') await reviewQuoteScope(scope, { jobId, turnId, by: systemActor('test') });
+        });
+      const captured: string[] = [];
+      const client = new FakeModelClient({
+        specialist: async ({ user }) => {
+          captured.push(user);
+          if (mode !== 'retry') await newerInput();
+          return REDRAFT;
+        },
+      });
+      const handler = queueHandlers({
+        db: t.db,
+        notifier: createFakeNotifier(),
+        payments: createFakePaymentProvider(),
+        quoteAgent: { client },
+      })['quote.redraft'];
+      const work: QueueWork<'quote.redraft'> = {
+        id: randomUUID(),
+        type: 'quote.redraft',
+        businessId: business.businessId,
+        payload: { jobId, versionId: first.versionId },
+        attempt: 1,
+      };
+      if (mode === 'retry') {
+        const result = await handler(work, NOW);
+        await newerInput();
+        expect(await handler({ ...work, attempt: 2 }, NOW)).toEqual({
+          ...(result as object),
+          created: false,
+        });
+      } else {
+        await expect(handler(work, NOW)).rejects.toMatchObject({ name: 'StaleQuoteScopeError' });
+        expect(
+          await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId)),
+        ).toEqual(before);
+      }
+      expect(captured[0]).toContain('Valve confirmed.');
+      const versions = await t.admin<{ scope_version: number }>(
+        'select v.scope_version from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id where q.business_id=$1 and q.job_id=$2',
+        [business.businessId, jobId],
+      );
+      expect(versions).toHaveLength(mode === 'retry' ? 2 : 1);
+      expect(versions.every((v) => v.scope_version === before!.scopeVersion)).toBe(true);
+      const jobs = await t.admin<{ scope_version: number }>(
+        'select scope_version from jobs where business_id=$1 and id=$2',
+        [business.businessId, jobId],
+      );
+      expect(jobs[0]!.scope_version).toBe(before!.scopeVersion + (mode === 'pending' ? 0 : 1));
+    },
+  );
   it('replays a queued redraft once and preserves each scoped line’s metadata', async () => {
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,

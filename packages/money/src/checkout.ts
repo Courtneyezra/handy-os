@@ -17,7 +17,7 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
-import { serviceAddressOf } from '@handy-os/desk';
+import { hasPendingQuoteInput, serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
@@ -378,6 +378,23 @@ export async function recordPaymentRequested(
 }
 
 const byPayment = async (scope: BusinessScope, provider: string, providerReference: string) => {
+  const [work] = await scope.tx
+    .select({ jobId: checkouts.jobId })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.provider, provider),
+        eq(checkouts.providerReference, providerReference),
+      ),
+    );
+  if (!work) return null;
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)))
+    .for('no key update');
+
   const [checkout] = await scope.tx
     .select()
     .from(checkouts)
@@ -434,6 +451,7 @@ async function holdUnallocated(
   scope: BusinessScope,
   checkout: CheckoutRow,
   input: CheckoutPayment,
+  needsScopeReview = false,
 ): Promise<UnallocatedCheckout> {
   if (checkout.status === 'open')
     await close(
@@ -471,6 +489,7 @@ async function holdUnallocated(
     jobId: checkout.jobId,
     paymentKey: checkout.id,
     amountPence: input.amountPence,
+    ...(needsScopeReview ? { quoteVersionId: checkout.quoteVersionId, needsScopeReview: true } : {}),
     by: input.by,
     at: input.receivedAt,
   });
@@ -520,6 +539,19 @@ export async function settleCheckout(
   if (checkout.unallocatedEntryId)
     return { outcome: 'unallocated', ...about, ledgerEntryId: checkout.unallocatedEntryId, recorded: false };
   if (checkout.status !== 'paid') {
+    const [version] = await scope.tx
+      .select({ version: quoteVersions.scopeVersion, current: jobs.scopeVersion })
+      .from(quoteVersions)
+      .innerJoin(jobs, and(eq(jobs.businessId, quoteVersions.businessId), eq(jobs.id, checkout.jobId)))
+      .where(
+        and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, checkout.quoteVersionId)),
+      );
+    if (
+      !version ||
+      version.version !== version.current ||
+      (await hasPendingQuoteInput(scope, checkout.jobId, checkout.quoteVersionId))
+    )
+      return holdUnallocated(scope, checkout, input, true);
     const stands =
       checkout.status !== 'failed' &&
       input.receivedAt < standsUntil(checkout) &&

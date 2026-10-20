@@ -433,6 +433,7 @@ export async function heldTurn(scope: BusinessScope, turnId: string): Promise<He
     messages: held.messages.map((message) => ({ ...message, at: message.at.toISOString() })),
     jobs: listed.map((record) => record.card),
     routableJobIds: held.liveJobIds,
+    ...(held.attributedJobId ? { attributedJobId: held.attributedJobId } : {}),
   };
 }
 

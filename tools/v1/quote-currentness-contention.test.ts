@@ -1,0 +1,189 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
+import { addTestJob } from '@handy-os/orchestration/testing';
+import { loadQuoteForJob, loadCurrentQuoteVersions, assertQuoteScopeCurrent } from '@handy-os/quoting';
+import { openCheckout, pricedLinesOfQuote } from '@handy-os/money';
+import { systemActor } from '@handy-os/contracts';
+import { realPostgres } from './postgres';
+
+const NOW = new Date('2026-10-09T10:00:00Z');
+const BY = systemActor('contention-test');
+let t: TestDatabase;
+let business: SeededBusiness;
+beforeAll(async () => {
+  t = await realPostgres();
+  business = (await seedTestBusinesses(t.db)).first;
+}, 120000);
+afterAll(async () => {
+  await t?.close();
+});
+const latch = () => {
+  let release!: () => void;
+  const promise = new Promise<void>((done) => {
+    release = done;
+  });
+  return { promise, release };
+};
+
+it.each(['single', 'bulk'] as const)(
+  'orders %s quote-read/checkout locks behind approval without deadlock',
+  async (kind) => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: ['general'],
+      priced: true,
+    });
+    const bookingId = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: business.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        subjectId: jobId,
+        actor: BY,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:${jobId}`,
+        jobId,
+      });
+      await scope.tx.insert(schema.bookings).values({
+        id: bookingId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        status: 'held',
+        slot: 'am',
+        days: ['2026-10-12'],
+        firstDay: '2026-10-12',
+        lastDay: '2026-10-12',
+        minutes: 60,
+        heldBy: BY,
+        heldAt: NOW,
+        holdExpiresAt: new Date(NOW.getTime() + 1200000),
+      });
+      await appendEvent(scope, {
+        type: 'booking.held',
+        subjectId: bookingId,
+        actor: BY,
+        payload: {
+          contractorPartyId: business.parties.contractor,
+          day: '2026-10-12',
+          slot: 'am',
+          days: 1,
+          holdExpiresAt: new Date(NOW.getTime() + 1200000).toISOString(),
+        },
+        idempotencyKey: `test:${bookingId}`,
+        jobId,
+      });
+    });
+    const version = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId)))!.current!;
+    const held = latch(),
+      resume = latch();
+    const approval = withBusiness(t.db, business, async (scope) => {
+      await scope.tx.execute(sql`set local statement_timeout='10s'`);
+      await scope.tx
+        .select({ id: schema.jobs.id })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+        .for('no key update');
+      held.release();
+      await resume.promise;
+      await assertQuoteScopeCurrent(scope, version);
+    });
+    await held.promise;
+    const checkout = withBusiness(t.db, business, async (scope) => {
+      await scope.tx.execute(sql`set local statement_timeout='10s'`);
+      const current =
+        kind === 'single'
+          ? (await loadQuoteForJob(scope, jobId))!.current!
+          : (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId)!;
+      return openCheckout(
+        scope,
+        {
+          jobId,
+          quoteVersionId: current.id,
+          lines: pricedLinesOfQuote(current.lines),
+          bookingId,
+          expiresAt: new Date(NOW.getTime() + 1200000),
+          paymentOption: 'deposit_then_balance',
+          by: BY,
+        },
+        NOW,
+      );
+    });
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await t.admin<{ n: number }>(
+                'select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+              )
+            )[0]!.n,
+          { timeout: 5000, interval: 25 },
+        )
+        .toBeGreaterThan(0);
+    } finally {
+      resume.release();
+    }
+    const outcomes = await Promise.allSettled([approval, checkout]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['fulfilled', 'fulfilled']);
+    const [row] = await t.admin('select status from checkouts where job_id=$1', [jobId]);
+    expect(row).toEqual({ status: 'open' });
+  },
+);
+
+it('orders reversed multi-job reads consistently before contact locks', async () => {
+  const ids = (
+    await Promise.all(
+      [1, 2].map(() =>
+        addTestJob(t.db, business, {
+          customerPartyId: business.parties.customer,
+          skills: ['general'],
+          priced: true,
+        }),
+      ),
+    )
+  ).sort();
+  const held = latch(),
+    resume = latch();
+  const first = withBusiness(t.db, business, async (scope) => {
+    await scope.tx.execute(sql`set local statement_timeout='10s'`);
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, ids[0]!)))
+      .for('no key update');
+    held.release();
+    await resume.promise;
+    return loadCurrentQuoteVersions(scope, ids);
+  });
+  await held.promise;
+  const second = withBusiness(t.db, business, async (scope) => {
+    await scope.tx.execute(sql`set local statement_timeout='10s'`);
+    return loadCurrentQuoteVersions(scope, [...ids].reverse());
+  });
+  try {
+    await expect
+      .poll(
+        async () =>
+          (
+            await t.admin<{ n: number }>(
+              'select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+            )
+          )[0]!.n,
+        { timeout: 5000, interval: 25 },
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    resume.release();
+  }
+  const results = await Promise.allSettled([first, second]);
+  expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+  for (const result of results)
+    if (result.status === 'fulfilled') expect([...result.value.keys()].sort()).toEqual(ids);
+});
