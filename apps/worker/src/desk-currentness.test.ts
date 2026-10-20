@@ -269,8 +269,16 @@ function model(
 ): ModelClient {
   let answer: unknown;
   const backend = new FakeModelClient({
-    router: () => {
+    router: (call) => {
       const words = options.amendment?.();
+      if (call.system === COMMUNICATION_SYSTEM)
+        return {
+          communication: {
+            kind: classifiedSource(call)!.startsWith('Stop messaging me') ? 'all_contact' : 'none',
+            confidence: 1,
+          },
+          scopeAmendment: !!words && classifiedSource(call)!.includes(words),
+        };
       return routerReading(
         words ? { intent: 'after_quote', proposedStage: 'quoted', scopeAmendment: { words } } : {},
       );
@@ -560,7 +568,7 @@ it.each([
   expect(after!.file.scopeReviewTurnId).toBe(correction.turnId);
   expect(
     after!.file.held.some(
-      (item) => item.reason.startsWith('scope_changed:') && item.asked.includes(text.split('\n')[0]!),
+      (item) => item.reason.startsWith('scope_changed:') && item.asked.includes(text.split('\n').at(-1)!),
     ),
   ).toBe(true);
   const wordsAfter = providers.messaging.sent.map((send) => send.body);
@@ -728,6 +736,7 @@ it.each(['sent', 'unknown', 'pending'] as const)(
       lines: [],
       idempotencyKey: `test:receipt:${randomUUID()}`,
       runId: `run_${randomUUID()}`,
+      preparedThrough: lead.turnId,
       contactRevision: held!.file.contactRevision,
       jobId: held!.jobId!,
     };
@@ -741,7 +750,7 @@ it.each(['sent', 'unknown', 'pending'] as const)(
     if (outcome === 'sent') expect(receipt).toMatchObject({ body: message.body });
     await expect(
       gate.send({ ...message, idempotencyKey: `${message.idempotencyKey}:new` }),
-    ).rejects.toMatchObject({ code: 'stale_desk_input' });
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'superseded' });
     expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
   },
 );
@@ -763,13 +772,15 @@ it.each(['Does the quote include fitting into tiles?', 'Does fitting through bri
       lead.conversationId,
     ]);
     const client = new FakeModelClient({
-      router: () =>
-        routerReading({
-          intent: 'after_quote',
-          proposedStage: 'quoted',
-          scopeAmendment: null,
-          asks: [{ intent: 'after_quote', words: text }],
-        }),
+      router: ({ system }) =>
+        system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 }, scopeAmendment: false }
+          : routerReading({
+              intent: 'after_quote',
+              proposedStage: 'quoted',
+              scopeAmendment: null,
+              asks: [{ intent: 'after_quote', words: text }],
+            }),
     });
     await writes(text);
     await workDeskQueue(t.db, seeded.first, { ...deps, desk: { client } });
@@ -884,6 +895,9 @@ it.each([
         byPartyId: seeded.first.parties.operator,
       }),
     ).rejects.toThrow(/current scope/);
+  } else if (mode === 'stopped') {
+    // An unrelated later source cannot release the earlier withdrawal's pending-input fence.
+    expect(current!.current).toBeNull();
   } else expect(current!.current).toEqual(historical);
   // A stop inside the correction is an all-contact withdrawal: its hold puts the contact with a person.
   expect(

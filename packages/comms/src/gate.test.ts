@@ -1597,8 +1597,8 @@ it('keeps the agent transfer lock through SMS fallback IO while takeover is queu
   fake.messaging.failNext('whatsapp', customer.phone, 63003);
   const order: string[] = [];
   let takeover: Promise<unknown> | undefined;
-  const lookup = fake.messaging.lineType;
-  fake.messaging.lineType = async (phone) => {
+  const sendSms = fake.messaging.sendSms;
+  fake.messaging.sendSms = async (input) => {
     takeover = withBusiness(t.db, seeded.first, (scope) =>
       takeThread(scope, {
         conversationId: conversation!.conversationId,
@@ -1608,10 +1608,6 @@ it('keeps the agent transfer lock through SMS fallback IO while takeover is queu
     ).then(() => {
       order.push('takeover');
     });
-    return lookup(phone);
-  };
-  const sendSms = fake.messaging.sendSms;
-  fake.messaging.sendSms = async (input) => {
     order.push('provider');
     return sendSms(input);
   };
