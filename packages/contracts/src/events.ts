@@ -625,7 +625,9 @@ export const EVENT_REGISTRY = {
   'turn.job_attributed': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobId: id }),
+    payload: z.strictObject({ jobId: id, scopeReadPending: z.boolean().optional() }),
+    outbox: [DESK_INBOUND_TOPIC],
+    outboxIf: (payload) => (payload as { scopeReadPending?: boolean }).scopeReadPending === true,
   },
   /**
    * Her message named none of her live jobs, or asked to book again while her desk file is open on

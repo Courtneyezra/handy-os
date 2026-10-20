@@ -29,6 +29,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import {
   createCaseFile,
+  openCaseFilesOf,
   loadCaseFile,
   hasPendingQuoteInput,
   unresolvedAttributionPreflight,
@@ -417,7 +418,7 @@ it.each(
     ).toBe(false);
     expect(
       await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
-    ).toBe(material);
+    ).toBe(true);
     const rows = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(
       rows.filter(
@@ -564,6 +565,8 @@ it.each([
   'promote-a',
   'photo-dismiss',
   'desk-clear',
+  'owner-read',
+  'owner-clear',
 ] as const)('holds model-read multi-job scope until Ben decides: %s', async (action) => {
   const t = await createTestDatabase();
   try {
@@ -674,7 +677,9 @@ it.each([
         from: business.customerPhone,
         to: business.businessPhone,
         body: 'Actually, two blinds. One is into tiles.',
-        ...(action === 'photo-dismiss' ||
+        ...(action === 'owner-read' ||
+        action === 'owner-clear' ||
+        action === 'photo-dismiss' ||
         action === 'promote' ||
         action === 'promote-a' ||
         action === 'desk-router'
@@ -728,6 +733,80 @@ it.each([
       });
     }
     const providers = createFakeProviders();
+    if (action === 'owner-read' || action === 'owner-clear') {
+      const pending = () =>
+        withBusiness(t.db, business, async (scope) => ({
+          A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
+          B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
+        }));
+      const reading = vi.fn(async () => {
+        expect(await pending()).toEqual({ A: false, B: true });
+        return routerReading({
+          intent: 'after_quote',
+          proposedStage: 'quoted',
+          scopeAmendment:
+            action === 'owner-read' ? { words: 'Actually, two blinds. One is into tiles.' } : null,
+        });
+      });
+      const client = new FakeModelClient({
+        router: ({ system }) => {
+          if (system === COMMUNICATION_SYSTEM)
+            return routerReading({ communication: { kind: 'none', confidence: 1 }, scopeAmendment: false });
+          if (system === CASE_ROUTER_SYSTEM)
+            return {
+              intent: 'quote_followup',
+              case_id: null,
+              urgency: 'none',
+              confidence: 1,
+              entities: { job: null, location: null, when: null },
+            };
+          return reading();
+        },
+        lead: () => ({ final: { rationale: 'No further reply needed', outcome: 'silent', declined: false } }),
+      });
+      const deps = { providers, now, quietMs: 0, desk: { client }, caseRouter: true, leadAgent: true };
+      await workDeskQueue(t.db, business, deps);
+      expect(reading).not.toHaveBeenCalled();
+      expect((await sourceDocuments()).map((row) => row.job_id)).toEqual([null]);
+      await withBusiness(t.db, business, async (scope) => {
+        const base = (await loadCaseFile(scope, business.caseFileId))!;
+        const file = structuredClone(base.file);
+        file.id = randomUUID();
+        file.stage = 'quoted';
+        file.job.quoteRef = B.quoteId;
+        for (const source of file.turns) source.handledBy = 'synthetic-history';
+        await createCaseFile(scope, {
+          file,
+          conversationId: business.conversationId,
+          jobId: B.jobId,
+          partyId: business.parties.customer,
+          by,
+        });
+      });
+      expect(await pending()).toEqual({ A: true, B: true });
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeHeldTurn(scope, { turnId: turn.turnId, jobId: B.jobId, by }),
+        ),
+      ).toBe('routed');
+      expect(await pending()).toEqual({ A: false, B: true });
+      expect((await sourceDocuments()).map((row) => row.job_id)).toEqual([B.jobId]);
+      const pass = await workDeskQueue(t.db, business, { ...deps, now: () => new Date() });
+      expect(pass.turns.filter((entry) => entry.outcome.outcome === 'failed')).toEqual([]);
+      expect(reading).toHaveBeenCalledTimes(1);
+      expect(await pending()).toEqual({ A: false, B: action === 'owner-read' });
+      if (action === 'owner-read') {
+        const files = await withBusiness(t.db, business, (scope) =>
+          openCaseFilesOf(scope, business.parties.customer, true),
+        );
+        expect(
+          files
+            .find((file) => file.jobId === B.jobId)
+            ?.file.held.some((item) => item.reason.startsWith(`scope_changed:${turn.turnId}:`)),
+        ).toBe(true);
+      }
+      return;
+    }
     const leadCalls = vi.fn(() => {
       if (action === 'desk-clear')
         return { final: { rationale: 'No further reply needed', outcome: 'silent', declined: false } };
