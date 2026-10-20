@@ -682,8 +682,15 @@ async function prepare(
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
-  const files = router ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
+  const ownerRead =
+    (await scopeReadPending(scope, row.id)) && (await readHeldTurn(scope, row.id))?.attributedJobId;
+  const files =
+    router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
   const openCases: OpenCase[] = await openCasesOf(scope, files, live);
+  if (ownerRead) {
+    standing = files.find((f) => f.jobId === ownerRead) ?? null;
+    router = undefined;
+  }
   if (router) standing = files.find((f) => f.file.waits?.some((w) => w.turnIds.includes(row.id))) ?? standing;
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
@@ -748,7 +755,7 @@ async function prepare(
     ? (live.find((job) => job.jobId === row.jobId) ?? (live.length === 1 ? live[0] : undefined))
     : undefined;
   const dateJob = dateTarget && (await scheduled(scope, dateTarget.jobId)) ? dateTarget : null;
-  let dateJobId = dateJob?.jobId ?? null;
+  let dateJobId = ownerRead || dateJob?.jobId || null;
 
   // Everything the person has sent that the desk has not read goes together, once they are quiet.
   // A reply that will be routed to the handyman on her one live job is not held for that window.
@@ -1101,6 +1108,7 @@ export async function routeOf(
 ): Promise<HandymanRoute | null> {
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
+  if ((await Promise.all(turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)) return null;
   if (leadAgent && (await leadOwnsQuote(scope, job.jobId))) return null;
   const rows = await scope.tx
     .select({ jobId: turns.jobId, body: turns.body })
@@ -1135,6 +1143,8 @@ async function routeOrHold(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!row || row.direction !== 'inbound' || row.channel === 'call' || !row.partyIdentifierId) return null;
+  if ((await scopeReadPending(scope, row.id)) && (await readHeldTurn(scope, row.id))?.attributedJobId)
+    return null;
   const [from] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId })
     .from(partyIdentifiers)

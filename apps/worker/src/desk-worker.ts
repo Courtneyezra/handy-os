@@ -121,6 +121,12 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         if (!(await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean))
           return { holdId: null, handoff: false };
         if (route.scopeAmendment) await recordScopeAmendment(scope, ids);
+        const selected = (await readHeldTurn(scope, ids[0]!))?.attributedJobId;
+        if (selected) {
+          if (route.fallback) return { holdId: ids[0]!, handoff: false };
+          await completeScopeRead(scope, ids);
+          return { holdId: null, handoff: false };
+        }
         const material = await requiresScopeReview(scope, ids);
         if (material || route.fallback) {
           if (!route.fallback) await completeScopeRead(scope, ids);
