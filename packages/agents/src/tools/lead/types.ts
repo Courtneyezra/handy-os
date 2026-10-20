@@ -84,6 +84,7 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  requests?: { id: string; intent: string; words: string }[];
   caseId: string;
   jobId: string | null;
   state: LeadState;

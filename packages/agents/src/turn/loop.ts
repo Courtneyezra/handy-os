@@ -58,6 +58,14 @@ export const LeadTurnAnswer = z.strictObject({
   rationale: z.string(),
   outcome: z.enum(['replied', 'silent', 'handed_to_person']),
   /** The agent declined something the customer asked for (a discount, someone else's quote, a number). */
+  requestOutcomes: z
+    .array(
+      z.object({ requestId: z.string(), outcome: z.enum(['answered', 'clarification', 'action', 'human']) }),
+    )
+    .default([])
+    .describe(
+      'Identify each request served by the staged reply, completed quote draft or human handoff. Omit unanswered requests.',
+    ),
   declined: z
     .boolean()
     .describe(
@@ -99,6 +107,7 @@ export interface LeadTurnResult {
   rationale: string;
   outcome: LeadTurnAnswer['outcome'];
   declined: boolean;
+  requestOutcomes?: LeadTurnAnswer['requestOutcomes'];
   decisions: LeadDecision[];
   calls: ModelCallRecord[];
   error: string | null;
@@ -222,6 +231,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     rationale: string,
     error: string | null = null,
     declined = false,
+    requestOutcomes: LeadTurnAnswer['requestOutcomes'] = [],
   ): LeadTurnResult => {
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
@@ -234,6 +244,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       rationale: said,
       outcome: reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
       declined,
+      requestOutcomes: exit === 'error' ? [] : requestOutcomes,
       decisions: decisionsOf(
         toolCalls,
         exit === 'error' ? 'failed' : reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
@@ -345,7 +356,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
-      return finish(exit, res.output.outcome, res.output.rationale, null, res.output.declined);
+      return finish(exit, res.output.outcome, res.output.rationale, null, res.output.declined, res.output.requestOutcomes);
     }
     const results: AgentToolResult[] = [];
     for (const use of res.toolUses) {

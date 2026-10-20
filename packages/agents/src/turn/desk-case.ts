@@ -184,6 +184,9 @@ export function leadCaseOf(
     jobId: opts.jobId,
     jobType: file.job.type,
     location: file.job.location,
+    requests: file.requests
+      ?.filter((request) => request.turnId === turn.id && request.outcome === 'unresolved')
+      .map(({ id, intent, words }) => ({ id, intent, words })),
     state: leadStateOf(file.stage),
     thread: messages,
     channel,
