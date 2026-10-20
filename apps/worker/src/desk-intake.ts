@@ -69,6 +69,7 @@ import {
 import {
   recordScopeAmendment,
   requiresScopeReview,
+  scopeReadPending,
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   appendTurn,
@@ -261,6 +262,34 @@ export async function handleInboundTurn(
   turnId: string,
   deps: IntakeDeps,
 ): Promise<IntakeOutcome> {
+  const outcome = await readInboundTurn(db, context, turnId, deps);
+  if (outcome.outcome === 'waiting') return outcome;
+  return withBusiness(db, context, async (scope): Promise<IntakeOutcome> => {
+    await deps.claim?.assertCurrent(scope);
+    if (!(await scopeReadPending(scope, turnId)) || (await heldForJob(scope, turnId))) return outcome;
+    const [source] = await scope.tx
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, turnId),
+          eq(events.type, 'turn.recorded'),
+        ),
+      );
+    const jobIds = (source?.payload as { candidateJobIds?: string[] } | undefined)?.candidateJobIds ?? [];
+    if (!jobIds.length) return outcome;
+    await holdForWhichJob(scope, { turnIds: [turnId], jobIds, by: DESK_INTAKE });
+    return { outcome: 'held_for_job', turnIds: [turnId], jobIds };
+  });
+}
+
+async function readInboundTurn(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: IntakeDeps,
+): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
   if (deps.classifyCommunication && deps.claim) {
@@ -366,7 +395,8 @@ export async function handleInboundTurn(
     return prepared.outcome;
   }
 
-  const { held, turnIds, holder, route } = prepared;
+  const { held, turnIds, holder } = prepared;
+  let route = prepared.route;
   const { file } = held;
   let result: DeskResult;
   try {
@@ -426,6 +456,12 @@ export async function handleInboundTurn(
           };
       }
     }
+    if (!route && read && !read.delivered)
+      route = await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        await assertBurstCurrent(scope, held.file.id, holder, now());
+        return routeOf(scope, held, await liveJobsOf(scope, held.partyId), turnIds, deps.leadAgent);
+      });
     if (route && !prepared.classification?.escalations.length && read?.decision !== 'send') {
       const runId = read?.runId;
       await withBusiness(db, context, async (scope) => {
@@ -830,7 +866,13 @@ async function prepare(
         const earlier = await recordedRouting(scope, pending.turnIds.at(-1)!);
         if (!earlier?.ask || earlier.escalations.length) continue;
         if (!pending.liveJobIds.includes(jobId)) break;
-        if ((await routeHeldTurn(scope, { turnId: pending.turnId, jobId, by: DESK_INTAKE })) !== 'routed')
+        const pendingRead =
+          pending.materialReviewRequired ||
+          (await Promise.all(pending.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean);
+        if (
+          !pendingRead &&
+          (await routeHeldTurn(scope, { turnId: pending.turnId, jobId, by: DESK_INTAKE })) !== 'routed'
+        )
           break;
         const original = await scope.tx
           .select()
@@ -1064,7 +1106,7 @@ async function pickerFirst(
 }
 
 /** The handyman a burst on an open file goes to: the file's job is live and every turn of the burst is on it. */
-async function routeOf(
+export async function routeOf(
   scope: BusinessScope,
   standing: StoredCaseFile,
   live: { jobId: string; contractorPartyId: string }[],
