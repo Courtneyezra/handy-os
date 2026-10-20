@@ -1,12 +1,17 @@
 import { and, eq } from 'drizzle-orm';
 import { schema, enqueueJob, type BusinessScope } from '@handy-os/db';
 import { partyActor } from '@handy-os/contracts';
-import { recordOptOut } from '@handy-os/identity';
+import { recordOptOut, recordCallConsent } from '@handy-os/identity';
 import { conversationControl } from './conversations';
 
 export async function recordClassifiedOptOut(
   scope: BusinessScope,
-  input: { partyId: string; turnIds: readonly string[]; kind: 'call_only' | 'all_contact'; at?: Date },
+  input: {
+    partyId: string;
+    turnIds: readonly string[];
+    kind: 'call_only' | 'all_contact' | 'calls_allowed';
+    at?: Date;
+  },
 ): Promise<void> {
   for (const turnId of input.turnIds) {
     const [source] = await scope.tx
@@ -34,15 +39,15 @@ export async function recordClassifiedOptOut(
         ),
       );
     if (!source?.identifierId) throw new Error('Opt-out source identifier is missing');
-    const recorded = await recordOptOut(scope, {
+    const recorded = await (input.kind === 'calls_allowed' ? recordCallConsent : recordOptOut)(scope, {
       identifierId: source.identifierId,
       partyId: source.partyId,
       channel: source.channel,
       turnId,
-      scope: input.kind === 'call_only' ? 'call' : 'all',
+      scope: input.kind === 'all_contact' ? 'all' : 'call',
       by: partyActor(source.partyId),
     });
-    if (input.kind === 'call_only' && recorded.recorded) {
+    if (input.kind !== 'all_contact' && recorded.recorded) {
       const contact = await conversationControl(scope, source.conversationId);
       const [job] = source.jobId
         ? await scope.tx

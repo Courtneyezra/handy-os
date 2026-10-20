@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CONTINUITIES, EXCEPTIONS, INTENTS, PARTIES, STAGES, TURN_KINDS } from '@handy-os/desk';
 
 export const communicationSchema = z.object({
-  kind: z.enum(['none', 'call_only', 'all_contact', 'delivery_status']),
+  kind: z.enum(['none', 'call_only', 'calls_allowed', 'all_contact', 'delivery_status']),
   confidence: z.number().finite().min(0).max(1),
 });
 export type CommunicationVerdict = z.infer<typeof communicationSchema>;

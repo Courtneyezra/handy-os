@@ -771,3 +771,29 @@ it('keeps the picker-only restriction after deferred scope reading', async () =>
   expect(result.note).toBe('no date picker is available');
   expect(leadCalls).toBe(0);
 });
+
+it('clears a saved text preference from a confident sourced calls-allowed reading', async () => {
+  const file = openedOn('Text only please.', at.toISOString());
+  recordFact(file, {
+    key: 'prefers_text',
+    value: 'true',
+    source: { kind: 'thread', turnId: file.turns[0]!.id },
+    by: 'desk',
+  });
+  const turn = inbound(file, 'Please call me now');
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({
+        intent: 'change_of_details',
+        communication: { kind: 'calls_allowed', confidence: 1 },
+        asks: [{ intent: 'change_of_details', words: turn.body, preference: true }],
+      }),
+    composer: () => composerWrites(''),
+  });
+  await new Desk({ client, gate: new RecordingGate(), now: () => at }).handleTurn(file, turn);
+  expect(file.parties[0]!.prefersText).toBe(false);
+  expect(file.facts.findLast((fact) => fact.key === 'prefers_text')).toMatchObject({
+    value: 'false',
+    source: { kind: 'thread', turnId: turn.id },
+  });
+});

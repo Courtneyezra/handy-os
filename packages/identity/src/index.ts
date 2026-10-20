@@ -61,6 +61,7 @@ export {
   optOutsOfParty,
   recordMarketingConsent,
   recordOptOut,
+  recordCallConsent,
   withdrawMarketingConsent,
   type NewMarketingConsent,
   type NewOptOut,
