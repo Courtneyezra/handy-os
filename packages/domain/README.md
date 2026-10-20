@@ -21,7 +21,8 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | A reopen clears Ben's mark                                                                                   | `src/gate.test.ts`                                                                                |
 
 The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-on-quoter-questions.json`,
-is pending until WP3's turn loop calls the gate and WP5's quote agent emits open questions.
+is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
+quote agent's draft and asks the customer only the reopened field.
 
 ## Gate precision (`src/gate-precision.ts`)
 

@@ -101,6 +101,13 @@ const stepCall = (
 });
 
 describe('the direct client runs one round of the tool loop', () => {
+  it('asks for the closing answer with no tool choice when the loop says so', async () => {
+    const { direct, requests } = answering([{ type: 'text', text: '{"answer":"done"}' }]);
+    const res = await direct.step!(stepCall({ toolChoice: 'none' }));
+    expect(requests[0]!.tool_choice).toEqual({ type: 'none' });
+    expect(res.output).toEqual({ answer: 'done' });
+  });
+
   it('sends the strict tools, the cache breakpoints, a free tool choice and the turn in the provider shape', async () => {
     const { direct, requests } = answering([{ type: 'text', text: '{"answer":"done"}' }]);
     await direct.step!(stepCall());

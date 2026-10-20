@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
+import { gateBriefOf } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
 import { gate } from '@handy-os/domain';
@@ -160,6 +161,128 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the specialists and the composer do not run.
     expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead']);
+  });
+
+  it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const valve = (evidence: number) => ({
+      name: 'update_brief',
+      input: {
+        category: 'tap_replacement',
+        fields: [{ key: 'isolation_valve', value: 'yes', confidence: 0.9, evidence_message: evidence }],
+      },
+    });
+    const answer = valve(0);
+    const ready = { name: 'transition', input: { to_stage: 'ready' } };
+    const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
+    onReady
+      .mockResolvedValueOnce({
+        versionId: 'version-1',
+        openQuestions: [
+          {
+            question: 'Is there an isolation valve under the sink?',
+            impact: 'high',
+            field: 'isolation_valve',
+          },
+          { question: 'Should the old tap be left for the customer?', impact: 'low', field: null },
+        ],
+        awaitingAnswers: true,
+      })
+      .mockResolvedValueOnce({
+        versionId: 'version-2',
+        openQuestions: [
+          { question: 'Should the old tap be left for the customer?', impact: 'low', field: null },
+        ],
+      });
+    if (fails) {
+      onReady.mockReset();
+      onReady
+        .mockResolvedValueOnce({
+          versionId: 'version-1',
+          openQuestions: [
+            {
+              question: 'Is there an isolation valve under the sink?',
+              impact: 'high',
+              field: 'isolation_valve',
+            },
+          ],
+          awaitingAnswers: true,
+        })
+        .mockRejectedValueOnce(new Error('the quote agent did not produce a replacement draft'));
+    }
+    const recorded: string[] = [];
+    const { door, decisions } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                ],
+              },
+            },
+            ready,
+            send('Thanks, that is everything. Your quote will follow.'),
+          ],
+        },
+        final(),
+        // The second pass on the reopened case: an answer read off the first message cannot close it.
+        { tools: [valve(1), ready, send('Thanks. Is there an isolation valve under the sink?')] },
+        final(),
+        { tools: [valve(1), ready, send('Is there an isolation valve under the sink?')] },
+        final(),
+        { tools: [answer, ready, send('Thanks, your quote will follow.')] },
+        final(),
+      ],
+      {
+        onReady,
+        recordGate: async (_file, _turn, decision) => {
+          recorded.push(decision.kind === 'verdict' ? `gate.${decision.result.verdict}` : 'gate.reopen');
+        },
+        ports: () => ({
+          facts: () => [],
+          gate: (brief, c) => {
+            const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+            return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+          },
+        }),
+      },
+    );
+    const asked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Please swap my kitchen mixer tap, NG9 2AB. Plenty of room under the sink.',
+    });
+    // One reply: the quoter's question, not the reply that said the quote would follow.
+    expect(asked.received).toEqual(['Thanks. Is there an isolation valve under the sink?']);
+    expect(asked.file.stage).toBe('scoping');
+    expect(asked.file.gateReopen).toMatchObject({
+      versionId: 'version-1',
+      fields: [{ key: 'isolation_valve', label: 'Is there an isolation valve under the sink?' }],
+    });
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(recorded).toEqual(['gate.pass', 'gate.reopen']);
+
+    const steps = decisions.flat().map((d) => d.step);
+    expect(new Set(steps).size).toBe(steps.length);
+    const stale = await door.message({ from: DRAMA_PHONE, text: 'What do you mean?' });
+    expect(stale.file.stage).toBe('scoping');
+    expect(stale.file.gateReopen?.versionId).toBe('version-1');
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    answer.input.fields[0]!.evidence_message = stale.file.turns.length + 1;
+    const answered = await door.message({ from: DRAMA_PHONE, text: 'Yes, there is a valve on each pipe.' });
+    expect(answered.received).toEqual(['Thanks, your quote will follow.']);
+    expect(answered.file.stage).toBe('ready');
+    if (fails) expect(answered.file.gateReopen?.versionId).toBe('version-1');
+    else expect(answered.file.gateReopen).toBeNull();
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(recorded).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
   });
 
   it.each([0.69, null])(

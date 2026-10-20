@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import {
-  gateReopeningFields,
+  reopensGate,
   previewQuotePrice,
   runQuoteAgent,
   type PriorAttempt,
@@ -149,7 +149,15 @@ describe('the quote agent', () => {
       relax: [{ date: '2026-11-10', routeReason: 'relax reason' }],
     });
     expect(previewQuotePrice(draft).totalPence).toBe(14_110);
-    expect(gateReopeningFields(draft)).toEqual(['isolation_valve']);
+    expect(draft.openQuestions).toContainEqual({
+      question: 'Is there an isolation valve under the sink?',
+      impact: 'high',
+      field: 'isolation_valve',
+    });
+    expect(reopensGate(draft)).toBe(true);
+    expect(reopensGate({ openQuestions: draft.openQuestions.filter((q) => q.impact !== 'high') })).toBe(
+      false,
+    );
   });
 
   it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {

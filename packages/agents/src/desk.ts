@@ -1,5 +1,5 @@
 import { DAILY_REPLY_CAP } from './tools/lead';
-import { leadCaseOf } from './turn/desk-case';
+import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
@@ -146,6 +146,7 @@ import {
   repeatedSentences,
   replyAsksWhere,
   runGuards,
+  safetyLine,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -221,7 +222,7 @@ import {
   type OutboundGate,
 } from './gate';
 import { modelLayer, type ModelClient } from './models/clients';
-import { SENT_STAGES, jobListState, quote, type QuotingLane } from './quoting-specialist';
+import { SENT_STAGES, jobListState, quote, type DraftedLines, type QuotingLane } from './quoting-specialist';
 import {
   COMPLAINT_FAMILY,
   keepRoute,
@@ -238,6 +239,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
+import { safetyEmergencyIn } from './router/case/belts';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
@@ -1020,12 +1022,16 @@ export class Desk implements DeskLike {
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
+      // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256).
+      const emergency = safetyEmergencyIn(turn.body);
       return this.offerLineAlone(
         file,
         party,
         turn,
         ctx,
-        await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
+        emergency
+          ? safetyLine(emergency.kind)
+          : await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
       );
     }
@@ -3032,14 +3038,12 @@ export class Desk implements DeskLike {
           ? {}
           : {
               onReady: async (_file, leadCase) => {
-                const verdict = taxonomyGate(GATE_TAXONOMY, {
-                  ...leadCase.brief,
-                  questionsAsked: leadCase.questionsAsked,
-                });
+                const verdict = taxonomyGate(GATE_TAXONOMY, gateBriefOf(leadCase));
                 if (verdict.verdict !== 'pass')
                   throw new Error(
                     `the taxonomy gate is incomplete: ${verdict.missing.map((field) => field.key).join(', ')}`,
                   );
+                let stored: DraftedLines | null = null;
                 const drafted = await quote(
                   file,
                   turn,
@@ -3052,12 +3056,23 @@ export class Desk implements DeskLike {
                     now: this.now,
                     file: this.fileDeps(),
                     gatePassed: true,
+                    onDrafted: (d) => {
+                      stored = d;
+                    },
                   },
                 );
                 calls.push(...drafted.calls);
                 if (drafted.error) throw new Error(drafted.error);
                 if (!file.job.quoteRef)
                   throw new Error(drafted.note ?? 'quote drafting was deferred and needs review');
+                const draft = stored as DraftedLines | null;
+                return draft
+                  ? {
+                      versionId: draft.versionId,
+                      openQuestions: draft.openQuestions ?? [],
+                      awaitingAnswers: draft.awaitingAnswers ?? false,
+                    }
+                  : undefined;
               },
             }),
       },
@@ -3711,7 +3726,9 @@ export class Desk implements DeskLike {
           ? 'price status'
           : line.kind === 'escalation_ack'
             ? 'acknowledgement'
-            : 'call offer';
+            : line.kind === 'safety'
+              ? 'safety'
+              : 'call offer';
       const why = `the ${what} line did not go alone (${sent.reason})`;
       this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
       return {

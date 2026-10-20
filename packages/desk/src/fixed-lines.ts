@@ -232,7 +232,8 @@ export interface FixedLine {
     | 'read_back'
     | 'details_answer'
     | CallOfferLineKind
-    | 'handyman_preset';
+    | 'handyman_preset'
+    | 'safety';
   text: string;
   kbId: string | null;
 }

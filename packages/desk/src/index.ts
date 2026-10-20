@@ -16,6 +16,7 @@ export * from './exceptions';
 export * from './communication-recovery';
 export * from './fixed-lines';
 export * from './guards';
+export * from './safety-lines';
 export * from './hold-reasons';
 export * from './identity';
 export * from './internal-strings';
@@ -67,8 +68,11 @@ export {
 } from './decision-log';
 export {
   GATE_ACTIONS,
+  closeCaseGateReopen,
   readGatePrecision,
   recordGateDecision,
+  reopenAnswers,
+  reopenCaseGate,
   type GateAction,
   type GateDecision,
   type GatePrecisionWindow,

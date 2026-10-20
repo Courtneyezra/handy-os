@@ -232,7 +232,7 @@ export class AnthropicModelClient implements ModelClient {
               ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } }
               : {}),
           })),
-          tool_choice: { type: 'auto' },
+          tool_choice: { type: call.toolChoice ?? 'auto' },
           messages: providerMessages(call.messages),
           output_config: { format, ...(effort ? { effort } : {}) },
         },

@@ -111,7 +111,8 @@ job-total envelope. Inside his time steps the result is an `offered` version; ou
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
 
-An unassigned job's scoped draft queues `offer.start` in the same transaction. The worker starts
+An unassigned job's scoped draft queues `offer.start` in the same transaction, except for an
+agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). The worker starts
 the existing offer chain (`startDraftOfferChain`); acceptance queues the current draft's approval
 notice for the assigned handyman. Assigned jobs receive that notice directly when the draft is
 written, and a job a handyman accepted before the worker ran gets it from the worker instead.
@@ -155,6 +156,10 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
     `tools/evals/agents.test.ts`.
 - **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
+- **A draft awaiting customer answers stays with the desk.** With `awaitingAnswers`,
+  `draftAgentQuote` stores the version without queuing an offer or a handyman approval notice.
+  The replacement draft after the answers can proceed through the usual notification path.
+  The [worker lane](../../apps/worker/README.md#the-quote-agent-lane-wp5) owns the drafting and replay contract.
 - **Nothing off the price list.** A material is cited as `sku:<code>`, and one that is not on the
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`

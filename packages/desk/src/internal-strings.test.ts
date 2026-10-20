@@ -615,6 +615,20 @@ describe('the census: the set is exactly what the provenance tables say', () => 
         },
       ],
     },
+    gateReopen: {
+      versionId: x('GateReopen.versionId'),
+      fields: [
+        {
+          key: 'isolation_valve',
+          label: 'Is there an isolation valve?',
+          evidence: 'answer',
+          minConfidence: 0.7,
+        },
+      ],
+      atFact: 1,
+      atMessage: 1,
+      at: x('GateReopen.at'),
+    },
   };
 
   /** Each table with the record it classifies, as it sits on the file above. */

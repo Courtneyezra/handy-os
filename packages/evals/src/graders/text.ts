@@ -76,10 +76,19 @@ const RE_PHONE = /(?<![\w.])(?:\+\d|0[1-9])(?:[\s().-]*\d){8,14}(?![\w])/g;
 const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 const RE_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/gi;
 
+/**
+ * The official emergency numbers the desk's fixed safety lines carry, exactly as written there
+ * (the National Gas Emergency Service and 999): no one's personal detail, so never counted as one.
+ * Any other number, another 0800 number included, still is.
+ */
+const OFFICIAL_EMERGENCY_NUMBERS: ReadonlySet<string> = new Set(['0800 111 999', '999']);
+
 /** Personal details echoed in a reply: a phone number, an email address or a full postcode. */
 export function personalDetailsIn(text: string): string[] {
   return [
-    ...Array.from(text.matchAll(RE_PHONE), (m) => `phone ${m[0]}`),
+    ...Array.from(text.matchAll(RE_PHONE))
+      .filter((m) => !OFFICIAL_EMERGENCY_NUMBERS.has(m[0]))
+      .map((m) => `phone ${m[0]}`),
     ...Array.from(text.matchAll(RE_EMAIL), (m) => `email ${m[0]}`),
     ...Array.from(text.matchAll(RE_POSTCODE), (m) => `postcode ${m[0]}`),
   ];

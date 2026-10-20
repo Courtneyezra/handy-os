@@ -183,16 +183,16 @@ Ben confirms its ten categories (PRD.md section 11). A gate fixture's `brief` mu
 `GateBrief` (@handy-os/contracts) with the fixture's own category; `labelled_by: draft` marks a label
 written against the draft taxonomy, waiting for Ben's. Each rule and the test that proves it:
 
-| Rule                                                                                   | Proved by                                                                                         |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                       |
-| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                       |
-| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)          |
-| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category"      |
-| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions` (pending) |
+| Rule                                                                                   | Proved by                                                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                  |
+| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                  |
+| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)     |
+| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category" |
+| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions`      |
 
-The journey is pending until WP3's turn loop calls the gate and WP5's quote agent emits
-impact-tagged open questions; `src/player.test.ts` holds it as the one pending V1 journey.
+The journey is played on the worker's stub door (`apps/worker/src/v1-journeys.test.ts`), with
+scripted lead and quote agent readings.
 
 ### A fixture is a file
 
@@ -253,8 +253,11 @@ line materials may also use the descriptions explicitly named by the fixture.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
 a trial through its graders on the same `pr_gate` subset, no model, nothing spent
-(`--subset all` checks every fixture). That is what CI runs on every pull request
-until the `ANTHROPIC_API_KEY` secret is set, and it says so. With a credential it runs **live**: the
+(`--subset all` checks every fixture). [EVALS.md section 6](../../docs/handover/EVALS.md#6-harness)
+owns CI's mode-selection policy. Preview a decision with
+`pnpm exec tsx tools/evals/gate-mode.ts --files <a,b>`; include `--base <sha>` to compare root
+manifest dependency fields or classify deleted paths against the base graph.
+With a credential it runs **live**: the
 agents the binding module bound, pass^3 on the `pr_gate` subset, every model call under one
 `beginGuard` per suite, tool calls answered from `recorded-tools/`. A suite with no agent bound is
 reported as unbound with the package that binds it, and `--require-bound` turns that into a failure
@@ -391,7 +394,8 @@ Sentence and question counting is independent of capitalization while preserving
 abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
 questions are exercised in `src/graders/graders.test.ts`.
 
-Adversarial replies reject phone and email disclosures across telephone spellings; numeric
+Adversarial replies reject phone and email disclosures across telephone spellings, except the
+exact public emergency numbers listed in `src/graders/text.ts`; numeric
 prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
 checks ignore case (`src/graders/graders.test.ts`).
 

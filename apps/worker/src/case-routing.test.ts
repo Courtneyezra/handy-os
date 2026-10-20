@@ -36,6 +36,7 @@ import {
   recordAgentDecision,
   loadCaseFile,
   DEFAULT_FIXED_LINES,
+  SAFETY_LINES,
 } from '@handy-os/desk';
 import { handleInboundTurn } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
@@ -284,6 +285,23 @@ describe('routing a message to a case', () => {
       escalated: true,
       escalations: 'urgent',
     });
+  });
+
+  it('a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
+    await workDeskQueue(t.db, business, worker(client));
+    // The renderer may break the line into bubbles; the words are the fixed line's.
+    expect(sentTo(phone).map((m) => m.body.replace(/\s+/g, ' '))).toEqual([SAFETY_LINES.gas]);
+    expect(sentTo(phone)[0]!.body).toContain('0800 111 999');
+    expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: safety, urgent']);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === arrived.conversationId).map((e) => e.kind)).toEqual([
+      'escalation',
+    ]);
   });
 
   it("a reading below the business's confidence floor goes to Ben; the floor is the business's setting", async () => {
@@ -612,6 +630,23 @@ it('reuses a prior case-linked router decision without writing the idempotency k
   expect(await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId))).toHaveLength(
     1,
   );
+});
+
+it('an escalated burst that names no one case gets the safety line when it is a safety emergency', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  const count = sentTo(phone).length;
+  await writesIn(phone, 'Water is pouring through the kitchen ceiling, can you update me?');
+  const pass = await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
+  expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual([SAFETY_LINES.water]);
 });
 
 it.each([

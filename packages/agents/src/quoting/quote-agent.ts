@@ -23,6 +23,7 @@
  */
 import {
   FLEX_TIERS,
+  GATE_TAXONOMY,
   JOB_CATEGORIES,
   type JobCategory,
   OPEN_QUESTION_IMPACTS,
@@ -458,11 +459,10 @@ export function previewQuotePrice(draft: QuoteAgentDraft) {
   );
 }
 
-/** The open questions that reopen the gate (WP4): high impact, with the field the answer settles. */
-export function gateReopeningFields(draft: Pick<QuoteAgentDraft, 'openQuestions'>): string[] {
-  return [
-    ...new Set(
-      draft.openQuestions.filter((q) => q.impact === 'high' && q.field).map((q) => q.field as string),
-    ),
-  ];
+/**
+ * Whether the draft's open questions reopen the gate (WP4): any at an impact the taxonomy names
+ * (`reopen_impacts`). Which fields they put back is the gate's to say (`reopenGate` in @handy-os/domain).
+ */
+export function reopensGate(draft: Pick<QuoteAgentDraft, 'openQuestions'>): boolean {
+  return draft.openQuestions.some((q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact));
 }

@@ -1042,6 +1042,11 @@ export interface AgentDraftInput {
   attemptKey: string;
   /** A redraft supersedes the draft that stands and carries a diff against it; a first draft supersedes nothing. */
   sourceVersionId?: string;
+  /**
+   * The draft's questions reopened the scoping gate (WP4): it waits for the customer's answers, so
+   * no handyman is offered it or asked to approve it. The redraft after the answers is.
+   */
+  awaitingAnswers?: boolean;
 }
 
 const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low');
@@ -1051,7 +1056,8 @@ const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 
  * hourly rate, price-list materials at his markup, the minimum charge, and the date tiers' prices from
  * config (PRD requirements 13, 17 and 21). A redraft supersedes the draft that stands, so the new
  * version carries a diff against it (requirement 14). The draft then waits for the handyman, as the
- * engine's does: the offer chain, or his approval notice when he already holds the job.
+ * engine's does: the offer chain, or his approval notice when he already holds the job; a draft
+ * awaiting the customer's answers waits for its redraft instead.
  *
  * The agent ran before this and outside any transaction; nothing here calls a model.
  */
@@ -1215,7 +1221,7 @@ export async function draftAgentQuote(
       pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
       flexDays: input.flexDays,
     });
-    await notifyDraft(scope, input.jobId, versionId);
+    if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
     return { quoteId: quote.id, versionId, versionNo, created: true };
   });
 }

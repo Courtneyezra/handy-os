@@ -19,11 +19,20 @@ import {
   LEAD_TRANSITION_AUTONOMY,
   type LeadTool,
 } from '@handy-os/contracts';
-import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import {
+  RE_DATE_TIME_DURATION,
+  RE_FIGURE,
+  contentWords,
+  isQuestion,
+  isSafetyLine,
+  sentencesOf,
+  withoutEmergencyNumbers,
+  withoutImmediateAction,
+} from '@handy-os/desk';
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
-import { briefPostalAddress, typedBriefNote } from './brief-schema';
+import { briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
 import type {
   BriefField,
   BriefValue,
@@ -323,7 +332,11 @@ const updateBrief: LeadToolDef<{
     const category = args.category ?? ctx.leadCase.brief.category;
     const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
     if (category && !taxonomy) return refuse('choose a category from the supplied taxonomy');
-    const allowed = new Set<string>(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+    // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
+    const allowed = briefFieldKeys(
+      category,
+      ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
+    );
     const fields: Record<string, BriefField> = {};
     const notes: Record<string, BriefField> = {};
     const dropped: string[] = [];
@@ -371,6 +384,12 @@ const updateBrief: LeadToolDef<{
           return refuse(
             `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
           );
+        const reopened = ctx.leadCase.brief.reopened;
+        if (
+          reopened?.fields.some((field) => field.key === f.key) &&
+          (source.n <= reopened.atMessage || !['customer', 'call', 'ben'].includes(source.from))
+        )
+          return refuse(`${f.key}: a reopened field needs evidence after the reopen`);
         if (kind === 'notes' && allowed.has(f.key)) return refuse(`${f.key} belongs in fields, not notes`);
         const previous = f.key === 'detail' ? ctx.leadCase.brief.notes?.detail?.value : null;
         (kind === 'fields' ? fields : notes)[f.key] = {
@@ -515,7 +534,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (!text) return refuse('a reply needs words');
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
-    if (RE_CONTACT_DETAIL.test(text))
+    // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
+    const safety = isSafetyLine(text);
+    if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
       return refuse(
         'a reply never carries a phone number or an email address; contact runs through the business number',
       );
@@ -525,7 +546,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
-    const date = undiariedDate(checked, ctx);
+    const date = undiariedDate(
+      safety ? withoutImmediateAction(withoutEmergencyNumbers(checked)) : checked,
+      ctx,
+    );
     if (date)
       return refuse(
         `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,

@@ -21,6 +21,7 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
+import type { GateBriefInput } from '@handy-os/domain';
 import { scopingQuestionsIn } from '../tools/lead/tools';
 import type {
   BriefField,
@@ -65,14 +66,31 @@ export function leadThreadOf(file: CaseFile): { messages: LeadMessage[]; byTurn:
   return { messages, byTurn };
 }
 
-/** The brief as the record holds it: the latest fact per key a customer may hear of, the agent's with its own confidence. */
+/**
+ * The brief as the record holds it: the latest fact per key a customer may hear of, the agent's
+ * with its own confidence. While the quoter's questions reopen the gate, the reopened fields are
+ * fields of the brief too, whatever the category names, and each field carries its revision (its
+ * place among the case's facts), so the gate can tell an answer given since the reopen.
+ */
 export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBrief {
   const fields: Record<string, BriefField> = {};
   const notes: Record<string, BriefField> = {};
   const visible = customerVisibleFacts(file);
+  const revisionOf = new Map(file.facts.map((fact, i) => [fact.id, i + 1]));
   const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
   const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
-  const allowed = new Set<string>(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+  const reopened = file.gateReopen
+    ? {
+        fields: file.gateReopen.fields.map((f) => ({ ...f })),
+        atRevision: file.gateReopen.atFact,
+        atMessage: file.gateReopen.atMessage,
+      }
+    : null;
+  const allowed = new Set<string>([
+    'postcode',
+    ...(taxonomy?.fields.map((f) => f.key) ?? []),
+    ...(reopened?.fields.map((f) => f.key) ?? []),
+  ]);
   for (const fact of visible) {
     if (fact.key === 'category') {
       continue;
@@ -100,9 +118,47 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
       taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(value)) !== false
         ? fields
         : notes;
-    target[key] = { value, confidence: fact.confidence ?? RECORDED_CONFIDENCE, evidence };
+    target[key] = {
+      value,
+      confidence: fact.confidence ?? RECORDED_CONFIDENCE,
+      evidence,
+      // Only a reopen reads a field's revision, so only a reopened brief carries one.
+      ...(reopened && revisionOf.has(fact.id) ? { revision: revisionOf.get(fact.id)! } : {}),
+    };
   }
-  return { category, fields, notes, questions: [] };
+  return { category, fields, notes, questions: [], ...(reopened ? { reopened } : {}) };
+}
+
+/**
+ * The brief as the gate reads it (`gate` in @handy-os/domain). A field with no revision was
+ * recorded on this turn, after any reopen the case carries.
+ */
+export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
+  const after = Number.MAX_SAFE_INTEGER;
+  return {
+    category: leadCase.brief.category,
+    fields: Object.fromEntries(
+      Object.entries(leadCase.brief.fields).map(([key, f]) => [
+        key,
+        {
+          value: f.value,
+          confidence: f.confidence,
+          revision:
+            leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
+            !leadCase.thread.some(
+              (m) =>
+                m.n === f.evidence &&
+                m.n > leadCase.brief.reopened!.atMessage &&
+                ['customer', 'call', 'ben'].includes(m.from),
+            )
+              ? 0
+              : (f.revision ?? after),
+        },
+      ]),
+    ),
+    questionsAsked: leadCase.questionsAsked,
+    reopened: leadCase.brief.reopened ?? null,
+  };
 }
 
 const channelOf = (turn: Turn): LeadChannel =>
@@ -170,6 +226,15 @@ export function recordLeadBrief(
   const put = (key: string, value: string, evidence: number | null, confidence: number) => {
     const turnId = evidence !== null ? turnIdOf(evidence) : null;
     if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
+    const reopened = file.gateReopen;
+    const fieldKey = key === 'location' ? 'postcode' : key.replace(/^brief_note:/, '');
+    if (
+      reopened?.fields.some((field) => field.key === fieldKey) &&
+      !thread.some(
+        (m) => m.n === evidence && m.n > reopened.atMessage && ['customer', 'call', 'ben'].includes(m.from),
+      )
+    )
+      return refused.push(`${key}: a reopened field needs evidence after the reopen`);
     if (key === 'service_address' || key === 'customer_timeframe') {
       try {
         const contract = key === 'service_address' ? PostalAddress : CustomerTimeframe;

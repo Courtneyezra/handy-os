@@ -7,8 +7,16 @@
  * sent through the desk's one exit. What the desk does with the outcome (its run record, its
  * health report) stays the Desk's.
  */
-import { APPROVED_TEMPLATES, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
 import {
+  APPROVED_TEMPLATES,
+  GATE_TAXONOMY,
+  type LeadState,
+  type StateConfigEntry,
+} from '@handy-os/contracts';
+import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } from '@handy-os/domain';
+import {
+  closeCaseGateReopen,
+  reopenCaseGate,
   render,
   sentencesOf,
   recordOffer,
@@ -27,7 +35,7 @@ import {
 import { isCallInvitation } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
-import { leadCaseOf, recordLeadBrief } from './desk-case';
+import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
@@ -42,9 +50,19 @@ export interface LeadDeskDeps {
   enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
   /**
    * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
-   * Ben is asked to draft it, so a ready case never waits on nobody.
+   * Ben is asked to draft it, so a ready case never waits on nobody. The draft it made, when it made
+   * one: its high-impact open questions reopen the gate, and the turn asks the customer them.
    */
-  onReady?(file: CaseFile, leadCase: LeadCase): Promise<void>;
+  onReady?(file: CaseFile, leadCase: LeadCase): Promise<ReadyDraft | void>;
+  /**
+   * Writes the gate's pass and the quoter's reopen to the decision log (`recordGateDecision` in
+   * @handy-os/desk), where gate precision is read from. Absent, they are not recorded.
+   */
+  recordGate?(
+    file: CaseFile,
+    turn: { turnId: string | null; runId: string; jobId: string | null },
+    decision: LeadGateRecord,
+  ): Promise<void>;
   escalateHandyman?(
     file: CaseFile,
     turn: Turn,
@@ -75,6 +93,24 @@ export interface LeadDeskDeps {
   model?: string;
   dailyReplyCap?: number;
 }
+
+/** The draft a ready case started, as the gate reads it. */
+export interface ReadyDraft {
+  versionId: string;
+  openQuestions: Array<{ question: string; impact: string; field: string | null }>;
+  /** The draft waits for the customer's answers; no handyman has it yet. */
+  awaitingAnswers?: boolean;
+}
+
+/** A gate decision the turn made: its verdict on a ready case, or the quoter's reopen. */
+export type LeadGateRecord =
+  | { kind: 'verdict'; result: GateVerdict }
+  | {
+      kind: 'reopen';
+      category: string | null;
+      taxonomyVersion: number;
+      reopened: readonly GateFieldRule[];
+    };
 
 /** What the desk lends the lead turn: its one exit, its holds and its clock. */
 export interface DeskHooks {
@@ -244,65 +280,146 @@ export async function leadDeskTurn(
     );
     return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
   }
-  const result = await runLeadTurn({
-    leadCase,
-    config,
-    trigger,
-    ports: {
-      ...lead.ports(file, leadCase),
-      escalate: async ({ target, reason, note }) => {
-        if (target === 'handyman')
-          return lead.escalateHandyman
-            ? lead.escalateHandyman(file, turn, leadCase.jobId)
-            : { ok: false, reason: 'handyman dispatch is not configured' };
-        hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
-        return { ok: true };
+  const turnRef = {
+    turnId: trigger === 'inbound' ? turn.id : null,
+    runId: hooks.runId,
+    jobId: hooks.jobId,
+  };
+  const runPass = (c: LeadCase, entry: StateConfigEntry) =>
+    runLeadTurn({
+      leadCase: c,
+      config: entry,
+      trigger,
+      ports: {
+        ...lead.ports(file, c),
+        escalate: async ({ target, reason, note }) => {
+          if (target === 'handyman')
+            return lead.escalateHandyman
+              ? lead.escalateHandyman(file, turn, c.jobId)
+              : { ok: false, reason: 'handyman dispatch is not configured' };
+          hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
+          return { ok: true };
+        },
       },
-    },
-    client: hooks.client,
-    context: { caseId: file.id, turnId: trigger === 'inbound' ? turn.id : null, runId: hooks.runId },
-    now: hooks.now,
-    ...(lead.model ? { model: lead.model } : {}),
-    ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
-  });
-  await lead.recordDecisions(
-    file,
-    {
-      turnId: trigger === 'inbound' ? turn.id : null,
-      runId: hooks.runId,
-      jobId: hooks.jobId,
-      configVersion: config.version,
-    },
-    result.decisions,
-  );
-  if (result.exit === 'error') {
-    hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
-    return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
-  }
-  for (const effect of result.effects) {
-    if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
-    if (!lead.openCase) throw new Error('the second-case operation is not configured');
-    await lead.openCase(file, turn, effect.note);
-  }
-  let held = false;
-  for (const effect of result.effects) {
-    if (effect.kind === 'transition' && effect.to === 'ready')
-      await lead.ports(file, leadCase).transitionStage?.('scoping');
-    held = applyEffect(file, effect, leadCase, hooks, !!lead.onReady) || held;
-  }
-  if (
-    lead.onReady &&
-    file.stage === 'ready' &&
-    result.effects.some((e) => e.kind === 'transition' && e.to === 'ready')
-  )
-    await lead.onReady(file, leadCase).catch((error: unknown) => {
+      client: hooks.client,
+      context: { caseId: file.id, turnId: turnRef.turnId, runId: hooks.runId },
+      now: hooks.now,
+      ...(lead.model ? { model: lead.model } : {}),
+      ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
+    });
+  const record = (r: LeadTurnResult, entry: StateConfigEntry) =>
+    lead.recordDecisions(file, { ...turnRef, configVersion: entry.version }, r.decisions);
+
+  /**
+   * The quoter's high-impact questions put their fields back on the gate (WP4): the case steps back
+   * to scoping with only those open. True when it did. A draft whose questions reopen nothing closes
+   * the reopen it followed.
+   */
+  const reopen = async (drafted: ReadyDraft, c: LeadCase): Promise<boolean> => {
+    const questions = drafted.openQuestions.map((q, i) => ({
+      id: `q${i + 1}`,
+      question: q.question,
+      impact: q.impact,
+      field: q.field,
+    }));
+    const { brief, reopened } = reopenGate(GATE_TAXONOMY, gateBriefOf(c), questions, {
+      revision: file.facts.length,
+    });
+    if (!reopened.length) {
+      if (drafted.awaitingAnswers)
+        hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
+      if (file.gateReopen) closeCaseGateReopen(file);
+      return false;
+    }
+    const put = reopenCaseGate(
+      file,
+      { versionId: drafted.versionId, fields: brief.reopened?.fields ?? reopened },
+      hooks.fileDeps,
+    );
+    if (!put.ok) {
+      hooks.hold('lead_turn_failed', `the quoter's questions did not reopen the gate: ${put.reason}`, true);
+      return false;
+    }
+    await lead.recordGate?.(file, turnRef, {
+      kind: 'reopen',
+      category: c.brief.category,
+      taxonomyVersion: GATE_TAXONOMY.version,
+      reopened,
+    });
+    return true;
+  };
+
+  /** A pass's effects applied to the case, and the draft a ready case starts. */
+  const apply = async (r: LeadTurnResult, c: LeadCase): Promise<{ held: boolean; reopened: boolean }> => {
+    for (const effect of r.effects) {
+      if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
+      if (!lead.openCase) throw new Error('the second-case operation is not configured');
+      await lead.openCase(file, turn, effect.note);
+    }
+    let held = false;
+    for (const effect of r.effects) {
+      if (effect.kind === 'transition' && effect.to === 'ready')
+        await lead.ports(file, c).transitionStage?.('scoping');
+      held = applyEffect(file, effect, c, hooks, !!lead.onReady) || held;
+    }
+    if (file.stage !== 'ready' || !r.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return { held, reopened: false };
+    await lead.recordGate?.(file, turnRef, { kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
+    if (!lead.onReady) return { held, reopened: false };
+    let drafted: ReadyDraft | void;
+    try {
+      drafted = await lead.onReady(file, c);
+    } catch (error) {
       hooks.hold(
         'lead_turn_failed',
         `the case is ready to quote and the draft did not start (${messageOf(error)})`,
         true,
       );
-      held = true;
-    });
+      return { held: true, reopened: false };
+    }
+    return { held, reopened: drafted ? await reopen(drafted, c) : false };
+  };
+
+  let result = await runPass(leadCase, config);
+  await record(result, config);
+  if (result.exit === 'error') {
+    hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
+    return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
+  }
+  const first = await apply(result, leadCase);
+  let held = first.held;
+  if (first.reopened) {
+    // The reply that pass staged said the quote would follow; the case is scoping again, so the
+    // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
+    const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+    const enriched = lead.enrich ? await lead.enrich(file, read) : read;
+    const reopened = enriched;
+    const entry = await lead.config(reopened.state);
+    if (!entry) {
+      hooks.hold(
+        'lead_turn_failed',
+        `the state config has no entry for ${reopened.state}; the quoter's questions were not asked`,
+        true,
+      );
+      return { result, sent: null, held: true, note: `no state config for ${reopened.state}` };
+    }
+    const next = await runPass(reopened, entry);
+    const again = {
+      ...next,
+      decisions: next.decisions.map((d) => ({ ...d, step: d.step + result.decisions.length })),
+    };
+    await record(again, entry);
+    result = { ...again, calls: [...result.calls, ...again.calls] };
+    if (again.exit === 'error') {
+      hooks.hold(
+        'lead_turn_failed',
+        `the lead agent's turn failed asking the quoter's questions (${again.error}); nothing was sent`,
+        true,
+      );
+      return { result, sent: null, held: true, note: `lead agent: ${again.error}` };
+    }
+    held = (await apply(again, reopened)).held || held;
+  }
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
     if (refused) {

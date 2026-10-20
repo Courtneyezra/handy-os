@@ -2,12 +2,12 @@
  * The lead agent's tools as the turn loop mounts and runs them: the strict provider definitions of
  * the tools a state mounts, and one call run through its schema, its precondition and its guard.
  */
-import { GATE_TAXONOMY, LEAD_TOOLS, type LeadTool } from '@handy-os/contracts';
+import { LEAD_TOOLS, type LeadTool } from '@handy-os/contracts';
 import { z } from 'zod';
 import { providerToolDefinition, type ProviderToolDefinition } from '../../models/provider-tools';
 import type { ToolInputSchema } from '../servers';
 import { LEAD_TOOL_DEFS } from './tools';
-import { briefProviderSchema } from './brief-schema';
+import { briefFieldKeys, briefProviderSchema } from './brief-schema';
 export { briefInputSchema } from './brief-schema';
 import type { LeadToolContext, ToolRun } from './types';
 
@@ -22,14 +22,14 @@ export const isLeadTool = (name: string): name is LeadTool =>
 export function leadToolDefinitions(
   mounted: readonly LeadTool[],
   category: string | null = null,
+  reopened: readonly string[] = [],
 ): ProviderToolDefinition[] {
   return LEAD_TOOLS.filter((name) => mounted.includes(name)).map((name) => {
     const def = LEAD_TOOL_DEFS[name];
     const inputSchema = {
-      ...(z.toJSONSchema(name === 'update_brief' ? briefProviderSchema(category) : def.input) as Record<
-        string,
-        unknown
-      >),
+      ...(z.toJSONSchema(
+        name === 'update_brief' ? briefProviderSchema(category, reopened) : def.input,
+      ) as Record<string, unknown>),
     };
     delete inputSchema.$schema;
     return providerToolDefinition({
@@ -76,9 +76,10 @@ export async function runLeadTool(
   const dropped: string[] = [];
   let prepared = input;
   if (name === 'update_brief') {
-    const category = input.category ?? ctx.leadCase.brief.category;
-    const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
-    const allowed = new Set(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+    const allowed = briefFieldKeys(
+      (input.category as string | null | undefined) ?? ctx.leadCase.brief.category,
+      ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
+    );
     const keep = (key: string) => {
       if (allowed.has(key)) return true;
       dropped.push(key);

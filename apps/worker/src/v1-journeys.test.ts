@@ -43,6 +43,7 @@ const PLAYED = [
   'scoping-to-gate-pass',
   'customer-asks-about-a-sent-quote',
   'ben-takes-thread-agent-muted',
+  'gate-reopens-on-quoter-questions',
 ];
 
 let t: TestDatabase;
@@ -101,6 +102,58 @@ describe('the V1 journeys on the stub door', () => {
       await isolated.close();
     }
   });
+
+  it("reopens the gate on the quoter's question, holds the first draft, and offers the redraft", async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find(
+        (item) => item.id === 'gate-reopens-on-quoter-questions',
+      );
+      expect(journey).toBeDefined();
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey!);
+      expect(report.failures).toEqual([]);
+      const versions = await isolated.admin<{
+        id: string;
+        version_no: number;
+        status: string;
+        open_questions: Array<{ impact: string }>;
+      }>(
+        `select v.id, v.version_no, v.status, v.open_questions from quote_versions v
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         join case_files c on c.business_id = q.business_id and c.job_id = q.job_id
+         where v.business_id = $1 and c.record->>'stage' <> 'done' order by v.version_no`,
+        [seeded.businessId],
+      );
+      // The draft that asked waited for the answer and was superseded by the redraft from it,
+      // which keeps only the question for the handyman.
+      expect(versions.map((v) => [v.version_no, v.status])).toEqual([
+        [1, 'superseded'],
+        [2, 'draft'],
+      ]);
+      expect(versions[0]!.open_questions.map((q) => q.impact)).toEqual(['high', 'low']);
+      expect(versions[1]!.open_questions.map((q) => q.impact)).toEqual(['low']);
+      const offered = await isolated.admin<{ dedupe_key: string }>(
+        `select dedupe_key from queue.jobs where business_id = $1 and type = 'offer.start'`,
+        [seeded.businessId],
+      );
+      expect(offered.map((o) => o.dedupe_key)).toEqual([expect.stringContaining(versions[1]!.id)]);
+      const gate = await isolated.admin<{ action: string }>(
+        `select payload->>'action' as action from events
+         where business_id = $1 and type = 'agent.decided' and payload->>'action' like 'gate.%' order by seq`,
+        [seeded.businessId],
+      );
+      expect(gate.map((g) => g.action)).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
+      const [file] = await isolated.admin<{ stage: string; reopen: unknown }>(
+        `select record->>'stage' as stage, record->'gateReopen' as reopen from case_files
+         where business_id = $1 and job_id is not null and record->>'stage' <> 'done'`,
+        [seeded.businessId],
+      );
+      expect(file).toEqual({ stage: 'ready', reopen: null });
+    } finally {
+      await isolated.close();
+    }
+  }, 120_000);
 
   it('plays the journeys the desk can run and leaves the rest pending', async () => {
     const loaded = loadV1Journeys();
