@@ -11,7 +11,9 @@
  *               state's tool-call budget is spent (`toolBudget`).
  *   one reply   `send_message` stages at most one; a second is refused by its guard.
  *   brief       on a scoping turn that did not escalate, the extraction pass (`extract.ts`) reads the
- *               whole thread again and records the brief through `update_brief`, last.
+ *               whole thread again and records the brief through `update_brief`, last. Ready moves
+ *               are rechecked; extraction never adds one. The next inbound loop can advance a
+ *               newly completed brief.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -247,8 +249,21 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       error: error instanceof Error ? error.message : String(error),
     }));
     calls.push(...extraction.calls);
-    if (extraction.args)
+    if (extraction.args) {
       toolCalls.push(await runLeadTool('update_brief', { ...extraction.args }, config.tools, ctx));
+      if (ctx.effects.some((effect) => effect.kind === 'transition' && effect.to === 'ready')) {
+        const gate = ctx.ports.gate!(leadCase.brief, leadCase);
+        if (!gate.pass) {
+          ctx.effects = ctx.effects.filter((effect) => effect.kind !== 'transition' || effect.to !== 'ready');
+          for (const call of toolCalls) {
+            if (call.name === 'transition' && call.args.to_stage === 'ready' && !call.refused) {
+              call.refused = `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`;
+              call.result = null;
+            }
+          }
+        }
+      }
+    }
   };
 
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;

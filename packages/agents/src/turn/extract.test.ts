@@ -389,6 +389,72 @@ describe('the extraction in the turn', () => {
     ]);
   });
 
+  it.each(['hedged', 'said'] as const)('rechecks staged readiness after a %s extraction', async (basis) => {
+    const c = leadCase({
+      thread: thread(['customer', 'Put up about three shelves. NG9 2AB']),
+      brief: { category: 'shelving', fields: {}, questions: [] },
+    });
+    const client = new FakeModelClient({
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? finalAnswer
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'shelving',
+                    fields: [
+                      { key: 'job_type', value: 'put up shelves', confidence: 0.95, evidence_message: 1 },
+                      { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                      { key: 'shelf_count', value: 3, confidence: 0.9, evidence_message: 1 },
+                    ],
+                  },
+                },
+                { name: 'transition', input: { to_stage: 'ready' } },
+              ],
+            },
+      specialist: () =>
+        extraction({
+          fields: {
+            postcode: null,
+            job_type: null,
+            shelf_count: { value: 3, basis, message: 1 },
+            wall_type: null,
+            customer_supplies_shelves: null,
+          },
+        }),
+    });
+    const result = await runLeadTurn({
+      leadCase: c,
+      config: configFor('chat_scoping'),
+      trigger: 'inbound',
+      ports: {
+        facts: () => [],
+        gate: (brief) => ({
+          pass: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8,
+          missing: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8 ? [] : ['shelf_count'],
+        }),
+      },
+      client,
+      context,
+      now: new Date('2026-10-20T10:00:00Z'),
+    });
+    expect(result.exit).toBe('answered');
+    const transition = result.toolCalls.find((call) => call.name === 'transition');
+    expect(transition).toBeDefined();
+    if (basis === 'hedged') {
+      expect(transition?.refused).toContain('shelf_count');
+      expect(transition?.result).toBeNull();
+      expect(result.effects.some((effect) => effect.kind === 'transition')).toBe(false);
+      expect(result.decisions.some((decision) => decision.action === 'transition.ready')).toBe(false);
+    } else {
+      expect(transition?.refused).toBeUndefined();
+      expect(result.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+      expect(result.decisions.some((decision) => decision.action === 'transition.ready')).toBe(true);
+    }
+  });
+
   it('records nothing on a turn that escalated: no extraction call, no brief update', async () => {
     const c = tapCase({ thread: thread(['customer', 'I can smell gas in the kitchen']) });
     const client = new FakeModelClient({

@@ -211,7 +211,9 @@ below names the test or journey that proves it.
   stated fact left unrecorded is put back to it once. The result goes through `update_brief`'s
   guards as the turn's last brief update; price talk, contact details and the desk's own words are
   left out first, so one bad value never costs the whole update. A failed extraction leaves the
-  loop's brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  loop's brief. Staged ready transitions are rechecked against the final brief and withdrawn when
+  the gate fails. Extraction never adds a ready transition; the next inbound loop can advance a
+  newly completed brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
