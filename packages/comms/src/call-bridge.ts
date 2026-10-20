@@ -1900,7 +1900,7 @@ export async function beginInboundCall(
         by: BRIDGE,
       });
       customerPartyId = arrived.partyId;
-      if (await optOutBarring(scope, customerPartyId, 'service_reply', { channel: 'call' })) {
+      if (await optOutBarring(scope, customerPartyId, 'service_reply')) {
         await openInbound(scope, {
           callSid: inbound.callSid,
           now,
