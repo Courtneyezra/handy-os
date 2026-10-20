@@ -448,7 +448,13 @@ export function leadNudgeDue(
     if (!held) return 'skipped';
     const from = held.file.turns.findIndex((t) => t.id === fromTurnId);
     if (from < 0 || held.file.turns.slice(from + 1).some((t) => t.direction === 'inbound')) return 'skipped';
-    const result = await deskOf().nudge(held.file, { fromTurnId, nudge, workingHoursOnly });
+    let result;
+    try {
+      result = await deskOf().nudge(held.file, { fromTurnId, nudge, workingHoursOnly });
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') return 'skipped';
+      throw error;
+    }
     await withBusiness(db, context, (scope) =>
       saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
     );

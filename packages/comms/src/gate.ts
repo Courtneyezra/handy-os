@@ -967,10 +967,14 @@ async function guardedDelivery(
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
-    return withBusiness(db, context, (scope) =>
-      deliver(plan, providers, () => contactMayDeliver(scope, plan, assertCurrent)),
+    return deliver(plan, providers, (send) =>
+      withBusiness(db, context, async (scope) =>
+        (await contactMayDeliver(scope, plan, assertCurrent)) ? send() : null,
+      ),
     );
-  return deliver(plan, providers, () => mayDeliver(db, context, plan));
+  return deliver(plan, providers, async (send) =>
+    (await mayDeliver(db, context, plan)) ? send() : null,
+  );
 }
 
 async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
@@ -1135,7 +1139,7 @@ export async function lineTypeOf(providers: Providers, phone: string): Promise<L
 async function deliver(
   plan: Plan,
   providers: Providers,
-  authorized: () => Promise<boolean>,
+  authorized: (send: () => Promise<SendAttempt>) => Promise<SendAttempt | null>,
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -1149,26 +1153,29 @@ async function deliver(
         notMobile: reach.line,
         error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
       };
-    if (!(await authorized())) return null;
-    return attempt('sms', () =>
-      providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
+    return authorized(() =>
+      attempt('sms', () =>
+        providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
+      ),
     );
   };
 
   if (plan.channel === 'email') {
-    if (!(await authorized())) return { attempts: [], sent: null };
-    const tried = await attempt('email', () =>
-      providers.email.sendEmail({
-        turnId: plan.turnId,
-        idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
-        from: plan.from.email!,
-        to: plan.to,
-        subject: plan.subject ?? '',
-        text: plan.body,
-        inReplyTo: plan.emailThread?.messageId ?? null,
-        references: plan.emailThread?.references ?? [],
-      }),
+    const tried = await authorized(() =>
+      attempt('email', () =>
+        providers.email.sendEmail({
+          turnId: plan.turnId,
+          idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
+          from: plan.from.email!,
+          to: plan.to,
+          subject: plan.subject ?? '',
+          text: plan.body,
+          inReplyTo: plan.emailThread?.messageId ?? null,
+          references: plan.emailThread?.references ?? [],
+        }),
+      ),
     );
+    if (!tried) return { attempts: [], sent: null };
     return { attempts: [tried], sent: sentBy(tried) };
   }
   if (plan.channel === 'sms') {
@@ -1178,16 +1185,18 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
-  if (!(await authorized())) return { attempts: [], sent: null };
-  const whatsapp = await attempt('whatsapp', () =>
-    providers.messaging.sendWhatsApp({
-      turnId: plan.turnId,
-      from: plan.from.whatsapp!,
-      to: plan.to,
-      body: plan.body,
-      ...(plan.template ? { template: plan.template } : {}),
-    }),
+  const whatsapp = await authorized(() =>
+    attempt('whatsapp', () =>
+      providers.messaging.sendWhatsApp({
+        turnId: plan.turnId,
+        from: plan.from.whatsapp!,
+        to: plan.to,
+        body: plan.body,
+        ...(plan.template ? { template: plan.template } : {}),
+      }),
+    ),
   );
+  if (!whatsapp) return { attempts: [], sent: null };
   if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
   if (

@@ -342,21 +342,28 @@ it('a delivery callback before local settlement cannot be downgraded to accepted
   const { message } = await customer();
   const providers = createFakeProviders('early');
   const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  let receipt: { deliveryId: string; turnId: string } | undefined;
   providers.messaging.sendWhatsApp = async (wire) => {
     const accepted = await accept(wire);
+    receipt = { deliveryId: accepted.id, turnId: wire.turnId! };
+    return accepted;
+  };
+  const db = beforeSettlement(async () => {
+    if (!receipt) return;
+    const reported = receipt;
+    receipt = undefined;
     await deliveryReported(
       t.db,
       businesses.first,
       {
-        deliveryId: accepted.id,
+        deliveryId: reported.deliveryId,
         status: 'delivered',
-        correlation: { turnId: wire.turnId!, channel: 'whatsapp' },
+        correlation: { turnId: reported.turnId, channel: 'whatsapp' },
       },
       { providers },
     );
-    return accepted;
-  };
-  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  });
+  const sent = await sendMessage(db, businesses.first, message, { providers, now: () => T0 });
   expect(sent.outcome).toBe('sent');
   if (!('turnId' in sent)) throw new Error('missing intent');
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
@@ -474,14 +481,20 @@ it.each([
   });
   let turnId!: string;
   let originalId!: string;
+  let originalTransported = false;
+  const originalDb = beforeSettlement(async () => {
+    if (!originalTransported) return;
+    originalTransported = false;
+    originalEntered();
+    await originalBlocked;
+  });
   const acceptWhatsApp = providers.messaging.sendWhatsApp.bind(providers.messaging);
   const acceptSms = providers.messaging.sendSms.bind(providers.messaging);
   providers.messaging.sendWhatsApp = async (wire) => {
     const accepted = await acceptWhatsApp(wire);
     turnId = wire.turnId!;
     originalId = accepted.id;
-    originalEntered();
-    await originalBlocked;
+    originalTransported = true;
     if (response === 'throws') throw new Error('synthetic original response lost');
     return accepted;
   };
@@ -491,7 +504,7 @@ it.each([
     if (smsState === 'unknown') throw new Error('synthetic SMS response lost');
     return accepted;
   };
-  const original = sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  const original = sendMessage(originalDb, businesses.first, message, { providers, now: () => T0 });
   await originalReady;
   const later = new Date(T0.getTime() + 60_000);
   await deliveryReported(

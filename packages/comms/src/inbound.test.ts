@@ -439,7 +439,15 @@ describe('a STOP', () => {
       ).toEqual([
         { payload: { kind: 'consent', scope: 'marketing' }, channel },
         { payload: { kind: 'opt_out', scope: 'call' }, channel },
+        { payload: { kind: 'opt_out', scope: 'call' }, channel },
       ]);
+      expect(await optOuts(first.partyId)).toContainEqual({
+        kind: 'opt_out',
+        scope: 'call',
+        channel,
+        recorded_from_turn_id: repeated.turnId,
+        value: phone,
+      });
     },
   );
 
