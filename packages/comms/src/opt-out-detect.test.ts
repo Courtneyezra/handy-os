@@ -3,7 +3,7 @@ import { detectOptOut } from './opt-out-detect';
 import { optOutCovers } from '@handy-os/identity';
 
 describe('carrier keyword boundary', () => {
-  it.each(['STOP', 'stop', 'Stop.', '(STOP!)', 'unsubscribe', 'Unsubscribe!!'])(
+  it.each(['STOP', 'stop', 'Stop.', ' stop! ', 'unsubscribe', 'Unsubscribe!'])(
     'withdraws all contact for the whole keyword %s',
     (body) => {
       const result = detectOptOut(body)!;
@@ -13,8 +13,16 @@ describe('carrier keyword boundary', () => {
     },
   );
   it.each([
+    'S.T.O.P',
+    'STOP🤚',
+    '(Unsubscribe)',
+    'STOP!!',
     'Please stop',
     'S T O P',
+    'S.T.O.P',
+    'STOP✅',
+    '(STOP!)',
+    'Unsubscribe!!',
     'STOP ALL',
     'Can you stop the leak?',
     'Please do not call me.',

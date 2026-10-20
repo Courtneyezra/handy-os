@@ -176,6 +176,7 @@ export function leadAgentFor(
   context: BusinessContext,
   now: () => Date = () => new Date(),
   nudges?: LeadNudges,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -267,15 +268,16 @@ export function leadAgentFor(
       return {
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
-          await withBusiness(db, context, (scope) =>
-            transitionJobStage(scope, {
+          await withBusiness(db, context, async (scope) => {
+            await assertCurrent?.(scope);
+            return transitionJobStage(scope, {
               jobId: c.jobId!,
               to,
               by: systemActor('lead'),
               evidence: `case:${file.id}`,
               at: now(),
-            }),
-          );
+            });
+          });
         },
         facts: (topic) => approvedFacts(FACTS, topic),
         readQuote: (ref) => readQuote(db, context, ref),
@@ -298,6 +300,7 @@ export function leadAgentFor(
       if (!jobId) return { ok: false, reason: 'the case has no job' };
       const ids = messagesOf(turn);
       const routed = await withBusiness(db, context, async (scope) => {
+        await assertCurrent?.(scope);
         const assignee = await liveAssigneeOf(scope, jobId);
         if (!assignee) return null;
         for (const turnId of ids)
@@ -316,6 +319,7 @@ export function leadAgentFor(
     },
     async openCase(file, turn, note) {
       await withBusiness(db, context, async (scope) => {
+        await assertCurrent?.(scope);
         const [source] = await scope.tx
           .select({ conversationId: schema.caseFiles.conversationId })
           .from(schema.caseFiles)

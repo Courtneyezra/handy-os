@@ -1,3 +1,4 @@
+import { rethrowObsoleteWork } from '../currentness';
 /**
  * The lead agent's turn on the desk (docs/handover/WORK-PACKAGES.md WP3: the turn loop extracted
  * from the desk). The Desk runs its deterministic stops first, an opt-out, a person in control or
@@ -370,6 +371,7 @@ export async function leadDeskTurn(
     try {
       drafted = await lead.onReady(file, c);
     } catch (error) {
+      rethrowObsoleteWork(error);
       hooks.hold(
         'lead_turn_failed',
         `the case is ready to quote and the draft did not start (${messageOf(error)})`,

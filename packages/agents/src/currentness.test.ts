@@ -553,9 +553,9 @@ it.each([
   expect(file.scopeReviewTurnId).toBe(turn.id);
   expect(file.job.quoteRef).toBe('quote-history');
   expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(true);
-  expect(rings).toBe(emergency ? 1 : 0);
-  if (!emergency) expect(gate.sent).toHaveLength(0);
-  else expect(result.note).toBe('emergency held for Ben');
+  expect(rings).toBe(0);
+  expect(gate.sent).toHaveLength(0);
+  expect(result.decision).toBe('hold');
 });
 
 it('classifies consent and records sourced withdrawal review under human control without sends', async () => {
@@ -627,4 +627,87 @@ it('reuses prehandled scope review evidence and retains quote request supersessi
   });
   expect(original?.supersededByTurnId).toBe(source.id);
   expect(file.job.quoteRef).toBe('quote-history');
+});
+
+it.each([false, true])(
+  'keeps amended scope held before the production lead (intake review %s)',
+  async (prehandled) => {
+    const file = quoted('Fit one blind.');
+    const [request] = registerRequests(file, file.turns[0]!, [
+      { intent: 'quote_request', asked: 'Fit one blind.' },
+    ]);
+    request!.outcome = 'action';
+    request!.evidenceId = 'approved-version';
+    const source = inbound(file, 'Actually, two blinds. One is into tiles.');
+    if (prehandled) {
+      file.scopeReviewTurnId = source.id;
+      holdItem(file, {
+        asked: source.body,
+        reason: `scope_changed:${source.id}: review current work`,
+        approver: { kind: 'human', id: 'ben' },
+        missing: { kind: 'row', name: 'current scope' },
+        turnId: source.id,
+      });
+    }
+    let reviews = 0;
+    let leadCalls = 0;
+    const gate = new RecordingGate();
+    const result = await new Desk({
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            scopeAmendment: prehandled ? null : { words: source.body },
+            asks: [{ intent: 'after_quote', words: source.body }],
+          }),
+      }),
+      gate,
+      now: () => at,
+      reviewScopeChange: async () => {
+        reviews++;
+      },
+      lead: {
+        config: () => {
+          leadCalls++;
+          return null;
+        },
+        ports: () => ({ facts: () => [] }),
+        recordDecisions: async () => {},
+      },
+    }).handleTurn(file, source);
+    expect(result.decision).toBe('hold');
+    expect(leadCalls).toBe(0);
+    expect(reviews).toBe(prehandled ? 0 : 1);
+    expect(request!.supersededByTurnId).toBe(source.id);
+    expect(file.scopeReviewTurnId).toBe(source.id);
+    expect(file.held.some((item) => item.reason.startsWith(`scope_changed:${source.id}:`))).toBe(true);
+    expect(file.job.quoteRef).toBe('quote-history');
+    expect(gate.asked).toHaveLength(0);
+  },
+);
+
+it('records the lead date picker receipt against its registered request', async () => {
+  const file = openedOn('Can we move the booking?', at.toISOString());
+  const gate = new RecordingGate();
+  const result = await new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'changing_booked_date',
+          exception: 'date_change',
+          asks: [{ intent: 'changing_booked_date', words: 'Can we move the booking?' }],
+        }),
+    }),
+    gate,
+    now: () => at,
+    dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 }),
+    lead: { config: () => null, ports: () => ({ facts: () => [] }), recordDecisions: async () => {} },
+  }).handleTurn(file, file.turns[0]!);
+  expect(result.delivered).toBe(true);
+  expect(file.requests).toEqual([
+    expect.objectContaining({
+      intent: 'changing_booked_date',
+      outcome: 'answered',
+      evidenceId: result.landedTurnId,
+    }),
+  ]);
 });

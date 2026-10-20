@@ -173,7 +173,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       assertCurrent: deps.assertCurrent,
     }),
     ...(deps.leadAgent
-      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges) }
+      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent) }
       : {}),
     threadHold: async (_file, partyId) =>
       (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
