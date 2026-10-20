@@ -3,7 +3,8 @@ import { gate } from '@handy-os/domain';
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
- * availability resolver, the gate); and its decisions written to the decision log.
+ * availability resolver, the gate, the autonomy ladder's level of an action in the case's segment,
+ * read afresh on every turn); and its decisions written to the decision log.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -19,6 +20,8 @@ import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts'
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  autonomyLevel,
+  caseSegment,
   loadCaseFile,
   messagesOf,
   OFFICE_HOURS,
@@ -271,9 +274,14 @@ export function leadAgentFor(
               by: systemActor('lead'),
               evidence: `case:${file.id}`,
               at: now(),
+              ...(to === 'not_serviceable' ? { columns: { closedAt: now() } } : {}),
             }),
           );
         },
+        autonomy: (action) =>
+          withBusiness(db, context, async (scope) =>
+            autonomyLevel(scope, action, await caseSegment(scope, file.id)),
+          ),
         facts: (topic) => approvedFacts(FACTS, topic),
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {

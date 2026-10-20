@@ -171,6 +171,7 @@ import {
   type GuardOutcome,
   type HeldItem,
   type HeldKind,
+  type SendProposal,
   type HoldException,
   type KbRow,
   type ModelCallRecord,
@@ -392,6 +393,8 @@ interface HoldOptions {
   flag?: 'held' | 'refused_reply';
   /** The card goes on top of a person's desk (ruling 170). */
   onTop?: boolean;
+  /** The send a `send_proposed` item holds for a person to approve. */
+  proposal?: SendProposal;
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
@@ -3080,8 +3083,12 @@ export class Desk implements DeskLike {
                 calls,
                 answers: messagesOf(turn),
               }),
-        hold: (kind, why, onTop) => {
-          this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
+        hold: (kind, why, onTop, proposal) => {
+          this.holdFor(file, kind, why, {
+            turn,
+            ...(onTop ? { onTop: true } : {}),
+            ...(proposal ? { proposal } : {}),
+          });
         },
         log: (line) => this.log(line),
       },
@@ -3348,6 +3355,7 @@ export class Desk implements DeskLike {
         failures: opts.failures,
         flag: opts.flag,
         onTop: opts.onTop,
+        ...(opts.proposal ? { proposal: opts.proposal } : {}),
       },
       this.fileDeps(),
     );

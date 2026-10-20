@@ -6,9 +6,16 @@
  * are applied to the conversation, its decisions written to the decision log, and its one reply
  * sent through the desk's one exit. What the desk does with the outcome (its run record, its
  * health report) stays the Desk's.
+ *
+ * The autonomy ladder, as the loop read it this turn: a reply at `approve` is not sent but held for
+ * Ben as a `send_proposed` item carrying the send as the desk would have made it, which his
+ * approval sends through the one gate and his decline drops (@handy-os/desk's
+ * `resolveCommunicationRecovery`). Closing a case as not serviceable at `auto` closes it without
+ * him; at `approve` it is proposed to him, as at launch.
  */
 import { APPROVED_TEMPLATES, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
 import {
+  closeFile,
   render,
   sentencesOf,
   recordOffer,
@@ -21,6 +28,7 @@ import {
   type Party,
   type RenderedBubble,
   type ReplyChannel,
+  type SendProposal,
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
@@ -95,7 +103,8 @@ export interface DeskHooks {
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
     | { ok: false; reason: string }
   >;
-  hold(kind: HeldKind, why: string, onTop?: boolean): void;
+  /** `proposal`: the send a `send_proposed` item holds for Ben to approve. */
+  hold(kind: HeldKind, why: string, onTop?: boolean, proposal?: SendProposal): void;
   log(line: string): void;
 }
 
@@ -185,6 +194,39 @@ function applyEffect(
     case 'reply':
       return false;
   }
+}
+
+/**
+ * Close the case as work we do not do, the ladder having it at auto: the job moves through the
+ * ports and the conversation is closed. A job that does not move is proposed to Ben instead.
+ * Returns whether something was held.
+ */
+async function closeNotServiceable(
+  file: CaseFile,
+  leadCase: LeadCase,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+): Promise<boolean> {
+  const move = lead.ports(file, leadCase).transitionStage;
+  try {
+    if (!move) throw new Error('no job transition is wired');
+    await move('not_serviceable');
+  } catch (error) {
+    hooks.hold(
+      'not_serviceable_proposed',
+      `the lead agent closed this case as not_serviceable and the job did not move (${messageOf(error)}); Ben approves it before the case closes`,
+    );
+    return true;
+  }
+  const closed = closeFile(
+    file,
+    'done',
+    { why: 'the lead agent closed work we do not do: the autonomy ladder has it at auto' },
+    hooks.fileDeps,
+  );
+  if (closed.ok) return false;
+  hooks.hold('lead_turn_failed', `the case did not close as not_serviceable: ${closed.reason}`, true);
+  return true;
 }
 
 /** Run the lead agent on one turn of the conversation. Never throws for the model: a failed turn is held. */
@@ -288,6 +330,10 @@ export async function leadDeskTurn(
   for (const effect of result.effects) {
     if (effect.kind === 'transition' && effect.to === 'ready')
       await lead.ports(file, leadCase).transitionStage?.('scoping');
+    if (effect.kind === 'transition' && effect.to === 'not_serviceable' && effect.autonomy === 'auto') {
+      held = (await closeNotServiceable(file, leadCase, lead, hooks)) || held;
+      continue;
+    }
     held = applyEffect(file, effect, leadCase, hooks, !!lead.onReady) || held;
   }
   if (
@@ -328,11 +374,30 @@ export async function leadDeskTurn(
     return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
   }
   const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
+  const key = hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`;
+  if (result.replyAutonomy === 'approve') {
+    const offer = result.effects.find((e) => e.kind === 'offer_call');
+    hooks.hold(
+      'send_proposed',
+      `send_proposed: the autonomy ladder has this ${trigger === 'nudge' ? 'nudge' : 'reply'} at approve, so Ben approves it before it goes (${key})`,
+      false,
+      {
+        channel,
+        body: bubbles.map((b) => b.text).join('\n\n'),
+        template,
+        runId: hooks.runId,
+        key,
+        ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
+        ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
+      },
+    );
+    return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
+  }
   const sent = await hooks.send({
     channel,
     window,
     bubbles,
-    key: hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`,
+    key,
     ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
     template,
   });

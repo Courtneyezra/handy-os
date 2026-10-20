@@ -12,6 +12,7 @@ import type {
   AutonomyLevel,
   EscalationTarget,
   JobStage,
+  LadderAction,
   LeadState,
   LeadTool,
   StateConfigEntry,
@@ -133,6 +134,12 @@ export interface FactAnswer {
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   transitionStage?(to: JobStage): Promise<void>;
+  /**
+   * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
+   * decision time on every turn, so a level a person moves holds from the next turn. Absent, each
+   * action stands at its launch level (`LAUNCH_AUTONOMY`).
+   */
+  autonomy?(action: LadderAction): Promise<AutonomyLevel> | AutonomyLevel;
   /** Approved answers from the facts file on a topic. */
   escalate?(input: {
     target: EscalationTarget;
@@ -203,6 +210,8 @@ export interface LeadToolState {
   /** Figures `read_quote` read on this turn: the only figures a reply may state. */
   quotePence: number[];
   quoteLink: string | null;
+  /** The ladder levels this turn read, once each (`ladderLevel`). */
+  levels?: Partial<Record<LadderAction, AutonomyLevel>>;
 }
 
 export interface LeadToolContext {
@@ -214,6 +223,8 @@ export interface LeadToolContext {
   now: Date;
   /** Replies a day the agent may send one customer (`send_message`). */
   dailyReplyCap: number;
+  /** What started the turn: a nudge's reply is the ladder's `nudge`, any other the ladder's `send_message`. */
+  trigger?: LeadTrigger;
 }
 
 /** A tool's answer: what the model is told it returned, or the guard's refusal with its reason. */

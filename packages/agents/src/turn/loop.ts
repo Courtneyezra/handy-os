@@ -10,6 +10,10 @@
  *               schema, precondition and guard, until the model gives its closing answer or the
  *               state's tool-call budget is spent (`toolBudget`).
  *   one reply   `send_message` stages at most one; a second is refused by its guard.
+ *   ladder      each action on the autonomy ladder is read at its level now, through the ports, when
+ *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
+ *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
+ *               instead of sending it; at `auto` it goes as it always has.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -19,8 +23,8 @@
  * their decisions survive a later failure. This loop never opens a table.
  */
 import {
+  AUTONOMY_LEVELS,
   LEAD_AUTONOMY_AT_LAUNCH,
-  LEAD_TRANSITION_AUTONOMY,
   type AutonomyLevel,
   type LeadTool,
   type StateConfigEntry,
@@ -35,7 +39,13 @@ import type {
   CallContext,
   ModelClient,
 } from '../models/shape';
-import { DAILY_REPLY_CAP, leadToolDefinitions, runLeadTool, type LeadToolCall } from '../tools/lead';
+import {
+  DAILY_REPLY_CAP,
+  leadToolDefinitions,
+  replyAction,
+  runLeadTool,
+  type LeadToolCall,
+} from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
@@ -82,6 +92,12 @@ export interface LeadTurnResult {
   toolCalls: LeadToolCall[];
   effects: LeadEffect[];
   reply: { text: string; template: string | null } | null;
+  /**
+   * The ladder level the reply goes at: the lowest of the reply's own action (`send_message`, or
+   * `nudge` on a nudge's turn) and of each action riding on it, a call offer and an answer from the
+   * facts file. `approve`: a person approves it before it is sent. Null with no reply.
+   */
+  replyAutonomy: AutonomyLevel | null;
   rationale: string;
   outcome: LeadTurnAnswer['outcome'];
   declined: boolean;
@@ -134,19 +150,51 @@ export function oneLine(text: string, fallback: string): string {
   return line || fallback;
 }
 
-const autonomyOf = (call: LeadToolCall): AutonomyLevel => {
-  if (call.name === 'transition' && typeof call.args.to_stage === 'string')
-    return LEAD_TRANSITION_AUTONOMY[call.args.to_stage as keyof typeof LEAD_TRANSITION_AUTONOMY] ?? 'never';
-  return LEAD_AUTONOMY_AT_LAUNCH[call.name as LeadTool] ?? 'auto';
-};
+const lowest = (levels: AutonomyLevel[]): AutonomyLevel =>
+  levels.reduce((a, b) => (AUTONOMY_LEVELS.indexOf(b) < AUTONOMY_LEVELS.indexOf(a) ? b : a), 'auto');
 
-function decisionsOf(calls: LeadToolCall[], outcome: string, rationale: string): LeadDecision[] {
+/** The level the turn's reply goes at (`LeadTurnResult.replyAutonomy`). */
+function replyAutonomyOf(ctx: LeadToolContext, calls: LeadToolCall[]): AutonomyLevel | null {
+  if (!ctx.state.reply) return null;
+  const levels = ctx.state.levels ?? {};
+  const answered = calls.some(
+    (c) =>
+      c.name === 'business_facts' &&
+      !c.refused &&
+      ((c.result as { answers?: unknown[] } | null)?.answers?.length ?? 0) > 0,
+  );
+  return lowest([
+    levels[replyAction(ctx)] ?? 'auto',
+    ...(ctx.effects.some((e) => e.kind === 'offer_call') ? [levels.offer_call ?? 'auto'] : []),
+    ...(answered ? [levels.business_facts ?? 'auto'] : []),
+  ]);
+}
+
+function decisionsOf(
+  ctx: LeadToolContext,
+  calls: LeadToolCall[],
+  outcome: string,
+  rationale: string,
+): LeadDecision[] {
+  const autonomyOf = (call: LeadToolCall): AutonomyLevel => {
+    if (call.name === 'send_message') return replyAutonomyOf(ctx, calls) ?? 'auto';
+    if (call.name === 'offer_call') return ctx.state.levels?.offer_call ?? 'auto';
+    if (call.name === 'transition') {
+      const moved = ctx.effects.find((e) => e.kind === 'transition' && e.to === call.args.to_stage);
+      return moved?.kind === 'transition' ? moved.autonomy : 'never';
+    }
+    return LEAD_AUTONOMY_AT_LAUNCH[call.name as LeadTool] ?? 'auto';
+  };
   const decisions: LeadDecision[] = calls.flatMap((call, i) =>
     DECIDING.has(call.name as LeadTool) && !call.refused
       ? [
           {
             action:
-              call.name === 'transition' ? `transition.${String(call.args.to_stage)}` : (call.name as string),
+              call.name === 'transition'
+                ? `transition.${String(call.args.to_stage)}`
+                : call.name === 'send_message'
+                  ? replyAction(ctx)
+                  : (call.name as string),
             tool: call.name as LeadTool,
             arguments: decisionArguments(call),
             autonomy: autonomyOf(call),
@@ -183,6 +231,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     effects: [],
     now: input.now,
     dailyReplyCap: input.dailyReplyCap ?? DAILY_REPLY_CAP,
+    trigger: input.trigger,
   };
   const calls: ModelCallRecord[] = [];
   const toolCalls: LeadToolCall[] = [];
@@ -201,10 +250,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       toolCalls,
       effects,
       reply,
+      replyAutonomy: exit === 'error' ? null : replyAutonomyOf(ctx, toolCalls),
       rationale: said,
       outcome: reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
       declined,
       decisions: decisionsOf(
+        ctx,
         toolCalls,
         exit === 'error' ? 'failed' : reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
         said,
