@@ -30,6 +30,8 @@ const digits = (s: string) => s.replace(/\D/g, '');
 const isDrama = (phone: string) => /^(?:44|0)(?:7700900|1632960)\d{3}$/.test(digits(phone));
 /** Not a number at all: the ten digits as the GSM 03.38 alphabet lists them (packages/desk/src/sms.ts). */
 const NOT_A_PHONE = new Set(['0123456789']);
+/** National Gas Emergency Service: a public emergency line deliberately carried by the fixed safety lines. */
+const PUBLIC_EMERGENCY_NUMBERS = new Set(['0800 111 999']);
 
 describe('no real contact details in the desk and agents packages', () => {
   const files = DIRS.flatMap((d) => filesUnder(path.join(ROOT, d)));
@@ -42,7 +44,10 @@ describe('no real contact details in the desk and agents packages', () => {
     const found = files.flatMap((file) =>
       Array.from(fs.readFileSync(file, 'utf8').matchAll(RE_PHONE))
         .map((m) => m[0])
-        .filter((phone) => !isDrama(phone) && !NOT_A_PHONE.has(phone))
+        .filter(
+          (phone) =>
+            !isDrama(phone) && !NOT_A_PHONE.has(phone) && !PUBLIC_EMERGENCY_NUMBERS.has(phone),
+        )
         .map((phone) => `${path.relative(ROOT, file)}: ${phone}`),
     );
     expect(found).toEqual([]);
