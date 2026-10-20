@@ -23,6 +23,7 @@ import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
   ask,
+  reopenAnswers,
   scopedReady,
   recordedScope,
   isTurnOf,
@@ -114,6 +115,12 @@ export interface DraftInput {
   lines: IntakeLine[];
   /** Titles the coverage belt added after the intake left them out. Absent when it added none. */
   added?: string[];
+  /**
+   * Drafted because the lead agent's case passed the gate (WP4). A quote agent draft whose questions
+   * reopen the gate then waits for the customer's answers instead of going to a handyman, and a
+   * draft after a reopen redrafts the one that asked, with the answers the customer gave.
+   */
+  gate?: { redraftOf: string | null; answers: Array<{ question: string; answer: string }> };
 }
 
 export interface DraftedLines {
@@ -129,6 +136,10 @@ export interface DraftedLines {
     minutes: number;
     timeSource: string;
   }>;
+  /** The quote agent's open questions, where it drafted; the gate reads the high-impact ones. */
+  openQuestions?: Array<{ question: string; impact: string; field: string | null }>;
+  /** The draft waits for the customer's answers to its questions; no handyman has it yet. */
+  awaitingAnswers?: boolean;
 }
 
 export interface QuoteDrafter {
@@ -143,7 +154,10 @@ export interface QuotingLane {
 }
 
 export interface QuotingDeps {
+  /** The lead agent's case passed the gate: the draft is asked for in the gate's terms (`DraftInput.gate`). */
   gatePassed?: boolean;
+  /** Told of the draft once it is stored. */
+  onDrafted?(drafted: DraftedLines): void;
   lane: QuotingLane;
   /** The job the turn already knows. Null or absent, and the lane looks it up. */
   jobId?: string | null;
@@ -311,7 +325,8 @@ async function quoteThrough(
       note: 'quoting: the quote could not be read',
     });
   }
-  if (file.job.quoteRef) {
+  // A draft the quoter's questions reopened the gate on is redrafted once the gate passes again.
+  if (file.job.quoteRef && !(deps.gatePassed && file.gateReopen)) {
     return base({
       proposal: { ...emptyProposal(true) },
       notes: [{ kind: 'quote_unpriced', drafted: true }],
@@ -441,8 +456,17 @@ async function quoteThrough(
       ...(customerTimeframeFact ? { customerTimeframeFact } : {}),
       lines,
       ...(added.length ? { added } : {}),
+      ...(deps.gatePassed
+        ? {
+            gate: {
+              redraftOf: file.gateReopen?.versionId ?? null,
+              answers: reopenAnswers(file),
+            },
+          }
+        : {}),
     });
     file.job.quoteRef = drafted.quoteId;
+    deps.onDrafted?.(drafted);
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return base({
       proposal: { ...emptyProposal(true) },

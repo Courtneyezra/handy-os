@@ -37,13 +37,27 @@ function fieldValue(key: string, values?: readonly string[]): z.ZodType {
   return z.string();
 }
 
-export function briefInputSchema(category: string | null) {
+/**
+ * The field keys a brief in this category may hold: the postcode, the taxonomy's fields, and any the
+ * quoter's questions put back on the gate.
+ */
+export function briefFieldKeys(category: string | null, reopened: readonly string[] = []): Set<string> {
+  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
+  return new Set(['postcode', ...(entry?.fields.map((f) => f.key) ?? []), ...reopened]);
+}
+
+/** `reopened`: the keys the quoter's questions put back on the gate, answered in the customer's words or a yes or no. */
+export function briefInputSchema(category: string | null, reopened: readonly string[] = []) {
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const fact = (value: z.ZodType) =>
     z.strictObject({ value, confidence: z.number().min(0).max(1), evidence_message: z.number().int() });
   const fields: Record<string, z.ZodType> = { postcode: fact(z.string()).nullable().optional() };
   for (const field of entry?.fields ?? [])
     fields[field.key] = fact(fieldValue(field.key, field.values)).nullable().optional();
+  for (const key of reopened)
+    fields[key] ??= fact(z.union([z.string(), z.boolean(), z.number()]))
+      .nullable()
+      .optional();
   return z.strictObject({
     category: z.enum(GATE_TAXONOMY.categories.map((c) => c.id) as [string, ...string[]]).nullable(),
     fields: z.strictObject(fields),
@@ -55,8 +69,8 @@ export function briefInputSchema(category: string | null) {
 }
 
 /** Repeated facts keep the provider grammar within its union-parameter budget. */
-export function briefProviderSchema(category: string | null) {
-  const schema = briefInputSchema(category);
+export function briefProviderSchema(category: string | null, reopened: readonly string[] = []) {
+  const schema = briefInputSchema(category, reopened);
   return schema.extend({
     fields: z.array(
       z.strictObject({

@@ -33,8 +33,17 @@ with ids and short identifiers only (category, taxonomy version, reason, next st
 keys). `readGatePrecision` reads the decision and quote records for the
 [gate precision rules](../domain/README.md#gate-precision-srcgate-precisionts). [Gate tests](src/gate.test.ts) ("gate reopens on quoter questions")
 prove the pass, reopen, fail and pass sequence on the log, that only the quoter's field remains,
-and the metric's pending, reopened and minor-edit counts. The gate is not called in production
-until WP3's turn loop calls it.
+and the metric's pending, reopened and minor-edit counts. The lead agent's turn records each pass
+and reopen. `reopenCaseGate` puts a reopen on the conversation (the quoter's fields, the draft that
+asked, the case back at scoping), and `closeCaseGateReopen` takes it off once the redraft from the
+answers is drafted. The journey `gate-reopens-on-quoter-questions` proves it end to end.
+
+The reopen records both the fact count and the thread message count. A reopened field needs a
+new fact citing a customer, call or Ben message after that boundary; re-recording an old message
+cannot answer it. The lead's brief writer and gate reader enforce this, and `reopenAnswers` passes
+the fresh answers to the redraft using the brief's field names (including stored `location` as
+`postcode` and `brief_note:` keys). Regression coverage is in
+`packages/agents/src/turn/desk-case.test.ts` and `packages/agents/src/turn/desk-turn.test.ts`.
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through

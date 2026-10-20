@@ -183,16 +183,16 @@ Ben confirms its ten categories (PRD.md section 11). A gate fixture's `brief` mu
 `GateBrief` (@handy-os/contracts) with the fixture's own category; `labelled_by: draft` marks a label
 written against the draft taxonomy, waiting for Ben's. Each rule and the test that proves it:
 
-| Rule                                                                                   | Proved by                                                                                         |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                       |
-| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                       |
-| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)          |
-| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category"      |
-| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions` (pending) |
+| Rule                                                                                   | Proved by                                                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Every taxonomy category has at least one fixture, and a pass and a fail                | `src/gate-taxonomy.test.ts`                                                                  |
+| A fixture names only categories and fields the taxonomy has                            | `src/gate-taxonomy.test.ts`                                                                  |
+| The gate agrees with every fixture's label                                             | `src/gate-taxonomy.test.ts`; the gate suite (`pnpm evals:gate --suite gate --mode live`)     |
+| Gate precision per category at or above the floor                                      | the gate suite against `baselines.json`; `src/suite.test.ts`, "gate: precision per category" |
+| The quoter's high-impact question reopens the gate and the customer is asked only that | `fixtures/gate/gate-tap-reopened-*.json`; journey `v1/gate-reopens-on-quoter-questions`      |
 
-The journey is pending until WP3's turn loop calls the gate and WP5's quote agent emits
-impact-tagged open questions; `src/player.test.ts` holds it as the one pending V1 journey.
+The journey is played on the worker's stub door (`apps/worker/src/v1-journeys.test.ts`), with
+scripted lead and quote agent readings.
 
 ### A fixture is a file
 

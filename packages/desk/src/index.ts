@@ -67,8 +67,11 @@ export {
 } from './decision-log';
 export {
   GATE_ACTIONS,
+  closeCaseGateReopen,
   readGatePrecision,
   recordGateDecision,
+  reopenAnswers,
+  reopenCaseGate,
   type GateAction,
   type GateDecision,
   type GatePrecisionWindow,

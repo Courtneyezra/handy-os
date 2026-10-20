@@ -13,8 +13,9 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion } from '@handy-os/quoting';
+import { loadQuoteVersion, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { draftScopedQuote } from './quote-draft';
 
@@ -139,5 +140,32 @@ describe('the worker drafts a scoped job', () => {
       loadQuoteVersion(scope, drafted.versionId),
     );
     expect(hidden).toBeNull();
+  });
+  it('refuses an engine fallback when a gate redraft fails', async () => {
+    const jobId = await newJob(seeded.first);
+    const deps = {
+      llm: createFakeModel({ priceFor: () => 9_000 }),
+      runner: createFakeRunner(async () => {}),
+      retryDelayMs: 0,
+    };
+    const held = await draftScopedQuote(t.db, seeded.first, { jobId, lines: intake }, deps);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
+    );
+    const client = new FakeModelClient({
+      specialist: () => {
+        throw new Error('quote agent unavailable');
+      },
+    });
+    await expect(
+      draftScopedQuote(
+        t.db,
+        seeded.first,
+        { jobId, lines: intake, gate: { redraftOf: held.versionId, answers: [] } },
+        { ...deps, quoteAgent: { client } },
+      ),
+    ).rejects.toThrow('the quote agent did not produce a replacement draft');
+    const stored = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, held.versionId));
+    expect(stored?.status).toBe('draft');
   });
 });

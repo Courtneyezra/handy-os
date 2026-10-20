@@ -9,8 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
-import type { AgentMessage } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
+import type { AgentMessage, QuoteAgentOutput } from '@handy-os/agents';
 import {
   FakeModelClient,
   boundedScope,
@@ -88,6 +88,7 @@ import {
   loadQuoteVersion,
   loadCurrentQuoteVersions,
   onSiteMinutes,
+  setQuotingSetting,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
@@ -257,6 +258,46 @@ const scriptComposer = (text: string): string => {
   return "Thanks. What's the postcode for the job?";
 };
 
+/** The journeys whose scoped case the quote agent drafts (WP5), with the business switched to it. */
+const QUOTE_AGENT_JOURNEYS = ['gate-reopens-on-quoter-questions'];
+
+/** The case put back on the gate by the quoter's questions, as the lead agent's case shows it. */
+const REOPENED_CASE = "The quoter's questions reopened the gate";
+
+/**
+ * The quote agent's first draft of the supplied mixer tap: one question that could change the work
+ * (the isolation valve, which reopens the gate) and one that only the handyman needs (the finish).
+ */
+const REOPENING_DRAFT: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Fit the customer-supplied kitchen mixer tap',
+      hours: 1.5,
+      materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+      confidence: 0.8,
+      category: 'plumbing_minor',
+      not_included: [],
+      assumptions: ['The water can be isolated under the sink'],
+    },
+  ],
+  open_questions: [
+    { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
+    { question: 'Should the old tap be left for the customer?', impact: 'low', field: null },
+  ],
+  no_catalogue_match: [],
+  explanation: 'We will take out your old kitchen mixer tap and fit the new one you have bought.',
+};
+
+/** The redraft once the customer has answered: the valve is there, and the handyman's question stays. */
+const ANSWERED_DRAFT: QuoteAgentOutput = {
+  ...REOPENING_DRAFT,
+  lines: [
+    { ...REOPENING_DRAFT.lines[0]!, line_key: 'line-1', assumptions: ['Isolation valves under the sink'] },
+  ],
+  open_questions: [REOPENING_DRAFT.open_questions[1]!],
+};
+
 /** The journeys whose lead is matched and offered on the door's own clock (`prepareLeadOffer`). */
 const LEAD_OFFER_JOURNEYS = [
   'lead-to-handyman-approved-quote',
@@ -344,6 +385,39 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['postcode', 'NG1 1AA'],
         ]),
         leadSend(scriptComposer(text)),
+      ],
+    };
+  if (/swap my kitchen mixer tap/i.test(text))
+    return opening.includes(REOPENED_CASE)
+      ? {
+          tools: [
+            leadSend('Thanks. One thing before the quote: is there an isolation valve under the sink?'),
+          ],
+        }
+      : {
+          tools: [
+            leadBrief(n, [
+              ['job_type', 'replace kitchen mixer tap'],
+              ['postcode', 'NG9 2AB'],
+              ['tap_type', 'mixer'],
+              ['under_sink_access', 'yes'],
+            ]),
+            { name: 'transition', input: { to_stage: 'ready' } },
+            leadSend('Thanks, that is everything we need. Your quote will follow.'),
+          ],
+        };
+  if (/little valve with a screw slot/i.test(text) && opening.includes(REOPENED_CASE))
+    return {
+      tools: [
+        {
+          name: 'update_brief',
+          input: {
+            category: 'tap_replacement',
+            fields: { isolation_valve: { value: true, confidence: 0.9, evidence_message: n } },
+          },
+        },
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend('Thanks, that settles it. Your quote will follow.'),
       ],
     };
   if (/a few jobs to quote/i.test(text)) return { tools: [leadSend('What jobs need doing?')] };
@@ -460,6 +534,7 @@ export function createV1Door(
     },
   };
   let currentText = '';
+  let quoteAgentOn = false;
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
@@ -471,6 +546,8 @@ export function createV1Door(
         ? scriptCaseReading(currentText, call.user)
         : scriptRouter(currentText),
     specialist: (call) => {
+      if (call.system === QUOTE_AGENT_SYSTEM)
+        return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
       // The recorded call-first lead (v1/recorded/call-first-lead): the customer's own words.
       if (call.system.includes('completed call with Ben') && call.user.includes("I'm Priya"))
         return {
@@ -2118,6 +2195,13 @@ export function createV1Door(
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
+      // The business drafts with the quote agent for its journeys only, and with the engine again after.
+      const quoteAgent = QUOTE_AGENT_JOURNEYS.includes(journey.id);
+      if (quoteAgent || quoteAgentOn)
+        await withBusiness(db, business, (scope) =>
+          setQuotingSetting(scope, 'quoting.drafter', quoteAgent ? 'quote_agent' : 'engine', FIXTURE),
+        );
+      quoteAgentOn = quoteAgent;
       if (
         [
           'web-form-lead',

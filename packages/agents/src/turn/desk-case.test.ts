@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { customerVisibleFacts, recordFact } from '@handy-os/desk';
+import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { runLeadTool } from '../tools/lead';
 import { leadCase, toolContext } from '../tools/lead/test-case';
@@ -139,4 +139,36 @@ it('preserves typed boolean and numeric note values and confidence through persi
   const brief = leadBriefOf(file, byTurn);
   expect(brief.notes?.urgent).toEqual({ value: false, confidence: 0.85, evidence: 1 });
   expect(brief.notes?.door_count).toEqual({ value: 1, confidence: 0.75, evidence: 1 });
+});
+
+it.each([
+  ['location', 'NG9 2AB', 'postcode', true],
+  ['brief_note:postcode', 'NG9 2AB', 'postcode', true],
+  ['postcode', 'NG9 2AB', 'postcode', true],
+  ['brief_note:isolation_valve', 'yes', 'isolation_valve', true],
+  ['location', 'Gedling', 'postcode', false],
+] as const)('extracts reopened %s answers as the brief reads them', (key, value, field, matches) => {
+  const { file, turn } = openConversation({ text: 'Please quote for the job' });
+  expect(
+    reopenCaseGate(file, {
+      versionId: 'held-draft',
+      fields: [{ key: field, label: 'Please confirm the detail', evidence: 'answer', minConfidence: 0.7 }],
+    }).ok,
+  ).toBe(true);
+  const answer = { ...turn, id: 'fresh-answer', body: value };
+  expect(appendTurn(file, answer).ok).toBe(true);
+  expect(
+    recordFact(file, {
+      key,
+      value,
+      source: { kind: 'thread', turnId: answer.id },
+      by: 'agent:lead',
+      confidence: 0.9,
+    }).ok,
+  ).toBe(true);
+  const brief = leadBriefOf(file, leadThreadOf(file).byTurn);
+  expect(brief.fields[field]?.value === value).toBe(matches);
+  expect(reopenAnswers(file)).toEqual(
+    matches ? [{ question: 'Please confirm the detail', answer: value }] : [],
+  );
 });

@@ -80,8 +80,11 @@ binding answers them from `recorded-tools/`. The rules are held in code:
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. Proved by `src/quoting/quote-agent.test.ts` and the journey
   `handyman-clarifies-and-redraft`.
-- **High-impact open questions name the brief field they settle.** `gateReopeningFields` hands
-  those fields to WP4's gate through the worker's `GateReopener` seam.
+- **High-impact open questions reopen the gate.** A draft asked for once the case passed the gate
+  waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
+  the fields back on the case (`reopenGate` in @handy-os/domain), runs once more to ask only those,
+  and the draft after the answers redrafts it. Proved by the journey
+  `gate-reopens-on-quoter-questions`.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 

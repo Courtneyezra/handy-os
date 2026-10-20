@@ -3,7 +3,6 @@
   "title": "The quoter's high-impact question reopens the gate, and the customer is asked only that",
   "kind": "regression",
   "note": "WORK-PACKAGES.md WP4 done-when; PRD.md section 6, requirement 12. The brief passes the gate for a tap swap; the quote agent's draft comes back with one high-impact open question (is there an isolation valve under the sink?) and one low-impact one (the finish). The gate reopens with only the isolation valve remaining: the customer is asked that and nothing else, the low-impact question goes to the handyman with the draft, and once answered the gate passes again and the draft follows. Scripted model readings prove the pipeline contract, not live model accuracy.",
-  "pending": "Waits for WP3 (the lead agent's turn loop calls the gate and records it) and WP5 (the quote agent's impact-tagged open_questions reach reopenGate). The reopen itself is proven now by packages/desk/src/gate.test.ts and packages/domain/src/gate.test.ts.",
   "persona": {
     "name": "Robin Example",
     "about": "An invented homeowner whose kitchen mixer tap drips and who has bought a replacement."

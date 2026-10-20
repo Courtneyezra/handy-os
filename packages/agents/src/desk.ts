@@ -1,5 +1,5 @@
 import { DAILY_REPLY_CAP } from './tools/lead';
-import { leadCaseOf } from './turn/desk-case';
+import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
@@ -221,7 +221,7 @@ import {
   type OutboundGate,
 } from './gate';
 import { modelLayer, type ModelClient } from './models/clients';
-import { SENT_STAGES, jobListState, quote, type QuotingLane } from './quoting-specialist';
+import { SENT_STAGES, jobListState, quote, type DraftedLines, type QuotingLane } from './quoting-specialist';
 import {
   COMPLAINT_FAMILY,
   keepRoute,
@@ -3032,14 +3032,12 @@ export class Desk implements DeskLike {
           ? {}
           : {
               onReady: async (_file, leadCase) => {
-                const verdict = taxonomyGate(GATE_TAXONOMY, {
-                  ...leadCase.brief,
-                  questionsAsked: leadCase.questionsAsked,
-                });
+                const verdict = taxonomyGate(GATE_TAXONOMY, gateBriefOf(leadCase));
                 if (verdict.verdict !== 'pass')
                   throw new Error(
                     `the taxonomy gate is incomplete: ${verdict.missing.map((field) => field.key).join(', ')}`,
                   );
+                let stored: DraftedLines | null = null;
                 const drafted = await quote(
                   file,
                   turn,
@@ -3052,12 +3050,23 @@ export class Desk implements DeskLike {
                     now: this.now,
                     file: this.fileDeps(),
                     gatePassed: true,
+                    onDrafted: (d) => {
+                      stored = d;
+                    },
                   },
                 );
                 calls.push(...drafted.calls);
                 if (drafted.error) throw new Error(drafted.error);
                 if (!file.job.quoteRef)
                   throw new Error(drafted.note ?? 'quote drafting was deferred and needs review');
+                const draft = stored as DraftedLines | null;
+                return draft
+                  ? {
+                      versionId: draft.versionId,
+                      openQuestions: draft.openQuestions ?? [],
+                      awaitingAnswers: draft.awaitingAnswers ?? false,
+                    }
+                  : undefined;
               },
             }),
       },
