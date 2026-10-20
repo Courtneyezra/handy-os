@@ -71,14 +71,19 @@ function neverAgentAffecting(file: string): boolean {
 
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.json'];
 
-function resolveFile(candidate: string): string | null {
+interface GraphFiles {
+  paths: ReadonlySet<string>;
+  read: (file: string) => string;
+}
+
+function resolveFile(candidate: string, files: GraphFiles): string | null {
   const tries = [
     candidate,
     ...EXTENSIONS.map((e) => candidate + e),
     ...EXTENSIONS.map((e) => path.join(candidate, 'index' + e)),
   ];
   if (/\.js$/.test(candidate)) tries.push(candidate.replace(/\.js$/, '.ts'));
-  for (const t of tries) if (fs.existsSync(t) && fs.statSync(t).isFile()) return t;
+  for (const t of tries) if (files.paths.has(t)) return t;
   return null;
 }
 
@@ -87,22 +92,18 @@ interface WorkspacePackage {
   exports: Record<string, string>;
 }
 
-function workspacePackages(root: string): Map<string, WorkspacePackage> {
+function workspacePackages(root: string, files: GraphFiles): Map<string, WorkspacePackage> {
   const found = new Map<string, WorkspacePackage>();
-  for (const group of ['packages', 'apps']) {
-    const groupDir = path.join(root, group);
-    if (!fs.existsSync(groupDir)) continue;
-    for (const name of fs.readdirSync(groupDir)) {
-      const manifest = path.join(groupDir, name, 'package.json');
-      if (!fs.existsSync(manifest)) continue;
-      const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8')) as {
-        name?: string;
-        exports?: string | Record<string, string>;
-      };
-      if (!pkg.name) continue;
-      const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : (pkg.exports ?? {});
-      found.set(pkg.name, { dir: path.join(groupDir, name), exports });
-    }
+  for (const manifest of files.paths) {
+    const relative = path.relative(root, manifest).split(path.sep).join('/');
+    if (!/^(packages|apps)\/[^/]+\/package\.json$/.test(relative)) continue;
+    const pkg = JSON.parse(files.read(manifest)) as {
+      name?: string;
+      exports?: string | Record<string, string>;
+    };
+    if (!pkg.name) continue;
+    const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : (pkg.exports ?? {});
+    found.set(pkg.name, { dir: path.dirname(manifest), exports });
   }
   return found;
 }
@@ -112,56 +113,76 @@ function resolveSpecifier(
   spec: string,
   from: string,
   packages: Map<string, WorkspacePackage>,
+  files: GraphFiles,
 ): string | null {
-  if (spec.startsWith('.')) return resolveFile(path.resolve(path.dirname(from), spec));
+  if (spec.startsWith('.')) return resolveFile(path.resolve(path.dirname(from), spec), files);
   const m = /^(@handy-os\/[^/]+)(\/.*)?$/.exec(spec);
   if (!m) return null;
   const pkg = packages.get(m[1]!);
   if (!pkg) return null;
   const target = pkg.exports[m[2] ? '.' + m[2] : '.'];
-  return target ? resolveFile(path.resolve(pkg.dir, target)) : null;
+  return target ? resolveFile(path.resolve(pkg.dir, target), files) : null;
 }
 
 const ASSET_URL = /new URL\(\s*(['"])([^'"]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 
-/** Every file under a path, or the path itself when it is a file. */
-function filesUnder(p: string): string[] {
-  if (!fs.existsSync(p)) return [];
-  if (fs.statSync(p).isFile()) return [p];
-  return fs
-    .readdirSync(p, { withFileTypes: true })
-    .filter((e) => e.name !== 'node_modules')
-    .flatMap((e) => filesUnder(path.join(p, e.name)));
-}
-
 /** The repository-relative files the roots reach: imports, re-exports, dynamic imports and asset URLs. */
-export function agentClosure(root: string = REPO_ROOT, roots: readonly string[] = GRAPH_ROOTS): Set<string> {
-  const packages = workspacePackages(root);
+export function agentClosure(
+  root: string = REPO_ROOT,
+  roots: readonly string[] = GRAPH_ROOTS,
+  revision?: string,
+): Set<string> {
+  const tracked = revision
+    ? new Set(
+        execFileSync('git', ['ls-tree', '-r', '--name-only', '-z', revision], { cwd: root, encoding: 'utf8' })
+          .split('\0')
+          .filter(Boolean),
+      )
+    : trackedFiles(root);
+  const files: GraphFiles = {
+    paths: new Set(
+      [...tracked].map((f) => path.resolve(root, f)).filter((f) => revision || fs.existsSync(f)),
+    ),
+    read: (file) =>
+      revision
+        ? execFileSync(
+            'git',
+            ['show', `${revision}:${path.relative(root, file).split(path.sep).join('/')}`],
+            { cwd: root, encoding: 'utf8' },
+          )
+        : fs.readFileSync(file, 'utf8'),
+  };
+  const packages = workspacePackages(root, files);
   const seen = new Set<string>();
-  const queue = roots.map((r) => path.resolve(root, r)).filter((r) => fs.existsSync(r));
+  const queue = roots.map((r) => path.resolve(root, r)).filter((r) => files.paths.has(r));
   while (queue.length) {
     const file = queue.pop()!;
     if (seen.has(file) || isTestFile(file)) continue;
     seen.add(file);
     if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-    const text = fs.readFileSync(file, 'utf8');
+    const text = files.read(file);
     for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
-      const target = resolveSpecifier(ref.fileName, file, packages);
+      const target = resolveSpecifier(ref.fileName, file, packages, files);
       if (target && !seen.has(target)) queue.push(target);
     }
     for (const match of text.matchAll(ASSET_URL)) {
-      for (const asset of filesUnder(path.resolve(path.dirname(file), match[2]!)))
-        if (!seen.has(asset)) queue.push(asset);
+      for (const asset of files.paths)
+        if (
+          asset === path.resolve(path.dirname(file), match[2]!) ||
+          asset.startsWith(path.resolve(path.dirname(file), match[2]!) + path.sep)
+        )
+          if (!seen.has(asset)) queue.push(asset);
     }
   }
-  const tracked = trackedFiles(root);
   return new Set(
     [...seen].map((f) => path.relative(root, f).split(path.sep).join('/')).filter((f) => tracked.has(f)),
   );
 }
 
 function trackedFiles(root: string): Set<string> {
-  return new Set(execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0'));
+  return new Set(
+    execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean),
+  );
 }
 
 export interface GateMode {
@@ -222,7 +243,10 @@ function manifestDependenciesChanged(base: string, root: string): boolean {
 }
 
 function changedSince(base: string, root: string): string[] {
-  return execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], { cwd: root, encoding: 'utf8' })
+  return execFileSync('git', ['diff', '--no-renames', '--name-only', `${base}...HEAD`], {
+    cwd: root,
+    encoding: 'utf8',
+  })
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
@@ -256,9 +280,19 @@ export function decide(argv: string[], root: string = REPO_ROOT): GateMode {
   }
   if (files.includes('package.json') && !base)
     throw new Error('a package.json decision needs --base <sha> to compare dependency fields');
+  const closure = agentClosure(root);
+  if (base && files.some((f) => !fs.existsSync(path.resolve(root, f)))) {
+    const mergeBase = execFileSync('git', ['merge-base', base, 'HEAD'], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim();
+    const baseClosure = agentClosure(root, GRAPH_ROOTS, mergeBase);
+    for (const file of files)
+      if (!fs.existsSync(path.resolve(root, file)) && baseClosure.has(file)) closure.add(file);
+  }
   return modeForChanges(
     files,
-    agentClosure(root),
+    closure,
     files.includes('package.json') && manifestDependenciesChanged(base!, root),
   );
 }

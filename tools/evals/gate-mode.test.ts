@@ -110,6 +110,66 @@ describe('the eval gate mode', () => {
     }
   });
 
+  it.each([
+    ['packages/agents/src/turn/state-config.json', 'live', false],
+    ['packages/agents/src/turn/state-config.json', 'live', true],
+    ['packages/agents/facts/business-facts.json', 'live', false],
+    ['packages/agents/src/turn/runtime.ts', 'live', false],
+    ['apps/worker/src/lead-agent.ts', 'live', false],
+    ['packages/agents/src/turn/runtime.test.ts', 'label', false],
+    ['packages/agents/facts/README.md', 'label', false],
+  ])('classifies deletion of %s as %s using the base graph', (deleted, mode, rename) => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), '.gate-mode-test-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const write = (file: string, text: string) => {
+      const target = path.join(root, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, text);
+    };
+    const commit = () => {
+      git('add', '-A');
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        'commit',
+        '--quiet',
+        '-m',
+        'fixture',
+      );
+    };
+    try {
+      git('init', '--quiet');
+      write('apps/worker/src/lead-agent.ts', "import '@handy-os/agents';");
+      write(
+        'packages/agents/package.json',
+        JSON.stringify({ name: '@handy-os/agents', exports: './src/turn/runtime.ts' }),
+      );
+      write(
+        'packages/agents/src/turn/runtime.ts',
+        `
+        new URL('./state-config.json', import.meta.url);
+        new URL('../../facts/', import.meta.url);
+        import './runtime.test';
+      `,
+      );
+      write('packages/agents/src/turn/state-config.json', '{}');
+      write('packages/agents/facts/business-facts.json', '{}');
+      write('packages/agents/facts/README.md', 'Fixture');
+      write('packages/agents/src/turn/runtime.test.ts', 'export {};');
+      commit();
+      const base = git('rev-parse', 'HEAD');
+      if (rename) fs.renameSync(path.join(root, deleted), path.join(root, deleted + '.renamed'));
+      else fs.unlinkSync(path.join(root, deleted));
+      commit();
+      expect(decide(['--base', base], root).mode).toBe(mode);
+      expect(decide(['--base', base, '--files', deleted], root).mode).toBe(mode);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('runs live on a push or a schedule whatever changed', () => {
     expect(decide(['--event', 'push']).mode).toBe('live');
     expect(decide(['--event', 'schedule']).mode).toBe('live');
