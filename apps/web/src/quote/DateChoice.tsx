@@ -9,7 +9,7 @@
  * date grid (pick up to three, numbered, the oldest dropped for a fourth). The tiers, their prices
  * and their days are the API's; the page only shows them and says which the customer picked.
  */
-import type { DiarySlot, QuoteDateTier } from '@handy-os/contracts';
+import type { DiarySlot, FlexTier, QuoteDateTier } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState } from 'react';
 import { dayLabel, pounds, SLOT_LABELS } from './format';
@@ -28,7 +28,7 @@ export function TierCards({
   chosen: string | null;
   /** Whether each tier's price is the price of what the customer is choosing: every line kept. */
   pricesExact: boolean;
-  onChoose: (tier: string) => void;
+  onChoose: (tier: FlexTier) => void;
 }) {
   const full = tiers.find((tier) => tier.discountBps === 0)?.totalPence;
   return (

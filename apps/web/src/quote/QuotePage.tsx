@@ -11,6 +11,7 @@
  */
 import type {
   DiarySlot,
+  FlexTier,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -312,7 +313,7 @@ function BookAndPay({
 }) {
   const tiers = quote.dateTiers;
   // The tier the old app opened on: the one most customers choose, else the first.
-  const [tierId, setTierId] = useState<string | null>(
+  const [tierId, setTierId] = useState<FlexTier | null>(
     () => (tiers.find((tier) => tier.popular) ?? tiers[0])?.tier ?? null,
   );
   const tier = tiers.find((option) => option.tier === tierId) ?? null;

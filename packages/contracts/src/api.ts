@@ -32,6 +32,7 @@ import {
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
   ERASURE_VERIFICATIONS,
+  FLEX_TIERS,
   JOB_CATEGORIES,
   JOB_STAGES,
   OFFER_RESPONSES,
@@ -1011,11 +1012,11 @@ export type DateTierChooser = (typeof DATE_TIER_CHOOSERS)[number];
 
 /**
  * One date tier as the page offers it (PRD requirement 21): its rule from config and its price for
- * the whole quote, worked out by the price writer, never on the page. The tier's id is the quote's
- * own (`pick_a_day`, `flex`, `relax`); the page names it back and decides nothing from it.
+ * the whole quote, worked out by the price writer, never on the page. The tier's id is one of
+ * `FLEX_TIERS` (`pick_a_day`, `flex`, `relax`); the page names it back and decides nothing from it.
  */
 export const QuoteDateTier = z.object({
-  tier: z.string().min(1).max(40),
+  tier: z.enum(FLEX_TIERS),
   label: z.string(),
   summary: z.string(),
   chooser: z.enum(DATE_TIER_CHOOSERS),
@@ -1211,7 +1212,7 @@ export const QuoteCheckoutRequest = z
     day: day.optional(),
     slot: slot.optional(),
     paymentOption: z.enum(PAYMENT_OPTIONS),
-    tier: z.string().min(1).max(40).optional(),
+    tier: z.enum(FLEX_TIERS).optional(),
     days: z.array(day).min(1).max(14).optional(),
     declined: z.array(lineKey).max(50).optional(),
   })
@@ -1222,7 +1223,7 @@ export type QuoteCheckoutRequest = z.infer<typeof QuoteCheckoutRequest>;
 
 /** What the quote comes to for a choice: the lines the customer keeps and the tier, before they book. */
 export const QuoteChoicePriceRequest = z.strictObject({
-  tier: z.string().min(1).max(40).optional(),
+  tier: z.enum(FLEX_TIERS).optional(),
   declined: z.array(lineKey).max(50).default([]),
 });
 export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
