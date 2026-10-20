@@ -3850,7 +3850,7 @@ export class Desk implements DeskLike {
     const lane = this.deps.quoting;
     if (!lane) return false;
     const sent = SENT_STAGES.has(file.stage);
-    if (file.scopeReviewTurnId) return false;
+    if (file.held.some((item) => item.scopeReview || item.reason.startsWith('scope_changed:'))) return false;
     const wanted = scopedReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
