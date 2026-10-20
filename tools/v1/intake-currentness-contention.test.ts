@@ -10,6 +10,7 @@ import {
   closeHeldTurn,
   recordCallStatus,
   attributeTurnToJob,
+  routeHeldTurn,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
@@ -22,7 +23,7 @@ import {
   loadCaseFile,
 } from '@handy-os/desk';
 import { assertQuoteScopeCurrent, loadQuoteVersion } from '@handy-os/quoting';
-import { handleInboundTurn, workDeskQueue } from '@handy-os/worker';
+import { deskFor, handleInboundTurn, workDeskQueue } from '@handy-os/worker';
 import { realPostgres } from './postgres';
 
 const NOW = new Date('2026-10-09T10:00:00Z');
@@ -42,7 +43,7 @@ const latch = () => {
 };
 
 it.each(['desk', 'handyman'] as const)(
-  'automatic clarification under %s control remains human-resolvable without lock inversion',
+  'deferred clarification under %s control remains human-resolvable without lock inversion',
   async (control) => {
     const business = (await seedTestBusinesses(t.db)).first;
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
@@ -137,14 +138,7 @@ it.each(['desk', 'handyman'] as const)(
           }
         },
       },
-      desk: {
-        handleTurn: async () => {
-          throw Error('selected live job must route to its handyman');
-        },
-        clockPass: async () => {
-          throw Error('no clock');
-        },
-      },
+      desk: deskFor(t.db, business, deps),
     });
     await held.promise;
     try {
@@ -164,6 +158,15 @@ it.each(['desk', 'handyman'] as const)(
     }
     expect(await guarded).toMatchObject({ name: 'StaleQuoteScopeError' });
     await intake;
+    // Model attribution does not dispose of a potentially material multi-job hold.
+    expect(await t.admin('select job_id from turns where id=$1', [original.turnId])).toEqual([
+      { job_id: null },
+    ]);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeHeldTurn(scope, { turnId: original.turnId, jobId: B.jobId, by }),
+      ),
+    ).toBe('routed');
     expect(await t.admin('select job_id from turns where id=$1', [original.turnId])).toEqual([
       { job_id: B.jobId },
     ]);
@@ -171,7 +174,7 @@ it.each(['desk', 'handyman'] as const)(
       await t.admin("select actor from events where subject_id=$1 and type='turn.job_attributed'", [
         original.turnId,
       ]),
-    ).toEqual([{ actor: 'system:desk_intake' }]);
+    ).toEqual([{ actor: by }, { actor: by }]);
     const recovery = await withBusiness(t.db, business, async (scope) =>
       (await listOpenExceptions(scope)).find(
         (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${original.turnId}`,
@@ -179,6 +182,9 @@ it.each(['desk', 'handyman'] as const)(
     );
     if (!recovery || recovery.kind !== 'held') throw Error('missing material recovery');
     expect(recovery).toMatchObject({ jobId: B.jobId, assignee: 'desk' });
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
+    ).toBe(true);
     await expect(
       withBusiness(t.db, business, (scope) =>
         resolveCommunicationRecovery(scope, {
@@ -225,7 +231,7 @@ it.each(['desk', 'handyman'] as const)(
     ).toBe('done');
     expect(
       await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       await withBusiness(t.db, business, async (scope) =>
         (await listOpenExceptions(scope)).some((row) => row.key === recovery.key),
@@ -239,14 +245,6 @@ it.each(['desk', 'handyman'] as const)(
     const [record] = await t.admin<{ id: string }>('select id from case_files where job_id=$1', [B.jobId]);
     const file = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, record!.id));
     expect(file?.partyId).toBe(business.parties.customer);
-    expect(file?.file.held).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          reason: expect.stringContaining(`scope_changed:${original.turnId}:`),
-          scopeReview: { jobId: B.jobId, sourceTurnId: original.turnId, versionIds: [B.versionId] },
-        }),
-      ]),
-    );
     expect(await t.admin('select business_id, scope_version from jobs where id=$1', [B.jobId])).toEqual([
       { business_id: business.businessId, scope_version: version.scopeVersion },
     ]);
