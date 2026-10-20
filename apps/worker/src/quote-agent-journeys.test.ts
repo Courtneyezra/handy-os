@@ -406,6 +406,44 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(stored?.openQuestions).toEqual(first.openQuestions);
   });
 
+  it('keeps stored gate questions when a failed replay falls back to the engine', async () => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['mixed-repair'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+    );
+    let replay = false;
+    const client = new FakeModelClient({
+      specialist: () => {
+        if (replay) throw new Error('quote agent unavailable');
+        return FIRST;
+      },
+    });
+    const input = {
+      jobId,
+      lines: [{ lineId: 'tap', title: 'Repair the tap', category: 'plumbing_minor' as const }],
+      gate: { redraftOf: null, answers: [] },
+    };
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async () => {}),
+      quoteAgent: { client, now: () => NOW },
+    };
+    const first = await draftScopedQuote(t.db, business, input, deps);
+    expect(first.awaitingAnswers).toBe(true);
+    replay = true;
+    const second = await draftScopedQuote(t.db, business, input, deps);
+    expect(second.created).toBe(false);
+    expect(second.versionId).toBe(first.versionId);
+    expect(second.openQuestions).toEqual(first.openQuestions);
+    expect(second.awaitingAnswers).toBe(true);
+  });
+
   it('replays a queued redraft once and preserves each scoped line’s metadata', async () => {
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,

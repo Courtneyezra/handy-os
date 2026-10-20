@@ -24,6 +24,8 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { matchJob, suggestSlots, type TravelTimeProvider, type VroomSolver } from '@handy-os/orchestration';
 import {
   draftAgentQuote,
+  QUOTE_AGENT,
+  type QuoteVersionView,
   setQuoteFlexDays,
   retainQuoteFlexDays,
   loadFlexConfig,
@@ -268,18 +270,25 @@ export async function draftWithQuoteAgent(
     },
     now,
   );
-  let openQuestions = draft.openQuestions;
-  if (!drafted.created) {
-    const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
-    if (!stored) throw new Error('the draft was not stored');
-    openQuestions = stored.openQuestions as typeof openQuestions;
-  }
+  const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
+  if (!stored) throw new Error('the draft was not stored');
   return {
     drafted,
     run,
     handymanPartyId: job.handyman,
+    ...quoteGateState(stored, !!input.holdForAnswers),
+  };
+}
+
+export function quoteGateState(version: QuoteVersionView, askedUnderGate: boolean) {
+  const openQuestions = version.openQuestions as NonNullable<QuoteAgentRun['draft']>['openQuestions'];
+  return {
     openQuestions,
-    awaitingAnswers: !!input.holdForAnswers && reopensGate({ openQuestions }),
+    awaitingAnswers:
+      askedUnderGate &&
+      version.createdBy === QUOTE_AGENT &&
+      version.status === 'draft' &&
+      reopensGate({ openQuestions }),
   };
 }
 

@@ -37,7 +37,7 @@ import {
   type QuotingLane,
 } from '@handy-os/agents';
 
-import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
+import { draftWithQuoteAgent, quoteGateState, type QuoteAgentLaneDeps } from './quote-agent-lane';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -117,7 +117,6 @@ export async function draftScopedQuote(
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
-  const openQuestions = agent?.drafted ? agent.openQuestions : undefined;
   const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!view) throw new Error('the draft was not stored');
   return {
@@ -132,7 +131,7 @@ export async function draftScopedQuote(
       minutes: line.minutes,
       timeSource: line.timeSource,
     })),
-    ...(openQuestions ? { openQuestions, awaitingAnswers: agent?.awaitingAnswers ?? false } : {}),
+    ...quoteGateState(view, !!input.gate),
   };
 }
 
