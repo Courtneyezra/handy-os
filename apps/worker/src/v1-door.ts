@@ -1640,7 +1640,7 @@ export function createV1Door(
           if (Date.now() >= deadline)
             throw new Error(`Timed out after 60 seconds waiting for ${awaitedState} in ${journey.id}`);
           await new Promise((resolve) => setTimeout(resolve, 25));
-        } while (true);
+        } while (awaitedState);
         if (LEAD_OFFER_JOURNEYS.includes(journey.id) && play.jobId) {
           const [quote] = await admin<{ id: string }>(
             `select id from quotes where business_id = $1 and job_id = $2`,
