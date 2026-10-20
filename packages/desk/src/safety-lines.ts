@@ -8,7 +8,8 @@
  * A safety line is the one reply allowed two things every other reply is refused: an official
  * emergency number (no phone number otherwise, PRD.md section 7, rule 6), and immediate-action
  * wording such as "now" (no time the diary did not give otherwise). The lead agent's `send_message`
- * and the desk's figure and date guards grant both only to a reply that is exactly one of these lines.
+ * grants both only to a reply that is exactly one of these lines. The desk's figure and date guards
+ * exclude an unchanged safety line supplied in `fixedLines`; any words beside it remain checked.
  */
 import type { FixedLine } from './fixed-lines';
 
