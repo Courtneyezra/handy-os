@@ -27,35 +27,41 @@ export async function sendProposedReply(
   input: { row: OpenException<'held'>; by: Actor; note: string; at: Date },
   deps: GateDeps,
 ): Promise<ProposedSendOutcome | null> {
-  const proposed = await withBusiness(db, context, (scope) => readProposedSend(scope, input.row));
-  if (!proposed) return null;
-  const { proposal } = proposed;
-  const sent = await sendMessage(
-    db,
-    context,
-    {
-      sender: 'desk.human_reply',
-      approver: input.by,
-      toPartyId: proposed.partyId,
-      channel: proposal.channel,
-      body: proposal.body,
-      ...(proposal.template ? { template: proposal.template } : {}),
-      ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
-      ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
-      idempotencyKey: proposedSendKey(proposed.itemId),
-    },
-    deps,
-  );
-  if (sent.outcome !== 'sent') return { outcome: 'not_sent', result: sent };
-  await withBusiness(db, context, (scope) =>
-    resolveCommunicationRecovery(scope, {
+  if (!input.row.context.recovery) return null;
+  return withBusiness(db, context, async (scope) => {
+    const notOpen: ProposedSendOutcome = {
+      outcome: 'not_sent',
+      result: { outcome: 'refused', reason: 'not_permitted', detail: 'The send proposal is no longer open.' },
+    };
+    const proposed = await readProposedSend(scope, input.row);
+    if (!proposed) return notOpen;
+    const { proposal } = proposed;
+    const sent = await sendMessage(
+      scope.tx,
+      context,
+      {
+        sender: 'desk.human_reply',
+        approver: input.by,
+        toPartyId: proposed.partyId,
+        channel: proposal.channel,
+        body: proposal.body,
+        ...(proposal.template ? { template: proposal.template } : {}),
+        ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
+        ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
+        idempotencyKey: proposedSendKey(proposed.itemId),
+      },
+      deps,
+    );
+    if (sent.outcome !== 'sent') return { outcome: 'not_sent', result: sent };
+    const resolved = await resolveCommunicationRecovery(scope, {
       row: input.row,
       by: input.by,
       note: input.note,
       at: input.at,
       resolution: 'approved',
       sent: { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : proposal.body },
-    }),
-  );
-  return { outcome: 'sent', turnId: sent.turnId };
+    });
+    if (!resolved) return notOpen;
+    return { outcome: 'sent', turnId: sent.turnId };
+  });
 }

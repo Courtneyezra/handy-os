@@ -127,8 +127,8 @@ const urgencyOf = (kind: ExceptionKind, given: number | undefined): number => {
   return Math.min(100, Math.max(0, Math.trunc(raw)));
 };
 
-async function findOpen(scope: BusinessScope, key: string) {
-  const [row] = await scope.tx
+async function findOpen(scope: BusinessScope, key: string, lock = false) {
+  const query = scope.tx
     .select()
     .from(exceptions)
     .where(
@@ -138,6 +138,7 @@ async function findOpen(scope: BusinessScope, key: string) {
         isNull(exceptions.resolvedAt),
       ),
     );
+  const [row] = await (lock ? query.for('update') : query);
   return row ?? null;
 }
 
@@ -300,7 +301,7 @@ export async function resolveException(
     refundReason?: RefundReason;
   },
 ): Promise<OpenException | null> {
-  const open = await findOpen(scope, input.key);
+  const open = await findOpen(scope, input.key, true);
   if (!open) return null;
   const at = input.at ?? new Date();
   const refundReason =
