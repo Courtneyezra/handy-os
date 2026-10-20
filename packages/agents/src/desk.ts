@@ -1281,6 +1281,26 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
+    const amendmentItem =
+      file.job.quoteRef &&
+      (scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id)
+        ? await reviewAmendment(
+            scopeEvidence
+              ? scopeEvidence !== 'explicit'
+              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
+            scopeEvidence === 'clarify',
+          )
+        : null;
+    if (file.scopeReviewTurnId === turn.id) {
+      for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
+        if (request.outcome === 'unresolved') {
+          request.outcome = 'human';
+          request.evidenceId = amendmentItem?.id ?? null;
+        }
+      }
+    }
+
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
