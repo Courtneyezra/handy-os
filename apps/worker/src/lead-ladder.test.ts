@@ -199,12 +199,13 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
       { providers, now },
     );
     expect(approved).toMatchObject({ outcome: 'sent' });
+    if (!approved || approved.outcome !== 'sent') throw new Error('Expected the approval to send');
     expect(await queue.runDue()).toMatchObject({ done: 1, retried: 0, dead: 0 });
     const config = await withBusiness(t.db, business, (scope) => stateConfigFor(scope, 'chat_scoping'));
     expect(schedules[1]).toEqual({
       businessId: business.businessId,
       caseFileId: fileId,
-      fromTurnId: approved!.outcome === 'sent' ? approved.turnId : null,
+      fromTurnId: approved.turnId,
       sentAt: approvedAt,
       nudges: config!.nudges,
     });
@@ -252,12 +253,7 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
     await writesIn('From the spout.');
     const third = await workDeskQueue(t.db, business, deps);
     expect(third.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
-    expect(cancel).toHaveBeenLastCalledWith(
-      business.businessId,
-      fileId,
-      approved!.outcome === 'sent' ? approved.turnId : null,
-      'reply',
-    );
+    expect(cancel).toHaveBeenLastCalledWith(business.businessId, fileId, approved.turnId, 'reply');
     const next = await approvalCard(fileId);
     expect(next.item.proposal?.body).toBe(QUESTIONS[2]);
     expect(
