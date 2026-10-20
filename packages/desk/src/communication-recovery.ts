@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
 import { recordOffer } from './call-offer';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import {
   holdItem,
@@ -369,6 +369,7 @@ export async function resolveCommunicationRecovery(
           { now: () => input.at },
         );
         if (!landed.ok) throw new TypeError(landed.reason);
+        if (item.proposal.unansweredSince) landed.value.nudgeFromTurnId = item.proposal.unansweredSince;
         const send = stored.file.sends.find((s) => s.turnId === input.sent!.turnId);
         if (send && item.proposal.template) send.templateId = item.proposal.template.id;
         if (item.proposal.offer) {
@@ -387,6 +388,16 @@ export async function resolveCommunicationRecovery(
       const release = releaseItem(stored.file, item.id, item.approver, input.note, { now: () => input.at });
       if (!release.ok) throw new TypeError(release.reason);
       await saveCaseFile(scope, stored, { by: input.by, now: input.at });
+      if (input.sent && item.proposal && !item.proposal.unansweredSince)
+        await enqueueJob(
+          scope,
+          {
+            type: 'lead.nudges.start',
+            payload: { caseFileId: stored.file.id, fromTurnId: input.sent.turnId },
+            dedupeKey: `lead.nudges.start:${input.sent.turnId}`,
+          },
+          input.at,
+        );
     }
   }
   return true;
