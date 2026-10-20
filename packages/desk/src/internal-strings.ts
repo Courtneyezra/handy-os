@@ -218,6 +218,7 @@ export const TURN: Census<Turn> = {
   approver: { kind: 'authored', why: "the sender registry's approver, or `human:` and the person" },
   burst: { kind: 'minted', why: 'turn ids' },
   answers: { kind: 'minted', why: 'turn ids' },
+  requestIds: { kind: 'minted', why: 'request ids' },
   nudgeFromTurnId: { kind: 'minted', why: 'the turn id that prompted the nudge' },
   callId: { kind: 'minted', why: 'a `calls` row id' },
   deliveryId: { kind: 'minted', why: "a provider's delivery id" },

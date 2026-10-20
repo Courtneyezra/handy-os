@@ -906,7 +906,6 @@ it.each([
       action === 'desk-router' ||
       action === 'promote' ||
       action === 'promote-a' ||
-      action === 'desk-clear' ||
       action === 'photo-dismiss'
     )
       expect((await sourceDocuments()).map(({ job_id }) => ({ job_id }))).toEqual([
