@@ -44,10 +44,7 @@ describe('no real contact details in the desk and agents packages', () => {
     const found = files.flatMap((file) =>
       Array.from(fs.readFileSync(file, 'utf8').matchAll(RE_PHONE))
         .map((m) => m[0])
-        .filter(
-          (phone) =>
-            !isDrama(phone) && !NOT_A_PHONE.has(phone) && !PUBLIC_EMERGENCY_NUMBERS.has(phone),
-        )
+        .filter((phone) => !isDrama(phone) && !NOT_A_PHONE.has(phone) && !PUBLIC_EMERGENCY_NUMBERS.has(phone))
         .map((phone) => `${path.relative(ROOT, file)}: ${phone}`),
     );
     expect(found).toEqual([]);
