@@ -48,7 +48,13 @@ type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminder
 void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
-  'lead.nudges.start': { payload: z.strictObject({ caseFileId: id, fromTurnId: id }) },
+  'lead.nudges.start': {
+    payload: z.strictObject({
+      caseFileId: id,
+      fromTurnId: id,
+      afterNudge: z.number().int().min(1).max(5).optional(),
+    }),
+  },
   /** Unreviewed customer media reached its deadline: escalate to the founder. */
   'media.review_due': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A callback the customer booked is due: Ben is rung, or told on his desk where he cannot be. */

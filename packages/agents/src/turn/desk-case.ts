@@ -10,6 +10,7 @@ import {
   OFFICE_HOURS,
   isWithinClock,
   leadStateOf,
+  isAgentTurn,
   recordFact,
   turnsAsRead,
   windowOf,
@@ -42,7 +43,7 @@ function authorOf(file: CaseFile, turn: Turn): ThreadAuthor {
   if (turn.kind === 'call_transcript') return 'call';
   const party = file.parties.find((p) => p.personId === turn.partyId);
   if (turn.direction === 'inbound') return party?.role === 'contractor' ? 'handyman' : 'customer';
-  if (turn.approver?.startsWith('agent:')) return 'agent';
+  if (isAgentTurn(turn)) return 'agent';
   return party?.role === 'contractor' ? 'handyman' : 'ben';
 }
 

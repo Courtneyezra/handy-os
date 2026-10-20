@@ -459,6 +459,7 @@ export interface SendProposal {
   key: string;
   /** A nudge's reply: the agent's message it follows up. */
   unansweredSince?: string;
+  nudge?: number;
   /** The call offer the reply carries. */
   offer?: 'now' | 'next_working_morning';
 }
@@ -1068,6 +1069,13 @@ export const CUSTOMER_MEDIA_REVIEW_TEXT =
   'I’m having a look at what you sent. You can tell me what needs doing here, or ask me to give you a ring.';
 
 export const MEDIA_RECEIPT_TEXT = 'I’ll have a look at that.';
+
+export function isAgentTurn(turn: Turn): boolean {
+  return (
+    turn.direction === 'outbound' &&
+    (!!turn.approver?.startsWith('agent:') || !!turn.runId?.startsWith('approved:'))
+  );
+}
 
 export function isMediaReceipt(turn: Turn): boolean {
   return (

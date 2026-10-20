@@ -33,6 +33,7 @@ export interface LeadNudgesInput {
   sentAt: string;
   /** The state's schedule, in order; each one counted from the one before. */
   nudges: LeadNudge[];
+  afterNudge?: number;
 }
 
 export type LeadNudgesResult =
@@ -160,6 +161,7 @@ export function registerLeadNudges(deps: LeadNudgesDeps): LeadNudges {
       // restart reaches the same instants whatever the time is when it runs.
       let dueAt = Date.parse(input.sentAt);
       for (const [i, nudge] of input.nudges.entries()) {
+        if (i < (input.afterNudge ?? 0)) continue;
         dueAt += delay(new Date(dueAt), nudge.afterMinutes, nudge.workingHoursOnly);
         // Always bounded (decision 4): the deadline is recorded the first time, and a recovered
         // wait keeps it.
@@ -178,7 +180,7 @@ export function registerLeadNudges(deps: LeadNudgesDeps): LeadNudges {
           break;
         }
       }
-      return { outcome: 'finished', sent: input.nudges.length };
+      return { outcome: 'finished', sent: input.nudges.length - (input.afterNudge ?? 0) };
     },
     { name: LEAD_NUDGES },
   );

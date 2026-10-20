@@ -369,7 +369,6 @@ export async function resolveCommunicationRecovery(
           { now: () => input.at },
         );
         if (!landed.ok) throw new TypeError(landed.reason);
-        if (item.proposal.unansweredSince) landed.value.nudgeFromTurnId = item.proposal.unansweredSince;
         const send = stored.file.sends.find((s) => s.turnId === input.sent!.turnId);
         if (send && item.proposal.template) send.templateId = item.proposal.template.id;
         if (item.proposal.offer) {
@@ -388,12 +387,16 @@ export async function resolveCommunicationRecovery(
       const release = releaseItem(stored.file, item.id, item.approver, input.note, { now: () => input.at });
       if (!release.ok) throw new TypeError(release.reason);
       await saveCaseFile(scope, stored, { by: input.by, now: input.at });
-      if (input.sent && item.proposal && !item.proposal.unansweredSince)
+      if (input.sent && item.proposal)
         await enqueueJob(
           scope,
           {
             type: 'lead.nudges.start',
-            payload: { caseFileId: stored.file.id, fromTurnId: input.sent.turnId },
+            payload: {
+              caseFileId: stored.file.id,
+              fromTurnId: input.sent.turnId,
+              ...(item.proposal.nudge ? { afterNudge: item.proposal.nudge } : {}),
+            },
             dedupeKey: `lead.nudges.start:${input.sent.turnId}`,
           },
           input.at,

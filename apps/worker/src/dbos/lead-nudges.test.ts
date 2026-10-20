@@ -90,6 +90,14 @@ describe('lead.nudges', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('resumes after an approved nudge without repeating it or renumbering the next step', async () => {
+    const input = { ...schedule(2000, 5), afterNudge: 1 };
+    const result = await (await nudges.start(input)).getResult();
+    expect(result).toEqual({ outcome: 'finished', sent: 1 });
+    expect(ranFor(input)).toEqual([2]);
+    expect((await DBOS.listWorkflowSteps(idOf(input)))?.map((step) => step.name)).toContain('nudge:2');
+  });
+
   it('stops at a reply: the nudges after it are not sent', async () => {
     const input = schedule(5, 2000);
     const handle = await nudges.start(input);
