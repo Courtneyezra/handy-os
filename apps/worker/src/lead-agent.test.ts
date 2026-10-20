@@ -354,6 +354,41 @@ describe('the lead agent in the worker', () => {
 });
 
 describe('lead service boundaries', () => {
+  it('rejects every lead mutation when its input or claim is obsolete', async () => {
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing case');
+    const turn = stored.file.turns.find((message) => message.direction === 'inbound')!;
+    const obsolete = Object.assign(new Error('obsolete input'), { code: 'stale_desk_input' });
+    const lead = leadAgentFor(t.db, business, now, undefined, async () => {
+      throw obsolete;
+    });
+    const c: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'booked',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const before = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    await expect(lead.openCase!(stored.file, turn, 'Repair a separate gate')).rejects.toBe(obsolete);
+    await expect(lead.escalateHandyman!(stored.file, turn, business.jobId)).rejects.toBe(obsolete);
+    await expect(lead.ports(stored.file, c).transitionStage!('scoping')).rejects.toBe(obsolete);
+    const after = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    expect(after.map((entry) => entry.jobId)).toEqual(before.map((entry) => entry.jobId));
+    expect(turn.handledBy).toBeUndefined();
+  });
+
   it('selects calendar windows before filtering a weekday diary', async () => {
     const at = new Date('2026-10-20T10:00:00Z');
     await withBusiness(t.db, business, async (scope) => {

@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, exceptionKey, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { openException } from '@handy-os/desk';
+import { openException, hasPendingQuoteInput, recordAgentDecision } from '@handy-os/desk';
+import { receiveMessage, holdForWhichJob } from '@handy-os/comms';
 import {
   createTestDatabase,
   failure,
@@ -387,4 +388,42 @@ it('rejects a prepared lapsed refresh after authoritative scope review without s
   );
   expect(versions).toHaveLength(1);
   expect(versions[0]!.reissueKind).toBeNull();
+});
+
+it('keeps candidate quotes fenced after blocked communication classification', async () => {
+  const a = await approvedQuote();
+  const b = await approvedQuote();
+  const received = await receiveMessage(t.db, seeded.first, {
+    channel: 'whatsapp',
+    from: seeded.first.customerPhone,
+    to: seeded.first.businessPhone,
+    body: 'Stop contacting me; cancel both jobs',
+    providerMessageId: randomUUID(),
+  });
+  if (received.outcome !== 'recorded') throw new Error(received.outcome);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    holdForWhichJob(scope, {
+      turnIds: [received.turnId],
+      jobIds: [a.jobId, b.jobId],
+      by: TEST,
+    }),
+  );
+  const pending = () =>
+    withBusiness(t.db, seeded.first, async (scope) => [
+      await hasPendingQuoteInput(scope, a.jobId, a.versionId),
+      await hasPendingQuoteInput(scope, b.jobId, b.versionId),
+    ]);
+  expect(await pending()).toEqual([true, true]);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    recordAgentDecision(scope, {
+      turnId: received.turnId,
+      agent: 'router',
+      action: 'communication.classified',
+      autonomy: 'auto',
+      arguments: { blocked: true },
+      rationale: 'all-contact suppression',
+      idempotencyKey: `communication:${received.turnId}`,
+    }),
+  );
+  expect(await pending()).toEqual([true, true]);
 });

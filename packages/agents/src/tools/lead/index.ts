@@ -1,3 +1,4 @@
+import { rethrowObsoleteWork } from '../../currentness';
 /**
  * The lead agent's tools as the turn loop mounts and runs them: the strict provider definitions of
  * the tools a state mounts, and one call run through its schema, its precondition and its guard.
@@ -103,6 +104,7 @@ export async function runLeadTool(
   try {
     run = await def.run(parsed.data, ctx);
   } catch (error) {
+    rethrowObsoleteWork(error);
     run = {
       ok: false,
       refused: `the tool failed: ${error instanceof Error ? error.message : String(error)}`,

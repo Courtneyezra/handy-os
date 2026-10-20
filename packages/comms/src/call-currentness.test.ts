@@ -10,7 +10,7 @@ import {
 import { systemActor } from '@handy-os/contracts';
 import { recordClassifiedOptOut } from './classified-opt-out';
 import { receiveMessage } from './inbound';
-import { placeAssignedCall, placeBenCall, benBusy, onAssigneeStatus } from './call-bridge';
+import { placeAssignedCall, placeBenCall, benBusy, onAssigneeStatus, beginInboundCall } from './call-bridge';
 import { setTestSetting } from './test-settings';
 import { createFakeVoiceProvider } from './providers/voice-fakes';
 
@@ -177,4 +177,43 @@ it('preserves an attempted call outcome when the provider returns an obsolete-wo
     await placeBenCall(t.db, business, { conversationId: business.conversationId, runId }, deps),
   ).toMatchObject({ ok: true, duplicate: true, status: 'ringing_assignee' });
   expect(voice.placed).toHaveLength(1);
+});
+
+it('admits a customer-initiated call after a call-only withdrawal', async () => {
+  const business = seeded.first;
+  const at = new Date('2026-10-06T10:00:00Z');
+  const received = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: business.customerPhone,
+      to: business.businessPhone,
+      body: 'Please do not call me.',
+      providerMessageId: randomUUID(),
+    },
+    { now: () => at },
+  );
+  if (received.outcome !== 'recorded') throw new Error(received.outcome);
+  await withBusiness(t.db, business, (scope) =>
+    recordClassifiedOptOut(scope, {
+      partyId: received.partyId,
+      turnIds: [received.turnId],
+      kind: 'call_only',
+      at,
+    }),
+  );
+  const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+  const result = await beginInboundCall(
+    t.db,
+    business,
+    {
+      callSid,
+      from: business.customerPhone,
+      to: business.businessPhone,
+    },
+    { voice: createFakeVoiceProvider(), now: () => at, publicBaseUrl: 'https://api.example.invalid' },
+  );
+  expect(result).toContain(business.contractorPhone);
+  expect(result).not.toContain('<Hangup');
 });

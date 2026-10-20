@@ -1215,6 +1215,26 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
+    const amendmentItem =
+      file.job.quoteRef &&
+      (scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id)
+        ? await reviewAmendment(
+            scopeEvidence
+              ? scopeEvidence !== 'explicit'
+              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
+            scopeEvidence === 'clarify',
+          )
+        : null;
+    if (file.scopeReviewTurnId === turn.id) {
+      for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
+        if (request.outcome === 'unresolved') {
+          request.outcome = 'human';
+          request.evidenceId = amendmentItem?.id ?? null;
+        }
+      }
+    }
+
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
@@ -1262,6 +1282,16 @@ export class Desk implements DeskLike {
       }
     }
 
+    if (file.scopeReviewTurnId === turn.id)
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'changed or withdrawn scope awaits review; the previous quote remains on record',
+        'hold',
+      );
+
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead) {
       if (dateChangeMatch(turn.body)) {
@@ -1280,7 +1310,14 @@ export class Desk implements DeskLike {
             },
           ],
         );
-        const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+        const picked = await this.datePickerTurn(
+          file,
+          turn,
+          party,
+          ctx,
+          calls,
+          file.requests?.filter((request) => request.turnId === turn.id) ?? [],
+        );
         if (picked) return picked;
         if (ctx.pickerOnly)
           return this.nothing(file, party.personId, runId, calls, 'no date picker is available');
@@ -1433,24 +1470,6 @@ export class Desk implements DeskLike {
     keepRoute(file, turn, route, this.fileDeps());
     if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
       party.companyName = route.companyName.trim();
-    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
-    const amendmentItem =
-      file.job.quoteRef && (scopeEvidence || route.scopeAmendment)
-        ? await reviewAmendment(
-            scopeEvidence
-              ? scopeEvidence !== 'explicit'
-              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
-            scopeEvidence === 'clarify',
-          )
-        : null;
-    if (file.scopeReviewTurnId === turn.id) {
-      for (const request of requests) {
-        if (request.outcome === 'unresolved') {
-          request.outcome = 'human';
-          request.evidenceId = amendmentItem?.id ?? null;
-        }
-      }
-    }
 
     if (asksIfRealPerson(turn.body)) return answerIdentity();
 
@@ -1739,15 +1758,6 @@ export class Desk implements DeskLike {
       }
       return first;
     };
-    if (file.scopeReviewTurnId === turn.id)
-      return this.nothing(
-        file,
-        party.personId,
-        runId,
-        calls,
-        'changed or withdrawn scope awaits review; the previous quote remains on record',
-        'hold',
-      );
     // A subject no lane answers this turn is its own held item: a third subject, one the registry
     // has no lane for, or a supplier's, a wrong number's or a sales pitch's part beside a customer subject.
     const holdRouted = (h: (typeof route.held)[number]) => {
@@ -3177,7 +3187,7 @@ export class Desk implements DeskLike {
     party: Party,
     ctx: RunContext,
     calls: ModelCallRecord[],
-    requests: ReturnType<typeof registerRequests> = [],
+    requests: ReturnType<typeof registerRequests>,
   ): Promise<DeskResult | null> {
     const runId = ctx.runId;
     if (!this.deps.dateChange) return null;

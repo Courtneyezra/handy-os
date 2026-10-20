@@ -96,33 +96,7 @@ export async function hasPendingQuoteInput(
         .from(turns)
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldIds)))
     : [];
-  // A turn the intake held for its opt-out or preference reading had its scope reviewed there: a
-  // material change is a scope_changed hold above, so the turn is no longer pending quote input.
-  const diverted = new Set(
-    (inbound.length
-      ? await scope.tx
-          .select({ id: events.subjectId, payload: events.payload })
-          .from(events)
-          .where(
-            and(
-              eq(events.businessId, scope.businessId),
-              eq(events.type, 'router.decided'),
-              inArray(
-                events.subjectId,
-                inbound.map((input) => input.id),
-              ),
-            ),
-          )
-      : []
-    )
-      .filter((decision) => {
-        const payload = decision.payload as { action?: string; arguments?: { blocked?: boolean } };
-        return payload.action === 'communication.classified' && payload.arguments?.blocked === true;
-      })
-      .map((decision) => decision.id),
-  );
   return inbound.some((input) => {
-    if (diverted.has(input.id)) return false;
     const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
     if (hold) {
       if (done.some((closed) => closed.id === hold.id)) return false;
