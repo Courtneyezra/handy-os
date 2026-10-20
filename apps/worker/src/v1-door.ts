@@ -1608,6 +1608,11 @@ export function createV1Door(
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
       case 'run': {
+        // The queue stamps work with the wall clock when it is enqueued, but the door's clock only
+        // moves when a beat moves it. Catch it up so work enqueued on a slow host is due, however
+        // long the earlier beats took.
+        if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
+          clock.ms = Math.max(clock.ms, Date.now());
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
         if (LEAD_OFFER_JOURNEYS.includes(journey.id) && play.jobId) {
