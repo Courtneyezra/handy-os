@@ -96,9 +96,8 @@ They are sourced before lane selection. Post-draft scope amendments become revie
 [quote writer contract](../quoting/README.md#the-rules) owns version invalidation and pending-only
 review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
-use scripted readings, including deliberately incorrect STOP readings of clear channel preferences.
-The router corrects those preferences before lane fitting and request registration. Stop wording,
-ambiguous stop requests and existing opt-out holds retain the whole-conversation stop. The
+use scripted readings. Communication classification precedes lane fitting and request registration;
+uncertain communication readings wait for Ben without changing consent. The
 [production queue checks](../../apps/worker/src/desk-currentness.test.ts) retain mixed request sources,
 review ownership and approved quote records through a later turn. Existing opt-out holds require human
 review; a later channel preference never releases them automatically.
@@ -460,8 +459,11 @@ Communication classification runs at worker intake before prefilters, media copy
 holding replies, job routing or attachment decisions. It uses the existing model
 door and router model with structured kind/confidence, and records the verdict in
 the existing decision log under the source turn's id. Pending sources are read
-sequentially; Desk reuses their recorded verdicts and the actual preference source.
-Exact whole-message STOP and UNSUBSCRIBE bypass the model. Classification failures
+in ascending inbound event sequence; Desk reuses their recorded verdicts and the actual preference
+source. The shared consent writer serializes call preferences by customer and rejects older source
+readings after a newer preference is recorded, regardless of worker commit order.
+The [product message rules](../../README.md#notification-and-message-tone) own the carrier-keyword
+boundary and confidence policy. Classification failures
 and low confidence record no consent; the existing recovery queue carries their
 source-linked review, and existing human control suppresses automated replies.
 Human ownership never suppresses consent recording. The existing contact/input
@@ -482,8 +484,9 @@ remain. Confirm and Decline decide their source message despite later input or
 control changes; newer ownership is preserved. Later turns wait in the existing
 queue until the review is decided. The resolution event records the decision.
 
-Each new CALL withdrawal atomically queues `communication.confirm_preference`,
-deduplicated by its consent row, including Ben-confirmed withdrawals. The ordinary
+Each newly recorded CALL withdrawal or call permission atomically queues
+`communication.confirm_preference`, deduplicated by its consent row, including Ben-confirmed
+withdrawals. The ordinary
 worker queue runs the existing composer and outbound gate independently of intake
 diversions. The original source, contact revision and scope version fence sends.
 The decision record links the consent, source and actual send receipt or block;
