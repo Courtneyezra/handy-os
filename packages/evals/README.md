@@ -253,11 +253,11 @@ line materials may also use the descriptions explicitly named by the fixture.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
 a trial through its graders on the same `pr_gate` subset, no model, nothing spent
-(`--subset all` checks every fixture). CI runs it on every pull request that does not change what
-the agents run, and on any pull request when the `ANTHROPIC_API_KEY` secret is not available, and says
-so. `tools/evals/gate-mode.ts` decides from the changed files and the import graph of the binding
-(`pnpm exec tsx tools/evals/gate-mode.ts --files <a,b>` is the dry run); a push to main is always
-live (EVALS.md section 6). With a credential it runs **live**: the
+(`--subset all` checks every fixture). [EVALS.md section 6](../../docs/handover/EVALS.md#6-harness)
+owns CI's mode-selection policy. Preview a decision with
+`pnpm exec tsx tools/evals/gate-mode.ts --files <a,b>`; include `--base <sha>` to compare root
+manifest dependency fields or classify deleted paths against the base graph.
+With a credential it runs **live**: the
 agents the binding module bound, pass^3 on the `pr_gate` subset, every model call under one
 `beginGuard` per suite, tool calls answered from `recorded-tools/`. A suite with no agent bound is
 reported as unbound with the package that binds it, and `--require-bound` turns that into a failure

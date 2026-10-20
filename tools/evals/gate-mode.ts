@@ -7,10 +7,12 @@
  *
  * What counts as agent-affecting is derived here, in this one place, from the import graph of the
  * eval binding (tools/evals/agents.ts and lead.ts), production worker and gate entry points: every module
- * they reach through a relative or `@handy-os/*` import, and every file such a module names with
+ * they reach through a relative or `@handy-os/*` import, workspace manifests used to resolve those
+ * imports, and every file such a module names with
  * `new URL('…', import.meta.url)` (the lead agent's state config, the business facts). A test file
  * or a README is never agent-affecting: nothing the agents run imports or reads one. Only files git tracks count, so a
- * report the gate writes under eval-results/ is not part of the graph.
+ * report the gate writes under eval-results/ is not part of the graph. Changed paths absent at HEAD
+ * are also checked against the base revision's graph, including paths renamed away.
  *
  *   tsx tools/evals/gate-mode.ts --event pull_request --base <sha>   decide from git diff <sha>...HEAD
  *   tsx tools/evals/gate-mode.ts --event push                         always live
