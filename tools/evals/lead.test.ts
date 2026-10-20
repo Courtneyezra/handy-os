@@ -8,6 +8,7 @@
  *   contact reads no quote, and an invented figure never reaches the customer.
  */
 import { describe, expect, it } from 'vitest';
+import { EXTRACTION_SYSTEM } from '../../packages/agents/src/turn/extract';
 import { FakeModelClient } from '@handy-os/agents';
 import { gradeTrial, loadFixtures, recordedTools, emptyTrial, type SuiteName } from '@handy-os/evals';
 import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, projectScopingBrief, leadCaseOf } from './lead';
@@ -422,4 +423,18 @@ it.each([0.9, 0.1, null])('grades typed non-urgency end to end with confidence %
   expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual(
     confidence === null ? [] : [{ fact: 'urgent', value: false, confidence }],
   );
+});
+
+// The emitted system prompt is an owned model interface; fixture answers must not leak into it.
+it('keeps multiword scoping answers out of the extraction system prompt', () => {
+  const { fixtures, problems } = loadFixtures('scoping');
+  expect(problems).toEqual([]);
+  expect(fixtures.length).toBeGreaterThan(0);
+  for (const fixture of fixtures) {
+    const facts = [...Object.values(fixture.expected_brief.fields), ...fixture.expected_brief.notes];
+    for (const { value } of facts) {
+      if (typeof value !== 'string' || value.trim().split(/\s+/).length < 2) continue;
+      expect(EXTRACTION_SYSTEM.toLowerCase(), `${fixture.id}: ${value}`).not.toContain(value.toLowerCase());
+    }
+  }
 });
