@@ -22,6 +22,7 @@ import {
   onCustomerDialEnded,
   onInboundDialEnded,
   receiveMessage,
+  receiveEmail,
 } from '@handy-os/comms';
 import {
   setTestSetting,
@@ -135,6 +136,30 @@ async function work(client: FakeModelClient, business = seeded.first) {
   expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
 }
 
+it('callback transport fencing settles the preparation without a successful retry receipt', async () => {
+  const phone = `+447700900${n++}`;
+  const arrived = await write(phone, 'My tap is leaking.');
+  await work(models());
+  const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+  const count = voice.placed.length;
+  let checks = 0;
+  const obsolete = Object.assign(new Error('claim lost before transport'), { name: 'LostQueueClaimError' });
+  const acts = callFirst(t.db, seeded.first, bridge, now, async () => {
+    if (++checks === 2) throw obsolete;
+  }).acts!;
+  await expect(acts.ringNow(stored!.file, 'unattempted-callback')).rejects.toBe(obsolete);
+  expect(voice.placed).toHaveLength(count);
+  expect(await acts.ringNow(stored!.file, 'unattempted-callback')).toEqual({
+    ok: false,
+    detail: 'dial_failed',
+  });
+  const rows = await t.admin(
+    'select status,parent_call_sid from bridge_calls where business_id=$1 and run_id=$2',
+    [seeded.first.businessId, 'ben:unattempted-callback'],
+  );
+  expect(rows).toEqual([{ status: 'failed', parent_call_sid: null }]);
+});
+
 describe('production call-first', () => {
   it('uses arrival time and keeps every opening-burst turn when processing after closing', async () => {
     const previous = at;
@@ -202,6 +227,131 @@ describe('production call-first', () => {
       expect(client.calls.filter((call) => call.role === 'specialist')).toHaveLength(1);
     },
   );
+
+  it('persists the sent picker as an answer without claiming a booking change', async () => {
+    const phone = `+447700900${n++}`;
+    const lead = await write(phone, 'Can we move the booked date?');
+    at = new Date(at.getTime() + 10_000);
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'changing_booked_date',
+          exception: 'date_change',
+          asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+        }),
+    });
+    await workDeskQueue(t.db, seeded.first, {
+      providers,
+      bridge,
+      now,
+      desk: {
+        client,
+        dateChange: async () => ({
+          url: 'https://quotes.example.invalid/q/fixture#change-date',
+          feePence: 0,
+        }),
+      },
+    });
+    const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+    const request = stored.file.requests!.find((request) => request.turnId === lead.turnId)!;
+    expect(request).toMatchObject({ outcome: 'answered', intent: 'changing_booked_date' });
+    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+      'Your booking stays until you confirm.',
+    );
+    expect(
+      await t.admin('select direction,status from turns where business_id=$1 and id=$2', [
+        seeded.first.businessId,
+        request.evidenceId,
+      ]),
+    ).toEqual([{ direction: 'outbound', status: 'sent' }]);
+    expect(
+      await t.admin('select id from bookings where business_id=$1 and job_id=$2', [
+        seeded.first.businessId,
+        stored.jobId,
+      ]),
+    ).toEqual([]);
+  });
+
+  it('persists request action evidence for booked callbacks and emergency voice initiation', async () => {
+    const phone = `+447700900${n++}`;
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'quote_request',
+          exception: 'callback',
+          asks: [{ intent: 'asking_for_call', words: 'Can you call me about a new repair job?' }],
+        }),
+    });
+    const lead = await write(phone, 'Can you call me about a new repair job?');
+    await work(client);
+    const offered = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+    expect(offered.file.requests!.find((request) => request.turnId === lead.turnId)?.outcome).not.toBe(
+      'action',
+    );
+    const slot = offered.file.callOffer!.slots[0]!;
+    await write(phone, `${slot.label.split(' ')[0]} at ${slot.label.split(', ')[1]}`);
+    await work(client);
+    const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+    const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
+      (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
+    )!;
+    expect(booked).toBeDefined();
+    expect(
+      stored.file.requests!.find(
+        (request) => request.turnId === lead.turnId && request.intent === 'asking_for_call',
+      ),
+    ).toMatchObject({
+      outcome: 'action',
+      evidenceId: booked.id,
+    });
+    expect(
+      stored.file.requests!.find(
+        (request) => request.turnId === lead.turnId && request.intent === 'quote_request',
+      ),
+    ).toMatchObject({
+      outcome: 'unresolved',
+      evidenceId: null,
+    });
+    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+      "I'll ring you",
+    );
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, lead.conversationId, slot, now(), stored.jobId),
+      ),
+    ).toEqual({ ok: true, exceptionId: booked.id });
+    const emergencyPhone = `+447700900${n++}`;
+    const emergency = await write(emergencyPhone, 'Emergency: water is pouring out everywhere.');
+    const emergencyModels = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'asking_for_call',
+          asks: [{ intent: 'asking_for_call', words: 'Emergency' }],
+        }),
+    });
+    const before = voice.placed.length;
+    await work(emergencyModels);
+    const emergencyFile = (await withBusiness(t.db, seeded.first, (scope) =>
+      openCaseFileOf(scope, emergency.partyId),
+    ))!;
+    const bridgeId = emergencyFile.file.callOffer!.bridgeId!;
+    expect(emergencyFile.file.requests!.find((request) => request.turnId === emergency.turnId)).toMatchObject(
+      { outcome: 'action', evidenceId: bridgeId },
+    );
+    expect(voice.placed.length).toBe(before + 1);
+    const rows = await t.admin<{ id: string; business_id: string }>(
+      'select id,business_id from bridge_calls where business_id=$1 and id=$2',
+      [seeded.first.businessId, bridgeId],
+    );
+    expect(rows).toEqual([{ id: bridgeId, business_id: seeded.first.businessId }]);
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      bridge,
+    );
+  });
 
   it('offers immediately when a new enquiry asks for a call, before text scope', async () => {
     const phone = `+447700900${n++}`;
@@ -449,12 +599,12 @@ describe('production call-first', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, a.conversationId, slot, now(), null),
       ),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, exceptionId: expect.any(String) });
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, a.conversationId, slot, now(), null),
       ),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, exceptionId: expect.any(String) });
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, b.conversationId, slot, now(), null),
@@ -463,6 +613,11 @@ describe('production call-first', () => {
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
       (row) => row.reason === 'callback_booked' && row.conversationId === a.conversationId,
     )!;
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, a.conversationId, slot, now(), null),
+      ),
+    ).toEqual({ ok: true, exceptionId: booked.id });
     expect(booked.context).toEqual({ callback: { startsAt: slot.startsAt, endsAt: slot.endsAt } });
     const queued = await t.admin<{ count: number }>(
       'select count(*)::int as count from queue.jobs where business_id = $1 and dedupe_key = $2',
@@ -641,7 +796,10 @@ describe('production call-first', () => {
       const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
       if (!slot) throw new Error('No callback slot');
       const deps = callFirst(t.db, seeded.first, bridge, now);
-      expect(await deps.acts!.bookSlot(tap.file, slot)).toEqual({ ok: true });
+      expect(await deps.acts!.bookSlot(tap.file, slot)).toEqual({
+        ok: true,
+        exceptionId: expect.any(String),
+      });
       const booked = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
         (row) => row.reason === 'callback_booked' && row.conversationId === arrived.conversationId,
       )!;
@@ -785,4 +943,252 @@ describe('production call-first', () => {
       expect(reminder!.jobId).toBe(tap.jobId);
     },
   );
+});
+
+describe('model communication boundary round 1', () => {
+  it.each(['STOP!', 'unsubscribe.'])('records exact %s without a model call', async (text) => {
+    const phone = `+447700900${n++}`;
+    await work(models());
+    const source = await write(phone, text);
+    const client = models();
+    await work(client);
+    expect(client.calls).toEqual([]);
+    expect(
+      await t.admin(
+        'select scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+        [source.partyId],
+      ),
+    ).toEqual([{ scope: 'all', channel: 'whatsapp', recorded_from_turn_id: source.turnId }]);
+  });
+
+  it.each([
+    { kind: 'none', confidence: 1, expected: null },
+    { kind: 'delivery_status', confidence: 0.95, expected: null },
+    { kind: 'call_only', confidence: 0.9, expected: 'call' },
+    { kind: 'all_contact', confidence: 0.98, expected: 'all' },
+  ] as const)(
+    'persists only a confident $kind verdict with source and stable receipts',
+    async ({ kind, confidence, expected }) => {
+      const phone = `+447700900${n++}`;
+      const source = await write(
+        phone,
+        'Can you stop the leak? Materials included, Friday please, text rather than call.',
+      );
+      expect(
+        await t.admin(
+          'select id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+          [source.partyId],
+        ),
+      ).toEqual([]);
+      const client = new FakeModelClient({
+        router: () =>
+          routerReading({
+            communication: { kind, confidence },
+            asks: [
+              { intent: 'after_quote', words: 'Materials included?' },
+              { intent: 'booking', words: 'Friday please' },
+              { intent: 'change_of_details', words: 'text rather than call', preference: true },
+            ],
+          }),
+      });
+      await work(client);
+      const rows = await t.admin(
+        'select id,scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+        [source.partyId],
+      );
+      if (expected)
+        expect(rows).toEqual([
+          {
+            id: expect.any(String),
+            scope: expected,
+            channel: 'whatsapp',
+            recorded_from_turn_id: source.turnId,
+          },
+        ]);
+      else expect(rows).toEqual([]);
+      const stored = (await withBusiness(t.db, seeded.first, (scope) =>
+        openCaseFileOf(scope, source.partyId),
+      ))!;
+      if (kind === 'call_only') {
+        expect(stored.file.parties[0]?.prefersText).toBe(true);
+        expect(
+          stored.file
+            .requests!.filter((request) => request.turnId === source.turnId)
+            .map((request) => request.words),
+        ).toEqual(expect.arrayContaining(['Materials included?', 'Friday please', 'text rather than call']));
+        expect(stored.file.held.some((item) => item.reason.includes('customer may have asked to stop'))).toBe(
+          false,
+        );
+      }
+      if (kind === 'all_contact') {
+        expect(stored).toBeNull();
+        const cards = await withBusiness(t.db, seeded.first, listOpenExceptions);
+        expect(cards.find((row) => row.conversationId === source.conversationId)).toMatchObject({
+          reason: 'communication_unresolved_hold',
+          context: {
+            recovery: {
+              turnId: source.turnId,
+              communicationReview: {
+                requiresConfirmation: false,
+                proposedKind: 'all_contact',
+                sourceTurnIds: [source.turnId],
+              },
+            },
+          },
+        });
+      }
+      await work(client);
+      expect(
+        await t.admin(
+          'select id,scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+          [source.partyId],
+        ),
+      ).toEqual(rows);
+    },
+  );
+
+  it.each(['low', 'configured', 'invalid', 'missing', 'failure', 'timeout'] as const)(
+    'holds a %s reading without consent mutation',
+    async (mode) => {
+      const phone = `+447700900${n++}`;
+      const source = await write(phone, 'Please check my contact preferences.');
+      const client = new FakeModelClient({
+        router: () => {
+          if (mode === 'timeout') throw new Error('model request timed out');
+          if (mode === 'failure') return { error: 'provider unavailable' };
+          return routerReading({
+            communication:
+              mode === 'missing'
+                ? undefined
+                : {
+                    kind: 'all_contact',
+                    confidence: mode === 'low' ? 0.89 : mode === 'configured' ? 0.94 : Number.NaN,
+                  },
+          });
+        },
+      });
+      if (mode === 'configured') {
+        at = new Date(at.getTime() + 10_000);
+        await workDeskQueue(t.db, seeded.first, {
+          providers,
+          bridge,
+          now,
+          desk: { client, communicationThreshold: 0.95 },
+        });
+      } else await work(client);
+      expect(
+        await t.admin(
+          'select id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+          [source.partyId],
+        ),
+      ).toEqual([]);
+      const stored = (await withBusiness(t.db, seeded.first, (scope) =>
+        openCaseFileOf(scope, source.partyId),
+      ))!;
+      expect(stored).toBeNull();
+      const reviewCard = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
+        (row) => row.conversationId === source.conversationId,
+      );
+      expect(reviewCard).toMatchObject({
+        reason: 'communication_unresolved_hold',
+        context: {
+          recovery: {
+            turnId: source.turnId,
+            communicationReview: {
+              requiresConfirmation: true,
+              sourceTurnIds: [source.turnId],
+              threshold: mode === 'configured' ? 0.95 : 0.9,
+            },
+          },
+        },
+      });
+      expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
+    },
+  );
+
+  it('fences an obsolete all-contact result when newer input lands during the model call', async () => {
+    const phone = `+447700900${n++}`;
+    const source = await write(phone, 'Please review this message.');
+    let arrived = false;
+    const client = new FakeModelClient({
+      router: async () => {
+        if (!arrived) {
+          arrived = true;
+          await write(phone, 'Correction: keep messaging about the repair.');
+          return routerReading({ communication: { kind: 'all_contact', confidence: 1 } });
+        }
+        return routerReading();
+      },
+    });
+    at = new Date(at.getTime() + 10_000);
+    await workDeskQueue(t.db, seeded.first, { providers, bridge, now, desk: { client } });
+    expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
+      [],
+    );
+    await work(client);
+    const stored = (await withBusiness(t.db, seeded.first, (scope) =>
+      openCaseFileOf(scope, source.partyId),
+    ))!;
+    expect(stored.file.held.some((item) => item.optOutReview?.sourceTurnIds.includes(source.turnId))).toBe(
+      false,
+    );
+  });
+});
+
+describe('communication transport sources round 1', () => {
+  it('reads the entire email subject and body without a deterministic withdrawal', async () => {
+    const id = randomUUID();
+    providers.email.inbox.set(id, {
+      id,
+      from: `review-${id}@example.invalid`,
+      to: [seeded.first.businessEmail],
+      subject: 'Re: Quote update',
+      text: 'I have received no messages about my quote',
+      html: null,
+      headers: {},
+      messageId: `<${id}@example.invalid>`,
+      attachments: [],
+    });
+    const source = await receiveEmail(t.db, seeded.first, { emailId: id }, { email: providers.email, now });
+    expect(source.outcome).toBe('recorded');
+    if (source.outcome !== 'recorded') throw new Error(source.outcome);
+    expect(source.optOut).toBeNull();
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'delivery_status', confidence: 0.99 } }),
+    });
+    await work(client);
+    expect(
+      client.calls.find((call) => call.role === 'router' && call.user.includes('Re: Quote update'))?.user,
+    ).toContain('Re: Quote update');
+    expect(
+      client.calls.find((call) => call.role === 'router' && call.user.includes('Re: Quote update'))?.user,
+    ).toContain('I have received no messages about my quote');
+    expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
+      [],
+    );
+  });
+  it('records model-read SMS withdrawal on its actual ingress channel', async () => {
+    const phone = `+447700900${n++}`;
+    const input = {
+      channel: 'sms' as const,
+      from: phone,
+      to: seeded.first.businessPhone,
+      body: 'Please stop contacting me',
+      providerMessageId: randomUUID(),
+    };
+    const source = await receiveMessage(t.db, seeded.first, input, { now });
+    if (source.outcome !== 'recorded') throw new Error(source.outcome);
+    expect(source.optOut).toBeNull();
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.99 } }),
+    });
+    await work(client);
+    expect(
+      await t.admin('select scope,channel from consents where recorded_from_turn_id=$1', [source.turnId]),
+    ).toEqual([{ scope: 'all', channel: 'sms' }]);
+    expect((await receiveMessage(t.db, seeded.first, input, { now })).outcome).toBe('duplicate');
+    expect(
+      await t.admin('select scope,channel from consents where recorded_from_turn_id=$1', [source.turnId]),
+    ).toEqual([{ scope: 'all', channel: 'sms' }]);
+  });
 });

@@ -157,6 +157,18 @@ const reasonWord = z.string().regex(EXCEPTION_REASON);
 
 /** References and state only. The conversation keeps the request and failure evidence. */
 export const CommunicationRecovery = z.strictObject({
+  communicationReview: z
+    .object({
+      requiresConfirmation: z.boolean().optional(),
+      sourceTurnIds: z.array(z.uuid()).min(1),
+      proposedKind: z.enum(['none', 'call_only', 'all_contact', 'delivery_status']).nullable(),
+      confidence: z.number().min(0).max(1).nullable(),
+      threshold: z.number().gt(0).max(1),
+      previousControl: z.enum(['desk', 'human', 'handyman']),
+      previousRevision: z.string(),
+      reviewRevision: z.string().optional(),
+    })
+    .optional(),
   sourceId: z
     .string()
     .min(1)
@@ -216,6 +228,8 @@ export const EXCEPTION_CONTEXT = {
     amountPence: pence,
     /** An id for the payment, not a sentence about it. */
     paymentKey: z.string().min(1).max(200),
+    quoteVersionId: id.optional(),
+    needsScopeReview: z.boolean().optional(),
   }),
   paid_without_date: z.strictObject({}),
   receipt_to_check: z.strictObject({

@@ -226,6 +226,7 @@ export function isCallOfferLine(line: { kind: string }): boolean {
 export interface FixedLine {
   kind:
     | FixedLineKind
+    | 'communication_preference'
     | 'quote_progress'
     | 'neutral_open'
     | 'same_address'

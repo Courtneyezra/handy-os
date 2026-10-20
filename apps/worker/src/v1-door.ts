@@ -1154,6 +1154,8 @@ export function createV1Door(
       const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
       if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
         await priceTestJob(scope, jobId);
+        const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
+        if (!version) throw new Error('the fixture job has no current quote');
         const offerId = randomUUID();
         const at = now();
         await scope.tx.insert(schema.offers).values({
@@ -1169,7 +1171,12 @@ export function createV1Door(
           type: 'offer.made',
           actor: FIXTURE,
           subjectId: offerId,
-          payload: { jobId, contractorPartyId: business.parties.contractor, rank: 1 },
+          payload: {
+            jobId,
+            contractorPartyId: business.parties.contractor,
+            rank: 1,
+            quoteVersionId: version.id,
+          },
           idempotencyKey: `v1:offer:${offerId}`,
           jobId,
         });

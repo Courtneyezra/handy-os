@@ -39,6 +39,7 @@ import {
   OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
+  CloseHeldTurnRequest,
   isUuid,
   quoteLinkPath,
   type ApiResponse,
@@ -81,6 +82,7 @@ import {
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
+  StaleQuoteScopeError,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -242,7 +244,8 @@ function refusalOf(error: unknown): Response | null {
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
   if (error instanceof ManualQuoteConflictError) return refuse(409, 'stale');
-  if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
+  if (error instanceof StaleQuoteVersionError || error instanceof StaleQuoteScopeError)
+    return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
   if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
     return refuse(404, 'not_found');
@@ -849,9 +852,15 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (!close.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
     const { turnId } = c.req.param();
     if (!isUuid(turnId)) return refuse(404, 'not_found');
+    const body = CloseHeldTurnRequest.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return refuse(400, 'invalid');
     const result = await withBusiness(auth.db, principal, (scope) =>
-      closeHeldTurn(scope, { turnId, by: partyActor(principal.partyId) }),
-    );
+      closeHeldTurn(scope, { turnId, by: partyActor(principal.partyId), note: body.data.note }),
+    ).catch((error: unknown) => {
+      if (error instanceof TypeError) return 'forbidden' as const;
+      throw error;
+    });
+    if (result === 'forbidden') return refuse(403, 'forbidden');
     if (result === 'absent') return refuse(404, 'not_found');
     return c.json(close.response.parse({ outcome: 'done' }));
   });

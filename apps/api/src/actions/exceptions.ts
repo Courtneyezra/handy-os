@@ -123,7 +123,7 @@ export async function resolveDeskException(
   db: Database,
   principal: Principal,
   exceptionId: string,
-  resolution: ExceptionResolution,
+  resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out',
   now: Date,
   note?: string,
   notices?: ExtraWorkNotices | null,
@@ -132,18 +132,59 @@ export async function resolveDeskException(
   payments?: PaymentProvider | null,
   refundReason?: RefundReason,
 ): Promise<ExceptionActionResult> {
+  if (
+    (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
+    !can(principal, 'approvals.decide')
+  )
+    throw new DeskActionError(403, 'forbidden');
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
-  if (!open) throw new DeskActionError(404, 'not_found');
+  if (!open) {
+    if (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') {
+      const prior = await withBusiness(db, principal, (scope) =>
+        scope.tx
+          .select({ payload: schema.events.payload })
+          .from(schema.events)
+          .innerJoin(
+            schema.exceptions,
+            and(
+              eq(schema.exceptions.businessId, schema.events.businessId),
+              eq(schema.exceptions.id, schema.events.subjectId),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.exceptions.publicKey, exceptionId),
+              eq(schema.events.type, 'exception.resolved'),
+            ),
+          ),
+      );
+      if (
+        prior.some(
+          (row) => (row.payload as { communicationDecision?: string }).communicationDecision === resolution,
+        )
+      )
+        return { id: exceptionId, outcome: 'resolved' };
+    }
+    throw new DeskActionError(404, 'not_found');
+  }
   if (open.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && open.context.recovery) {
-    if ((resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined') || !note?.trim())
+    const decision =
+      resolution === 'confirm_opt_out' || resolution === 'decline_opt_out' ? resolution : undefined;
+    if (
+      (!decision && resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined') ||
+      !note?.trim()
+    )
       throw new DeskActionError(400, 'bad_request');
     const closed = await withBusiness(db, principal, (scope) =>
       resolveCommunicationRecovery(scope, {
         row: open,
-        resolution,
+        ...(decision
+          ? { decision }
+          : { resolution: resolution === 'approved' || resolution === 'declined' ? resolution : 'cleared' }),
         by: partyActor(principal.partyId),
         note,
         at: now,
@@ -156,6 +197,8 @@ export async function resolveDeskException(
     if (!closed) throw new DeskActionError(404, 'not_found');
     return { id: exceptionId, outcome: 'resolved' };
   }
+  if (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out')
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {

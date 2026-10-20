@@ -14,7 +14,7 @@
  * docs/pricing-provenance.md.
  */
 import { isUuid, type JobCategory } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import type { ContextualSignals } from './engine-types';
 import { estimateOrFallback, type IntakeLine } from './estimator';
 import type { AgentRunner, ModelClient } from './model';
@@ -34,6 +34,7 @@ export interface DraftFromIntakeInput {
 }
 
 export interface DraftFromIntakeDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   llm: ModelClient;
   runner: AgentRunner;
   history?: (category: JobCategory, keywords: string[]) => Promise<number[]>;
@@ -55,9 +56,15 @@ export async function draftQuoteFromIntake(
   const before = await withBusiness(db, context, async (scope) => {
     const found = await findEngineDraft(scope, input.jobId);
     if (!found) throw new JobNotFoundError(input.jobId);
-    if (found.existing) return { existing: found.existing };
+    if (found.existing) return { existing: found.existing, scopeVersion: found.scopeVersion };
+    await deps.assertCurrent?.(scope);
     const { settings } = await loadPricingSettings(scope);
-    return { existing: null, settings, skuLookup: await loadSkuLookup(scope) };
+    return {
+      existing: null,
+      scopeVersion: found.scopeVersion,
+      settings,
+      skuLookup: await loadSkuLookup(scope),
+    };
   });
   // This scope of the job already has its draft: nothing is estimated or priced again.
   if (before.existing) return { ...before.existing, estimatorFailed: null };
@@ -73,6 +80,7 @@ export async function draftQuoteFromIntake(
     context,
     {
       jobId: input.jobId,
+      expectedScopeVersion: before.scopeVersion,
       estimate,
       ...(input.signals ? { signals: input.signals } : {}),
       ...(input.customerContext ? { customerContext: input.customerContext } : {}),
@@ -80,7 +88,7 @@ export async function draftQuoteFromIntake(
       ...(input.travelDistanceMiles != null ? { travelDistanceMiles: input.travelDistanceMiles } : {}),
       ...(input.scheduledDate ? { scheduledDate: input.scheduledDate } : {}),
     },
-    { llm: deps.llm, retryDelayMs: deps.retryDelayMs },
+    { llm: deps.llm, retryDelayMs: deps.retryDelayMs, assertCurrent: deps.assertCurrent },
   );
   return { ...drafted, estimatorFailed: estimate.status === 'failed' ? (estimate.error ?? 'failed') : null };
 }

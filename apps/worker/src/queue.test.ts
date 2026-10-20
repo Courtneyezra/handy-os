@@ -50,6 +50,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
   };
   const handlers: QueueHandlers = {
     'media.review_due': note,
+    'communication.confirm_preference': note,
     'assignment.review': note,
     'call.remind': note,
     'call.ben_missed': note,

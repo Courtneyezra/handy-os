@@ -85,6 +85,7 @@ export {
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
   leadOwnsQuote,
+  sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
   SENDER_MISCONFIGURED_CODES,
   sendMessage,
@@ -219,3 +220,4 @@ export {
 export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-holding';
 
 export { lockContact } from './contact-lock';
+export { recordClassifiedOptOut } from './classified-opt-out';

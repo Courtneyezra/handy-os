@@ -136,6 +136,19 @@ type Variant<U, K> = Extract<U, { kind: K }>;
 const slotIds = (a: ApproverSlot): Handles => [a.id, a.kind === 'rules' ? a.then.id : null];
 
 export const CASE_FILE: Census<CaseFile> = {
+  requests: {
+    kind: 'minted',
+    why: 'request identity, source turn and evidence ids; words are customer values',
+    read: (requests) =>
+      requests.flatMap((q) => [
+        q.id,
+        q.turnId,
+        ...q.sourceTurnIds,
+        q.evidenceId,
+        q.supersededByTurnId ?? null,
+      ]),
+  },
+  scopeReviewTurnId: { kind: 'minted', why: 'source turn of a pending scope amendment' },
   contactRevision: { kind: 'minted', why: 'the persisted contact-control event id' },
   contactJobId: { kind: 'minted', why: 'the job this desk turn addresses' },
   id: { kind: 'minted', why: "the case file's own id" },
@@ -253,6 +266,7 @@ export const FACT_SOURCE: { [K in FactSource['kind']]: Census<Variant<FactSource
   thread: {
     kind: SOURCE_KIND,
     turnId: { kind: 'minted', why: 'a turn id' },
+    sourceTurnIds: { kind: 'minted', why: 'source turn identities' },
     carried: { kind: 'value', why: 'a flag' },
     callConfirmed: { kind: 'value', why: 'live call facts confirmed for the handoff' },
   },
@@ -314,7 +328,21 @@ export const MISSING: Census<Missing> = {
   name: { kind: 'value', why: 'the tool, row or lane named in a few words' },
 };
 
+const OPT_OUT_REVIEW: Census<NonNullable<HeldItem['optOutReview']>> = {
+  sourceTurnIds: { kind: 'minted', why: 'source turn identities' },
+  proposedKind: { kind: 'authored', why: 'the communication classification' },
+  confidence: { kind: 'value', why: 'model confidence' },
+  threshold: { kind: 'value', why: 'the classification threshold' },
+};
+
 export const HELD_ITEM: Census<HeldItem> = {
+  optOutReview: { kind: 'nested', why: 'OPT_OUT_REVIEW' },
+  scopeReview: {
+    kind: 'minted',
+    why: 'authoritative scope review provenance',
+    read: (review) => [review.jobId, review.sourceTurnId, ...review.versionIds],
+  },
+  requestId: { kind: 'minted', why: 'source request identity' },
   id: { kind: 'minted', why: "the held item's id" },
   asked: { kind: 'value', why: "the customer's words for the part held" },
   reason: { kind: 'value', why: 'why it is held, in words' },
@@ -548,6 +576,7 @@ export function internalHandles(
   for (const e of file.ledger) take(e, LEDGER_ENTRY);
   for (const i of file.held) {
     take(i, HELD_ITEM);
+    if (i.optOutReview) take(i.optOutReview, OPT_OUT_REVIEW);
     take(i.missing, MISSING);
     word(heldKindOf(i));
   }

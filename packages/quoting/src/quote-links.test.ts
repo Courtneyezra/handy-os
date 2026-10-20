@@ -18,7 +18,7 @@ import {
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
-import { approveOrEditQuote, reissueQuote } from './price-writer';
+import { approveOrEditQuote, reissueQuote, reviewQuoteScope } from './price-writer';
 import {
   businessOfQuoteLinkToken,
   createQuoteLink,
@@ -362,4 +362,29 @@ describe('reissuing a lapsed quote', () => {
       /QuoteVersionNotFoundError/,
     );
   });
+});
+
+it('rejects a prepared lapsed refresh after authoritative scope review without spending its allowance', async () => {
+  const { jobId, versionId } = await approvedQuote();
+  await open(versionId, OPENED);
+  const before = await version(versionId);
+  const prepared = { versionId, by: DESK };
+  await withBusiness(t.db, seeded.first, (scope) =>
+    reviewQuoteScope(scope, { jobId, turnId: randomUUID(), by: TEST }),
+  );
+  await expect(reissueQuote(t.db, seeded.first, prepared, hoursOn(49))).rejects.toThrow(/current scope/);
+  expect(await version(versionId)).toEqual(before);
+  const versions = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx
+      .select()
+      .from(schema.quoteVersions)
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.quoteId, before.quoteId),
+        ),
+      ),
+  );
+  expect(versions).toHaveLength(1);
+  expect(versions[0]!.reissueKind).toBeNull();
 });

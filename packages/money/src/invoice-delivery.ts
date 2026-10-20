@@ -59,7 +59,7 @@ export function invoiceDeliveryPlan(
   if (scope === 'all' && send === 'reminder') {
     return { send, email: false, whatsapp: false, suppression: 'do_not_contact' };
   }
-  if (scope) {
+  if (scope && scope !== 'call') {
     return {
       send,
       email: party.email,

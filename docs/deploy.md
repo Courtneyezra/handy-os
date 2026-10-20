@@ -186,8 +186,8 @@ currentness services must preserve both, alongside the gate's current contact au
   the current queue claim and the exact prepared case-file snapshot, ordered turn ids and burst
   holder. Intake invokes it for ordinary desk handling and the booked-job picker-only path when
   both the claim and factory are supplied; existing callers without the factory use `desk`.
-  The currentness production adapter must supply this factory through `workDeskQueue`, binding
-  its scoped services to `deskInputGuard` for that prepared input.
+  The production adapter in `apps/worker/src/desk-worker.ts` supplies this factory through
+  `workDeskQueue`, binding its scoped services to `deskInputGuard` for that prepared input.
 - A currentness rejection is an `Error` with `code === 'stale_desk_input'`. The agent layer must
   propagate it through `rethrowObsoleteWork` to intake rather than converting it into an ordinary
   model/tool failure. Intake checks the pending queue claim and its unexpired lease, then the
@@ -195,14 +195,13 @@ currentness services must preserve both, alongside the gate's current contact au
   unread turns and returns `waiting` immediately, so the queue regroups input without incrementing
   attempts or invoking terminal recovery. An expired or replaced worker cannot release the burst.
 
-The operator identifies `fm/hos-comms-currentness` commit
-`c359a10da28b1ebf5d62e9c4cfe56bc0b82f9b05` as the required consumer: its
-`apps/worker/src/desk-worker.ts` supplies `queueDeps.deskForClaim`,
-`apps/worker/src/desk-currentness.ts` defines `deskInputGuard` and `StaleDeskInputError.code`,
-`packages/agents/src/currentness.ts` propagates obsolete work, and
-`apps/worker/src/desk-currentness.test.ts` exercises production queue wiring, scoped services
-and captured sends. That commit was unavailable in this fencing review's local object database,
-so these are the supplied integration references, not locally inspected or executed evidence.
+`apps/worker/src/desk-currentness.ts` implements the prepared-input and ownership checks;
+`packages/agents/src/currentness.ts` propagates obsolete work. The production adapter also binds
+`assertReviewCurrent` to the same guard with human review allowed, so recording a sourced scope
+review under human control still requires current input, revision and claim ownership.
+`apps/worker/src/desk-currentness.test.ts` covers production queue regrouping during composition
+and rejection of late draft results; `apps/worker/src/claim-fencing.test.ts` covers human takeover
+and claim loss. These regression references do not establish a validation pass for a deployment.
 
 Land recovery first, then fencing and currentness. Combined acceptance must run against the actual
 landed implementations, exercising `workDeskQueue` with the production factory and scoped services:

@@ -1,5 +1,4 @@
 /** Synthetic quote-review proof: engine-priced offer and licensed stock photos in the memory store. */
-import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
@@ -9,32 +8,12 @@ import type { ObjectStore } from '@handy-os/money';
 import { draftQuoteFromIntake } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 
-export async function seedQuoteReviewFixtures(
-  db: Database,
-  business: SeededBusiness,
-  input: { offeredJobId: string; draftJobId: string; photos: ObjectStore },
-) {
-  // Dashboard fixtures carry a generic priced line already. Revise this synthetic scope so the
-  // engine drafts the door work instead of returning that scope's idempotent placeholder.
-  await withBusiness(db, business, async (scope) => {
-    await scope.tx
-      .update(schema.jobs)
-      .set({ scopeVersion: 2 })
-      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.offeredJobId)));
-    await appendEvent(scope, {
-      type: 'job.enquiry_projected',
-      subjectId: input.offeredJobId,
-      jobId: input.offeredJobId,
-      actor: systemActor('synthetic-quote-review'),
-      payload: { scopeVersion: 2 },
-      idempotencyKey: `synthetic-quote-scope:${input.offeredJobId}`,
-    });
-  });
+export async function seedOfferQuote(db: Database, business: SeededBusiness, jobId: string) {
   await draftQuoteFromIntake(
     db,
     business,
     {
-      jobId: input.offeredJobId,
+      jobId,
       intakeLines: [
         {
           lineId: 'doors',
@@ -59,6 +38,13 @@ export async function seedQuoteReviewFixtures(
       retryDelayMs: 0,
     },
   );
+}
+
+export async function seedQuoteReviewFixtures(
+  db: Database,
+  business: SeededBusiness,
+  input: { draftJobId: string; photos: ObjectStore },
+) {
   // CC0 tap photograph and public-domain grout photograph; sources in journeys/media/README.md.
   // They are labelled as job photos, never evidence for a particular assumption or fix.
   for (const file of ['dripping-tap.jpg', 'mould-on-grout.jpg']) {

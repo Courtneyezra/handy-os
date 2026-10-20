@@ -293,6 +293,7 @@ export async function resolveException(
   input: {
     key: string;
     resolution: ExceptionResolution;
+    communicationDecision?: 'confirm_opt_out' | 'decline_opt_out';
     by: Actor;
     at?: Date;
     note?: string;
@@ -324,7 +325,11 @@ export async function resolveException(
     type: 'exception.resolved',
     actor: input.by,
     subjectId: open.id,
-    payload: { resolution: input.resolution, ...(refundReason ? { refundReason } : {}) },
+    payload: {
+      resolution: input.resolution,
+      ...(input.communicationDecision ? { communicationDecision: input.communicationDecision } : {}),
+      ...(refundReason ? { refundReason } : {}),
+    },
     idempotencyKey: `exception.resolved:${open.id}`,
     occurredAt: at,
     ...(open.jobId ? { jobId: open.jobId } : {}),
@@ -758,13 +763,25 @@ export const raiseAnomaly = (
 /** Money received and not yet on a job. The checkout lane calls this when a payment books nothing. */
 export const raiseUnallocatedPayment = (
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string; amountPence: number; by: Actor; at?: Date },
+  input: {
+    jobId: string;
+    paymentKey: string;
+    amountPence: number;
+    by: Actor;
+    at?: Date;
+    quoteVersionId?: string;
+    needsScopeReview?: boolean;
+  },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'unallocated_payment',
     reason: 'unallocated_payment',
-    context: { amountPence: input.amountPence, paymentKey: input.paymentKey },
+    context: {
+      amountPence: input.amountPence,
+      paymentKey: input.paymentKey,
+      ...(input.needsScopeReview ? { quoteVersionId: input.quoteVersionId, needsScopeReview: true } : {}),
+    },
     key: exceptionKey.unallocatedPayment(input.paymentKey),
     by: input.by,
     at: input.at,
@@ -972,6 +989,7 @@ export interface CommunicationRecoveryInput extends ExceptionAbout {
   conversationId: string;
   sourceId: string;
   failureKind: CommunicationRecovery['failureKind'];
+  communicationReview?: CommunicationRecovery['communicationReview'];
   turnId?: string;
   caseFileId?: string;
   itemId?: string;
@@ -1016,6 +1034,7 @@ export async function raiseCommunicationRecovery(
       recovery: {
         sourceId,
         failureKind,
+        ...(input.communicationReview ? { communicationReview: input.communicationReview } : {}),
         turnId,
         caseFileId,
         itemId,
@@ -1156,7 +1175,11 @@ export async function raiseConversationHolds(
     }
     if (item.exception !== 'complaint' && item.exception !== 'refund') {
       // STOP and non-customer listings are intentional silence, not failed customer work.
-      if (item.reason?.includes(OPT_OUT_HOLD) || item.reason?.startsWith('not_a_customer:')) continue;
+      if (
+        (item.reason?.includes(OPT_OUT_HOLD) && !item.reason.startsWith('confirm_opt_out:')) ||
+        item.reason?.startsWith('not_a_customer:')
+      )
+        continue;
       if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
       await raiseCommunicationRecovery(scope, {
         jobId: input.jobId,

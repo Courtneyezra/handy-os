@@ -1,11 +1,12 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { holdItem, optOutItem, releaseItem } from './case-file';
-import { loadCaseFile, saveCaseFile } from './database-store';
+import { loadCaseFile, saveCaseFile, openCaseFilesOf } from './database-store';
 import {
   INBOUND_EXHAUSTED_HOLD,
+  listOpenExceptions,
   raiseCommunicationRecovery,
   resolveException,
   type CommunicationRecoveryRecord,
@@ -13,6 +14,9 @@ import {
 } from './exceptions';
 import { BEN } from './guards';
 import { missingFor } from './hold-reasons';
+import { can, loadPrincipal } from '@handy-os/identity';
+import { turnWords, applyCommunicationPreference } from './requests';
+import { conversationControl, setConversationControl, recordClassifiedOptOut } from '@handy-os/comms';
 
 function recoveryDiagnostic(value: string | undefined, originalMessage: string): string | null {
   if (!value?.trim()) return null;
@@ -223,6 +227,28 @@ export async function readCommunicationRecovery(
             )
             .orderBy(desc(schema.events.seq))
             .limit(1);
+  const [hold] =
+    recovery.turnId && recovery.sourceId === `which-job:${recovery.turnId}`
+      ? await scope.tx
+          .select({ payload: schema.events.payload })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.subjectId, recovery.turnId),
+              eq(schema.events.type, 'turn.held_for_job'),
+            ),
+          )
+          .limit(1)
+      : [];
+  const heldIds = hold ? (hold.payload as { turnIds: string[] }).turnIds : [];
+  const heldMessages = heldIds.length
+    ? await scope.tx
+        .select({ body: schema.turns.body, subject: schema.turns.subject, channel: schema.turns.channel })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.id, heldIds)))
+        .orderBy(asc(schema.turns.occurredAt), asc(schema.turns.id))
+    : [];
   const failures =
     file?.file.runs
       ?.filter((run) => run.turnId === recovery.turnId)
@@ -233,7 +259,11 @@ export async function readCommunicationRecovery(
     ...recovery,
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,
-    request: item?.asked ?? released?.asked ?? incoming?.body ?? '',
+    request:
+      item?.asked ??
+      released?.asked ??
+      (heldMessages.length ? heldMessages.map(turnWords).join('\n') : incoming?.body) ??
+      '',
     originalMessage: incoming?.body ?? null,
     outgoingMessage: source?.direction === 'outbound' ? source.body : null,
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
@@ -258,7 +288,6 @@ export async function readCommunicationRecovery(
   };
 }
 
-/** Record a person's actual disposition. No reply is invented, and contact control never changes. */
 export async function resolveCommunicationRecovery(
   scope: BusinessScope,
   input: {
@@ -267,32 +296,215 @@ export async function resolveCommunicationRecovery(
     note: string;
     at: Date;
     resolution?: 'cleared' | 'approved' | 'declined';
+    decision?: 'confirm_opt_out' | 'decline_opt_out';
   },
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
     throw new TypeError('communication recovery needs a human disposition');
+  if (input.row.context.recovery?.communicationReview && input.row.conversationId) {
+    const [contact] = await scope.tx
+      .select({ partyId: schema.conversations.partyId })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, input.row.conversationId),
+        ),
+      );
+    if (contact) {
+      const files = await openCaseFilesOf(scope, contact.partyId, true);
+      const linked = input.row.context.recovery.caseFileId
+        ? await loadCaseFile(scope, input.row.context.recovery.caseFileId)
+        : null;
+      const jobIds = [
+        ...new Set([
+          ...files.flatMap((file) => (file.jobId ? [file.jobId] : [])),
+          ...(input.row.jobId ? [input.row.jobId] : []),
+          ...(linked?.jobId ? [linked.jobId] : []),
+        ]),
+      ].sort();
+      for (const jobId of jobIds)
+        await scope.tx
+          .select({ id: schema.jobs.id })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+          .for('no key update');
+      await scope.tx
+        .select({ id: schema.parties.id })
+        .from(schema.parties)
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, contact.partyId)))
+        .for('update');
+      const current = await openCaseFilesOf(scope, contact.partyId, true);
+      if (current.some((file) => file.jobId && !jobIds.includes(file.jobId)))
+        throw new TypeError('the customer jobs changed; retry the review');
+    }
+  }
+  if (input.row.context.recovery?.communicationReview) {
+    const [locked] = await scope.tx
+      .select({ resolvedAt: schema.exceptions.resolvedAt })
+      .from(schema.exceptions)
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, input.row.id)))
+      .for('update');
+    if (!locked) return false;
+    if (locked.resolvedAt) {
+      const [event] = await scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.subjectId, input.row.id),
+            eq(schema.events.type, 'exception.resolved'),
+          ),
+        );
+      return (
+        !!input.decision &&
+        (event?.payload as { communicationDecision?: string } | undefined)?.communicationDecision ===
+          input.decision
+      );
+    }
+  }
   const recovery = input.row.context.recovery;
   if (!recovery) throw new TypeError('not a communication recovery');
   const resolution = input.resolution ?? 'cleared';
   if (resolution !== 'cleared') {
+    if (input.decision) throw new TypeError('an opt-out review decision clears its row');
     const view = await readCommunicationRecovery(scope, input.row);
     if (!view?.closureProposed) throw new TypeError('only a closure proposal accepts approval or decline');
+  }
+  const review = recovery.communicationReview;
+  let confirmed: { partyId: string; kind: 'call_only' | 'all_contact' } | null = null;
+  let restore: { conversationId: string; control: 'desk' | 'handyman'; partyId: string } | null = null;
+  if (review?.requiresConfirmation || input.decision) {
+    if (!review?.requiresConfirmation || !input.decision || !input.row.conversationId)
+      throw new TypeError('an explicit opt-out review decision is required');
+    const principal = await loadPrincipal(scope, input.by.slice('party:'.length));
+    if (!principal || !can(principal, 'approvals.decide'))
+      throw new TypeError('opt-out review needs an approver');
+    const [contact] = await scope.tx
+      .select()
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, input.row.conversationId),
+        ),
+      );
+    if (!contact) throw new TypeError('the conversation is missing');
+    await scope.tx
+      .select({ id: schema.conversations.id })
+      .from(schema.conversations)
+      .where(
+        and(eq(schema.conversations.businessId, scope.businessId), eq(schema.conversations.id, contact.id)),
+      )
+      .for('update');
+    const current = await conversationControl(scope, contact.id);
+    if (input.decision === 'confirm_opt_out') {
+      if (review.proposedKind !== 'call_only' && review.proposedKind !== 'all_contact')
+        throw new TypeError('the model did not propose a withdrawal scope');
+      confirmed = { partyId: contact.partyId, kind: review.proposedKind };
+      if (review.proposedKind === 'call_only')
+        for (const stored of await openCaseFilesOf(scope, contact.partyId, true)) {
+          for (const id of review.sourceTurnIds) {
+            const source = stored.file.turns.find((turn) => turn.id === id);
+            if (source) applyCommunicationPreference(stored.file, source);
+          }
+          await saveCaseFile(scope, stored, { by: input.by, now: input.at });
+        }
+    }
+    if (
+      current.revision === review.reviewRevision &&
+      review.previousControl !== 'human' &&
+      (input.decision === 'decline_opt_out' || review.proposedKind === 'call_only')
+    )
+      restore = { conversationId: contact.id, control: review.previousControl, partyId: contact.partyId };
+  }
+  const attributedHold = recovery.turnId && recovery.sourceId === `which-job:${recovery.turnId}`;
+  if (attributedHold) {
+    const [job] = await scope.tx
+      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
+      .for('no key update');
+    if (!job) throw new TypeError('the attributed job is missing');
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
+      .for('update');
+    const [source] = await scope.tx
+      .select({ jobId: schema.turns.jobId })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, recovery.turnId!)));
+    if (source?.jobId !== input.row.jobId) throw new TypeError('the hold attribution changed');
+    const [attribution] = await scope.tx
+      .select({ actor: schema.events.actor })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, recovery.turnId!),
+          eq(schema.events.type, 'turn.job_attributed'),
+        ),
+      )
+      .orderBy(desc(schema.events.seq))
+      .limit(1);
+    const [conversation] = await scope.tx
+      .select({ control: schema.conversations.control })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, input.row.conversationId!),
+        ),
+      )
+      .for('update');
+    const [control] = await scope.tx
+      .select({ actor: schema.events.actor })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, input.row.conversationId!),
+          eq(schema.events.type, 'conversation.control_changed'),
+        ),
+      )
+      .orderBy(desc(schema.events.seq))
+      .limit(1);
+    const owner = conversation?.control === 'human' ? control?.actor : attribution?.actor;
+    const principal = owner?.startsWith('system:')
+      ? await loadPrincipal(scope, input.by.slice('party:'.length))
+      : null;
+    if (owner !== input.by && !(principal && can(principal, 'desk.reply')))
+      throw new TypeError('the hold still needs its current owner');
   }
   const closed = await resolveException(scope, {
     key: input.row.key,
     resolution,
+    communicationDecision: input.decision,
     by: input.by,
     at: input.at,
     note: input.note.trim(),
   });
   if (!closed) return false;
+  if (attributedHold)
+    await appendEvent(scope, {
+      type: 'turn.hold_done',
+      actor: input.by,
+      subjectId: recovery.turnId!,
+      payload: {},
+      idempotencyKey: `turn.hold_done:${recovery.turnId}`,
+      occurredAt: input.at,
+    });
+
   if (recovery.caseFileId && recovery.itemId) {
     const stored = await loadCaseFile(scope, recovery.caseFileId);
     const item = stored?.file.held.find((held) => held.id === recovery.itemId);
     if (stored && item) {
       if (
         item.approver.kind !== 'human' ||
-        (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
+        (item.approver.id !== BEN.id &&
+          item.approver.id.replace(/^party:/, '') !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
       // The route's permission check authorizes the operator; preserve the held item's approver
@@ -302,5 +514,25 @@ export async function resolveCommunicationRecovery(
       await saveCaseFile(scope, stored, { by: input.by, now: input.at });
     }
   }
+  if (restore) {
+    const files = await openCaseFilesOf(scope, restore.partyId, true);
+    const pending = (await listOpenExceptions(scope)).some(
+      (row) =>
+        row.conversationId === restore.conversationId ||
+        (row.jobId && files.some((file) => file.jobId === row.jobId)),
+    );
+    const held = files.some((stored) =>
+      stored.file.held.some((item) => !stored.file.releases.some((release) => release.itemId === item.id)),
+    );
+    if (!pending && !held)
+      await setConversationControl(scope, {
+        conversationId: restore.conversationId,
+        control: restore.control,
+        by: input.by,
+        at: input.at,
+      });
+  }
+  if (confirmed)
+    await recordClassifiedOptOut(scope, { ...confirmed, turnIds: review!.sourceTurnIds, at: input.at });
   return true;
 }

@@ -98,8 +98,12 @@ tracker and the web form:
   For communication failure cards and their disposition requirements, see the
   [recovery guide](../../docs/comms-recovery.md). A message
   held because she has more than one live job and it names none, or asks to book again while her desk
-  file is open on work still going (`which_job`), shows her words and the jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
-  her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
+  file is open on work still going (`which_job`), shows her words and the jobs on its card.
+  Ben puts it on one still live from there, or enters **How you settled it** and marks it
+  **Done, I have answered her** after answering it himself. Closing an unassigned message leaves
+  it on no job. Routing a material message leaves a review for its current human owner;
+  the [recovery guide](../../docs/comms-recovery.md#arrival-attribution-and-staged-legacy-readiness)
+  owns the disposition requirements. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
   time; Ben marks it Done after the call. Accepted-offer review cards provide a handyman picker,

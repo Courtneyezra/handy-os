@@ -7,7 +7,13 @@
  * this process does not.
  * The durable workflow runtime starts here; telemetry is preloaded and flushed on shutdown.
  */
-import { createMediaDescriber, modelLayer, prewarmModelCache, tracedRecording } from '@handy-os/agents';
+import {
+  communicationThreshold,
+  createMediaDescriber,
+  modelLayer,
+  prewarmModelCache,
+  tracedRecording,
+} from '@handy-os/agents';
 import {
   createResendProvider,
   createTwilioProvider,
@@ -156,6 +162,7 @@ export function workerComposition(
 }
 
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const confidenceThreshold = communicationThreshold(Number(env.COMMS_COMMUNICATION_THRESHOLD ?? '0.9'));
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
@@ -182,7 +189,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     providers,
     locatePostcode,
     media,
-    desk: { scoping },
+    desk: { scoping, communicationThreshold: confidenceThreshold },
     publicBaseUrl: config.webBaseUrl,
     bridge,
     caseRouter: true,

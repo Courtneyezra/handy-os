@@ -69,6 +69,7 @@ type Role3 = Extract<ModelCallRecord['role'], 'router' | 'specialist' | 'compose
 /** A reading the router is scripted to return; anything left out is a plain new quote request to the Scoping lane. */
 export function routerReading(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
+    communication: { kind: 'none', confidence: 1 },
     continuity: 'continue',
     intent: 'quote_request',
     asks: [{ intent: 'quote_request', words: '' }],
