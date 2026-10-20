@@ -1,0 +1,193 @@
+/**
+ * The autonomy ladder holding the lead agent's sends, end to end over the embedded database
+ * (PRD.md section 8 and requirement 27): the worker's lead agent replies at `auto`; the founder
+ * demotes sending to "a person approves" on the ladder; the very next turn, in the same worker with
+ * nothing restarted, the reply is not sent but held as an approval card in Ben's exceptions queue
+ * with the words it would have sent. Ben approving it sends those words through the one gate in his
+ * name and closes the card; declining the next one closes it and nothing goes.
+ *
+ * The models are scripted and the providers are fakes: no key is read and nothing is spent. Everyone
+ * here is invented, on Ofcom's drama numbers.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FakeModelClient } from '@handy-os/agents/testing';
+import { receiveMessage, sendProposedReply } from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  autonomyLevel,
+  demoteAction,
+  listOpenExceptions,
+  loadCaseFile,
+  openException,
+  readCommunicationRecovery,
+  readDecisionLog,
+  resolveCommunicationRecovery,
+  type OpenException,
+} from '@handy-os/desk';
+import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+let clock = new Date('2026-10-20T10:00:00Z').getTime();
+const now = () => new Date(clock);
+const later = (ms: number) => void (clock += ms);
+const QUIET_MS = 8_000;
+const PHONE = '+447700900871';
+
+const QUESTIONS = [
+  'Thanks. Is it a mixer tap with one lever?',
+  'Thanks. Is the drip from the spout or from the base?',
+  'Thanks. Can you see a model name on the tap?',
+];
+
+/** A scripted lead agent: each turn asks the next question, then closes. */
+function scriptedLead() {
+  let turn = 0;
+  return new FakeModelClient({
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text: QUESTIONS[turn++]!, template: null } }] },
+  });
+}
+
+async function writesIn(body: string) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${PHONE}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  later(QUIET_MS);
+}
+
+const wired = () =>
+  providers.messaging.sent.filter((m) => m.to === `whatsapp:${PHONE}` || m.to === PHONE).map((m) => m.body);
+
+async function caseFileId(): Promise<string> {
+  const [row] = await t.admin<{ id: string }>(
+    `select cf.id from case_files cf
+       join party_identifiers pi on pi.party_id = cf.party_id and pi.business_id = cf.business_id
+      where pi.value = $1 order by cf.opened_at desc limit 1`,
+    [PHONE],
+  );
+  if (!row) throw new Error(`no case for ${PHONE}`);
+  return row.id;
+}
+
+/** The open approval card for the case's held send, and what Ben reads on it. */
+async function approvalCard(fileId: string) {
+  return withBusiness(t.db, business, async (scope) => {
+    const stored = await loadCaseFile(scope, fileId);
+    const item = stored!.file.held.find((h) => h.proposal)!;
+    const card = (await listOpenExceptions(scope)).find(
+      (row): row is OpenException<'held'> => row.kind === 'held' && row.context.recovery?.itemId === item.id,
+    )!;
+    return { item, card, view: await readCommunicationRecovery(scope, card) };
+  });
+}
+
+describe('the autonomy ladder holds the lead agent’s sends', () => {
+  it('holds sends from the next turn after a demotion, without a restart, for Ben to approve or decline', async () => {
+    const ben = partyActor(business.parties.operator);
+    // One worker for every turn: nothing is rebuilt or restarted between them.
+    const deps: DeskWorkerDeps = { providers, now, desk: { client: scriptedLead() }, leadAgent: true };
+
+    await writesIn('My kitchen tap drips all the time. NG9 2AB');
+    const first = await workDeskQueue(t.db, business, deps);
+    expect(first.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
+    expect(wired()).toEqual([QUESTIONS[0]]);
+
+    // The founder moves sending one rung down: "a person approves".
+    const moved = await withBusiness(t.db, business, (scope) =>
+      demoteAction(scope, { action: 'send_message', segment: null, by: partyActor(business.parties.owner) }),
+    );
+    expect(moved).toEqual({ from: 'auto', to: 'approve' });
+    expect(await withBusiness(t.db, business, (scope) => autonomyLevel(scope, 'send_message', null))).toBe(
+      'approve',
+    );
+
+    await writesIn('It is a mixer tap with one lever.');
+    const second = await workDeskQueue(t.db, business, deps);
+    expect(second.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
+    expect(wired()).toEqual([QUESTIONS[0]]);
+
+    const fileId = await caseFileId();
+    const held = await approvalCard(fileId);
+    expect(held.item.proposal).toMatchObject({ channel: 'whatsapp', body: QUESTIONS[1], template: null });
+    expect(held.card.assignee).toBe('desk');
+    expect(held.view).toMatchObject({ sendProposed: true, outgoingMessage: QUESTIONS[1] });
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, fileId));
+    expect(log.filter((d) => d.action === 'send_message').map((d) => d.autonomyLevel)).toEqual([
+      'auto',
+      'approve',
+    ]);
+
+    // Ben approves: the words go through the gate as written, in his name, and the card closes.
+    const approved = await sendProposedReply(
+      t.db,
+      business,
+      { row: held.card, by: ben, note: 'Good question, send it', at: now() },
+      { providers, now },
+    );
+    expect(approved).toMatchObject({ outcome: 'sent' });
+    expect(wired()).toEqual([QUESTIONS[0], QUESTIONS[1]]);
+    await withBusiness(t.db, business, async (scope) => {
+      expect(await openException(scope, held.card.key)).toBeNull();
+      const stored = await loadCaseFile(scope, fileId);
+      expect(stored!.file.held.some((h) => h.id === held.item.id)).toBe(false);
+      const landed = stored!.file.turns.find(
+        (turn) => approved?.outcome === 'sent' && turn.id === approved.turnId,
+      );
+      expect(landed).toMatchObject({ direction: 'outbound', body: QUESTIONS[1], approver: ben });
+    });
+
+    // The level still holds on the turn after: the next reply waits too, and Ben declines it.
+    await writesIn('From the spout.');
+    const third = await workDeskQueue(t.db, business, deps);
+    expect(third.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
+    const next = await approvalCard(fileId);
+    expect(next.item.proposal?.body).toBe(QUESTIONS[2]);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        resolveCommunicationRecovery(scope, {
+          row: next.card,
+          by: ben,
+          note: 'I will ring them instead',
+          at: now(),
+          resolution: 'declined',
+        }),
+      ),
+    ).toBe(true);
+    expect(wired()).toEqual([QUESTIONS[0], QUESTIONS[1]]);
+    await withBusiness(t.db, business, async (scope) => {
+      expect(await openException(scope, next.card.key)).toBeNull();
+      const stored = await loadCaseFile(scope, fileId);
+      expect(stored!.file.held.some((h) => h.proposal)).toBe(false);
+    });
+  });
+});

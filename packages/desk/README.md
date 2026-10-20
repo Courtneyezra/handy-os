@@ -136,9 +136,14 @@ segment promotion takes effect directly. A promotion that cannot raise the effec
 refused as capped, and the same cap disables its displayed eligibility (`ladder.test.ts`: “refuses
 promotions capped at the global … level without writing events”). [Ladder tests](src/ladder.test.ts) prove this in
 “caps a promoted segment immediately on global demotion”.
-This package records levels and computes promotions and demotions from the decision log. Levels
-are enforced only once the lead agent (WP3) reads them; wiring the turn loop to the ladder is a
-follow-up after WP3 merges.
+This package records levels and computes promotions and demotions from the decision log. The lead
+agent's turn reads an action's level with `autonomyLevel`, in the segment `caseSegment` files the
+case's decisions under, through its `autonomy` port on every turn, so a move holds from the next
+turn without a restart (`packages/agents/README.md`, "The autonomy ladder"). A reply held at
+`approve` is a `send_proposed` item carrying the send (`HeldItem.proposal`); its card on Ben's queue
+reads `sendProposed` with the words as `outgoingMessage`. `readProposedSend` and
+`resolveCommunicationRecovery` close it: approved with what the gate sent, which lands on the
+conversation in the approver's name, or declined, and nothing goes.
 
 | Rule                                                                                                                                                        | Proof                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -148,6 +153,7 @@ follow-up after WP3 merges.
 | A review that rejects a decision or marks it high severity demotes an action at auto in that segment, in the review's transaction                           | [ladder tests](src/ladder.test.ts): "demotes on its own…", "demotes a send_message segment…"                     |
 | A person may demote at any time, and climb back from never to approve without the threshold                                                                 | [ladder tests](src/ladder.test.ts): "lets a person demote…"                                                      |
 | Another business's decisions and levels are invisible                                                                                                       | [ladder tests](src/ladder.test.ts): "sees none of another business's…"                                           |
+| A demotion to approve holds the lead agent's next reply as an approval card; approving sends it in the approver's name, declining sends nothing             | [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts)                               |
 
 `src/review-capture.ts` is Ben's after-the-fact review (PRD.md confirmed tension 1):
 `readReviewSample` lists the first 50 threads the agents worked, oldest first, with how much of each
@@ -178,7 +184,7 @@ as proved by [the ops thread tests](../../apps/api/src/ops/threads.test.ts) and 
 and question budgets and the nudges. `putStateConfig` writes the row and `state_config.set`
 together; a change must raise the version, and the same version with other content is refused.
 `syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
-by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached only on Ben's approval. The conversation
+by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached on Ben's approval at the ladder's launch level, or by the lead agent itself only once the ladder has `transition.not_serviceable` at auto. The conversation
 stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
 Ben's **Approve closure** action on an unsupported-work proposal moves the job through `transitionJobStage`
 to `not_serviceable` and closes its conversation, stopping scoping and nudges. A decline leaves the job

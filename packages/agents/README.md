@@ -159,8 +159,8 @@ below names the test or journey that proves it.
   budget; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes and no scoping question is still being asked (a validated optional call
-  invitation does not block readiness); `not_serviceable` only proposed, for Ben to
-  approve; every other move a person's or a payment's. Proved by
+  invitation does not block readiness); `not_serviceable` proposed for Ben to approve at the
+  ladder's launch level; every other move a person's or a payment's. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
   none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
@@ -168,11 +168,25 @@ below names the test or journey that proves it.
   job flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the stable system
   prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and adversarial suites.
 - **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
-  turn's one-line rationale in its erasable row, its autonomy level from `LEAD_AUTONOMY_AT_LAUNCH`
-  and `LEAD_TRANSITION_AUTONOMY`, and arguments as ids and counts only. Proved by
+  turn's one-line rationale in its erasable row, its autonomy level (the ladder's, as the turn read
+  it, for an action on the ladder; `LEAD_AUTONOMY_AT_LAUNCH` and `LEAD_TRANSITION_AUTONOMY` for the
+  rest), and arguments as ids and counts only. A nudge's reply is logged as `nudge`. Proved by
   [`loop.test.ts`](src/turn/loop.test.ts), deterministic terminal exits in
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), and
   [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
+- **The autonomy ladder.** The actions on the ladder the turn decides (`send_message`, `nudge` for a
+  nudge's reply, `offer_call`, `business_facts`, `transition.not_serviceable`) are read at their level
+  now through the `autonomy` port when the tool decides, once a turn and never across turns, so a
+  level moved on the console holds from the next turn. At `never` the tool is refused. At `approve`
+  the reply, which goes at the lowest level of its own action and of the offer and the facts answer
+  riding on it (`replyAutonomy`), is held for Ben as a `send_proposed` item instead of sent; his
+  approval sends it through the one gate (`sendProposedReply`, @handy-os/comms) and his decline drops
+  it. At `auto` everything goes as at launch, and `transition.not_serviceable` closes the case
+  without him. With no port each action stands at its launch level. Proved by
+  [`ladder.test.ts`](src/turn/ladder.test.ts) for every level of every action,
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), the journey-level
+  [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts) and the
+  console's approval in [`apps/api/src/send-approval.test.ts`](../../apps/api/src/send-approval.test.ts).
 - **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
   `@handy-os/domain`, including every required field and its confidence threshold. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
@@ -338,7 +352,7 @@ The lead tool tests cover unsupported clock ranges and call invitations before o
 
 Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and failure), `src/turn/desk-turn.test.ts` (Ben versus handyman), and the worker’s `src/lead-agent.test.ts` (the assigned handyman’s per-job thread).
 
-The lead `ready` action validates WP0’s job transition to `scoping`; the conversation still moves to `ready`. `chat_scoping` and `not_serviceable` are job stages, and unsupported work remains a proposal for Ben. Domain and desk transition tests cover the job moves and terminal refusal.
+The lead `ready` action validates WP0’s job transition to `scoping`; the conversation still moves to `ready`. `chat_scoping` and `not_serviceable` are job stages, and unsupported work remains a proposal for Ben until the ladder has it at auto. Domain and desk transition tests cover the job moves and terminal refusal.
 
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
 

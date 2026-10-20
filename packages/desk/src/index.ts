@@ -79,6 +79,7 @@ export {
 export {
   AutonomyChangeRefusedError,
   autonomyLevel,
+  caseSegment,
   demoteAction,
   demoteOnRegression,
   promoteAction,

@@ -675,6 +675,8 @@ export const HeldException = z.object({
       control: z.enum(CONVERSATION_CONTROLS),
       contactStopped: z.boolean(),
       closureProposed: z.boolean().optional(),
+      /** A reply the autonomy ladder holds for approval: approved, it is sent as written (`outgoingMessage`). */
+      sendProposed: z.boolean().optional(),
       notification: z.literal('not_recorded'),
       acknowledgement: z.literal('not_recorded'),
     })

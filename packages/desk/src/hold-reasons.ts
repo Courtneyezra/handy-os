@@ -316,6 +316,7 @@ export type HeldKind =
   | 'lead_escalation'
   | 'lead_turn_failed'
   | 'not_serviceable_proposed'
+  | 'send_proposed'
   | 'quote_response'
   | 'ready_to_quote';
 
@@ -436,6 +437,10 @@ export const MISSING_FOR: Record<HeldKind, Missing> = {
     kind: 'rule',
     name: 'PRD.md section 8: closing a case as not serviceable is at approve level, so Ben approves it',
   },
+  send_proposed: {
+    kind: 'rule',
+    name: 'PRD.md section 8: the autonomy ladder has this send at approve level, so Ben approves it before it goes',
+  },
   ready_to_quote: { kind: 'lane', name: 'the quote agent (WP5), which drafts a case that passed the gate' },
   quote_response: {
     kind: 'rule',
@@ -524,6 +529,7 @@ export const CHASE_TOPIC_FOR: Record<HeldKind, string> = {
   lead_escalation: 'a matter the desk handed to you',
   lead_turn_failed: 'a turn the desk could not finish',
   not_serviceable_proposed: 'a case the desk proposes closing as work we do not do',
+  send_proposed: 'a reply the desk wrote that waits for your approval',
   quote_response: 'what a customer said in chat about their quote',
   ready_to_quote: 'a case ready to quote',
 };

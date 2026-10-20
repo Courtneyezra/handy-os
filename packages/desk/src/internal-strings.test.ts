@@ -423,6 +423,15 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     failures: [x('Held.failures')],
     onTop: true,
     kept: { approver: { kind: 'human', id: x('Held.kept.approver') }, at: x('Held.kept.at') },
+    proposal: {
+      channel: 'whatsapp',
+      body: x('Held.proposal.body'),
+      template: { id: x('Held.proposal.template'), variables: {} },
+      runId: x('Held.proposal.runId'),
+      key: x('Held.proposal.key'),
+      unansweredSince: x('Held.proposal.unansweredSince'),
+      offer: 'now',
+    },
   };
   const flag: Flag = {
     id: x('Flag.id'),

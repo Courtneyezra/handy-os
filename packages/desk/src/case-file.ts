@@ -440,6 +440,27 @@ export interface HeldItem {
    * Absent while unmarked.
    */
   kept?: KeptMark;
+  /**
+   * A reply the lead agent wrote that the autonomy ladder holds for a person to approve (`send_proposed`):
+   * approved, it goes through the one gate as written; declined, it never goes. Unlike a refused
+   * reply (answer 185), these words passed every guard: they wait only on the ladder's level.
+   */
+  proposal?: SendProposal;
+}
+
+/** The send a `send_proposed` item holds, as the desk would have handed it to the gate. */
+export interface SendProposal {
+  channel: ReplyChannel;
+  /** The words as they would have gone, one paragraph a bubble. */
+  body: string;
+  template: { id: string; variables: Record<string, string> } | null;
+  /** The desk run that wrote it, and the key its send would have gone under. */
+  runId: string;
+  key: string;
+  /** A nudge's reply: the agent's message it follows up. */
+  unansweredSince?: string;
+  /** The call offer the reply carries. */
+  offer?: 'now' | 'next_working_morning';
 }
 
 /** Who marked a held item to keep, and when (`keepItem`). */
@@ -461,6 +482,7 @@ export interface HoldItemInput {
   flag?: Flag['kind'];
   /** The card goes on top of Ben's desk (answer 170). */
   onTop?: boolean;
+  proposal?: SendProposal;
 }
 
 /**
@@ -1710,6 +1732,7 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
     notes: [],
     failures: input.failures ?? [],
     ...(input.onTop ? { onTop: true } : {}),
+    ...(input.proposal ? { proposal: input.proposal } : {}),
   };
   file.held.push(item);
   file.flags.push({

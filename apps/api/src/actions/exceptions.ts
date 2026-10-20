@@ -6,7 +6,9 @@
  * decide closes it as refunded, and is posted and closed only once the provider confirms it. Ben's
  * £250 is for all the refunds on a job together: one that would take the job past it is the
  * founder's. Every refund carries a closed reason word (`REFUND_REASONS`), recorded on the card
- * when it is raised and on the event that closes it as refunded.
+ * when it is raised and on the event that closes it as refunded. A reply the autonomy ladder held
+ * for a person is sent through the gate in their name when they approve it, and only then closed;
+ * declined, it never goes.
  */
 import { randomUUID } from 'node:crypto';
 import type {
@@ -36,6 +38,7 @@ import {
   refundedOnJob,
   resolveException,
   resolveCommunicationRecovery,
+  readProposedSend,
   type OpenException,
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -52,7 +55,7 @@ import {
   startOfferChain,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
-import type { GateDeps } from '@handy-os/comms';
+import { sendProposedReply, type GateDeps } from '@handy-os/comms';
 import {
   decideHeldQuote,
   deliverApprovedQuote,
@@ -73,7 +76,9 @@ export class DeskActionError extends Error {
       | 'not_found'
       | 'notices_not_configured'
       | 'payments_not_configured'
-      | 'refund_failed',
+      | 'delivery_not_configured'
+      | 'refund_failed'
+      | 'send_failed',
   ) {
     super(code);
     this.name = 'DeskActionError';
@@ -140,6 +145,25 @@ export async function resolveDeskException(
   if (open.kind === 'held' && open.context.recovery) {
     if ((resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined') || !note?.trim())
       throw new DeskActionError(400, 'bad_request');
+    const proposed =
+      resolution === 'approved'
+        ? await withBusiness(db, principal, (scope) => readProposedSend(scope, open))
+        : null;
+    if (proposed) {
+      if (!delivery) throw new DeskActionError(503, 'delivery_not_configured');
+      const sent = await sendProposedReply(
+        db,
+        principal,
+        { row: open, by: partyActor(principal.partyId), note, at: now },
+        { providers: delivery.providers, now: delivery.now ?? (() => now) },
+      ).catch((error: unknown) => {
+        const mapped = badRequest(error);
+        if (mapped) throw mapped;
+        throw error;
+      });
+      if (sent?.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
+      return { id: exceptionId, outcome: 'resolved' };
+    }
     const closed = await withBusiness(db, principal, (scope) =>
       resolveCommunicationRecovery(scope, {
         row: open,
