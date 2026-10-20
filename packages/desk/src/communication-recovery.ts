@@ -2,7 +2,7 @@
 import type { Actor, HeldException } from '@handy-os/contracts';
 import { recordOffer } from './call-offer';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import {
   holdItem,
   optOutItem,
@@ -282,11 +282,27 @@ export interface ProposedSend {
   proposal: SendProposal;
 }
 
+async function lockRecovery(scope: BusinessScope, row: OpenException<'held'>): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: schema.exceptions.id })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        eq(schema.exceptions.id, row.id),
+        isNull(schema.exceptions.resolvedAt),
+      ),
+    )
+    .for('update');
+  return !!open;
+}
+
 /** The send a card holds for approval, while its item is open; null for any other card. */
 export async function readProposedSend(
   scope: BusinessScope,
   row: OpenException<'held'>,
 ): Promise<ProposedSend | null> {
+  if (!(await lockRecovery(scope, row))) return null;
   const recovery = row.context.recovery;
   if (!recovery?.caseFileId || !recovery.itemId) return null;
   const stored = await loadCaseFile(scope, recovery.caseFileId);
@@ -326,6 +342,7 @@ export async function resolveCommunicationRecovery(
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
     throw new TypeError('communication recovery needs a human disposition');
+  if (!(await lockRecovery(scope, input.row))) return false;
   const recovery = input.row.context.recovery;
   if (!recovery) throw new TypeError('not a communication recovery');
   const resolution = input.resolution ?? 'cleared';
