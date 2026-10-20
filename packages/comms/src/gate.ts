@@ -972,9 +972,7 @@ async function guardedDelivery(
         (await contactMayDeliver(scope, plan, assertCurrent)) ? send() : null,
       ),
     );
-  return deliver(plan, providers, async (send) =>
-    (await mayDeliver(db, context, plan)) ? send() : null,
-  );
+  return deliver(plan, providers, async (send) => ((await mayDeliver(db, context, plan)) ? send() : null));
 }
 
 async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
