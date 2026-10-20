@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { newerCallPreference } from '@handy-os/identity';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
   classifyCommunication,
   communicationSchema,
@@ -35,6 +36,21 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
     );
   if (!event) return null;
   const args = (event.payload as { arguments: Record<string, unknown> }).arguments;
+  let obsolete = args.preferenceCurrent === false;
+  if (args.kind === 'call_only' || args.kind === 'calls_allowed') {
+    const [source] = await scope.tx
+      .select({ partyId: schema.partyIdentifiers.partyId })
+      .from(schema.turns)
+      .innerJoin(
+        schema.partyIdentifiers,
+        and(
+          eq(schema.partyIdentifiers.businessId, schema.turns.businessId),
+          eq(schema.partyIdentifiers.id, schema.turns.partyIdentifierId),
+        ),
+      )
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (source && (await newerCallPreference(scope, source.partyId, turnId, false))) obsolete = true;
+  }
   if (args.blocked === true) {
     const [review] = await scope.tx
       .select({ context: schema.exceptions.context, payload: schema.events.payload })
@@ -72,12 +88,15 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
     )
       return {
         scopeAmendment: args.scopeAmendment === true,
-        verdict: { kind, confidence: 1 },
+        verdict: { kind: obsolete ? ('none' as const) : kind, confidence: 1 },
         threshold: args.threshold as number,
         blocked: kind === 'all_contact',
       };
   }
-  const parsed = communicationSchema.safeParse({ kind: args.kind, confidence: args.confidence });
+  const parsed = communicationSchema.safeParse({
+    kind: obsolete ? 'none' : args.kind,
+    confidence: args.confidence,
+  });
   return {
     scopeAmendment: args.scopeAmendment === true,
     verdict: parsed.success ? parsed.data : null,
@@ -175,15 +194,16 @@ async function classifySingleCommunication(
     const prior = await communicationOf(scope, turnId);
     if (prior) return prior.blocked;
     const kind = confident ? read.verdict!.kind : null;
+    let preferenceCurrent = true;
     if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
-      await recordClassifiedOptOut(scope, {
+      preferenceCurrent = await recordClassifiedOptOut(scope, {
         partyId: input.partyId,
         turnIds: [turnId],
         kind,
         at: deps.now(),
       });
     }
-    if (kind === 'call_only' || kind === 'calls_allowed') {
+    if (preferenceCurrent && (kind === 'call_only' || kind === 'calls_allowed')) {
       for (const stored of await openCaseFilesOf(scope, input.partyId, true)) {
         const source = stored.file.turns.find((t) => t.id === turnId) ?? {
           id: turnId,
@@ -256,6 +276,7 @@ async function classifySingleCommunication(
         confidence: read.verdict?.confidence ?? -1,
         threshold: deps.threshold,
         blocked,
+        preferenceCurrent,
         exact: !!exact,
         scopeAmendment: read.scopeAmendment === true,
         ...(typeof read.call?.costPence === 'number' ? { costPence: read.call.costPence } : {}),
@@ -306,13 +327,13 @@ export async function classifyInboundCommunication(
           eq(schema.turns.conversationId, source.conversationId),
           eq(schema.turns.direction, 'inbound'),
           eq(schema.eventOutbox.topic, DESK_INBOUND_TOPIC),
-          eq(schema.eventOutbox.status, 'pending'),
+          or(eq(schema.eventOutbox.status, 'pending'), eq(schema.turns.id, turnId)),
         ),
       )
       .orderBy(asc(schema.events.seq));
   });
   let blocked = false;
-  for (const id of [...new Set([turnId, ...pending.map((row) => row.id)])]) {
+  for (const id of [...new Set(pending.length ? pending.map((row) => row.id) : [turnId])]) {
     if (await classifySingleCommunication(db, context, id, deps)) blocked = true;
   }
   const review = await withBusiness(db, context, async (scope) => {

@@ -363,7 +363,7 @@ export interface DeskDeps extends CaseFileDeps {
     file: CaseFile,
     turn: Turn,
     kind: 'call_only' | 'all_contact' | 'calls_allowed' | null,
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   /** Handed every customer turn's verdict on the models. */
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
   /**
@@ -1137,10 +1137,11 @@ export class Desk implements DeskLike {
       }
       if (classifiedRoute) registerRequests(file, turn, classifiedRoute.asks);
       const verdict = priorCommunication?.verdict ?? classifiedRoute?.communication;
+      let preferenceCurrent = true;
       const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
       const confident = verdict && Number.isFinite(verdict.confidence) && verdict.confidence >= threshold;
       if (!priorCommunication) {
-        await this.deps.commitCommunication?.(
+        const current = await this.deps.commitCommunication?.(
           file,
           turn,
           confident &&
@@ -1150,6 +1151,7 @@ export class Desk implements DeskLike {
             ? verdict.kind
             : null,
         );
+        if (current === false) preferenceCurrent = false;
       }
       if (!confident) {
         const evidence = await sourceScopeEvidence();
@@ -1177,7 +1179,7 @@ export class Desk implements DeskLike {
           'hold',
         );
       }
-      if (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed') {
+      if (preferenceCurrent && (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed')) {
         if (priorCommunication) {
           for (const id of priorCommunication.sourceTurnIds) {
             const source = file.turns.find((candidate) => candidate.id === id);

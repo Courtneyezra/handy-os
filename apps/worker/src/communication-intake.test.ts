@@ -27,7 +27,7 @@ import {
   type SeededBusiness,
 } from '@handy-os/db/testing';
 import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
-import { loadPrincipal } from '@handy-os/identity';
+import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   listOpenExceptions,
@@ -44,7 +44,7 @@ import { createHandymanNotifier } from './handyman-notifier';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { PREFERENCE_CONFIRMATION } from './preference-confirmation';
 import { LostQueueClaimError } from './claim';
-import { communicationOf } from './communication-intake';
+import { communicationOf, classifyInboundCommunication } from './communication-intake';
 
 let db: TestDatabase;
 let business: SeededBusiness;
@@ -772,3 +772,116 @@ it.each([0.99, 0.5])(
     }
   },
 );
+
+it.each(['call_only', 'calls_allowed'] as const)(
+  'classifies pending sources chronologically when the newer trigger is %s',
+  async (latest) => {
+    const olderKind = latest === 'call_only' ? 'calls_allowed' : 'call_only';
+    const words = { call_only: 'Text only please.', calls_allowed: 'Please call me now.' };
+    const older = await inbound('sms', words[olderKind]);
+    const newer = await inbound('sms', words[latest], older.phone);
+    const reads: string[] = [];
+    const client = new FakeModelClient({
+      router: ({ system, user }) => {
+        const source = classifiedSource({ system, user })!;
+        const kind = source.endsWith(words.call_only) ? 'call_only' : 'calls_allowed';
+        reads.push(kind);
+        return routerReading({ communication: { kind, confidence: 1 } });
+      },
+    });
+    await classifyInboundCommunication(db.db, business, newer.turnId, {
+      client,
+      claim: { assertCurrent: async () => {} },
+      threshold: 0.9,
+      now,
+      reviewScope: async () => {},
+    });
+    expect(reads).toEqual([olderKind, latest]);
+    expect(
+      !!(await withBusiness(db.db, business, (scope) =>
+        optOutBarring(scope, newer.partyId, 'service_reply', { channel: 'call' }),
+      )),
+    ).toBe(latest === 'call_only');
+    expect(
+      await withBusiness(db.db, business, (scope) => communicationOf(scope, older.turnId)),
+    ).toMatchObject({ verdict: { kind: 'none' } });
+  },
+);
+
+it.each(['call_only', 'calls_allowed'] as const)(
+  'preserves newest %s for either preference commit order',
+  async (latest) => {
+    for (const reverse of [false, true]) {
+      const olderKind = latest === 'call_only' ? 'calls_allowed' : 'call_only';
+      const older = await inbound(
+        'sms',
+        olderKind === 'call_only' ? 'Text only please.' : 'Please call me now.',
+      );
+      const newer = await inbound(
+        'sms',
+        latest === 'call_only' ? 'Text only please.' : 'Please call me now.',
+        older.phone,
+      );
+      const sources = [
+        { source: older, kind: olderKind },
+        { source: newer, kind: latest },
+      ] as const;
+      for (const { source, kind } of reverse ? [...sources].reverse() : sources)
+        await withBusiness(db.db, business, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: source.partyId,
+            turnIds: [source.turnId],
+            kind,
+            at: now(),
+          }),
+        );
+      expect(
+        !!(await withBusiness(db.db, business, (scope) =>
+          optOutBarring(scope, newer.partyId, 'service_reply', { channel: 'call' }),
+        )),
+      ).toBe(latest === 'call_only');
+      const live = await db.admin<{ kind: string; recorded_from_turn_id: string }>(
+        "select kind,recorded_from_turn_id from consents where scope='call' and lifted_at is null and party_identifier_id in (select id from party_identifiers where party_id=$1)",
+        [newer.partyId],
+      );
+      expect(live).toEqual([
+        { kind: latest === 'call_only' ? 'opt_out' : 'consent', recorded_from_turn_id: newer.turnId },
+      ]);
+      expect(
+        await withBusiness(db.db, business, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: older.partyId,
+            turnIds: [older.turnId],
+            kind: olderKind,
+            at: now(),
+          }),
+        ),
+      ).toBe(false);
+      expect(
+        await db.admin(
+          "select payload from queue.jobs where type='communication.confirm_preference' and payload->>'turnId'=$1",
+          [newer.turnId],
+        ),
+      ).toHaveLength(1);
+    }
+  },
+);
+
+it('keeps a repeated newer no-call source ahead of an intermediate late call request', async () => {
+  const first = await inbound('sms', 'Text only please.');
+  const middle = await inbound('sms', 'Please call me now.', first.phone);
+  const last = await inbound('sms', 'Text only please.', first.phone);
+  for (const [source, kind] of [
+    [first, 'call_only'],
+    [last, 'call_only'],
+    [middle, 'calls_allowed'],
+  ] as const)
+    await withBusiness(db.db, business, (scope) =>
+      recordClassifiedOptOut(scope, { partyId: source.partyId, turnIds: [source.turnId], kind, at: now() }),
+    );
+  expect(
+    await withBusiness(db.db, business, (scope) =>
+      optOutBarring(scope, last.partyId, 'service_reply', { channel: 'call' }),
+    ),
+  ).not.toBeNull();
+});
