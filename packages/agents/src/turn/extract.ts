@@ -130,6 +130,14 @@ const Statement = z.strictObject({
 const noteOf = (value: z.ZodType) =>
   z.strictObject({ fact: z.string(), value, basis: z.enum(BASES), message: z.number().int() });
 
+/**
+ * What a field asks, as the extraction is shown it. job_type is written by the system prompt's
+ * job_type rule in every category, so its taxonomy label (a tap's "Which tap, and replace or
+ * repair") is not shown beside it as a second, different instruction.
+ */
+const labelOf = (field: { key: string; label: string }) =>
+  field.key === 'job_type' ? 'the job, written by the job_type rule' : field.label;
+
 /** The output for one category: its fields typed by the taxonomy, so the grammar holds each type. */
 export function extractionSchema(category: string) {
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
@@ -142,7 +150,7 @@ export function extractionSchema(category: string) {
     postcode: fact(z.string(), 'The full UK postcode of the job, as given'),
   };
   for (const field of entry?.fields ?? [])
-    fields[field.key] = fact(fieldValue(field.key, field.values), field.label);
+    fields[field.key] = fact(fieldValue(field.key, field.values), labelOf(field));
   return z.strictObject({
     statements: z.array(Statement),
     fields: z.strictObject(fields),
@@ -182,7 +190,7 @@ export function renderExtraction(
     '- postcode: the full UK postcode of the job; words',
     ...(entry?.fields ?? []).map(
       (f) =>
-        `- ${f.key}: ${f.label}; ${KIND_WORDS[briefFieldKind(f.key, f.values)]}${f.values ? ` (${f.values.join(', ')})` : ''}; usually settled by ${f.evidence === 'answer' ? 'an answer' : `a ${f.evidence}`}`,
+        `- ${f.key}: ${labelOf(f)}; ${KIND_WORDS[briefFieldKind(f.key, f.values)]}${f.values ? ` (${f.values.join(', ')})` : ''}; usually settled by ${f.evidence === 'answer' ? 'an answer' : `a ${f.evidence}`}`,
     ),
   ];
   const recorded = [

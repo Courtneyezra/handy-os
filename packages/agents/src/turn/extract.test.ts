@@ -88,6 +88,9 @@ describe('the extraction schema', () => {
       /tap_type: Mixer, pillar or monobloc; one of the listed values \(mixer, pillar, monobloc\)/,
     );
     expect(user).toMatch(/- urgent \(flag\)/);
+    // job_type follows the system prompt's rule, not the tap category's "Which tap" label.
+    expect(user).toMatch(/- job_type: the job, written by the job_type rule; words/);
+    expect(user).not.toMatch(/Which tap/);
     expect(user).toMatch(/- field job_type: "replace tap"/);
     expect(user).toMatch(/2\. desk: "Is it a mixer tap/);
     expect(user).toMatch(/3\. customer: "Mixer, and yes the cupboard is empty"/);
