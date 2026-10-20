@@ -811,11 +811,19 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
   ).toMatchObject({ recoveryState: 'resolved' });
   expect(await cards(received.conversationId)).toEqual([]);
   expect(providers.messaging.sent).toHaveLength(count);
+  // Drain this test's turns. Each is read for opt-outs first (decision 061), so only that reading answers.
   await workDeskQueue(t.db, business, {
     providers,
     now: () => at,
     quietMs: 0,
-    desk: { client: new FakeModelClient({}) },
+    desk: {
+      client: new FakeModelClient({
+        router: ({ system }) =>
+          system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : { error: 'synthetic provider unavailable' },
+      }),
+    },
   });
 });
 
