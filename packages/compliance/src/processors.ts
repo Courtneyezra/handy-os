@@ -148,8 +148,8 @@ export const PROCESSORS: readonly Processor[] = [
   {
     id: 'resend',
     name: 'Resend',
-    purpose: 'Email out (invoices, notices); email in is not a channel in this release',
-    data: ['email addresses', 'email text', 'invoice PDFs'],
+    purpose: 'Email out (invoices, notices); inbound email and attachment import',
+    data: ['email addresses', 'email text', 'invoice PDFs', 'customer photos and videos'],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,
     status: 'in_use',
