@@ -261,7 +261,7 @@ async function classifySingleCommunication(
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });
-    if (blocked || read.scopeAmendment) await deps.reviewScope(scope, turnId);
+    await deps.reviewScope(scope, turnId);
     return blocked;
   });
 }

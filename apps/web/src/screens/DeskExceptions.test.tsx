@@ -301,6 +301,7 @@ describe('the exceptions queue', () => {
                 photos: 1,
               },
             ],
+            materialReviewRequired: true,
             jobs: [jobA, jobB],
             routableJobIds: [jobA.jobId],
           },
@@ -311,6 +312,7 @@ describe('the exceptions queue', () => {
     });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     const message = await within(card!).findByRole('list', { name: 'Her message' });
+    expect(within(card!).getByText(/Scope review: approved quotes are paused/)).toBeInTheDocument();
     expect(message).toHaveTextContent('Are you coming today?');
     expect(message).toHaveTextContent('1 photo');
     const jobs = within(card!).getByRole('list', { name: 'Her jobs' });
