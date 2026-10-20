@@ -246,3 +246,6 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
+
+Answered lines and their agreed Flex charge survive extra-work versions; only new work is priced.
+Proved by `apps/api/src/quote-choice.test.ts` (PRD 20–21).

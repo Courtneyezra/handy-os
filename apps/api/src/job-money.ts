@@ -71,7 +71,7 @@ function payAmounts(
         })
       : null;
   const receiptCosts = new Map<string, number>();
-  for (const line of version?.lines ?? [])
+  for (const line of kept)
     for (const material of line.materials) {
       if (material.receiptDocumentId)
         receiptCosts.set(

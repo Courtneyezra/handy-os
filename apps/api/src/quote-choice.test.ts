@@ -21,8 +21,17 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { approveOrEditQuote, draftAgentQuote } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  draftAgentQuote,
+  loadQuoteForJob,
+  payOf,
+  handymanPayOf,
+  previewQuoteEdit,
+} from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
+import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { jobPay } from './job-money';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -280,6 +289,110 @@ describe('the quote page with line answers and date tiers', () => {
     expect(booked.quote!.totalPence).toBe(expected.totalPence);
     expect(booked.booking!.paidPence).toBe(expected.deposit.duePence);
   });
+
+  it.each(['deposit_then_balance', 'pay_in_full'] as const)(
+    'keeps answered work and its Flex charge with %s when extra work is accepted',
+    async (paymentOption) => {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const first = await page(fixture.token);
+      await suggest(fixture, [first.dates[0]!.day]);
+      const declined = [keyOf(first, /back door/)];
+      const expected = await price(fixture.token, { declined, tier: 'flex' });
+      const started = await post(routes, path('checkout', fixture.token), {
+        tier: 'flex',
+        days: [first.dates[0]!.day],
+        declined,
+        paymentOption,
+      });
+      expect(started.status).toBe(200);
+      await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+      const [originalInvoice] = await t.admin(
+        'select lines, total_gross_pence from invoices where job_id = $1',
+        [fixture.jobId],
+      );
+      const agreedTotal = originalInvoice!.total_gross_pence as number;
+      if (paymentOption === 'deposit_then_balance') expect(agreedTotal).toBe(expected.totalPence);
+      else expect(agreedTotal).toBeLessThan(expected.totalPence);
+      const original = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      const notices = { providers, now: () => NOW };
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(t.db, business, { jobId: fixture.jobId, byPartyId: handyman, step }, notices);
+      const proposed = await proposeExtraWork(
+        t.db,
+        business,
+        {
+          jobId: fixture.jobId,
+          byPartyId: handyman,
+          line: { title: 'Paint the patch', category: 'painting', minutes: 20 },
+        },
+        { ...notices, quoteLinkUrl: () => 'https://app.handy.example.invalid/quote' },
+      );
+      expect(proposed.status).toBe('proposed');
+      const offered = (await page(fixture.token)).extraWork!;
+      expect(offered.lines.slice(0, 3).map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+      ]);
+      expect(offered.totalPence).toBe(agreedTotal + offered.pricePence);
+      const response = await post(routes, path('acceptExtraWork', fixture.token), {
+        extraWorkId: proposed.extraWorkId,
+      });
+      expect(response.status).toBe(200);
+      const current = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      expect(current.lines.map((line) => line.status)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        'accepted',
+      ]);
+      expect(current.totalPence).toBe(agreedTotal + offered.pricePence);
+      const [invoice] = await t.admin('select lines, total_gross_pence from invoices where job_id = $1', [
+        fixture.jobId,
+      ]);
+      expect(invoice!.total_gross_pence).toBe(current.totalPence);
+      expect(invoice!.lines).toEqual(expect.arrayContaining(originalInvoice!.lines as unknown[]));
+      expect(
+        (invoice!.lines as Array<{ category: string }>).some((line) => line.category === 'door_fitting'),
+      ).toBe(false);
+      const tasks = await t.admin('select title from tasks where job_id = $1', [fixture.jobId]);
+      expect(tasks.map((task) => task.title).sort()).toEqual(
+        ['Fix the dripping kitchen tap', 'Put up three shelves', 'Paint the patch'].sort(),
+      );
+      const share = (original.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+      const added = current.lines.slice(3);
+      expect(payOf(current, share)).toBe(payOf(original, share) + handymanPayOf(added, share));
+      const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      expect(paid!.approvedPayPence).toBe(payOf(current, share));
+      const preview = await previewQuoteEdit(t.db, business, {
+        versionId: current.id,
+        byPartyId: handyman,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            {
+              lineKey: 'extra-next',
+              add: { title: 'Paint another patch', category: 'painting', minutes: 20 },
+            },
+          ],
+        },
+      });
+      expect(preview.payPence).toBeGreaterThan(payOf(current, share));
+    },
+  );
 
   it('holds the route’s first of the days offered for Flex, and refuses days that are not its own', async () => {
     const fixture = await quoted();

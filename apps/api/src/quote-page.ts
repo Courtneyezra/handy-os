@@ -341,7 +341,11 @@ async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
 /** Extra work waiting for the customer's answer: the new lines' price and the job as it would stand. */
-async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<QuotePageView['extraWork']> {
+async function extraWorkOnPage(
+  scope: BusinessScope,
+  jobId: string,
+  choices: QuoteChoices,
+): Promise<QuotePageView['extraWork']> {
   const offer = await pendingExtraWork(scope, jobId);
   return offer
     ? {
@@ -349,7 +353,7 @@ async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<Quo
         title: offer.title,
         pricePence: offer.pricePence,
         otherWorkChanged: offer.otherWorkChanged,
-        lines: linesOnPage(offer.version, new Map()),
+        lines: linesOnPage(offer.version, await choices.lineAnswersOf(scope, offer.version)),
         totalPence: offer.totalPence,
       }
     : null;
@@ -552,7 +556,7 @@ async function pageOf(
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
         balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
-      extraWork: await extraWorkOnPage(scope, standing.jobId),
+      extraWork: await extraWorkOnPage(scope, standing.jobId, choices),
       visit: visit.visit,
       photos: visit.photos,
       completion: visit.completion,
