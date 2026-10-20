@@ -337,6 +337,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     approver: x('Turn.approver'),
     burst: [x('Turn.burst')],
     answers: [x('Turn.answers')],
+    nudgeFromTurnId: x('Turn.nudgeFromTurnId'),
     callId: x('Turn.callId'),
     deliveryId: x('Turn.deliveryId'),
     customerId: x('Turn.customerId'),
