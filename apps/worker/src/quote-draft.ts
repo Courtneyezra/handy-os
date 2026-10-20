@@ -117,7 +117,7 @@ export async function draftScopedQuote(
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
-  const openQuestions = agent?.drafted ? agent.run.draft?.openQuestions : undefined;
+  const openQuestions = agent?.drafted ? agent.openQuestions : undefined;
   const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!view) throw new Error('the draft was not stored');
   return {

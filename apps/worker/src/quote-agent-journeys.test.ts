@@ -365,6 +365,47 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(days.length).toBeGreaterThan(0);
     expect(days.every((day) => day.source === 'vroom')).toBe(true);
   }, 180_000);
+  it.each([true, false])('uses stored questions on a replayed gate draft (held: %s)', async (held) => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['mixed-repair'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+    );
+    let replay = false;
+    const questions = held ? FIRST.open_questions : [];
+    const client = new FakeModelClient({
+      specialist: () => ({
+        ...FIRST,
+        open_questions: replay ? (held ? [] : FIRST.open_questions) : questions,
+      }),
+    });
+    const input = {
+      jobId,
+      lines: [{ lineId: 'tap', title: 'Repair the tap', category: 'plumbing_minor' as const }],
+      gate: { redraftOf: null, answers: [] },
+    };
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async () => {}),
+      quoteAgent: { client, now: () => NOW },
+    };
+    const first = await draftScopedQuote(t.db, business, input, deps);
+    replay = true;
+    const second = await draftScopedQuote(t.db, business, input, deps);
+    expect(second.created).toBe(false);
+    expect(second.versionId).toBe(first.versionId);
+    expect(second.openQuestions).toEqual(first.openQuestions);
+    expect(second.awaitingAnswers).toBe(held);
+    expect(second.openQuestions?.some((q) => q.impact === 'high')).toBe(held);
+    const stored = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, second.versionId));
+    expect(stored?.openQuestions).toEqual(first.openQuestions);
+  });
+
   it('replays a queued redraft once and preserves each scoped line’s metadata', async () => {
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,

@@ -68,6 +68,7 @@ export interface QuoteAgentLaneResult {
   handymanPartyId: string | null;
   /** The draft waits for the customer's answers: no handyman has been offered it. */
   awaitingAnswers: boolean;
+  openQuestions: NonNullable<QuoteAgentRun['draft']>['openQuestions'];
 }
 
 interface JobRead {
@@ -238,7 +239,8 @@ export async function draftWithQuoteAgent(
     ),
     deps.client,
   );
-  if (!run.draft) return { drafted: null, run, handymanPartyId: job.handyman, awaitingAnswers: false };
+  if (!run.draft)
+    return { drafted: null, run, handymanPartyId: job.handyman, awaitingAnswers: false, openQuestions: [] };
   const draft = run.draft;
   const awaitingAnswers = !!input.holdForAnswers && reopensGate(draft);
   const drafted = await draftAgentQuote(
@@ -266,7 +268,19 @@ export async function draftWithQuoteAgent(
     },
     now,
   );
-  return { drafted, run, handymanPartyId: job.handyman, awaitingAnswers };
+  let openQuestions = draft.openQuestions;
+  if (!drafted.created) {
+    const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    if (!stored) throw new Error('the draft was not stored');
+    openQuestions = stored.openQuestions as typeof openQuestions;
+  }
+  return {
+    drafted,
+    run,
+    handymanPartyId: job.handyman,
+    openQuestions,
+    awaitingAnswers: !!input.holdForAnswers && reopensGate({ openQuestions }),
+  };
 }
 
 export async function refreshQuoteFlex(
