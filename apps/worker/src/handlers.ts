@@ -30,6 +30,7 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
+import { assertQuoteScopeCurrent, loadQuoteVersion, StaleQuoteScopeError } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
 import type { ModelClient } from '@handy-os/agents';
 import { mediaReviewDue } from './media-review';
@@ -120,7 +121,17 @@ export function queueHandlers({
         db,
         { businessId: work.businessId },
         { jobId: work.payload.jobId, sourceVersionId: work.payload.versionId },
-        { ...quoteAgent, now: () => now },
+        {
+          ...quoteAgent,
+          now: () => now,
+          assertCurrent: async (scope) => {
+            await quoteAgent.assertCurrent?.(scope);
+            const source = await loadQuoteVersion(scope, work.payload.versionId);
+            if (!source || source.jobId !== work.payload.jobId)
+              throw new StaleQuoteScopeError(work.payload.versionId);
+            await assertQuoteScopeCurrent(scope, source);
+          },
+        },
       );
       if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);
       return { versionId: result.drafted.versionId, created: result.drafted.created };
