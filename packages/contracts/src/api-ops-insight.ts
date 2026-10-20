@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
+import { StateConfigEntry } from './lead-agent';
 import { GATE_EVIDENCE_TYPES } from './gate-taxonomy';
 import { JOB_CATEGORIES, OPEN_QUESTION_IMPACTS } from './vocabulary';
 
@@ -130,6 +131,7 @@ export const OpsConfigSection = z.object({
   reason: z.string().nullable(),
   /** Where the data lives in the repository or the settings. */
   source: z.string().nullable(),
+  stateConfig: z.array(StateConfigEntry).optional(),
   taxonomy: z
     .object({
       version: z.number().int().positive(),
@@ -150,6 +152,7 @@ export const OpsConfigSection = z.object({
               label: z.string(),
               evidence: z.enum(GATE_EVIDENCE_TYPES),
               minConfidence: z.number().min(0).max(1),
+              values: z.array(z.string()).optional(),
             }),
           ),
         }),
