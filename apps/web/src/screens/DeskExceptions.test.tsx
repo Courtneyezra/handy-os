@@ -363,10 +363,13 @@ describe('the exceptions queue', () => {
     await within(card!).findByRole('list', { name: 'Her message' });
     expect(within(card!).queryByRole('button', { name: 'Put it on this job' })).toBeNull();
     Object.assign(answers, answer('deskExceptions', { items: [] }));
+    expect(within(card!).getByRole('button', { name: 'Done, I have answered her' })).toBeDisabled();
+    await userEvent.type(within(card!).getByLabelText('How you settled it'), 'Answered; no work remains.');
     await userEvent.click(within(card!).getByRole('button', { name: 'Done, I have answered her' }));
     expect(await screen.findByText('Nothing needs you')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')).toMatchObject({
       path: `/v1/desk/held-turns/${turnId}/done`,
+      body: { note: 'Answered; no work remains.' },
     });
   });
 
@@ -1254,3 +1257,59 @@ it.each([
     );
   },
 );
+
+it.each([
+  ['Confirm no calls', 'confirm_opt_out'],
+  ['Decline opt-out', 'decline_opt_out'],
+])('opt-out workflow submits %s through the exception action', async (label, resolution) => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:unresolved_hold:confirm_opt_out:source',
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'confirm_opt_out:source',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'Synthetic contact preference',
+      originalMessage: 'Synthetic contact preference',
+      outgoingMessage: null,
+      outgoingStatus: null,
+      reason: null,
+      evidence: [],
+      control: 'human',
+      contactStopped: false,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+      communicationReview: {
+        requiresConfirmation: true,
+        sourceTurnIds: ['00000000-0000-4000-8000-000000000903'],
+        proposedKind: 'call_only',
+        confidence: 0.5,
+        threshold: 0.9,
+        previousControl: 'desk',
+        previousRevision: 'contact.initial',
+        reviewRevision: 'review-revision',
+      },
+    },
+  };
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+    },
+  });
+  expect(await screen.findByRole('button', { name: 'Confirm no calls' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Decline opt-out' })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText('How you settled it'), 'Synthetic source reviewed');
+  await userEvent.click(screen.getByRole('button', { name: label }));
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      path: pathOf('resolveException', { exceptionId: item.id }),
+      method: 'POST',
+      body: { resolution, note: 'Synthetic source reviewed' },
+    }),
+  );
+});

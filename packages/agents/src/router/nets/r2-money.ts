@@ -16,6 +16,7 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import { netLine, quoted, type RouterOutput } from '../types';
+import type { CommunicationVerdict } from '../schema';
 import type { NetContext } from './context';
 
 /** The stages the conversation reaches only once a quote has gone to the customer. */
@@ -90,6 +91,7 @@ export type QuotingRouteHook = (
 export const noQuotingRoute: QuotingRouteHook = () => ({ moneyToQuoting: false });
 
 export interface RouteHooks {
+  communication?: CommunicationVerdict;
   quoting?: QuotingRouteHook;
 }
 

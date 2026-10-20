@@ -232,7 +232,7 @@ async function loadParty(
 
 async function deliveryFor(scope: BusinessScope, customerPartyId: string, send: 'invoice' | 'reminder') {
   const addresses = await addressesOfParty(scope, customerPartyId);
-  const optedOut = await optOutsOfParty(scope, customerPartyId);
+  const optedOut = (await optOutsOfParty(scope, customerPartyId)).filter((optOut) => optOut.scope !== 'call');
   return invoiceDeliveryPlan(
     send,
     {
@@ -682,7 +682,9 @@ export async function requestOpeningBalances(
         .for('update');
       if (!invoice) throw new NotFoundError('invoice', invoiceId);
       const view = await balanceInvoice(scope, invoiceId);
-      const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).length > 0;
+      const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).some(
+        (optOut) => optOut.scope !== 'call',
+      );
       const plan = await deliveryFor(scope, invoice.customerPartyId, 'invoice');
       const result: OpeningBalanceResult = {
         invoiceId,
@@ -862,7 +864,7 @@ export async function runInvoiceReminder(
     if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
     if (
       (await isOpeningInvoice(scope, invoice.id)) &&
-      (await optOutsOfParty(scope, invoice.customerPartyId)).length > 0
+      (await optOutsOfParty(scope, invoice.customerPartyId)).some((optOut) => optOut.scope !== 'call')
     )
       return { notices: [], skipped: 'suppressed' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
@@ -1023,7 +1025,9 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const view = await balanceInvoice(scope, invoice.id);
     if (view.balancePence === 0 || !view.presentedAt) continue;
     const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
-    const optedOut = await optOutsOfParty(scope, invoice.customerPartyId);
+    const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).filter(
+      (optOut) => optOut.scope !== 'call',
+    );
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
     const remindersSuppressed =
       stopped === 'all' || (optedOut.length > 0 && (await isOpeningInvoice(scope, invoice.id)));

@@ -67,7 +67,8 @@ export async function recordOptOut(
       ),
     );
   // A stop of either scope withdraws marketing consent, on every address the person is known by.
-  await withdrawMarketingConsent(scope, { partyId: optOut.partyId, by: optOut.by });
+  if (optOut.scope !== 'call')
+    await withdrawMarketingConsent(scope, { partyId: optOut.partyId, by: optOut.by });
   if (held) return { consentId: held.id, recorded: false };
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
@@ -158,8 +159,9 @@ export async function optOutsOfParty(scope: BusinessScope, partyId: string): Pro
 export function optOutCovers(
   scope: ConsentScope,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean; channel?: Channel } = {},
 ): boolean {
+  if (scope === 'call') return sender.channel === 'call';
   if (sender.respectsEveryOptOut || purpose === 'marketing') return true;
   return scope === 'all' && !sender.passesDoNotContact;
 }
@@ -169,7 +171,7 @@ export async function optOutBarring(
   scope: BusinessScope,
   partyId: string,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean; channel?: Channel } = {},
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
   return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
@@ -288,7 +290,7 @@ export async function withdrawMarketingConsent(
 
 /** Whether the party has live marketing consent and no live stop of any scope. */
 export async function hasMarketingConsent(scope: BusinessScope, partyId: string): Promise<boolean> {
-  if ((await optOutsOfParty(scope, partyId)).length) return false;
+  if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return false;
   return (await marketingConsentsOf(scope, partyId)).length > 0;
 }
 

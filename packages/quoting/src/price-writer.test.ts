@@ -24,6 +24,7 @@ import { deliverApprovedQuote, quoteLink } from './deliver-quote';
 import {
   acceptOfferedQuote,
   approveOrEditQuote,
+  reviewQuoteScope,
   decideHeldQuote,
   decideQuoteLines,
   declineOfferedQuote,
@@ -1504,6 +1505,7 @@ describe('sending the approved quote', () => {
 
   it('refuses delivery with no public origin and creates no quote token', async () => {
     const { jobId, quoteId, versionId } = await draftedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: seeded.first.parties.contractor });
     const providers = createFakeProviders();
     expect(await deliverApprovedQuote(t.db, seeded.first, { providers, jobId, quoteId, versionId })).toBe(
       false,
@@ -1645,4 +1647,76 @@ describe('answered pay snapshots', () => {
       }
     },
   );
+});
+
+it('preserves an approved price after scope withdrawal, bars new delivery, and returns an earlier send receipt truthfully', async () => {
+  const first = await draftedJob();
+  await approveOrEditQuote(t.db, seeded.first, {
+    versionId: first.versionId,
+    byPartyId: seeded.first.parties.contractor,
+  });
+  const historical = await version(seeded.first, first.versionId);
+  const providers = createFakeProviders('scope-receipt-');
+  const input = {
+    providers,
+    jobId: first.jobId,
+    quoteId: first.quoteId,
+    versionId: first.versionId,
+    publicSiteOrigin: 'https://quotes.example.invalid',
+    now: new Date(),
+  };
+  expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
+  const sent = providers.messaging.sent.map((send) => send.body);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    reviewQuoteScope(scope, { jobId: first.jobId, turnId: randomUUID(), by: TEST }),
+  );
+  expect(await version(seeded.first, first.versionId)).toEqual(historical);
+  expect((await jobQuote(seeded.first, first.jobId))?.current).toBeNull();
+  expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
+  expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
+  await expect(
+    approveOrEditQuote(t.db, seeded.first, {
+      versionId: first.versionId,
+      byPartyId: seeded.first.parties.operator,
+    }),
+  ).rejects.toThrow(/current scope/);
+
+  const unsent = await draftedJob();
+  await approveOrEditQuote(t.db, seeded.first, {
+    versionId: unsent.versionId,
+    byPartyId: seeded.first.parties.contractor,
+  });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    reviewQuoteScope(scope, { jobId: unsent.jobId, turnId: randomUUID(), by: TEST }),
+  );
+  expect(
+    await deliverApprovedQuote(t.db, seeded.first, {
+      ...input,
+      jobId: unsent.jobId,
+      quoteId: unsent.quoteId,
+      versionId: unsent.versionId,
+    }),
+  ).toBe(false);
+  expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
+});
+
+it('returns scope review references on replay and preserves approved scope for pending review', async () => {
+  const quoted = await draftedJob();
+  await approveOrEditQuote(t.db, seeded.first, {
+    versionId: quoted.versionId,
+    byPartyId: seeded.first.parties.contractor,
+  });
+  const historical = await version(seeded.first, quoted.versionId);
+  const input = { jobId: quoted.jobId, turnId: randomUUID(), by: TEST };
+  const review = (pendingOnly: boolean) =>
+    withBusiness(t.db, seeded.first, (scope) => reviewQuoteScope(scope, { ...input, pendingOnly }));
+  const pending = await review(true);
+  expect(pending).toEqual([expect.objectContaining({ id: quoted.versionId, quoteId: quoted.quoteId })]);
+  expect(await review(true)).toEqual(pending);
+  expect((await jobQuote(seeded.first, quoted.jobId))?.current).toEqual(historical);
+  const changed = await review(false);
+  expect(changed).toEqual(pending);
+  expect(await review(false)).toEqual(changed);
+  expect((await jobQuote(seeded.first, quoted.jobId))?.current).toBeNull();
+  expect(await version(seeded.first, quoted.versionId)).toEqual(historical);
 });

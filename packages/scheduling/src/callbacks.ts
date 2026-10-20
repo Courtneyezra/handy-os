@@ -85,7 +85,7 @@ export async function bookCallback(
     .select({ id: exceptions.id })
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)));
-  if (prior) return { ok: true as const };
+  if (prior) return { ok: true as const, exceptionId: prior.id };
   const available = await nextCallbackSlots(scope, at);
   if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
     return { ok: false as const, reason: 'taken' as const, message: 'That callback is no longer free.' };
@@ -109,7 +109,7 @@ export async function bookCallback(
     },
     at,
   );
-  return { ok: true as const };
+  return { ok: true as const, exceptionId: booked.id };
 }
 /** The booked callback once its time has come; null once it is closed. Early, it throws, so the queue tries again. */
 export async function dueCallback(scope: BusinessScope, exceptionId: string, at: Date) {

@@ -1567,10 +1567,12 @@ export const HeldTurnView = z.object({
   jobs: z.array(JobCard),
   /** The jobs that are still live: only these can take the message. With none, he can only close the card. */
   routableJobIds: z.array(id),
+  attributedJobId: id.optional(),
 });
 export type HeldTurnView = z.infer<typeof HeldTurnView>;
 
 /** Ben's answer to a message held because it named none of her live jobs: the job it is about. */
+export const CloseHeldTurnRequest = z.object({ note: z.string().trim().min(1).optional() });
 export const RouteHeldTurnRequest = z.object({ jobId: id });
 export type RouteHeldTurnRequest = z.infer<typeof RouteHeldTurnRequest>;
 
@@ -1992,7 +1994,7 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide'],
     body: z.object({
-      resolution: z.enum(EXCEPTION_RESOLUTIONS),
+      resolution: z.enum([...EXCEPTION_RESOLUTIONS, 'confirm_opt_out', 'decline_opt_out']),
       /** How it was settled. Required to close held and complaint cards. */
       note: z.string().trim().min(1).max(500).optional(),
       /** What to refund when a complaint is closed as a refund. */

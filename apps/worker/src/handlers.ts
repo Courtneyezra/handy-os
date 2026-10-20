@@ -32,6 +32,8 @@ import {
 } from '@handy-os/orchestration';
 import { startApprovedReplyNudges } from './lead-agent';
 import type { LeadNudges } from './dbos/lead-nudges';
+import { confirmPreference } from './preference-confirmation';
+import type { ModelClient } from '@handy-os/agents';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
@@ -42,6 +44,7 @@ import type { DeadHandlers, QueueHandlers } from './queue';
 export interface HandlerDependencies {
   db: Database;
   leadNudges?: () => LeadNudges | undefined;
+  communicationClient?: ModelClient;
   recordings?: Parameters<typeof storeCallRecording>[3];
   /** What tells people. The outbound gate's adapter, when there is one; a fake in tests. */
   notifier: MatchingNotifier;
@@ -80,6 +83,7 @@ export function queueHandlers({
   completionEvidence,
   quoteAgent,
   leadNudges,
+  communicationClient,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -87,6 +91,13 @@ export function queueHandlers({
       const scheduler = leadNudges?.();
       if (!scheduler) throw new Error('lead nudges are not configured');
       await startApprovedReplyNudges(db, { businessId: work.businessId }, work.payload, scheduler, now);
+    },
+    'communication.confirm_preference': (work, now) => {
+      if (!comms && !providers) throw new Error('preference confirmation transport is not configured');
+      return confirmPreference(db, work, now, {
+        client: communicationClient,
+        gate: comms ?? { providers: providers! },
+      });
     },
     'media.review_due': (work, now) => mediaReviewDue(db, { businessId: work.businessId }, work.payload, now),
     'call.recording.store': async (work) => {
@@ -140,6 +151,7 @@ export function queueHandlers({
           contractorPartyId,
           kind,
           idempotencyKey: `handyman.${kind}:${subjectId}`,
+          ...(kind === 'quote_to_approve' ? { quoteVersionId: subjectId } : {}),
         },
         { providers: providers ?? null, now: () => now },
       );

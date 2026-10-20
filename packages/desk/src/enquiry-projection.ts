@@ -166,7 +166,12 @@ export async function projectEnquiry(
     .where(
       and(eq(schema.objectives.businessId, scope.businessId), eq(schema.objectives.id, job.objectiveId)),
     );
-  const work = input.file.job.quoteRef ? undefined : input.lines;
+  const reviewedSources = (job.scope as { scopeReviewTurnIds?: unknown }).scopeReviewTurnIds;
+  const reviewed =
+    input.file.scopeReviewTurnId &&
+    Array.isArray(reviewedSources) &&
+    reviewedSources.includes(input.file.scopeReviewTurnId);
+  const work = input.file.job.quoteRef && !reviewed ? undefined : input.lines;
   const title = work?.length
     ? work.map((line) => line.title).join('; ')
     : objective!.title === 'New enquiry'

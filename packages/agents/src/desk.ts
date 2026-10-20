@@ -2,6 +2,8 @@ import { DAILY_REPLY_CAP } from './tools/lead';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { communicationThreshold } from './router/communication';
+import { detectOptOut } from '@handy-os/comms';
 /**
  * The desk: one pipeline per customer turn, with one exit.
  *
@@ -42,6 +44,7 @@ import { GATE_TAXONOMY } from '@handy-os/contracts';
  * client, the gate, the knowledge base, the fixed lines and the call's times are all handed in.
  */
 import { randomUUID } from 'node:crypto';
+import { rethrowObsoleteWork } from './currentness';
 import {
   ANSWER_THE_REST,
   ANSWERED_BESIDE_BENS_LINE,
@@ -59,6 +62,10 @@ import {
   SENTIMENT_HOLDS,
   SIGN_OFF_LINES,
   THANKS_SUBJECTS,
+  restrictedScopeReview,
+  supersedePricedScopeRequests,
+  applyCommunicationPreference,
+  registerRequests,
   appendTurn,
   OFFICE_HOURS,
   isWithinClock,
@@ -284,7 +291,9 @@ export interface CallOfferActs {
   bookSlot(
     file: CaseFile,
     slot: CallSlot,
-  ): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'conflict'; message: string }>;
+  ): Promise<
+    { ok: true; exceptionId?: string } | { ok: false; reason: 'taken' | 'conflict'; message: string }
+  >;
   /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
   ringNow(
     file: CaseFile,
@@ -318,6 +327,13 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  reviewScopeChange?: (
+    file: CaseFile,
+    turn: Turn,
+    review?: { pendingOnly: boolean; item: HeldItem | null },
+  ) => Promise<void>;
+  /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
+  scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
@@ -326,8 +342,16 @@ export interface DeskDeps extends CaseFileDeps {
     jobId: string | null,
     now: Date,
   ) => Promise<{ url: string; feePence: number } | null>;
-  /** The channel layer's reading of an opt-out keyword in a turn's own words; null when there is none. */
-  detectOptOut?: (body: string) => { keyword: string } | null;
+  communicationThreshold?: number;
+  readCommunication?: (
+    file: CaseFile,
+    turn: Turn,
+  ) => Promise<{ verdict: Route['communication']; sourceTurnIds: string[]; threshold: number } | null>;
+  commitCommunication?: (
+    file: CaseFile,
+    turn: Turn,
+    kind: 'call_only' | 'all_contact' | null,
+  ) => Promise<void>;
   /** Handed every customer turn's verdict on the models. */
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
   /**
@@ -383,6 +407,7 @@ interface RunContext {
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
 interface HoldOptions {
+  requestId?: string;
   /** The exception it is filed under; by default the kind itself where it is one, else none. */
   exception?: HoldException | null;
   /** What was asked, in the customer's words where the raise site has them. */
@@ -414,6 +439,7 @@ export class Desk implements DeskLike {
   private readonly fallbackTurns = new Map<string, string>();
 
   constructor(deps: DeskDeps) {
+    communicationThreshold(deps.communicationThreshold);
     this.deps = deps;
     this.client = deps.client ?? modelLayer();
     this.now = deps.now ?? (() => new Date());
@@ -450,6 +476,7 @@ export class Desk implements DeskLike {
         ? { deps, switchedOff: false }
         : { deps: null, switchedOff: deps.switchedOff?.() === true };
     } catch (error) {
+      rethrowObsoleteWork(error);
       this.log(`call offer: the switch could not be read, so no call is offered (${messageOf(error)})`);
       return { deps: null, switchedOff: false };
     }
@@ -482,6 +509,10 @@ export class Desk implements DeskLike {
   }> {
     const at = this.now();
     const offer = file.callOffer;
+    if (party.prefersText && !asksForCall(turn.body)) {
+      if (offer?.state === 'offered') recordDeclined(offer, at, 'explicit text preference', turn.id);
+      return { line: null, pending: null, note: null };
+    }
     const a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
       const humanCallback = async (why: string) => {
@@ -504,13 +535,17 @@ export class Desk implements DeskLike {
       };
       if (a.kind === 'slot') {
         if (!deps.acts) return humanCallback('nothing to book the slot with');
-        const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => ({
-          ok: false as const,
-          reason: 'conflict' as const,
-          message: `the booking could not be written (${messageOf(error)})`,
-        }));
+        const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          return {
+            ok: false as const,
+            reason: 'conflict' as const,
+            message: `the booking could not be written (${messageOf(error)})`,
+          };
+        });
         if (booked.ok) {
           recordSlotBooked(offer, at, a.slot, turn.id);
+          if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
           return {
             line: callOfferLine('call_offer_booked', bookedLineText(a.slot)),
             pending: null,
@@ -524,9 +559,13 @@ export class Desk implements DeskLike {
         if (!deps.acts) return timesAgain('nothing to ring now with');
         const rung = await deps.acts
           .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
-          .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }));
+          .catch((error: unknown) => {
+            rethrowObsoleteWork(error);
+            return { ok: false as const, detail: messageOf(error) };
+          });
         if (rung.ok) {
           recordRungNow(offer, at, rung.bridgeId, turn.id);
+          this.recordCallAction(file, turn, rung.bridgeId);
           return {
             line: callOfferLine('call_offer_now', CALL_NOW_LINE),
             pending: null,
@@ -756,6 +795,7 @@ export class Desk implements DeskLike {
         });
       return { note: result.note ?? 'quoting: the quiet draft ran', calls: result.calls };
     } catch (error) {
+      rethrowObsoleteWork(error);
       this.holdFor(file, 'no_source', `quote_needs_review: ${messageOf(error)}`, {
         turn,
         ownCard: 'quote_needs_review:',
@@ -801,16 +841,40 @@ export class Desk implements DeskLike {
     };
   }
 
+  private recordCallAction(file: CaseFile, turn: Turn, evidenceId: string): void {
+    const offered = file.turns.find((candidate) => candidate.id === file.callOffer?.offeredTurnId);
+    const sources = new Set([...messagesOf(turn), ...(offered?.answers ?? [])]);
+    for (const request of file.requests ?? []) {
+      if (
+        request.intent !== 'asking_for_call' ||
+        request.outcome === 'superseded' ||
+        !request.sourceTurnIds.some((id) => sources.has(id))
+      )
+        continue;
+      request.outcome = 'action';
+      request.evidenceId = evidenceId;
+    }
+  }
+
   async handleTurn(file: CaseFile, turn: Turn, opts: TurnOptions = {}): Promise<DeskResult> {
     const runId = `run_${randomUUID()}`;
     // The turn's client: every model call on the turn is stamped with this conversation, turn and run (ruling 30), and watched.
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: turn.id, runId });
+    const inputTurnIds = new Set(file.turns.map((t) => t.id));
     const ctx: RunContext = {
       runId,
       decisionStep: 0,
       turnId: turn.id,
       specialists: [],
-      lateArrivals: opts.lateArrivals ?? null,
+      lateArrivals: () => {
+        const arrivals = [
+          ...(opts.lateArrivals?.() ?? []),
+          ...file.turns.filter(
+            (t) => t.direction === 'inbound' && t.partyId === turn.partyId && !inputTurnIds.has(t.id),
+          ),
+        ];
+        return [...new Map(arrivals.map((t) => [t.id, t])).values()];
+      },
       offerAnswerLine: null,
       jobId: opts.jobId ?? null,
       pickerOnly: opts.pickerOnly ?? false,
@@ -825,6 +889,32 @@ export class Desk implements DeskLike {
       await receipt?.pending;
       this.receipts.delete(runId);
       this.fallbackTurns.delete(turn.id);
+    }
+    if (!result.joined?.length) {
+      for (const request of file.requests?.filter(
+        (q) => q.turnId === turn.id && q.outcome === 'unresolved',
+      ) ?? []) {
+        const item = file.held.find((h) => h.requestId === request.id);
+        if (item) {
+          request.outcome = 'human';
+          request.evidenceId = item.id;
+          continue;
+        }
+        if (!result.delivered || !result.landedTurnId) continue;
+        if (
+          request.intent === 'quote_request' &&
+          ctx.specialists.some((sp) => sp.notes?.some((n) => n.kind === 'quote_unpriced' && n.drafted))
+        ) {
+          request.outcome = 'action';
+          request.evidenceId = file.job.quoteRef;
+        } else if (
+          request.intent === 'quote_request' &&
+          ctx.specialists.some((sp) => sp.specialist === 'scoping' && sp.proposal.nextQuestion)
+        ) {
+          request.outcome = 'clarification';
+          request.evidenceId = result.landedTurnId;
+        }
+      }
     }
     // The run is kept on the conversation whether or not anything went, so a held turn's cost is
     // counted, with the desk's own line about the run and every model call on it that came back
@@ -860,6 +950,7 @@ export class Desk implements DeskLike {
           onTop: result.held.some((i) => i.onTop && i.turnId === turn.id),
         });
       } catch (error) {
+        rethrowObsoleteWork(error);
         this.log(`model health: could not record the turn (${messageOf(error)})`);
       }
     }
@@ -951,6 +1042,7 @@ export class Desk implements DeskLike {
     ctx: RunContext,
   ): Promise<DeskResult> {
     const runId = ctx.runId;
+    const pricedScope = JSON.stringify([file.job.type, recordedScope(file)?.assessment.lines]);
     const calls: ModelCallRecord[] = [];
     const party = partyOf(file, turn.partyId);
     if (!party)
@@ -968,8 +1060,119 @@ export class Desk implements DeskLike {
       .catch((error: unknown) =>
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
-    // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
-    const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
+    const reviewAmendment = async (pendingOnly = false, clarify = false) => {
+      if (!file.job.quoteRef) return null;
+      if (file.scopeReviewTurnId === turn.id) {
+        supersedePricedScopeRequests(file, turn);
+        return (
+          file.held.find(
+            (item) =>
+              item.scopeReview?.sourceTurnId === turn.id ||
+              item.reason.startsWith(`scope_changed:${turn.id}:`),
+          ) ?? null
+        );
+      }
+      const item = this.holdFor(
+        file,
+        'no_source',
+        `scope_changed:${turn.id}: possible amendment to quote ${file.job.quoteRef}; ${clarify ? 'clarify which job or quoted work the customer means before deciding' : 'review the source against the current work before deciding'}`,
+        {
+          turn,
+          asked: turn.body,
+          ownCard: `scope_changed:${turn.id}:`,
+          detail: 'the current scope and quote version',
+        },
+      );
+      const owner = controlOn(file);
+      if (owner && item) item.approver = { kind: 'human', id: owner.approver };
+      await this.deps.reviewScopeChange?.(file, turn, { pendingOnly, item });
+      file.scopeReviewTurnId = turn.id;
+      supersedePricedScopeRequests(file, turn);
+      return item;
+    };
+    const detectedOptOut = detectOptOut(turn.body);
+    let optOut = detectedOptOut;
+    const controlled = controlOn(file);
+    const optedOut = optOutItem(file);
+    const sourceScopeEvidence = async () =>
+      restrictedScopeReview(turn.body) ??
+      (file.job.quoteRef && this.deps.scopeReviewLineTitles
+        ? restrictedScopeReview(turn.body, await this.deps.scopeReviewLineTitles(file))
+        : null);
+    let classifiedRoute: Route | null = null;
+    const priorCommunication = !optOut ? await this.deps.readCommunication?.(file, turn) : null;
+    if (!optOut) {
+      try {
+        if (!controlled || !priorCommunication)
+          classifiedRoute = await routeTurn(file, turn, client, new Set<string>(), new Set<string>(), {
+            quoting: this.deps.quotingRoute,
+            communication: priorCommunication?.verdict,
+          });
+        if (classifiedRoute) calls.push(classifiedRoute.call);
+      } catch (error) {
+        rethrowObsoleteWork(error);
+      }
+      if (classifiedRoute) registerRequests(file, turn, classifiedRoute.asks);
+      const verdict = priorCommunication?.verdict ?? classifiedRoute?.communication;
+      const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
+      const confident = verdict && Number.isFinite(verdict.confidence) && verdict.confidence >= threshold;
+      if (!priorCommunication) {
+        await this.deps.commitCommunication?.(
+          file,
+          turn,
+          confident && (verdict.kind === 'call_only' || verdict.kind === 'all_contact') ? verdict.kind : null,
+        );
+      }
+      if (!confident) {
+        const evidence = await sourceScopeEvidence();
+        if (evidence || classifiedRoute?.scopeAmendment)
+          await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
+        const item = this.holdFor(
+          file,
+          'opt_out',
+          `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
+          { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
+        );
+        if (item)
+          item.optOutReview = {
+            sourceTurnIds: messagesOf(turn),
+            proposedKind: verdict?.kind ?? null,
+            confidence: verdict?.confidence ?? null,
+            threshold,
+          };
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'confirm opt-out: uncertain or failed model reading; no consent change',
+          'hold',
+        );
+      }
+      if (verdict.kind === 'call_only') {
+        if (priorCommunication) {
+          for (const id of priorCommunication.sourceTurnIds) {
+            const source = file.turns.find((candidate) => candidate.id === id);
+            if (source) applyCommunicationPreference(file, source);
+          }
+        } else applyCommunicationPreference(file, turn);
+        for (const request of file.requests?.filter(
+          (request) =>
+            request.turnId === turn.id &&
+            request.intent === 'change_of_details' &&
+            classifiedRoute?.asks[request.ordinal]?.preference === true,
+        ) ?? []) {
+          request.outcome = 'action';
+          request.evidenceId = file.facts.findLast((fact) => fact.key === 'prefers_text')?.id ?? null;
+        }
+      }
+      if (verdict.kind === 'all_contact') optOut = { scope: 'all', keyword: turn.body, rule: 'phrase' };
+    }
+    if (optOut || controlled || optedOut) {
+      const evidence = await sourceScopeEvidence();
+      if (evidence || classifiedRoute?.scopeAmendment)
+        await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
+    }
     if (optOut) {
       const asked = `the customer asked us to stop ("${optOut.keyword}")`;
       const where = optOutPlace(turn.channel);
@@ -988,16 +1191,7 @@ export class Desk implements DeskLike {
         'hold',
       );
     }
-    // A person in control of this customer: nothing automated reaches them, so no specialist runs
-    // and no reply is composed. The turn is on the file and its photos are still described, because
-    // the person reading the thread needs them. Nothing is held: the switch is not an item, and only
-    // a person moves it back.
-    const controlled = controlOn(file);
     if (controlled) {
-      if (turn.media.length)
-        calls.push(
-          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
-        );
       return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
     }
     // A person holds the thread: the agent is muted. The turn is on the file for them to read, its
@@ -1013,7 +1207,6 @@ export class Desk implements DeskLike {
 
     // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
     // customer asked us to stop is silent, exactly as on the turn they asked.
-    const optedOut = optOutItem(file);
     if (optedOut) {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
@@ -1169,10 +1362,7 @@ export class Desk implements DeskLike {
       return { ...result, decision: result.delivered ? 'send' : result.decision };
     }
 
-    // A question about whether we are a real person is held for Ben, never denied, and offered a
-    // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
-    // customer who has rung, or where an offer has already been made.
-    if (asksIfRealPerson(turn.body)) {
+    const answerIdentity = async (): Promise<DeskResult> => {
       const offerDeps = (await this.callOfferSwitch()).deps;
       const t =
         offerDeps && callOfferableParty(file, party, turn) ? await offerTimes(this.now(), offerDeps) : null;
@@ -1210,43 +1400,57 @@ export class Desk implements DeskLike {
           slots: offering.slots,
         });
       return result;
-    }
+    };
+    if (!file.job.quoteRef && asksIfRealPerson(turn.body)) return answerIdentity();
 
     // 1. Route. No quote is live until the Quoting lane exists, so no figure may be read from one.
     const liveQuoteRefs: ReadonlySet<string> = new Set<string>();
-    const route: Route = await routeTurn(file, turn, client, liveQuoteRefs, new Set<string>(), {
-      quoting: this.deps.quotingRoute,
-    });
-    calls.push(route.call);
+    const route = classifiedRoute!;
+    const requests = registerRequests(file, turn, route.asks);
+    for (const request of requests) {
+      if (
+        request.intent === 'change_of_details' &&
+        route.communication?.kind === 'call_only' &&
+        route.asks[request.ordinal]?.preference === true
+      ) {
+        request.outcome = 'action';
+        request.evidenceId = file.facts.findLast((f) => f.key === 'prefers_text')?.id ?? null;
+      }
+    }
+    const linkedHeldRequests = new Set<string>();
+    const requestOf = (ask: { intent: string; asked: string }) => {
+      const request = requests.find(
+        (request) =>
+          !linkedHeldRequests.has(request.id) && request.intent === ask.intent && request.words === ask.asked,
+      );
+      if (request) linkedHeldRequests.add(request.id);
+      return request;
+    };
     // The route and the intent are kept on the conversation, the intent changed only here.
     keepRoute(file, turn, route, this.fileDeps());
     if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
       party.companyName = route.companyName.trim();
-    // "Stop messaging me" the keyword detector is too conservative to take, read by the router
-    // instead. Tier one either way (rulings 131 to 133, 179): no lane, nothing composed, nothing
-    // more, and the flag on a person's desk.
-    const stopAsk =
-      route.intent === 'stop_messaging' || route.asks.some((a) => a.intent === 'stop_messaging')
-        ? route.asks.find((a) => a.intent === 'stop_messaging')?.asked?.trim() ||
-          turn.body.trim().slice(0, 200)
+    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
+    const amendmentItem =
+      file.job.quoteRef && (scopeEvidence || route.scopeAmendment)
+        ? await reviewAmendment(
+            scopeEvidence
+              ? scopeEvidence !== 'explicit'
+              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
+            scopeEvidence === 'clarify',
+          )
         : null;
-    if (stopAsk !== null) {
-      const where = optOutPlace(turn.channel);
-      this.holdFor(
-        file,
-        'opt_out',
-        `${OPT_OUT_HOLD} ${where}; the router read the turn as asking us to stop; check and record the opt-out: ${stopAsk}`,
-        { turn, asked: stopAsk },
-      );
-      return this.nothing(
-        file,
-        party.personId,
-        runId,
-        calls,
-        `the router read the turn as asking us to stop ${where}: no lane, no reply, and nothing more on any channel or address they are known by until a person releases it`,
-        'hold',
-      );
+    if (file.scopeReviewTurnId === turn.id) {
+      for (const request of requests) {
+        if (request.outcome === 'unresolved') {
+          request.outcome = 'human';
+          request.evidenceId = amendmentItem?.id ?? null;
+        }
+      }
     }
+
+    if (asksIfRealPerson(turn.body)) return answerIdentity();
+
     // Not a customer: nothing sent, no specialist, no composer (rulings 147, 149).
     if (route.sendNothing) {
       if (route.intent === 'sales' && onlySalesMessages(file)) {
@@ -1369,7 +1573,7 @@ export class Desk implements DeskLike {
       route.exceptions.every((e) => e === 'date_change') &&
       route.asks.every((a) => a.intent === 'changing_booked_date' || a.intent === 'booking')
     ) {
-      const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+      const picked = await this.datePickerTurn(file, turn, party, ctx, calls, requests);
       if (picked) return picked;
     }
 
@@ -1418,12 +1622,16 @@ export class Desk implements DeskLike {
         const rung = offerDeps.acts
           ? await offerDeps.acts
               .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
-              .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }))
+              .catch((error: unknown) => {
+                rethrowObsoleteWork(error);
+                return { ok: false as const, detail: messageOf(error) };
+              })
           : { ok: false as const, detail: 'No call bridge' };
         if (rung.ok) {
           if (!file.callOffer)
             recordOffer(file, { at: this.now(), turnId: null, nowOffered: true, slots: [] });
           recordRungNow(file.callOffer!, this.now(), rung.bridgeId, turn.id);
+          this.recordCallAction(file, turn, rung.bridgeId);
           return this.offerLineAlone(
             file,
             party,
@@ -1487,10 +1695,55 @@ export class Desk implements DeskLike {
     let pendingOffer: { nowOffered: boolean; slots: CallSlot[] } | null = null;
     // Whether this turn held an item, so a question the reply puts off is held only where the turn put nothing on a person's card.
     let heldThisTurn = false;
+    const requestsForException = (kind: HeldKind) =>
+      requests.filter((request) => {
+        switch (kind) {
+          case 'money':
+            return ['paying', 'after_quote', 'quote_request', 'chasing_quote', 'accepting_in_chat'].includes(
+              request.intent,
+            );
+          case 'date_change':
+            return request.intent === 'changing_booked_date';
+          case 'callback':
+            return request.intent === 'asking_for_call';
+          case 'complaint':
+          case 'refund':
+          case 'trust_doubt':
+          case 'anger':
+          case 'stress':
+            return request.intent === 'complaint_refund_trust';
+          case 'regulated':
+            return request.intent === 'regulated_work';
+          default:
+            return false;
+        }
+      });
     const holdFor = (kind: HeldKind, reason: string, opts: HoldOptions = {}) => {
       heldThisTurn = true;
-      return this.holdFor(file, kind, reason, { turn, ...opts });
+      const related = opts.requestId ? [] : requestsForException(kind);
+      const targets = related.length ? related : !opts.requestId && requests.length === 1 ? requests : [];
+      if (!targets.length) return this.holdFor(file, kind, reason, { turn, ...opts });
+      let first: HeldItem | null = null;
+      for (const request of targets) {
+        const item = this.holdFor(file, kind, reason, {
+          turn,
+          ...opts,
+          requestId: request.id,
+          asked: request.words,
+        });
+        first ??= item;
+      }
+      return first;
     };
+    if (file.scopeReviewTurnId === turn.id)
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'changed or withdrawn scope awaits review; the previous quote remains on record',
+        'hold',
+      );
     // A subject no lane answers this turn is its own held item: a third subject, one the registry
     // has no lane for, or a supplier's, a wrong number's or a sales pitch's part beside a customer subject.
     const holdRouted = (h: (typeof route.held)[number]) => {
@@ -1500,7 +1753,24 @@ export class Desk implements DeskLike {
           asked: h.asked,
           ownCard: NOT_A_CUSTOMER_CARD,
         });
-      else holdFor(h.why, `${h.why}: ${h.intent}: ${h.asked}`, { asked: h.asked, detail: h.intent });
+      else {
+        const request = requestOf(h);
+        if (
+          h.intent === 'change_of_details' &&
+          route.communication?.kind === 'call_only' &&
+          request &&
+          route.asks[request.ordinal]?.preference === true
+        ) {
+          request.outcome = 'action';
+          request.evidenceId = file.facts.findLast((f) => f.key === 'prefers_text')?.id ?? null;
+          return;
+        }
+        holdFor(h.why, `${h.why}: ${h.intent}: ${h.asked}`, {
+          requestId: request?.id,
+          asked: h.asked,
+          detail: h.intent,
+        });
+      }
     };
     // R12 reads an answer to the call offer as the job dropped for a call. It waits on the offer.
     const offerHeldR12 = route.held.filter((h) => h.why === 'not_routed' && offerTakesCall);
@@ -1649,6 +1919,10 @@ export class Desk implements DeskLike {
       if (againThisTurn.has(item.id)) return;
       againThisTurn.add(item.id);
       heldThisTurn = true;
+      for (const request of item.exception ? requestsForException(item.exception) : []) {
+        request.outcome = 'human';
+        request.evidenceId = item.id;
+      }
       if (said) askedAgain(file, item.id, askedPart(turn.body, said, said));
       noteOnItem(file, item.id, {
         note: `${RAISED_AGAIN} on ${turn.at}: the line has already gone, so it was not sent again`,
@@ -1773,6 +2047,22 @@ export class Desk implements DeskLike {
     } else {
       // 3. Gather: Scoping, where routed.
       if (scopingRan && !scoping) scoping = await runScoping();
+      if (
+        file.job.quoteRef &&
+        scoping &&
+        pricedScope !== JSON.stringify([file.job.type, recordedScope(file)?.assessment.lines])
+      ) {
+        await this.deps.reviewScopeChange?.(file, turn);
+        file.scopeReviewTurnId = turn.id;
+        supersedePricedScopeRequests(file, turn);
+        for (const request of requests.filter((q) => q.outcome === 'unresolved'))
+          holdFor('no_source', 'scope_changed: changed scope needs review against the existing quote', {
+            asked: request.words,
+            requestId: request.id,
+            detail: 'the current scope and quote version',
+          });
+        return this.nothing(file, party.personId, runId, calls, 'changed scope awaits review', 'hold');
+      }
       // A first-turn price request can name the job Scoping has just confirmed, even before
       // the postcode and remaining scope details arrive.
       if (
@@ -1786,12 +2076,14 @@ export class Desk implements DeskLike {
       }
       // Scoping's holds, in the one vocabulary a fixed line answers. One a lane raises again while
       // its item is open is that item's, and carries no second line (ruling 247).
-      const raisedHolds = specialists.flatMap((s) => s.proposal.holds);
+      const raisedHolds = specialists.flatMap((s) =>
+        s.proposal.holds.map((hold) => ({ ...hold, specialist: s.specialist })),
+      );
       const laneHolds = raisedHolds.flatMap((h) =>
         isHoldException(h.reason) &&
         !(regulatedRest && h.reason === 'regulated') &&
         !(newWork && h.reason === fixedOnlyException)
-          ? [{ reason: h.reason, match: h.match }]
+          ? [{ reason: h.reason, match: h.match, specialist: h.specialist }]
           : [],
       );
       const holds = laneHolds.filter((h) => {
@@ -1871,6 +2163,10 @@ export class Desk implements DeskLike {
           const open = file.held.find((i) => i.exception === 'callback');
           if (open) {
             heldThisTurn = true;
+            for (const request of requestsForException('callback')) {
+              request.outcome = 'human';
+              request.evidenceId = open.id;
+            }
             noteOnItem(file, open.id, { note: `they asked for a call again on ${turn.at}` });
             return;
           }
@@ -1895,6 +2191,10 @@ export class Desk implements DeskLike {
           const openSentiment = SENTIMENT_HOLDS.has(e) ? file.held.find((i) => i.exception === e) : undefined;
           if (openSentiment) {
             heldThisTurn = true;
+            for (const request of requestsForException(e)) {
+              request.outcome = 'human';
+              request.evidenceId = openSentiment.id;
+            }
             askedAgain(file, openSentiment.id, askedOf(e, m));
             noteOnItem(file, openSentiment.id, { note: `${e} again on ${turn.at}` });
             continue;
@@ -1904,10 +2204,17 @@ export class Desk implements DeskLike {
         }
         for (const h of holds.filter((x) => ANSWER_THE_REST.has(x.reason))) {
           await lineFor(h.reason);
-          holdFor(h.reason, `${h.reason}: ${h.match}`, {
-            asked: h.match,
-            detail: h.reason === 'no_source' ? h.match : null,
-          });
+          const related = requestsForException(h.reason);
+          const origin = related.length
+            ? related
+            : requests.filter((request) => lanesFor(request.intent, file.stage).includes(h.specialist));
+          for (const request of origin.length ? origin : [null]) {
+            holdFor(h.reason, `${h.reason}: ${h.match}`, {
+              requestId: request?.id,
+              asked: request?.words ?? h.match,
+              detail: h.reason === 'no_source' ? h.match : null,
+            });
+          }
         }
         // The belt under the router's callback exception: words that ask us to ring them put the
         // reminder on a person's list at once even where the reading missed it. The belt raises the
@@ -2865,6 +3172,7 @@ export class Desk implements DeskLike {
     party: Party,
     ctx: RunContext,
     calls: ModelCallRecord[],
+    requests: ReturnType<typeof registerRequests> = [],
   ): Promise<DeskResult | null> {
     const runId = ctx.runId;
     if (!this.deps.dateChange) return null;
@@ -2939,6 +3247,14 @@ export class Desk implements DeskLike {
         calls,
         answers: messagesOf(turn),
       });
+      if (sent.ok) {
+        for (const request of requests.filter(
+          (request) => request.intent === 'changing_booked_date' || request.intent === 'booking',
+        )) {
+          request.outcome = 'answered';
+          request.evidenceId = sent.turnId;
+        }
+      }
       const result = this.nothing(
         file,
         party.personId,
@@ -3250,6 +3566,7 @@ export class Desk implements DeskLike {
         ...(input.template ? { template: input.template } : {}),
       });
     } catch (error) {
+      rethrowObsoleteWork(error);
       return { ok: false, reason: `the gate could not be reached (${messageOf(error)})` };
     }
     const refused = gateRefusal(result);
@@ -3367,6 +3684,7 @@ export class Desk implements DeskLike {
         missing: missingFor(kind, opts.detail),
         exception,
         turnId: opts.turn?.id ?? null,
+        requestId: opts.requestId,
         failures: opts.failures,
         flag: opts.flag,
         onTop: opts.onTop,
@@ -3374,6 +3692,13 @@ export class Desk implements DeskLike {
       },
       this.fileDeps(),
     );
+    if (r.ok && opts.requestId) {
+      const request = file.requests?.find((q) => q.id === opts.requestId);
+      if (request) {
+        request.outcome = 'human';
+        request.evidenceId = r.value.id;
+      }
+    }
     return r.ok ? r.value : null;
   }
 
@@ -3397,6 +3722,7 @@ export class Desk implements DeskLike {
     const lane = this.deps.quoting;
     if (!lane) return false;
     const sent = SENT_STAGES.has(file.stage);
+    if (file.scopeReviewTurnId) return false;
     const wanted = scopedReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
@@ -3421,6 +3747,7 @@ export class Desk implements DeskLike {
         holdFor('no_source', `quote_unreadable: ${ask.intent}: ${asked.slice(0, 120)}`, {
           asked,
           detail: 'the quoting lane',
+          requestId: file.requests?.find((q) => q.id === `request:${turn.id}:${route.asks.indexOf(ask)}`)?.id,
         });
       }
     }
@@ -3456,24 +3783,25 @@ export class Desk implements DeskLike {
       // A lane the route did not carry is already a held ask of its own (`route.held`).
       if (!lanes.some((l) => route.subjects.includes(l))) continue;
       const lane = lanes.find((l) => route.subjects.includes(l)) ?? lanes[0]!;
-      const asked = askedPart(turn.body, ask.asked, ask.asked || turn.body.trim().slice(0, 200));
-      // The money, the date change or the callback behind such a subject is already held under its own exception.
-      if (
-        file.held.some(
-          (i) => i.turnId === turn.id && (partHeldBy(asked, i.asked) || partHeldBy(i.asked, asked)),
-        )
-      )
-        continue;
+      const request = file.requests?.find((q) => q.id === `request:${turn.id}:${route.asks.indexOf(ask)}`);
+      if (request?.outcome === 'action' || request?.outcome === 'answered') continue;
+      if (request?.outcome === 'human' && file.held.some((item) => item.id === request.evidenceId)) continue;
+      const asked = ask.asked || turn.body.trim().slice(0, 200);
+      if (request && file.held.some((item) => item.requestId === request.id)) continue;
       held = true;
       const card = `no_lane: the ${lane} lane is not built yet`;
-      // Two parts of one message are two items (ruling 155); a later message for the same lane joins the card that stands.
-      const standing = file.held.find((i) => i.reason.startsWith(card) && i.turnId !== turn.id);
+      const standing = file.held.find((item) => item.reason.startsWith(card) && item.turnId !== turn.id);
       if (standing) {
         askedAgain(file, standing.id, asked);
         noteOnItem(file, standing.id, { note: `${ask.intent} again on ${turn.at}` });
+        if (request) {
+          request.outcome = 'human';
+          request.evidenceId = standing.id;
+        }
         continue;
       }
       holdFor('no_lane', `${card}: ${ask.intent}: ${asked.slice(0, 120)}`, {
+        requestId: request?.id,
         asked,
         detail: `the ${lane} lane`,
       });
@@ -3508,6 +3836,7 @@ export class Desk implements DeskLike {
     try {
       await this.deps.page(page);
     } catch (error) {
+      rethrowObsoleteWork(error);
       this.log(`page: could not page for conversation ${file.id} (${messageOf(error)})`);
     }
   }
@@ -3532,6 +3861,7 @@ export class Desk implements DeskLike {
         });
         note = 'told';
       } catch (error) {
+        rethrowObsoleteWork(error);
         note = `the notification failed (${messageOf(error)}): not told`;
         this.log(`regulated work: nobody could be told about conversation ${file.id} (${messageOf(error)})`);
       }

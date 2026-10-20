@@ -449,6 +449,13 @@
       "when": 1792383826940,
       "tag": "0063_guard_lead_job_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792474159597,
+      "tag": "0064_stale_ender_wiggin",
+      "breakpoints": true
     }
   ]
 }

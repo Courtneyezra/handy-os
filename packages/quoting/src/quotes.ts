@@ -2,6 +2,7 @@
  * Reading quotes: a version with its lines and their materials, a job's quote as it stands, and the
  * versions waiting for the operator. Nothing here writes; the one price writer is price-writer.ts.
  */
+import { hasPendingQuoteInput } from '@handy-os/desk';
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -145,8 +146,46 @@ export interface JobQuote {
   held: QuoteVersionView | null;
 }
 
+/** Scope-review evidence only: pending inbound fences actions, but must not hide what was quoted. */
+export async function scopeReviewLineTitles(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+): Promise<string[]> {
+  const rows = await scope.tx
+    .selectDistinct({ title: quoteLines.description })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(quotes.id, quoteId),
+        eq(quoteVersions.scopeVersion, jobs.scopeVersion),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+      ),
+    );
+  return rows.map((row) => row.title);
+}
+
 /** A job's quote as it stands. Null when the job has none. */
 export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('no key update');
   const [quote] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
@@ -159,7 +198,11 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
       inArray(quoteVersions.status, ['draft', 'approved', 'held']),
     ),
   );
-  const views = await viewsOf(scope, rows);
+
+  const views = [];
+  for (const view of await viewsOf(scope, rows))
+    if (view.scopeVersion === job?.scopeVersion && !(await hasPendingQuoteInput(scope, jobId, view.id)))
+      views.push(view);
   return {
     quoteId: quote.id,
     current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,
@@ -174,6 +217,27 @@ export async function loadCurrentQuoteVersions(
 ): Promise<Map<string, QuoteVersionView>> {
   const out = new Map<string, QuoteVersionView>();
   if (!jobIds.length) return out;
+  const currentJobs = await scope.tx
+    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion, customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])))
+    .orderBy(asc(jobs.id))
+    .for('no key update');
+  if (currentJobs.length)
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(
+        and(
+          eq(schema.parties.businessId, scope.businessId),
+          inArray(
+            schema.parties.id,
+            currentJobs.map((job) => job.customerPartyId),
+          ),
+        ),
+      )
+      .orderBy(asc(schema.parties.id))
+      .for('update');
   const rows = await versionWithJob(scope).where(
     and(
       eq(quoteVersions.businessId, scope.businessId),
@@ -181,7 +245,13 @@ export async function loadCurrentQuoteVersions(
       inArray(quoteVersions.status, ['draft', 'approved']),
     ),
   );
-  for (const view of await viewsOf(scope, rows)) if (!out.has(view.jobId)) out.set(view.jobId, view);
+  for (const view of await viewsOf(scope, rows))
+    if (
+      !out.has(view.jobId) &&
+      currentJobs.some((j) => j.id === view.jobId && j.scopeVersion === view.scopeVersion) &&
+      !(await hasPendingQuoteInput(scope, view.jobId, view.id))
+    )
+      out.set(view.jobId, view);
   return out;
 }
 

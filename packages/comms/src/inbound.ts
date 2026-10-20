@@ -54,12 +54,13 @@ import {
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseException } from '@handy-os/desk';
+import { raiseException, turnWords } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
+import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -198,6 +199,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     jobId: null,
     media: turn.media ?? [],
   });
+  const candidateJobIds = (await liveJobsOf(scope, turn.from.partyId)).map((job) => job.jobId);
   const turnId = randomUUID();
   await scope.tx.insert(turns).values({
     id: turnId,
@@ -223,6 +225,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
       conversationId: conversation.conversationId,
       direction: 'inbound',
       channel: turn.channel,
+      candidateJobIds,
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
@@ -449,7 +452,7 @@ export async function receiveEmail(
       eventKey: `email:${email.id}`,
     });
     const optOut = await recordOptOutIfAsked(scope, {
-      text: body || email.subject,
+      text: turnWords({ channel: 'email', subject: email.subject, body }),
       from,
       channel: 'email',
       turnId: turn.turnId,
