@@ -599,9 +599,13 @@ it.each(['correction', 'claim loss'] as const)(
           },
         },
       );
-    expect(await retry()).toMatchObject({ outcome: 'failed', duplicate: true, turnId: intent.turnId });
+    const expected =
+      race === 'correction'
+        ? { outcome: 'refused', reason: 'superseded', duplicate: true }
+        : { outcome: 'failed', duplicate: true, turnId: intent.turnId };
+    expect(await retry()).toMatchObject(expected);
     await reconcilePendingSends(t.db, business, new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS + 1));
-    expect(await retry()).toMatchObject({ outcome: 'failed', duplicate: true, turnId: intent.turnId });
+    expect(await retry()).toMatchObject(expected);
     const unknown = await t.admin('select id from events where subject_id=$1 and type=$2', [
       intent.turnId,
       'turn.send_unknown',

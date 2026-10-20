@@ -553,20 +553,21 @@ describe('Ben call handoff', () => {
   it.each(['desk.human_reply', 'system.lead_followup'] as const)(
     'only a human operator follow-up suppresses the acknowledgement: %s',
     async (sender) => {
-      const call = await inbound();
-      await finish(call);
+      const phone = `+447700900${phoneIndex++}`;
       await receiveMessage(
         t.db,
         seeded.first,
         {
           channel: 'whatsapp',
-          from: call.phone,
+          from: phone,
           to: seeded.first.businessPhone,
-          body: 'Thanks for the call.',
+          body: 'Please call me about the tap.',
           providerMessageId: randomUUID(),
         },
         { now },
       );
+      const call = await inbound(phone);
+      await finish(call);
       const followUp = await sendMessage(
         t.db,
         seeded.first,

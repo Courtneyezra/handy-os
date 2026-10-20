@@ -531,6 +531,9 @@ describe('a message from a customer with more than one live job', () => {
       reply.turnId,
     ]);
     expect((await thread(jobB!, business.parties.vatContractor))?.messages).toEqual([]);
+    await withBusiness(t.db, business, (scope) =>
+      closeHeldTurn(scope, { turnId: reply.turnId, by: BEN, note: 'Reviewed unchanged work.' }),
+    );
     const left = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
     expect(left.filter((hold) => hold.turnId === reply.turnId)).toEqual([]);
   });
@@ -607,6 +610,16 @@ describe('a message from a customer with more than one live job', () => {
       }),
     );
     expect(await documentJobs()).toEqual([{ job_id: jobB }]);
+    expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toMatchObject({
+      attributedJobId: jobB,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      closeHeldTurn(scope, {
+        turnId: photo.turnId,
+        by: partyActor(business.parties.operator),
+        note: 'Reviewed unchanged work and photo.',
+      }),
+    );
     expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toBeNull();
   });
 
@@ -692,12 +705,10 @@ describe('a message from a customer with more than one live job', () => {
       now: () => NOW,
       quietMs: 0,
     });
-    expect(outcome).toEqual({
-      outcome: 'routed',
-      caseFileId: null,
-      turnIds: [reply.turnId],
-      contractorPartyId: business.parties.contractor,
-    });
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [reply.turnId] });
+    await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, { turnId: reply.turnId, jobId: jobA!, by: partyActor(business.parties.operator) }),
+    );
     expect(await jobOfTurn(reply.turnId)).toBe(jobA);
     const thread = await withBusiness(t.db, business, (scope) =>
       readHandymanThread(scope, {
