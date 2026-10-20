@@ -1,3 +1,4 @@
+import { and, asc, eq, inArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -35,7 +36,7 @@ import {
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -257,7 +258,19 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       },
     readCommunication: (_file, turn) =>
       withBusiness(db, context, async (scope) => {
-        const ids = turn.burst ?? [turn.id];
+        const sources = await scope.tx
+          .select({ id: schema.events.subjectId })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.type, 'turn.recorded'),
+              inArray(schema.events.subjectId, turn.burst ?? [turn.id]),
+            ),
+          )
+          .orderBy(asc(schema.events.seq));
+        if (sources.length !== (turn.burst ?? [turn.id]).length) return null;
+        const ids = sources.map((source) => source.id);
         const reads = await Promise.all(ids.map((id) => communicationOf(scope, id)));
         if (reads.some((read) => !read)) return null;
         const preference = reads.findLast(
@@ -295,7 +308,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       withBusiness(db, context, async (scope) => {
         await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
         if (kind)
-          await recordClassifiedOptOut(scope, {
+          return recordClassifiedOptOut(scope, {
             partyId: turn.partyId,
             turnIds: [turn.burst?.at(-1) ?? turn.id],
             kind,

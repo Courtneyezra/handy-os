@@ -12,7 +12,8 @@ export async function recordClassifiedOptOut(
     kind: 'call_only' | 'all_contact' | 'calls_allowed';
     at?: Date;
   },
-): Promise<void> {
+): Promise<boolean> {
+  let current = false;
   for (const turnId of input.turnIds) {
     const [source] = await scope.tx
       .select({
@@ -47,6 +48,8 @@ export async function recordClassifiedOptOut(
       scope: input.kind === 'all_contact' ? 'all' : 'call',
       by: partyActor(source.partyId),
     });
+    if (recorded.obsolete) continue;
+    current = true;
     if (input.kind !== 'all_contact' && recorded.recorded) {
       const contact = await conversationControl(scope, source.conversationId);
       const [job] = source.jobId
@@ -72,4 +75,5 @@ export async function recordClassifiedOptOut(
       );
     }
   }
+  return current;
 }

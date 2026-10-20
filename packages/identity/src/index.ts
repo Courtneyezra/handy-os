@@ -62,6 +62,7 @@ export {
   recordMarketingConsent,
   recordOptOut,
   recordCallConsent,
+  newerCallPreference,
   withdrawMarketingConsent,
   type NewMarketingConsent,
   type NewOptOut,
