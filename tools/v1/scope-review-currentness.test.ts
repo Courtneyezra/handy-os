@@ -906,24 +906,21 @@ it.each([
         }),
       },
     });
+    // Scope review stops the picker; the booked job still belongs to its handyman.
     expect(
       result.turns.find(
         (entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId),
       )?.outcome,
-    ).toMatchObject(
-      combined
-        ? { outcome: 'handled', result: { decision: 'send' } }
-        : {
-            outcome: 'routed',
-            caseFileId: target.file.id,
-            contractorPartyId: handyman,
-          },
-    );
+    ).toMatchObject({
+      outcome: 'routed',
+      caseFileId: target.file.id,
+      contractorPartyId: handyman,
+    });
     const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
     expect(after.jobId).toBe(quoted.jobId);
     expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
       body: words,
-      handledBy: combined ? expect.any(String) : `routed:${handyman}`,
+      handledBy: `routed:${handyman}`,
     });
     if (combined) {
       expect(after.file.job.quoteRef).toBeNull();
