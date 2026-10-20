@@ -20,7 +20,7 @@
   "expected_brief": {
     "fields": {
       "job_type": {
-        "value": "put up shelves",
+        "value": "fit shelves",
         "min_confidence": 0.9
       },
       "shelf_count": {
