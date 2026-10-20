@@ -1,3 +1,4 @@
+import { deliverApprovedQuote } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
@@ -7,7 +8,7 @@ import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { workDeskQueue } from '@handy-os/worker';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
-import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { COMMUNICATION_SYSTEM, CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import {
   receiveMessage,
   setConversationControl,
@@ -18,6 +19,7 @@ import {
   readHeldTurn,
   holdForWhichJob,
   attributeTurnToJob,
+  leadOwnsQuote,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
@@ -25,6 +27,8 @@ import { partyActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import {
+  createCaseFile,
+  loadCaseFile,
   hasPendingQuoteInput,
   unresolvedAttributionPreflight,
   listOpenExceptions,
@@ -549,7 +553,7 @@ it('keeps a selected quoted quantity correction fenced until owner disposition',
   }
 }, 30000);
 
-it.each(['assign', 'dismiss', 'human', 'attributed'] as const)(
+it.each(['assign', 'dismiss', 'human', 'attributed', 'desk-router'] as const)(
   'holds model-read multi-job scope until Ben decides: %s',
   async (action) => {
     const t = await createTestDatabase();
@@ -582,6 +586,34 @@ it.each(['assign', 'dismiss', 'human', 'attributed'] as const)(
             at: NOW,
           });
       });
+      if (action === 'desk-router') {
+        await withBusiness(t.db, business, async (scope) => {
+          const base = (await loadCaseFile(scope, business.caseFileId))!;
+          const file = structuredClone(base.file);
+          file.id = randomUUID();
+          file.stage = 'quoted';
+          file.job.quoteRef = A.quoteId;
+          for (const source of file.turns) source.handledBy = 'synthetic-history';
+          await createCaseFile(scope, {
+            file,
+            conversationId: business.conversationId,
+            jobId: A.jobId,
+            partyId: business.parties.customer,
+            by,
+          });
+        });
+        expect(
+          await deliverApprovedQuote(t.db, business, {
+            jobId: A.jobId,
+            quoteId: A.quoteId,
+            versionId: A.versionId,
+            providers: createFakeProviders(),
+            publicSiteOrigin: 'https://quotes.example.invalid',
+            now: NOW,
+          }),
+        ).toBe(true);
+        expect(await withBusiness(t.db, business, (scope) => leadOwnsQuote(scope, A.jobId))).toBe(true);
+      }
       const turn = await receiveMessage(
         t.db,
         business,
@@ -600,13 +632,51 @@ it.each(['assign', 'dismiss', 'human', 'attributed'] as const)(
           attributeTurnToJob(scope, { turnId: turn.turnId, jobId: A.jobId, by, selected: true }),
         );
       const providers = createFakeProviders();
+      const leadCalls = vi.fn(() => {
+        throw Error('held scope must not run the lead');
+      });
+      const deskReads = vi.fn(() =>
+        routerReading({
+          intent: 'after_quote',
+          proposedStage: 'quoted',
+          scopeAmendment: { words: 'Actually, two blinds. One is into tiles.' },
+        }),
+      );
       const client = new FakeModelClient({
         router: ({ system }) => {
-          if (system !== COMMUNICATION_SYSTEM) throw Error('scope review must precede routing or reply');
-          return routerReading({ communication: { kind: 'none', confidence: 1 }, scopeAmendment: true });
+          if (system === COMMUNICATION_SYSTEM)
+            return routerReading({
+              communication: { kind: 'none', confidence: 1 },
+              scopeAmendment: action !== 'desk-router',
+            });
+          if (action === 'desk-router' && system === CASE_ROUTER_SYSTEM)
+            return {
+              intent: 'quote_followup',
+              case_id: `case:${A.jobId}`,
+              urgency: 'none',
+              confidence: 1,
+              entities: { job: null, location: null, when: null },
+            };
+          if (action === 'desk-router') return deskReads();
+          throw Error('scope review must precede routing or reply');
         },
+        lead: leadCalls,
       });
-      const run = await workDeskQueue(t.db, business, { providers, now, quietMs: 0, desk: { client } });
+      const run = await workDeskQueue(t.db, business, {
+        providers,
+        now,
+        quietMs: 0,
+        desk: { client },
+        ...(action === 'desk-router' ? { caseRouter: true, leadAgent: true } : {}),
+      });
+      expect(leadCalls).not.toHaveBeenCalled();
+      if (action === 'desk-router') {
+        expect(deskReads).toHaveBeenCalledTimes(1);
+        expect(run.turns.find((entry) => entry.turnId === turn.turnId)?.outcome).toMatchObject({
+          outcome: 'held_for_job',
+          jobIds: expect.arrayContaining([A.jobId, B.jobId]),
+        });
+      }
       expect(run.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
       const pending = () =>
         withBusiness(t.db, business, async (scope) => ({
