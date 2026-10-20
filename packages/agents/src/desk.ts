@@ -3694,6 +3694,10 @@ export class Desk implements DeskLike {
       rethrowObsoleteWork(error);
       return { ok: false, reason: `the gate could not be reached (${messageOf(error)})` };
     }
+    if (result.outcome === 'refused' && result.reason === 'superseded')
+      throw Object.assign(new Error('new customer input superseded this desk reply'), {
+        code: 'stale_desk_input',
+      });
     const refused = gateRefusal(result);
     if (refused !== null || result.outcome !== 'sent') {
       // A send the gate turned down goes under a fresh key next time, whether or not the gate remembers the refusal.
