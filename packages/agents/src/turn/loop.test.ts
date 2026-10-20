@@ -73,7 +73,8 @@ describe('the lead turn loop', () => {
     ]);
     // Words never reach the decision log: the reply's length does.
     expect(result.decisions[1]!.arguments).toEqual({ chars: result.reply!.text.length });
-    expect(result.calls).toHaveLength(3);
+    // Three rounds of the loop, then the extraction pass, which this script does not answer.
+    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
     // The refusal went back to the model as the tool's result.
     const third = client.calls[2]!;
     expect(third.user).toMatch(/one reply per turn/);
@@ -96,7 +97,7 @@ describe('the lead turn loop', () => {
     const result = await turn(client, { config });
     expect(result.exit).toBe('budget');
     expect(result.toolCalls).toHaveLength(2);
-    expect(client.calls.length).toBeLessThanOrEqual(3);
+    expect(client.calls.filter((c) => c.role === 'lead').length).toBeLessThanOrEqual(3);
   });
 
   it('applies nothing and sends nothing when the model fails mid-turn', async () => {

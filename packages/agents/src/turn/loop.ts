@@ -10,6 +10,8 @@
  *               schema, precondition and guard, until the model gives its closing answer or the
  *               state's tool-call budget is spent (`toolBudget`).
  *   one reply   `send_message` stages at most one; a second is refused by its guard.
+ *   brief       on a scoping turn that did not escalate, the extraction pass (`extract.ts`) reads the
+ *               whole thread again and records the brief through `update_brief`, last.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -37,6 +39,7 @@ import type {
 } from '../models/shape';
 import { DAILY_REPLY_CAP, leadToolDefinitions, runLeadTool, type LeadToolCall } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
+import { extractBrief, extractionDue } from './extract';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
@@ -219,6 +222,35 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
+  // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
+  const recordBrief = async () => {
+    const escalated = ctx.effects.some((e) => e.kind === 'escalate');
+    if (!extractionDue(leadCase, config.tools, input.trigger, escalated)) return;
+    const described = new Map<string, string>();
+    for (const call of toolCalls) {
+      const read =
+        call.name === 'analyse_media' && !call.refused ? (call.result as Record<string, unknown>) : null;
+      if (typeof read?.media_id === 'string' && typeof read.description === 'string')
+        described.set(read.media_id, read.description);
+    }
+    const extraction = await extractBrief({
+      leadCase,
+      client: input.client,
+      ports: input.ports,
+      context: input.context,
+      described,
+      ...(input.model ? { model: input.model } : {}),
+    }).catch((error: unknown) => ({
+      args: null,
+      calls: [],
+      gaps: [],
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    calls.push(...extraction.calls);
+    if (extraction.args)
+      toolCalls.push(await runLeadTool('update_brief', { ...extraction.args }, config.tools, ctx));
+  };
+
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
@@ -247,6 +279,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (res.error) return finish('error', 'silent', 'the model failed', res.error);
     if (!res.toolUses.length) {
       if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
+      await recordBrief();
       return finish('answered', res.output.outcome, res.output.rationale, null, res.output.declined);
     }
     const results: AgentToolResult[] = [];
@@ -266,5 +299,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     messages.push({ role: 'assistant', text: res.text, toolUses: res.toolUses });
     messages.push({ role: 'tool_results', results });
   }
+  await recordBrief();
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }

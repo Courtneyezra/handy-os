@@ -12,13 +12,15 @@ export const typedBriefNote = z.strictObject({
   evidence_message: z.number().int(),
 });
 
+export type BriefFieldKind = 'listed' | 'number' | 'boolean' | 'words';
+
 // The taxonomy supplies keys and enums; these non-enum properties have scalar values.
-function fieldValue(key: string, values?: readonly string[]): z.ZodType {
-  if (values) return z.enum(values as [string, ...string[]]);
+export function briefFieldKind(key: string, values?: readonly string[]): BriefFieldKind {
+  if (values) return 'listed';
   if (
     ['shelf_count', 'panel_count', 'panel_height_ft', 'board_count', 'tv_size_in', 'item_count'].includes(key)
   )
-    return z.number();
+    return 'number';
   if (
     [
       'under_sink_access',
@@ -33,7 +35,15 @@ function fieldValue(key: string, values?: readonly string[]): z.ZodType {
       'wall_fixing',
     ].includes(key)
   )
-    return z.boolean();
+    return 'boolean';
+  return 'words';
+}
+
+export function fieldValue(key: string, values?: readonly string[]): z.ZodType {
+  const kind = briefFieldKind(key, values);
+  if (kind === 'listed') return z.enum(values as [string, ...string[]]);
+  if (kind === 'number') return z.number();
+  if (kind === 'boolean') return z.boolean();
   return z.string();
 }
 

@@ -68,10 +68,14 @@ const mobile = () => `+447700900${serial++}`;
 type Step = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
 const final = { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } };
 
-/** A scripted lead agent: each turn records the postcode and asks one question, then closes. */
-function scriptedLead(questions: string[]) {
+/**
+ * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
+ * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
+ */
+function scriptedLead(questions: string[], extraction?: unknown) {
   let turn = 0;
   return new FakeModelClient({
+    ...(extraction ? { specialist: () => extraction } : {}),
     lead: ({ messages }) => {
       const last = messages?.at(-1);
       if (last?.role === 'tool_results') return final;
@@ -122,13 +126,26 @@ const wiresTo = (to: string) =>
 describe('the lead agent in the worker', () => {
   it('answers a lead from the synced state config, through the gate, with its decisions logged', async () => {
     const phone = mobile();
-    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?']);
+    const said = (value: unknown) => ({ value, basis: 'said', message: 1 });
+    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?'], {
+      statements: [],
+      fields: {
+        postcode: said('NG9 2AB'),
+        job_type: said('repair dripping tap'),
+        tap_type: null,
+        under_sink_access: null,
+      },
+      flags: [],
+      counts: [],
+      terms: [{ fact: 'room', ...said('kitchen') }],
+    });
     await writesIn(phone, 'My kitchen tap drips all the time. NG9 2AB');
     later(QUIET_MS);
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
-    expect(client.calls.every((c) => c.role === 'lead')).toBe(true);
+    // The loop's two rounds, then the brief's extraction pass; no lane, specialist lane or composer.
+    expect(client.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
 
     const synced = await withBusiness(t.db, business, (scope) => loadStateConfig(scope));
     expect([...synced.keys()].sort()).toEqual(
@@ -142,9 +159,18 @@ describe('the lead agent in the worker', () => {
     expect(log.map((d) => [d.action, d.agent, d.autonomyLevel])).toEqual([
       ['update_brief', 'lead', 'auto'],
       ['send_message', 'lead', 'auto'],
+      ['update_brief', 'lead', 'auto'],
       ['turn.replied', 'lead', 'auto'],
     ]);
     expect(log.every((d) => d.rationale === 'Asked the one open question.')).toBe(true);
+    // The extraction's brief is on the record, with the confidence its basis gives.
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const facts = stored!.file.facts.filter((f) => f.by === 'agent:lead');
+    expect(facts.findLast((f) => f.key === 'job_type')).toMatchObject({
+      value: 'repair dripping tap',
+      confidence: 0.95,
+    });
+    expect(facts.findLast((f) => f.key === 'brief_note:room')).toMatchObject({ value: '"kitchen"' });
   });
 
   it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {

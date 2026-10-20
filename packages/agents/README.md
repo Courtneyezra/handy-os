@@ -20,7 +20,7 @@ packages' services and never a table.
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
-| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3)                                                                                       |
+| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply, then the brief's extraction pass; see [the lead agent](#the-lead-agent-wp3)                                                     |
 | `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                                           |
 
 ## What runs, and what does not yet
@@ -198,6 +198,22 @@ below names the test or journey that proves it.
   `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
   identity escalation and refusal of customer-set prices.
+- **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
+  brief holds (`src/turn/extract.ts`). After the loop of an inbound turn in a state that mounts
+  `update_brief`, and never on a turn that escalated, one structured call (Sonnet 5.5, role
+  `specialist`) reads the whole thread, photo descriptions included, against the category's
+  `GATE_TAXONOMY` fields and the note conventions (`BRIEF_NOTE_CONVENTIONS`: `room`, `urgent`,
+  `out_of_scope_work` and the other named facts, then `customer_supplies_<material>`,
+  `<item>_count`, `<part>_condition`, `<part>_type`). Each field is its own property typed by the
+  taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count or a term.
+  The model gives each value's basis (said, hedged, or a photo) and the confidence is that basis's
+  number (`BASIS_CONFIDENCE`), not the model's. It lists every stated fact before recording, and a
+  stated fact left unrecorded is put back to it once. The result goes through `update_brief`'s
+  guards as the turn's last brief update; price talk, contact details and the desk's own words are
+  left out first, so one bad value never costs the whole update. A failed extraction leaves the
+  loop's brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
+  in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
