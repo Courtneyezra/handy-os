@@ -6,7 +6,7 @@
  * to main and the nightly schedule always run live.
  *
  * What counts as agent-affecting is derived here, in this one place, from the import graph of the
- * eval binding (tools/evals/agents.ts and lead.ts) and the gate's own entry points: every module
+ * eval binding (tools/evals/agents.ts and lead.ts), production worker and gate entry points: every module
  * they reach through a relative or `@handy-os/*` import, and every file such a module names with
  * `new URL('…', import.meta.url)` (the lead agent's state config, the business facts). A test file
  * or a README is never agent-affecting: nothing the agents run imports or reads one. Only files git tracks count, so a
@@ -24,12 +24,20 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import ts from 'typescript';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The modules the gate runs: the binding the harness loads and the Promptfoo provider, tests and assertion. */
+/** The eval and production agent entry points whose dependencies affect live behavior. */
 export const GRAPH_ROOTS: readonly string[] = [
+  'apps/worker/src/lead-agent.ts',
+  'apps/worker/src/case-routing.ts',
+  'apps/worker/src/quote-agent-lane.ts',
+  'apps/worker/src/desk-worker.ts',
+  'apps/worker/src/desk-loop.ts',
+  'apps/worker/src/desk-gate.ts',
+  'apps/worker/src/desk-intake.ts',
   'tools/evals/agents.ts',
   'tools/evals/lead.ts',
   'packages/evals/src/gate.ts',
@@ -41,22 +49,14 @@ export const GRAPH_ROOTS: readonly string[] = [
 
 /**
  * Paths that select live whatever the import graph says: the eval suites, their fixtures, configs,
- * recorded tools and baselines; the binding; the worker's lead and desk entry points, which put the
- * agents into production; the dependency lockfile, which pins the model SDK; and this workflow.
+ * recorded tools and baselines; the binding; the dependency lockfile, which pins the model SDK;
+ * and this workflow. Root manifest dependency fields are compared separately.
  * A path ending in `/` is a directory.
  */
 export const ALWAYS_LIVE: readonly string[] = [
   'packages/evals/',
   'tools/evals/',
-  'apps/worker/src/lead-agent.ts',
-  'apps/worker/src/case-routing.ts',
-  'apps/worker/src/quote-agent-lane.ts',
-  'apps/worker/src/desk-worker.ts',
-  'apps/worker/src/desk-loop.ts',
-  'apps/worker/src/desk-gate.ts',
-  'apps/worker/src/desk-intake.ts',
   'pnpm-lock.yaml',
-  'package.json',
   '.github/workflows/ci.yml',
 ];
 
@@ -172,11 +172,17 @@ export interface GateMode {
 }
 
 /** The mode for a pull request that changed these repository-relative files. */
-export function modeForChanges(changed: readonly string[], closure: ReadonlySet<string>): GateMode {
+export function modeForChanges(
+  changed: readonly string[],
+  closure: ReadonlySet<string>,
+  manifestDependenciesChanged = false,
+): GateMode {
   const agentFiles = changed.filter(
     (f) =>
       !neverAgentAffecting(f) &&
-      (closure.has(f) || ALWAYS_LIVE.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p))),
+      (closure.has(f) ||
+        (f === 'package.json' && manifestDependenciesChanged) ||
+        ALWAYS_LIVE.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p))),
   );
   if (agentFiles.length) {
     const shown = agentFiles.slice(0, 10).join(', ');
@@ -194,14 +200,35 @@ export function modeForChanges(changed: readonly string[], closure: ReadonlySet<
   };
 }
 
-function changedSince(base: string): string[] {
-  return execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], { cwd: REPO_ROOT, encoding: 'utf8' })
+function manifestDependenciesChanged(base: string, root: string): boolean {
+  const read = (ref: string) => {
+    const manifest = JSON.parse(
+      execFileSync('git', ['show', `${ref}:package.json`], { cwd: root, encoding: 'utf8' }),
+    ) as {
+      dependencies?: unknown;
+      devDependencies?: unknown;
+      pnpm?: { overrides?: unknown };
+      packageManager?: unknown;
+    };
+    return [
+      manifest.dependencies,
+      manifest.devDependencies,
+      manifest.pnpm?.overrides,
+      manifest.packageManager,
+    ];
+  };
+  const mergeBase = execFileSync('git', ['merge-base', base, 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  return !isDeepStrictEqual(read(mergeBase), read('HEAD'));
+}
+
+function changedSince(base: string, root: string): string[] {
+  return execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], { cwd: root, encoding: 'utf8' })
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
 }
 
-export function decide(argv: string[]): GateMode {
+export function decide(argv: string[], root: string = REPO_ROOT): GateMode {
   let event = 'pull_request';
   let base: string | null = null;
   let files: string[] | null = null;
@@ -225,9 +252,15 @@ export function decide(argv: string[]): GateMode {
     return { mode: 'live', reason: `a ${event} run is always live`, agentFiles: [] };
   if (files === null) {
     if (!base) throw new Error('a pull_request decision needs --base <sha> or --files');
-    files = changedSince(base);
+    files = changedSince(base, root);
   }
-  return modeForChanges(files, agentClosure());
+  if (files.includes('package.json') && !base)
+    throw new Error('a package.json decision needs --base <sha> to compare dependency fields');
+  return modeForChanges(
+    files,
+    agentClosure(root),
+    files.includes('package.json') && manifestDependenciesChanged(base!, root),
+  );
 }
 
 /** A live decision with no credential to run it: the gate runs in label mode, and says why. */

@@ -3,6 +3,9 @@
  * code the agents never reach, runs the gate in label mode with no model call; one that changes an
  * agent's prompt, its state config, the eval suites or this workflow runs it live.
  */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentClosure, decide, modeForChanges, withCredential } from './gate-mode';
 
@@ -54,6 +57,57 @@ describe('the eval gate mode', () => {
       '.github/workflows/ci.yml',
     ])
       expect(modeForChanges([file], closure).mode, file).toBe('live');
+  });
+
+  it('runs live for dependencies reached through production worker entry points', () => {
+    for (const file of [
+      'packages/orchestration/src/suggest-slots.ts',
+      'apps/worker/src/quote-draft.ts',
+      'apps/worker/src/call-first.ts',
+    ])
+      expect(modeForChanges([file], closure).mode, file).toBe('live');
+  });
+
+  it('compares root manifest dependency fields from git, ignoring scripts and key order', () => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), '.gate-mode-test-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const write = (manifest: object) =>
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(manifest));
+    const commit = () => {
+      git('add', 'package.json');
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        'commit',
+        '--quiet',
+        '-m',
+        'fixture',
+      );
+    };
+    try {
+      git('init', '--quiet');
+      const original = { dependencies: { a: '1', b: '2' }, scripts: { build: 'old' } };
+      write(original);
+      commit();
+      const base = git('rev-parse', 'HEAD');
+      write({ scripts: { build: 'new' }, dependencies: { b: '2', a: '1' } });
+      commit();
+      expect(decide(['--base', base], root).mode).toBe('label');
+      for (const change of [
+        { dependencies: { a: '2' } },
+        { devDependencies: { tool: '2' } },
+        { pnpm: { overrides: { sdk: '2' } } },
+        { packageManager: 'pnpm@12.9.1' },
+      ]) {
+        write({ ...original, ...change });
+        commit();
+        expect(decide(['--base', base], root).mode).toBe('live');
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('runs live on a push or a schedule whatever changed', () => {
