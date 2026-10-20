@@ -1101,9 +1101,12 @@ export class Desk implements DeskLike {
         : null);
     let classifiedRoute: Route | null = null;
     const priorCommunication = !optOut ? await this.deps.readCommunication?.(file, turn) : null;
+    // A person holding the thread mutes the agent like control does: with the intake's verdict on
+    // record, no model reads the turn here.
+    const threadHeld = await this.deps.threadHold?.(file, party.personId);
     if (!optOut) {
       try {
-        if (!controlled || !priorCommunication)
+        if (!(controlled || threadHeld?.held) || !priorCommunication)
           classifiedRoute = await routeTurn(file, turn, client, new Set<string>(), new Set<string>(), {
             quoting: this.deps.quotingRoute,
             communication: priorCommunication?.verdict,
@@ -1196,7 +1199,7 @@ export class Desk implements DeskLike {
     }
     // A person holds the thread: the agent is muted. The turn is on the file for them to read, its
     // photos described, and nothing is composed, held or sent until they release it.
-    const hold = await this.deps.threadHold?.(file, party.personId);
+    const hold = threadHeld;
     if (hold?.held) {
       if (turn.media.length)
         calls.push(
@@ -1725,11 +1728,12 @@ export class Desk implements DeskLike {
       if (!targets.length) return this.holdFor(file, kind, reason, { turn, ...opts });
       let first: HeldItem | null = null;
       for (const request of targets) {
+        // Several requests are held under their own words; one keeps the raise site's words for it.
         const item = this.holdFor(file, kind, reason, {
           turn,
           ...opts,
           requestId: request.id,
-          asked: request.words,
+          asked: targets.length > 1 ? request.words : (opts.asked ?? request.words),
         });
         first ??= item;
       }
@@ -2209,9 +2213,10 @@ export class Desk implements DeskLike {
             ? related
             : requests.filter((request) => lanesFor(request.intent, file.stage).includes(h.specialist));
           for (const request of origin.length ? origin : [null]) {
+            // The request carries identity; the lane's own match is the held part's words.
             holdFor(h.reason, `${h.reason}: ${h.match}`, {
               requestId: request?.id,
-              asked: request?.words ?? h.match,
+              asked: h.match.trim() ? h.match : (request?.words ?? h.match),
               detail: h.reason === 'no_source' ? h.match : null,
             });
           }

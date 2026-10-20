@@ -1,13 +1,14 @@
 /** Production queue + authoritative scope writer/price writer; synthetic people and captured transport. */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { DESK_APPROVER, type ModelClient } from '@handy-os/agents';
+import { DESK_APPROVER, type ModelClient, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   FakeModelClient,
   routerReading,
   scopingReading,
   composerWrites,
   boundedScope,
+  classifiedSource,
 } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -131,14 +132,14 @@ it.each([
   let initial = true;
   const client = new FakeModelClient({
     router: ({ system, user }) => {
-      if (system.startsWith('Classify communication consent'))
+      if (system === COMMUNICATION_SYSTEM)
         return routerReading({
           communication: {
             kind: initial
               ? expectedScope === 'call'
                 ? 'call_only'
                 : 'all_contact'
-              : user.endsWith('Text only please.')
+              : classifiedSource({ system, user })?.endsWith('Text only please.')
                 ? 'call_only'
                 : 'none',
             confidence: 1,
@@ -414,10 +415,10 @@ it.each([
   let routed = 0;
   const client = new FakeModelClient({
     router: ({ system, user }) => {
-      if (system.startsWith('Classify communication consent'))
+      if (system === COMMUNICATION_SYSTEM)
         return routerReading({
           communication: {
-            kind: user.endsWith(inputs.at(-1)!) ? 'call_only' : 'none',
+            kind: classifiedSource({ system, user })?.endsWith(inputs.at(-1)!) ? 'call_only' : 'none',
             confidence: 1,
           },
         });
@@ -830,9 +831,14 @@ it.each([
   const client = new FakeModelClient({
     router: ({ system, user }) => {
       models++;
-      if (system.startsWith('Classify communication consent'))
+      if (system === COMMUNICATION_SYSTEM)
         return routerReading({
-          communication: { kind: user.endsWith('Stop messaging me') ? 'all_contact' : 'none', confidence: 1 },
+          communication: {
+            kind: classifiedSource({ system, user })?.startsWith('Stop messaging me')
+              ? 'all_contact'
+              : 'none',
+            confidence: 1,
+          },
         });
       throw Error('restricted turn must not route');
     },
@@ -879,12 +885,13 @@ it.each([
       }),
     ).rejects.toThrow(/current scope/);
   } else expect(current!.current).toEqual(historical);
+  // A stop inside the correction is an all-contact withdrawal: its hold puts the contact with a person.
   expect(
     await t.admin('select control from conversations where business_id=$1 and id=$2', [
       seeded.first.businessId,
       lead.conversationId,
     ]),
-  ).toEqual(owners);
+  ).toEqual(mode === 'mixed' ? [{ control: 'human' }] : owners);
   expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
   expect(models).toBe(mode === 'stopped' ? 2 : 1);
 });

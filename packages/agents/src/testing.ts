@@ -29,6 +29,7 @@ import {
 import { Desk, type DeskDeps, type DeskNotice, type DeskPage } from './desk';
 import type { GateMessage, GateResult, OutboundGate } from './gate';
 import { FakeModelClient } from './models/clients';
+import { COMMUNICATION_SYSTEM } from './router/communication';
 
 export { FakeModelClient, FaultModelClient } from './models/clients';
 
@@ -65,6 +66,13 @@ export class RecordingGate implements OutboundGate {
 
 type Handlers = ConstructorParameters<typeof FakeModelClient>[0];
 type Role3 = Extract<ModelCallRecord['role'], 'router' | 'specialist' | 'composer'>;
+
+/** The source the opt-out and channel-preference classifier was asked to read, or null for any other call. */
+export function classifiedSource(call: { system: string; user: string }): string | null {
+  return call.system === COMMUNICATION_SYSTEM
+    ? (JSON.parse(call.user) as { currentSource: string }).currentSource
+    : null;
+}
 
 /** A reading the router is scripted to return; anything left out is a plain new quote request to the Scoping lane. */
 export function routerReading(overrides: Record<string, unknown> = {}): Record<string, unknown> {

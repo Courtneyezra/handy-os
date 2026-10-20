@@ -454,6 +454,12 @@ describe('what stops a turn before anything is composed', () => {
     let held = false;
     const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, noted.'], {
       threadHold: async () => ({ held, by: held ? 'party:00000000-0000-4000-8000-000000000001' : null }),
+      // The intake has read the turn for opt-outs and preferences, so nothing reads it here.
+      readCommunication: async (_file, turn) => ({
+        verdict: { kind: 'none', confidence: 1 },
+        sourceTurnIds: [turn.id],
+        threshold: 0.9,
+      }),
     });
     const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     expect(first.result.delivered).toBe(true);

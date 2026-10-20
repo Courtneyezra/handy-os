@@ -7,6 +7,7 @@ import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { workDeskQueue } from '@handy-os/worker';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   receiveMessage,
   setConversationControl,
@@ -153,7 +154,7 @@ it.each(['route', 'close'] as const)(
       }
       const client = new FakeModelClient({
         router: ({ system }) => {
-          if (system.startsWith('Classify communication consent'))
+          if (system === COMMUNICATION_SYSTEM)
             return routerReading({ communication: { kind: 'none', confidence: 1 } });
           throw Error('no restricted model');
         },
@@ -392,7 +393,7 @@ it.each(
       desk: {
         client: new FakeModelClient({
           router: ({ system }) =>
-            system.startsWith('Classify communication consent')
+            system === COMMUNICATION_SYSTEM
               ? routerReading({ communication: { kind: 'none', confidence: 1 } })
               : models(),
         }),
@@ -472,7 +473,7 @@ it('keeps a selected quoted quantity correction fenced until owner disposition',
       desk: {
         client: new FakeModelClient({
           router: ({ system }) =>
-            system.startsWith('Classify communication consent')
+            system === COMMUNICATION_SYSTEM
               ? routerReading({ communication: { kind: 'none', confidence: 1 } })
               : models(),
         }),

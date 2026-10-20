@@ -1730,9 +1730,12 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
   if (!input.missing?.name?.trim() || !MISSING_KINDS.includes(input.missing.kind))
     return refuse('a held item names the tool, row or lane that would have answered it');
   const exception = input.exception ?? null;
+  // One request may be held on several cards (a lane's hold and the price review): an item is the
+  // same request's when it is also the same card, the reason's leading name.
+  const card = (why: string) => why.split(':', 1)[0];
   const same = file.held.find((i) =>
     input.requestId
-      ? i.requestId === input.requestId
+      ? i.requestId === input.requestId && i.exception === exception && card(i.reason) === card(reason)
       : !i.requestId && i.exception === exception && i.reason === reason,
   );
   if (same) {

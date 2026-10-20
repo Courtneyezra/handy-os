@@ -1,7 +1,13 @@
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { FakeModelClient, routerReading, scopingReading, composerWrites } from '@handy-os/agents/testing';
+import {
+  FakeModelClient,
+  routerReading,
+  scopingReading,
+  composerWrites,
+  classifiedSource,
+} from '@handy-os/agents/testing';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import {
   receiveMessage,
@@ -200,9 +206,12 @@ it('records a preference under human control using its actual source, not the la
   const friday = await inbound('whatsapp', 'Is Friday available?', source.phone);
   const before = providers.messaging.sent.length;
   const client = new FakeModelClient({
-    router: ({ user }) =>
+    router: ({ system, user }) =>
       routerReading({
-        communication: { kind: user.endsWith('Text only please.') ? 'call_only' : 'none', confidence: 1 },
+        communication: {
+          kind: classifiedSource({ system, user })?.endsWith('Text only please.') ? 'call_only' : 'none',
+          confidence: 1,
+        },
       }),
   });
   await run(client);
