@@ -75,7 +75,7 @@ export interface LeadDeskDeps {
   nudges?: {
     sent(
       file: CaseFile,
-      from: { turnId: string; sentAt: string; nudges: StateConfigEntry['nudges'] },
+      from: { turnId: string; sentAt: string; nudges: StateConfigEntry['nudges']; afterNudge?: number },
     ): Promise<void>;
     replied(file: CaseFile): Promise<void>;
   };
@@ -387,7 +387,7 @@ export async function leadDeskTurn(
         template,
         runId: hooks.runId,
         key,
-        ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
+        ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
         ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
       },
     );

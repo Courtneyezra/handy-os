@@ -22,6 +22,7 @@ import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-o
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   autonomyLevel,
+  isAgentTurn,
   caseSegment,
   loadCaseFile,
   messagesOf,
@@ -39,7 +40,7 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -168,13 +169,6 @@ async function proposeSlots(
   });
 }
 
-/** The agent's own messages on a conversation, newest last: what a nudge schedule runs from. */
-const agentTurns = (file: CaseFile) =>
-  file.turns.filter(
-    (t) =>
-      t.direction === 'outbound' && (t.approver?.startsWith('agent:') || t.runId?.startsWith('approved:')),
-  );
-
 export function leadAgentFor(
   db: Database,
   context: BusinessContext,
@@ -192,10 +186,11 @@ export function leadAgentFor(
                 fromTurnId: from.turnId,
                 sentAt: from.sentAt,
                 nudges: from.nudges,
+                ...(from.afterNudge ? { afterNudge: from.afterNudge } : {}),
               });
             },
             async replied(file) {
-              const last = agentTurns(file).at(-1);
+              const last = file.turns.filter(isAgentTurn).at(-1);
               if (last)
                 await nudges.cancel(context.businessId, file.id, last.nudgeFromTurnId ?? last.id, 'reply');
             },
@@ -228,7 +223,16 @@ export function leadAgentFor(
               eq(schema.turns.businessId, scope.businessId),
               eq(schema.conversations.partyId, owner.partyId),
               eq(schema.turns.direction, 'outbound'),
-              eq(schema.turns.approver, 'agent:desk'),
+              or(
+                eq(schema.turns.approver, 'agent:desk'),
+                sql`exists (
+                  select 1 from ${schema.events}
+                  where ${schema.events.businessId} = ${schema.turns.businessId}
+                    and ${schema.events.subjectId} = ${schema.turns.id}
+                    and ${schema.events.type} = 'turn.recorded'
+                    and starts_with(${schema.events.idempotencyKey}, 'turn.recorded:send:approved_send:')
+                )`,
+              ),
               inArray(schema.turns.status, ['sent', 'delivered', 'pending', 'unknown']),
               gte(schema.turns.occurredAt, new Date(now().getTime() - 86_400_000)),
             ),
@@ -447,7 +451,7 @@ export function leadNudgeDue(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string },
+  input: { caseFileId: string; fromTurnId: string; afterNudge?: number },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -461,6 +465,11 @@ export async function startApprovedReplyNudges(
     jobId: stored.file.contactJobId ?? stored.jobId,
   });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
-  if (config?.nudges.length)
-    await lead.nudges!.sent(stored.file, { turnId: turn.id, sentAt: turn.at, nudges: config.nudges });
+  if (config && config.nudges.length > (input.afterNudge ?? 0))
+    await lead.nudges!.sent(stored.file, {
+      turnId: turn.id,
+      sentAt: turn.at,
+      nudges: config.nudges,
+      ...(input.afterNudge ? { afterNudge: input.afterNudge } : {}),
+    });
 }

@@ -11,6 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { leadCaseOf, leadThreadOf, runLeadTool } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { receiveMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -32,6 +33,7 @@ import {
   readDecisionLog,
   resolveCommunicationRecovery,
   stateConfigFor,
+  putStateConfig,
   type OpenException,
 } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
@@ -39,14 +41,19 @@ import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
-import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { leadAgentFor, leadNudgeDue } from './lead-agent';
+import { workingHoursDelayMs } from './dbos/lead-nudges';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
+let secondBusiness: SeededBusiness;
 beforeAll(async () => {
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  secondBusiness = seeded.second;
   providers = createFakeProviders();
 });
 afterAll(() => t.close());
@@ -55,7 +62,7 @@ let clock = new Date('2026-10-20T10:00:00Z').getTime();
 const now = () => new Date(clock);
 const later = (ms: number) => void (clock += ms);
 const QUIET_MS = 8_000;
-const PHONE = '+447700900871';
+let PHONE = '+447700900871';
 
 const QUESTIONS = [
   'Thanks. Is it a mixer tap with one lever?',
@@ -211,7 +218,35 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
         (turn) => approved?.outcome === 'sent' && turn.id === approved.turnId,
       );
       expect(landed).toMatchObject({ direction: 'outbound', body: QUESTIONS[1], approver: ben });
+      expect(leadThreadOf(stored!.file).messages.at(-1)).toMatchObject({ from: 'agent', text: QUESTIONS[1] });
     });
+
+    const approvedFile = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
+    const lead = leadAgentFor(t.db, business, now);
+    const current = leadCaseOf(
+      approvedFile!.file,
+      approvedFile!.file.turns.at(-1)!,
+      approvedFile!.file.parties[0]!,
+      { now: now(), jobId: null },
+    );
+    expect(current.questionsAsked).toBe(2);
+    const enriched = await lead.enrich!(approvedFile!.file, current);
+    expect(enriched.repliesToday).toBe(2);
+    const repeated = await runLeadTool(
+      'send_message',
+      { text: QUESTIONS[1], template: null },
+      config!.tools,
+      {
+        leadCase: enriched,
+        config: config!,
+        ports: lead.ports(approvedFile!.file, enriched),
+        state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+        effects: [],
+        now: now(),
+        dailyReplyCap: 8,
+      },
+    );
+    expect(repeated.refused).toMatch(/asked already/);
 
     // The level still holds on the turn after: the next reply waits too, and Ben declines it.
     await writesIn('From the spout.');
@@ -245,4 +280,135 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
       expect(stored!.file.held.some((h) => h.proposal)).toBe(false);
     });
   });
+
+  it.each(['approved', 'declined'] as const)(
+    'continues only the remaining nudges when the first hold is %s',
+    async (resolution) => {
+      business = secondBusiness;
+      PHONE = resolution === 'approved' ? '+447700900872' : '+447700900873';
+      clock = new Date('2026-10-20T10:00:00Z').getTime();
+      const ben = partyActor(business.parties.operator);
+      const state = await leadAgentFor(t.db, business, now).config('chat_scoping');
+      await withBusiness(t.db, business, (scope) =>
+        putStateConfig(
+          scope,
+          {
+            ...state!,
+            version: state!.version + 1,
+            nudges: [
+              { afterMinutes: 5, workingHoursOnly: true },
+              { afterMinutes: 10, workingHoursOnly: true },
+            ],
+          },
+          ben,
+        ),
+      );
+      if ((await withBusiness(t.db, business, (scope) => autonomyLevel(scope, 'nudge', null))) === 'auto')
+        await withBusiness(t.db, business, (scope) =>
+          demoteAction(scope, {
+            action: 'nudge',
+            segment: null,
+            by: partyActor(business.parties.owner),
+          }),
+        );
+      let message = 0;
+      const words = [
+        'Is it a mixer tap?',
+        'Just checking in about your tap.',
+        'Let us know if you still need help.',
+      ];
+      const client = new FakeModelClient({
+        lead: ({ messages }) =>
+          messages?.at(-1)?.role === 'tool_results'
+            ? { final: { rationale: 'Reply prepared.', outcome: 'replied', declined: false } }
+            : { tools: [{ name: 'send_message', input: { text: words[message++]!, template: null } }] },
+      });
+      const schedules: LeadNudgesInput[] = [];
+      const nudges: LeadNudges = {
+        start: async (input) => {
+          schedules.push(input);
+          return {} as Awaited<ReturnType<LeadNudges['start']>>;
+        },
+        cancel: async () => {},
+        handle: () => {
+          throw new Error('unused handle');
+        },
+      };
+      const deps: DeskWorkerDeps = { providers, now, desk: { client }, leadAgent: true, leadNudges: nudges };
+      const queue = createWorker({
+        db: t.db,
+        clock: now,
+        handlers: queueHandlers({
+          db: t.db,
+          notifier: createFakeNotifier(),
+          payments: createFakePaymentProvider(),
+          leadNudges: () => nudges,
+        }),
+      });
+      await writesIn('My kitchen tap drips. NG9 2AB');
+      await workDeskQueue(t.db, business, deps);
+      const fileId = await caseFileId();
+      const original = schedules[0]!;
+      expect(original.nudges).toHaveLength(2);
+      const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+      later(workingHoursDelayMs(now(), original.nudges[0]!.afterMinutes));
+      expect(await due({ ...original, nudge: 1, workingHoursOnly: true })).toBe('skipped');
+      const held = await approvalCard(fileId);
+      expect(held.item.proposal).toMatchObject({ nudge: 1, unansweredSince: original.fromTurnId });
+      if (resolution === 'declined') {
+        await withBusiness(t.db, business, (scope) =>
+          resolveCommunicationRecovery(scope, {
+            row: held.card,
+            by: ben,
+            at: now(),
+            note: 'No more follow-ups',
+            resolution,
+          }),
+        );
+        expect(await queue.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+        expect(schedules).toHaveLength(1);
+        expect(wired()).toEqual([words[0]]);
+        return;
+      }
+      const approved = await sendProposedReply(
+        t.db,
+        business,
+        {
+          row: held.card,
+          by: ben,
+          at: now(),
+          note: 'Send the nudge',
+        },
+        { providers, now },
+      );
+      if (approved?.outcome !== 'sent') throw new Error('the first nudge was not sent');
+      const sentAt = now().toISOString();
+      expect(await queue.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+      expect(schedules[1]).toEqual({ ...original, fromTurnId: approved.turnId, sentAt, afterNudge: 1 });
+      later(workingHoursDelayMs(now(), original.nudges[1]!.afterMinutes));
+      expect(await due({ ...schedules[1]!, nudge: 2, workingHoursOnly: true })).toBe('skipped');
+      const second = await approvalCard(fileId);
+      expect(second.item.proposal).toMatchObject({
+        nudge: 2,
+        unansweredSince: approved.turnId,
+        body: words[2],
+      });
+      expect(
+        await sendProposedReply(
+          t.db,
+          business,
+          {
+            row: second.card,
+            by: ben,
+            at: now(),
+            note: 'Send the second nudge',
+          },
+          { providers, now },
+        ),
+      ).toMatchObject({ outcome: 'sent' });
+      expect(await queue.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+      expect(schedules).toHaveLength(2);
+      expect(wired()).toEqual(words);
+    },
+  );
 });
