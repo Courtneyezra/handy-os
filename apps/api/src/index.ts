@@ -34,7 +34,7 @@ export {
   type QuotePageDeps,
 } from './quote-page';
 export {
-  currentQuoteChoices,
+  recordedQuoteChoices,
   LinesFixedError,
   TierUnavailableError,
   type ChargedChoice,

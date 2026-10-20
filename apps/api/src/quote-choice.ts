@@ -16,6 +16,7 @@
  */
 import type {
   DiarySlot,
+  FlexTier,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
   QuoteDateTier,
@@ -97,7 +98,7 @@ export async function chargeFor(
   choices: QuoteChoices,
   version: QuoteVersionView,
   accepted: readonly string[],
-  tier: string | null,
+  tier: FlexTier | null,
 ): Promise<ChargedChoice> {
   try {
     return await choices.charge(scope, version, { accepted, tier });
@@ -180,7 +181,7 @@ export interface Place {
 }
 
 export interface ResolvedChoice {
-  tier: string | null;
+  tier: FlexTier | null;
   /** The keys of the lines kept, and of those declined. */
   accepted: string[];
   declined: string[];

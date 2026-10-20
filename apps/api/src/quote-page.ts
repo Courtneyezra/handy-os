@@ -175,7 +175,7 @@ import {
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
-import { currentQuoteChoices, type QuoteChoices } from './quote-choices';
+import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -810,7 +810,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   const clock = () => deps.now?.() ?? new Date();
   const { payments } = deps;
   const payable = payments !== null;
-  const choices = deps.choices ?? currentQuoteChoices;
+  const choices = deps.choices ?? recordedQuoteChoices;
   const PAYMENTS_NOT_CONFIGURED = { error: 'payments_not_configured' };
   // The web app may be on another origin: it, and nothing else, may read these answers from a browser.
   const cors = {

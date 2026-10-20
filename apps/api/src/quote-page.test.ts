@@ -243,8 +243,8 @@ describe('the quote behind a link', () => {
         notIncluded: [],
       },
     ]);
-    // Today's quote records no line answers and offers no date tiers: every line stands, at its price.
-    expect(view.quote).toMatchObject({ explanation: null, answerable: false, dateTiers: [] });
+    // An engine draft has no explanation and offers no date tiers; its lines wait for the customer's answers.
+    expect(view.quote).toMatchObject({ explanation: null, answerable: true, dateTiers: [] });
     // His working days from tomorrow for four weeks: a three-hour job takes a morning or an afternoon.
     expect(view.dates).toHaveLength(20);
     expect(view.dates[0]).toEqual({ day: WED, slots: ['am', 'pm'] });

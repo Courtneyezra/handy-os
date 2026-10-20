@@ -10,22 +10,34 @@
  *
  * The page decides none of it. A line's standing (`quote_lines.status`), the tiers' config and the
  * discount belong to the quote and its one price writer (`packages/quoting`); this file only names
- * what the page needs of them. `currentQuoteChoices` is what the quote holds today: no line answers
- * are recorded, so every line stands; no tiers, so the customer picks a day at the quote's price.
- * The WP5 records are wired in through this one interface (apps/api README, "The customer's
- * choices").
+ * what the page needs of them. `recordedQuoteChoices` reads and writes them where WP5 keeps them
+ * (apps/api README, "The customer's choices").
  */
-import type { Actor, DiarySlot, PricedLine, QuoteLineAnswer } from '@handy-os/contracts';
+import {
+  DIARY_SLOTS,
+  type Actor,
+  type DiarySlot,
+  type FlexTier,
+  type PricedLine,
+  type QuoteLineAnswer,
+} from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { pricedLinesOfQuote } from '@handy-os/money';
-import type { QuoteVersionView } from '@handy-os/quoting';
+import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
+import {
+  decideQuoteLines,
+  flexOptionsOf,
+  keptTierPrice,
+  loadFlexConfig,
+  QuoteLinesFixedError,
+  type QuoteVersionView,
+} from '@handy-os/quoting';
 
 /** Each answered line's answer, by its key. A line with none is not answered yet. */
 export type LineAnswers = ReadonlyMap<string, QuoteLineAnswer>;
 
 /** One date tier's rule and days, as the quote offers it (`quote_versions.flex_options`, WP5). */
 export interface DateTierRule {
-  tier: string;
+  tier: FlexTier;
   label: string;
   summary: string;
   chooser: 'exact_date' | 'up_to_dates' | 'business_picks';
@@ -48,7 +60,7 @@ export interface ChargedChoice {
 
 /** The tier is not one the quote offers. */
 export class TierUnavailableError extends Error {
-  constructor(readonly tier: string) {
+  constructor(readonly tier: FlexTier) {
     super(`the quote offers no ${tier} tier`);
     this.name = 'TierUnavailableError';
   }
@@ -85,7 +97,7 @@ export interface QuoteChoices {
   charge(
     scope: BusinessScope,
     version: QuoteVersionView,
-    choice: { accepted: readonly string[]; tier: string | null },
+    choice: { accepted: readonly string[]; tier: FlexTier | null },
   ): Promise<ChargedChoice>;
 }
 
@@ -97,20 +109,64 @@ export const keptLines = (version: QuoteVersionView, accepted: readonly string[]
 export const acceptedKeys = (version: QuoteVersionView, declined: readonly string[]): string[] =>
   version.lines.map((line) => line.lineKey).filter((key) => !declined.includes(key));
 
+/** A stored day's part, when it is one the diary knows. */
+const slotOf = (slot: string | undefined): { slot?: DiarySlot } =>
+  slot && (DIARY_SLOTS as readonly string[]).includes(slot) ? { slot: slot as DiarySlot } : {};
+
 /**
- * What the quote records today: no line answers and no tiers. Every line stands, and the customer
- * pays the approved version's price.
+ * The quote's own records (WP5): the explanation and the date tiers stored on the version by the
+ * one price writer, each line's standing in `quote_lines.status`, and the customer's answers
+ * recorded there by `decideQuoteLines`. A version that offers no tiers (an engine draft, Ben's own
+ * quote) is booked on a day at its own price; every approved version's lines can be answered.
  */
-export const currentQuoteChoices: QuoteChoices = {
-  answersLines: false,
-  explanationOf: () => null,
-  lineAnswersOf: async () => new Map(),
-  answerLines: async (_scope, { declined }) => {
-    if (declined.length) throw new LinesFixedError('line answers are not recorded for this quote');
+export const recordedQuoteChoices: QuoteChoices = {
+  answersLines: true,
+  explanationOf: (version) => version.explanation,
+  lineAnswersOf: async (_scope, version) =>
+    new Map(
+      version.lines.flatMap((line): Array<[string, QuoteLineAnswer]> =>
+        line.status === 'accepted' || line.status === 'declined' ? [[line.lineKey, line.status]] : [],
+      ),
+    ),
+  answerLines: async (scope, { version, declined, by }) => {
+    try {
+      await decideQuoteLines(scope, { versionId: version.id, declined, by });
+    } catch (error) {
+      if (error instanceof QuoteLinesFixedError) throw new LinesFixedError(error.message);
+      throw error;
+    }
   },
-  tiersOf: async () => [],
-  charge: async (_scope, version, { accepted, tier }) => {
-    if (tier !== null) throw new TierUnavailableError(tier);
-    return { lines: pricedLinesOfQuote(keptLines(version, accepted)), discountPence: 0 };
+  tiersOf: async (_scope, version) =>
+    (flexOptionsOf(version.flexOptions)?.tiers ?? []).map((option) => ({
+      tier: option.tier,
+      label: option.label,
+      summary: option.summary,
+      chooser: option.chooser,
+      discountBps: option.discountBps,
+      maxDates: option.maxDates,
+      windowDays: option.windowDays,
+      horizonDays: option.horizonDays,
+      confirmNoticeHours: option.confirmNoticeHours,
+      popular: option.popular,
+      days: option.days.map((day) => ({ date: day.date, routeReason: day.routeReason, ...slotOf(day.slot) })),
+    })),
+  charge: async (scope, version, { accepted, tier }) => {
+    const lines = pricedLinesOfQuote(keptLines(version, accepted));
+    if (tier === null) return { lines, discountPence: 0 };
+    const options = flexOptionsOf(version.flexOptions);
+    const option = options?.tiers.find((o) => o.tier === tier);
+    if (!options || !option) throw new TierUnavailableError(tier);
+    const base = sumPence(lines.map((line) => line.grossPence));
+    const { roundToWholePounds } = await loadFlexConfig(scope);
+    const { discountPence } = keptTierPrice(options, option, base, roundToWholePounds);
+    if (discountPence === 0) return { lines, discountPence: 0 };
+    const off = allocate(
+      discountPence,
+      lines.map((line) => line.grossPence),
+    );
+    return {
+      lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
+      discountPence,
+    };
   },
 };

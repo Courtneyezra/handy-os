@@ -1,7 +1,7 @@
 /**
  * The WP7 journeys through the real quote routes: the customer keeps some of the quote's lines,
- * picks a date tier, and the place held while she pays is booked by the deposit. The line answers
- * and tiers are the stand-in for WP5's records (`quote-choices-fake.ts`) until those are on main.
+ * picks a date tier, and the place held while she pays is booked by the deposit. The quote is drafted
+ * as the quote agent drafts it, and the line answers and tiers are WP5's own records.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -18,8 +18,7 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
 import { addDays, loadJobBooking, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { createFakeQuoteChoices } from './quote-choices-fake';
-import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -60,16 +59,6 @@ it('plays the WP7 journeys: lines kept, a date tier, the hold and the deposit', 
     let fixture: QuoteFixture;
     let handyman: string;
     let reference: string | null = null;
-    let routeDays: string[] = [];
-    const choices = createFakeQuoteChoices({
-      explanation: 'Three small jobs in one visit.',
-      days: () => ({
-        flex: routeDays
-          .slice(0, 3)
-          .map((date) => ({ date, routeReason: 'He is already nearby that morning' })),
-        relax: routeDays.slice(0, 5).map((date) => ({ date, routeReason: 'On his round that day' })),
-      }),
-    });
     const routes = createQuotePageRoutes({
       db: t.db,
       payments,
@@ -79,7 +68,6 @@ it('plays the WP7 journeys: lines kept, a date tier, the hold and the deposit', 
       publicBaseUrl: API,
       webBaseUrl: 'https://app.handy.example.invalid',
       now: () => NOW,
-      choices,
     });
     const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
       QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
@@ -119,7 +107,11 @@ it('plays the WP7 journeys: lines kept, a date tier, the hold and the deposit', 
               if (unobserved.length) throw new Error(`the door cannot observe ${unobserved.join(', ')}`);
             }
         handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-        fixture = await seedQuoteFixture(t.db, business, { handyman, approve: false, threeLines: true });
+        fixture = await seedQuoteFixture(t.db, business, {
+          handyman,
+          approve: false,
+          choice: { explanation: 'Three small jobs in one visit.', now: NOW },
+        });
       },
       play: async (beat) => {
         const sentAt = providers.messaging.sent.length;
@@ -142,8 +134,20 @@ it('plays the WP7 journeys: lines kept, a date tier, the hold and the deposit', 
               }),
             ).toBe(true);
             fixture = { ...fixture, versionId: approved.versionId };
-            // The route suggests the diary's first days; the stand-in offers them as Flex's and Relax's.
-            routeDays = (await page()).dates.map((date) => date.day);
+            // The route suggests the diary's first days as Flex's and Relax's, as suggest_slots does.
+            const routeDays = (await page()).dates.map((date) => date.day);
+            await offerFlexDays(
+              t.db,
+              business,
+              fixture,
+              {
+                flex: routeDays
+                  .slice(0, 3)
+                  .map((date) => ({ date, routeReason: 'He is already nearby that morning' })),
+                relax: routeDays.slice(0, 5).map((date) => ({ date, routeReason: 'On his round that day' })),
+              },
+              NOW,
+            );
             break;
           }
           case 'book': {

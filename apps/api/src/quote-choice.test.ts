@@ -1,9 +1,10 @@
 /**
  * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
  * tier, the place held while they pay, and "message us" through the gate. Driven through the real
- * quote routes with the stand-in for WP5's records, and through today's records, which offer neither.
+ * quote routes over WP5's records: a quote drafted as the quote agent drafts it, with its explanation
+ * and tiers, and an engine draft, which offers no tiers.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   QUOTE_PAGE_ROUTES,
@@ -21,8 +22,7 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { loadJobBooking } from '@handy-os/scheduling';
-import { createFakeQuoteChoices } from './quote-choices-fake';
-import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -34,15 +34,6 @@ let t: TestDatabase;
 let business: SeededBusiness;
 const providers = createFakeProviders();
 const payments = createFakePaymentProvider({ now: () => NOW });
-/** The diary days the stand-in's route suggests, best first: set per test. */
-let routeDays: string[] = [];
-const choices = createFakeQuoteChoices({
-  explanation: 'A dripping tap, three shelves and a sticking door, all in one visit.',
-  days: () => ({
-    flex: routeDays.map((date) => ({ date, routeReason: 'Already nearby that morning' })),
-    relax: routeDays.map((date) => ({ date, routeReason: 'On his round that day' })),
-  }),
-});
 const deps = {
   payments,
   documents: createFakeDocumentStore(),
@@ -52,30 +43,52 @@ const deps = {
   webBaseUrl: 'https://app.handy.example.invalid',
   now: () => NOW,
 };
-let withChoices: (request: Request) => Promise<Response>;
-let today: (request: Request) => Promise<Response>;
+let routes: (request: Request) => Promise<Response>;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
-  withChoices = createQuotePageRoutes({ db: t.db, ...deps, choices });
-  today = createQuotePageRoutes({ db: t.db, ...deps });
+  routes = createQuotePageRoutes({ db: t.db, ...deps });
 }, 120_000);
 afterAll(() => t.close());
-beforeEach(() => {
-  routeDays = [];
-});
 
-/** A fresh handyman with a clear diary, and an approved three-line quote of his with its link. */
-async function quoted(): Promise<QuoteFixture> {
+/**
+ * A fresh handyman with a clear diary, and an approved three-line quote of his with its link: drafted
+ * as the quote agent drafts it, with its explanation and tiers, or by the engine, with neither.
+ */
+async function quoted(drafter: 'agent' | 'engine' = 'agent'): Promise<QuoteFixture> {
   const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-  return seedQuoteFixture(t.db, business, { handyman, threeLines: true });
+  return seedQuoteFixture(t.db, business, {
+    handyman,
+    threeLines: true,
+    ...(drafter === 'agent'
+      ? {
+          choice: {
+            explanation: 'A dripping tap, three shelves and a sticking door, all in one visit.',
+            now: NOW,
+          },
+        }
+      : {}),
+  });
 }
+
+/** The diary days the route suggests for Flex and Relax, best first, as suggest_slots gives them. */
+const suggest = (fixture: QuoteFixture, days: string[]) =>
+  offerFlexDays(
+    t.db,
+    business,
+    fixture,
+    {
+      flex: days.map((date) => ({ date, routeReason: 'Already nearby that morning' })),
+      relax: days.map((date) => ({ date, routeReason: 'On his round that day' })),
+    },
+    NOW,
+  );
 
 const path = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
   QUOTE_PAGE_ROUTES[route].replace(':token', token);
-const post = (routes: typeof today, address: string, body?: unknown) =>
-  routes(
+const post = (to: typeof routes, address: string, body?: unknown) =>
+  to(
     new Request(`${API}${address}`, {
       method: 'POST',
       ...(body === undefined
@@ -83,13 +96,13 @@ const post = (routes: typeof today, address: string, body?: unknown) =>
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     }),
   );
-async function page(token: string, routes = withChoices): Promise<QuotePageView> {
+async function page(token: string): Promise<QuotePageView> {
   const response = await routes(new Request(`${API}${path('view', token)}`));
   expect(response.status).toBe(200);
   return QuotePageView.parse(await response.json());
 }
 async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
-  const response = await post(withChoices, path('price', token), body);
+  const response = await post(routes, path('price', token), body);
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
@@ -100,7 +113,7 @@ async function pay(payUrl: string) {
   const reference = payUrl.split('/').at(-1)!;
   payments.settlePayment(reference, NOW);
   const delivery = payments.webhookFor(reference, SECRET, NOW);
-  const response = await withChoices(
+  const response = await routes(
     new Request(`${API}/webhooks/payments/${business.businessId}`, {
       method: 'POST',
       body: delivery.rawBody,
@@ -114,7 +127,7 @@ describe('the quote page with line answers and date tiers', () => {
   it('leads with the explanation, offers each line to decline, and prices the three tiers', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    routeDays = [first.dates[2]!.day, first.dates[0]!.day, '2026-12-25'];
+    await suggest(fixture, [first.dates[2]!.day, first.dates[0]!.day, '2026-12-25']);
     const view = await page(fixture.token);
     const quote = view.quote!;
     expect(quote.explanation).toBe('A dripping tap, three shelves and a sticking door, all in one visit.');
@@ -153,9 +166,9 @@ describe('the quote page with line answers and date tiers', () => {
     expect(flex.discountPence).toBeGreaterThan(0);
     expect(flex.totalPence).toBe(kept.totalPence - flex.discountPence);
 
-    const unknown = await post(withChoices, path('price', fixture.token), { tier: 'tomorrow' });
-    expect([unknown.status, await unknown.json()]).toEqual([409, { error: 'tier_unavailable' }]);
-    const nothing = await post(withChoices, path('price', fixture.token), {
+    const unknown = await post(routes, path('price', fixture.token), { tier: 'tomorrow' });
+    expect(unknown.status).toBe(422);
+    const nothing = await post(routes, path('price', fixture.token), {
       declined: view.quote!.lines.map((line) => line.key),
     });
     expect([nothing.status, await nothing.json()]).toEqual([409, { error: 'lines_fixed' }]);
@@ -167,7 +180,7 @@ describe('the quote page with line answers and date tiers', () => {
     const door = keyOf(view, /back door/);
     const expected = await price(fixture.token, { declined: [door] });
     const day = view.dates[0]!;
-    const response = await post(withChoices, path('checkout', fixture.token), {
+    const response = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
@@ -185,8 +198,8 @@ describe('the quote page with line answers and date tiers', () => {
     expect(holding.quote!.totalPence).toBe(expected.totalPence);
 
     // Cancelled, the answers stand: choosing again with the door back in is refused.
-    await post(withChoices, path('cancel', fixture.token));
-    const again = await post(withChoices, path('checkout', fixture.token), {
+    await post(routes, path('cancel', fixture.token));
+    const again = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
@@ -194,7 +207,7 @@ describe('the quote page with line answers and date tiers', () => {
     expect([again.status, await again.json()]).toEqual([409, { error: 'lines_fixed' }]);
 
     // The deposit confirms the hold: the job is booked, and the page's price is what they kept.
-    const retry = await post(withChoices, path('checkout', fixture.token), {
+    const retry = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
@@ -212,16 +225,16 @@ describe('the quote page with line answers and date tiers', () => {
   it('holds the route’s first of the days offered for Flex, and refuses days that are not its own', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    routeDays = [first.dates[3]!.day, first.dates[1]!.day, first.dates[0]!.day];
+    await suggest(fixture, [first.dates[3]!.day, first.dates[1]!.day, first.dates[0]!.day]);
     const flexDays = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'flex')!.days;
 
-    const tooMany = await post(withChoices, path('checkout', fixture.token), {
+    const tooMany = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
       days: flexDays.map((day) => day.day).concat(first.dates[5]!.day),
       paymentOption: 'deposit_then_balance',
     });
     expect([tooMany.status, await tooMany.json()]).toEqual([409, { error: 'tier_unavailable' }]);
-    const notOffered = await post(withChoices, path('checkout', fixture.token), {
+    const notOffered = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
       days: [first.dates[2]!.day],
       paymentOption: 'deposit_then_balance',
@@ -229,7 +242,7 @@ describe('the quote page with line answers and date tiers', () => {
     expect([notOffered.status, await notOffered.json()]).toEqual([409, { error: 'tier_unavailable' }]);
 
     // She offers the soonest and the third: the route ranks the third first, so it is held.
-    const response = await post(withChoices, path('checkout', fixture.token), {
+    const response = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
       days: [first.dates[0]!.day, first.dates[3]!.day],
       paymentOption: 'deposit_then_balance',
@@ -247,15 +260,15 @@ describe('the quote page with line answers and date tiers', () => {
   it('leaves the day to the business for Relax: the route’s best day in the window is held', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    routeDays = [first.dates[4]!.day];
-    const withDay = await post(withChoices, path('checkout', fixture.token), {
+    await suggest(fixture, [first.dates[4]!.day]);
+    const withDay = await post(routes, path('checkout', fixture.token), {
       tier: 'relax',
       day: first.dates[0]!.day,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
     });
     expect([withDay.status, await withDay.json()]).toEqual([409, { error: 'tier_unavailable' }]);
-    const response = await post(withChoices, path('checkout', fixture.token), {
+    const response = await post(routes, path('checkout', fixture.token), {
       tier: 'relax',
       paymentOption: 'deposit_then_balance',
     });
@@ -267,11 +280,11 @@ describe('the quote page with line answers and date tiers', () => {
 describe('message us', () => {
   it('sends the business’s WhatsApp through the gate once a paid customer asks, once a day', async () => {
     const fixture = await quoted();
-    const before = await post(withChoices, path('messageUs', fixture.token));
+    const before = await post(routes, path('messageUs', fixture.token));
     expect([before.status, await before.json()]).toEqual([409, { error: 'not_ready' }]);
 
     const day = (await page(fixture.token)).dates[0]!;
-    const started = await post(withChoices, path('checkout', fixture.token), {
+    const started = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
@@ -279,7 +292,7 @@ describe('message us', () => {
     await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
 
     const sentAt = providers.messaging.sent.length;
-    const asked = await post(withChoices, path('messageUs', fixture.token));
+    const asked = await post(routes, path('messageUs', fixture.token));
     expect(asked.status).toBe(200);
     expect(QuoteMessageUsSent.parse(await asked.json())).toEqual({
       sent: true,
@@ -294,34 +307,35 @@ describe('message us', () => {
       'If there is anything you want to ask or add, just reply to this message.',
     );
 
-    await post(withChoices, path('messageUs', fixture.token));
+    await post(routes, path('messageUs', fixture.token));
     expect(providers.messaging.sent.slice(sentAt)).toHaveLength(1);
   });
 });
 
-describe('today’s quote records', () => {
-  it('offer no tiers and no answers: a decline or a tier is refused, and a day books every line', async () => {
-    const fixture = await quoted();
-    const view = await page(fixture.token, today);
-    expect(view.quote).toMatchObject({ explanation: null, answerable: false, dateTiers: [] });
+describe('a quote with no date tiers', () => {
+  it('an engine draft: its lines can be answered, a tier is refused, and a day books the lines kept', async () => {
+    const fixture = await quoted('engine');
+    const view = await page(fixture.token);
+    expect(view.quote).toMatchObject({ explanation: null, answerable: true, dateTiers: [] });
     const day = view.dates[0]!;
-    const declined = await post(today, path('checkout', fixture.token), {
-      day: day.day,
-      slot: day.slots[0],
-      paymentOption: 'deposit_then_balance',
-      declined: ['line_3'],
-    });
-    expect([declined.status, await declined.json()]).toEqual([409, { error: 'lines_fixed' }]);
-    const tier = await post(today, path('checkout', fixture.token), {
+    const tier = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
       paymentOption: 'deposit_then_balance',
     });
     expect([tier.status, await tier.json()]).toEqual([409, { error: 'tier_unavailable' }]);
-    const response = await post(today, path('checkout', fixture.token), {
+    const door = keyOf(view, /back door/);
+    const expected = await price(fixture.token, { declined: [door] });
+    const response = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      declined: [door],
     });
-    expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBe(view.quote!.deposit.duePence);
+    expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBe(expected.deposit.duePence);
+    expect((await page(fixture.token)).quote!.lines.map((line) => line.answer)).toEqual([
+      'accepted',
+      'accepted',
+      'declined',
+    ]);
   });
 });
