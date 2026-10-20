@@ -756,3 +756,75 @@ it('W2: the real idle worker pass recovers accepted sends whose failed settlemen
   ).toBe(true);
   expect(providers.messaging.sent).toHaveLength(1);
 });
+
+it('a crash after the pending write but before any provider call ages into an owned unknown on the worker pass', async () => {
+  const business = businesses.second;
+  const { message, inbound } = await customer(business);
+  const providers = createFakeProviders('crash-before-provider');
+  // The gate commits its intent in one transaction; the process dies as the next one opens.
+  let opened = 0;
+  const crashed = new Proxy(t.db, {
+    get(target, key) {
+      if (key === 'transaction')
+        return (...args: Parameters<Database['transaction']>) => {
+          if (++opened === 2) throw new Error('synthetic worker crash before provider call');
+          return target.transaction(...args);
+        };
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  await expect(sendMessage(crashed, business, message, { providers, now: () => T0 })).rejects.toThrow(
+    'synthetic worker crash before provider call',
+  );
+  expect(providers.messaging.sent).toHaveLength(0);
+  const [outbound] = await t.admin<{ id: string }>(
+    `select id from turns where conversation_id = $1 and direction = 'outbound'`,
+    [inbound.conversationId],
+  );
+  expect(await turn(outbound!.id)).toMatchObject({ status: 'pending', delivery_id: null });
+  expect(await sendMessage(t.db, business, message, { providers, now: () => T0 })).toMatchObject({
+    outcome: 'pending',
+    duplicate: true,
+    turnId: outbound!.id,
+  });
+  expect(await cards(inbound.conversationId, business)).toEqual([]);
+
+  const client = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () => scopingReading({}),
+    composer: () => composerWrites('Unused.'),
+  });
+  const aged = new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS);
+  for (let pass = 0; pass < 2; pass++)
+    await workDeskQueue(t.db, business, {
+      providers,
+      now: () => aged,
+      quietMs: 0,
+      desk: { client },
+      draining: () => true,
+    });
+  expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown', send_pending_at: null });
+  const recovery = await cards(inbound.conversationId, business);
+  expect(recovery).toHaveLength(1);
+  expect(recovery[0]).toMatchObject({ assignee: 'desk', conversationId: inbound.conversationId });
+  expect(recovery[0]!.context).toMatchObject({
+    recovery: {
+      sourceId: `delivery:${outbound!.id}`,
+      failureKind: 'delivery_unknown',
+      nextAction: 'reconcile_delivery',
+    },
+  });
+  const [event] = await t.admin<{ payload: unknown }>(
+    `select payload from events where subject_id = $1 and type = 'turn.send_unknown'`,
+    [outbound!.id],
+  );
+  expect(event!.payload).toMatchObject({ reason: 'pending_aged' });
+  // Unknown is not failed: the gate cannot tell a crash before the call from one after acceptance.
+  expect(await sendMessage(t.db, business, message, { providers, now: () => aged })).toMatchObject({
+    outcome: 'unknown',
+    duplicate: true,
+    turnId: outbound!.id,
+  });
+  expect(providers.messaging.sent).toHaveLength(0);
+});
