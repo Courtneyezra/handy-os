@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { beginInboundCall, receiveMessage, sendMessage } from '@handy-os/comms';
@@ -39,6 +40,9 @@ describe('speed to lead', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, received.partyId),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         toPartyId: received.partyId,
@@ -62,6 +66,9 @@ describe('speed to lead', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, received.partyId),
+        ),
         sender: 'desk.human_reply',
         approver: partyActor(seeded.first.parties.operator),
         toPartyId: received.partyId,
@@ -169,6 +176,9 @@ describe('speed to lead', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, old.partyId),
+        ),
         sender: 'desk.human_reply',
         approver: partyActor(seeded.first.parties.operator),
         toPartyId: old.partyId,

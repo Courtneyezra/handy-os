@@ -1,5 +1,5 @@
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, max } from 'drizzle-orm';
 
 export async function hasNewerInbound(scope: BusinessScope, conversationId: string, sequence: number) {
   const [input] = await scope.tx
@@ -23,4 +23,33 @@ export async function hasNewerInbound(scope: BusinessScope, conversationId: stri
     )
     .limit(1);
   return !!input;
+}
+
+export async function customerInputSequence(scope: BusinessScope, partyId: string): Promise<number> {
+  const [input] = await scope.tx
+    .select({ seq: max(schema.events.seq) })
+    .from(schema.events)
+    .innerJoin(
+      schema.turns,
+      and(
+        eq(schema.turns.businessId, schema.events.businessId),
+        eq(schema.turns.id, schema.events.subjectId),
+      ),
+    )
+    .innerJoin(
+      schema.conversations,
+      and(
+        eq(schema.conversations.businessId, schema.turns.businessId),
+        eq(schema.conversations.id, schema.turns.conversationId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'turn.recorded'),
+        eq(schema.turns.direction, 'inbound'),
+        eq(schema.conversations.partyId, partyId),
+      ),
+    );
+  return input?.seq ?? 0;
 }

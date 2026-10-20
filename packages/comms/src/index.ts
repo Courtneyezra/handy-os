@@ -97,6 +97,7 @@ export {
   type DeliveryReport,
   type GateDeps,
   type OutboundMessage,
+  type PreparedThrough,
   type SendAttempt,
   type SendResult,
 } from './gate';
@@ -222,4 +223,4 @@ export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-
 export { lockContact } from './contact-lock';
 export { recordClassifiedOptOut } from './classified-opt-out';
 
-export { hasNewerInbound } from './inbound-currentness';
+export { hasNewerInbound, customerInputSequence } from './inbound-currentness';

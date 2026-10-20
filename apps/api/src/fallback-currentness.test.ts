@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { sendBalanceNotices } from '@handy-os/money';
@@ -148,6 +149,9 @@ async function fixture(
           t.db,
           business,
           {
+            preparedThrough: await withBusiness(t.db, business, (scope) =>
+              customerInputSequence(scope, business.parties.customer),
+            ),
             sender: 'system.quote',
             approver: systemActor('quote'),
             toPartyId: business.parties.customer,
@@ -186,6 +190,9 @@ async function fixture(
         [
           {
             kind: 'invoice',
+            preparedThrough: await withBusiness(t.db, business, (scope) =>
+              customerInputSequence(scope, business.parties.customer),
+            ),
             invoiceId: business.invoiceId,
             jobId: business.jobId,
             toPartyId: business.parties.customer,
@@ -204,6 +211,9 @@ async function fixture(
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, business.parties.customer),
+          ),
           sender: 'agent.desk',
           approver: 'agent:desk',
           toPartyId: business.parties.customer,

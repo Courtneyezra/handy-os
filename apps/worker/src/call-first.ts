@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Production call-first dependencies: Ben's diary and the existing recorded bridge. */
 import type { DeskDeps } from '@handy-os/agents';
 import {
@@ -119,7 +120,9 @@ export async function benMissed(
       .select()
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridgeId)));
-    return found ?? null;
+    return found?.customerPartyId
+      ? { ...found, preparedThrough: await customerInputSequence(scope, found.customerPartyId) }
+      : null;
   });
   if (!row?.runId?.startsWith('ben:') || !row.conversationId || !row.customerPartyId) return;
   if (row.status !== 'assignee_missed' && row.status !== 'failed') return;
@@ -172,6 +175,7 @@ export async function benMissed(
       context,
       {
         sender: 'system.call_bridge',
+        preparedThrough: row.preparedThrough,
         approver: BRIDGE,
         toPartyId: partyId,
         channel: 'whatsapp',

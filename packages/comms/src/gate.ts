@@ -131,9 +131,7 @@ export function smsBody(body: string): string {
     .join('\n\n');
 }
 
-export interface OutboundMessage {
-  /** The sender-registry row this leaves under. */
-  sender: SenderKey;
+interface MessageContent {
   /** Who stands behind it. Must be who the registry row allows. */
   approver: Actor;
   toPartyId: string;
@@ -158,12 +156,24 @@ export interface OutboundMessage {
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
   contactRevision?: string;
-  preparedThrough?: string | readonly string[];
   datePicker?: boolean;
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
 }
+
+export type PreparedThrough = number | string | readonly string[];
+export type OutboundMessage = MessageContent &
+  (
+    | {
+        sender: Exclude<SenderKey, 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice'>;
+        preparedThrough: PreparedThrough;
+      }
+    | {
+        sender: 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice';
+        preparedThrough?: PreparedThrough;
+      }
+  );
 
 export interface SendAttempt {
   channel: MessageChannel;
@@ -401,35 +411,41 @@ async function decide(
         (line.kind === 'gas' || line.kind === 'asbestos') && line.text === DEFAULT_FIXED_LINES[line.kind],
     ) &&
     smsBody(message.body) === smsBody(message.lines!.map((line) => line.text).join('\n\n'));
-  let inboundSequence: number | undefined = entry.kind !== 'person' && !safety ? 0 : undefined;
-  if (inboundSequence !== undefined && message.preparedThrough && !standing)
-    return refuse('superseded', 'the prepared conversation is unavailable');
-  if (inboundSequence !== undefined && standing) {
-    const [source] = await scope.tx
-      .select({ seq: events.seq })
-      .from(events)
-      .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
-      .where(
-        and(
-          eq(events.businessId, scope.businessId),
-          eq(events.type, 'turn.recorded'),
-          eq(turns.conversationId, standing.conversationId),
-          eq(turns.direction, 'inbound'),
-          message.preparedThrough
-            ? inArray(
-                turns.id,
-                typeof message.preparedThrough === 'string'
-                  ? [message.preparedThrough]
-                  : [...message.preparedThrough],
-              )
-            : undefined,
-        ),
-      )
-      .orderBy(desc(events.seq))
-      .limit(1);
-    if (message.preparedThrough && !source) return refuse('superseded', 'the prepared source is unavailable');
-    inboundSequence = source?.seq ?? 0;
-    if (await hasNewerInbound(scope, standing.conversationId, inboundSequence))
+  const customerAutomated = entry.kind !== 'person' && message.sender !== 'system.handyman_notice';
+  if (customerAutomated && message.preparedThrough === undefined)
+    return refuse('superseded', 'the preparation boundary is missing');
+  let inboundSequence: number | undefined;
+  if (customerAutomated && !safety) {
+    if (typeof message.preparedThrough === 'number') {
+      if (!Number.isSafeInteger(message.preparedThrough) || message.preparedThrough < 0)
+        return refuse('superseded', 'the preparation boundary is invalid');
+      inboundSequence = message.preparedThrough;
+    } else {
+      if (!standing) return refuse('superseded', 'the prepared conversation is unavailable');
+      const [source] = await scope.tx
+        .select({ seq: events.seq })
+        .from(events)
+        .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'turn.recorded'),
+            eq(turns.conversationId, standing.conversationId),
+            eq(turns.direction, 'inbound'),
+            inArray(
+              turns.id,
+              typeof message.preparedThrough === 'string'
+                ? [message.preparedThrough]
+                : [...message.preparedThrough!],
+            ),
+          ),
+        )
+        .orderBy(desc(events.seq))
+        .limit(1);
+      if (!source) return refuse('superseded', 'the prepared source is unavailable');
+      inboundSequence = source.seq;
+    }
+    if (standing && (await hasNewerInbound(scope, standing.conversationId, inboundSequence)))
       return refuse('superseded', 'new customer input superseded this reply');
   }
   if (staleInput) throw staleInput;

@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -454,6 +455,9 @@ describe('Ben call handoff', () => {
           t.db,
           seeded.first,
           {
+            preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+              customerInputSequence(scope, call.customer_party_id),
+            ),
             sender: 'system.call_bridge',
             approver: systemActor('call_bridge'),
             toPartyId: call.customer_party_id,
@@ -567,6 +571,9 @@ describe('Ben call handoff', () => {
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, call.customer_party_id),
+          ),
           sender,
           approver:
             sender === 'desk.human_reply'
@@ -696,6 +703,9 @@ describe('post-call template selection and delivery', () => {
       const broken = createFakeProviders(randomUUID());
       broken.messaging.failNext('whatsapp', call.phone, 63024);
       const input = {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, call.customer_party_id),
+        ),
         sender: 'system.call_bridge' as const,
         approver: systemActor('call_bridge'),
         toPartyId: call.customer_party_id,
