@@ -1833,7 +1833,7 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
         gt(events.seq, recorded.seq),
         or(
           and(
-            sql<boolean>`${!plan.entry.passesDoNotContact}`,
+            sql<boolean>`${plan.entry.kind !== 'person' && !plan.entry.passesDoNotContact}`,
             inArray(events.partyId, people),
             eq(events.type, 'turn.recorded'),
             sql<boolean>`${events.payload}->>'direction' = 'inbound'`,

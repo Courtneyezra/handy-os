@@ -7,7 +7,7 @@ import { customerInputSequence } from './inbound-currentness';
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
+import { agentActor, inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -26,7 +26,7 @@ import {
   readHandymanThread,
   sendHandymanMessage,
 } from './handyman-thread';
-import { sendMessage } from './gate';
+import { deliveryReported, sendMessage } from './gate';
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
@@ -713,3 +713,63 @@ async function wroteOnWhatsApp(at: Date = openedAt) {
   });
   return { phone, partyId: arrived.partyId, jobId };
 }
+
+it.each(['person', 'automated'] as const)(
+  'delayed SMS fallback after unrelated customer input respects the %s sender',
+  async (kind) => {
+    const customer = await wroteOnWhatsApp();
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    const body =
+      kind === 'person'
+        ? 'Morning, the isolator is under the sink.'
+        : inboundHoldingBody(business().businessPhone);
+    const result =
+      kind === 'person'
+        ? await send({ jobId: customer.jobId, text: body })
+        : await sendMessage(
+            t.db,
+            business(),
+            {
+              sender: 'system.notification',
+              approver: systemActor('notification'),
+              toPartyId: customer.partyId,
+              jobId: customer.jobId,
+              body,
+              channel: 'whatsapp',
+              preparedThrough: await withBusiness(t.db, business(), (scope) =>
+                customerInputSequence(scope, customer.partyId),
+              ),
+              idempotencyKey: randomUUID(),
+            },
+            { providers, now: () => openedAt },
+          );
+    expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    const outgoing = wiresTo(customer.phone).at(-1)!;
+    await receiveMessage(
+      t.db,
+      business(),
+      {
+        channel: 'sms',
+        from: customer.phone,
+        to: business().businessPhone,
+        body: 'Thanks, I have found the parking space.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => openedAt },
+    );
+    const report = () =>
+      deliveryReported(
+        t.db,
+        business(),
+        { deliveryId: outgoing.id, status: 'failed', code: 63024 },
+        { providers, now: () => openedAt },
+      );
+    expect(await report()).toMatchObject({ outcome: kind === 'person' ? 'fell_back' : 'failed' });
+    expect(wiresTo(customer.phone).map((message) => message.channel)).toEqual(
+      kind === 'person' ? ['whatsapp', 'sms'] : ['whatsapp'],
+    );
+    if (kind === 'person') expect(wiresTo(customer.phone).at(-1)).toMatchObject({ from: POOL, body });
+    expect(await report()).toMatchObject({ outcome: 'unchanged' });
+    expect(wiresTo(customer.phone)).toHaveLength(kind === 'person' ? 2 : 1);
+  },
+);
