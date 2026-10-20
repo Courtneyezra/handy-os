@@ -375,6 +375,12 @@ const updateBrief: LeadToolDef<{
           return refuse(
             `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
           );
+        const reopened = ctx.leadCase.brief.reopened;
+        if (
+          reopened?.fields.some((field) => field.key === f.key) &&
+          (source.n <= reopened.atMessage || !['customer', 'call', 'ben'].includes(source.from))
+        )
+          return refuse(`${f.key}: a reopened field needs evidence after the reopen`);
         if (kind === 'notes' && allowed.has(f.key)) return refuse(`${f.key} belongs in fields, not notes`);
         const previous = f.key === 'detail' ? ctx.leadCase.brief.notes?.detail?.value : null;
         (kind === 'fields' ? fields : notes)[f.key] = {

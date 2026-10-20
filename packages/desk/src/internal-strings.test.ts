@@ -626,6 +626,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
         },
       ],
       atFact: 1,
+      atMessage: 1,
       at: x('GateReopen.at'),
     },
   };

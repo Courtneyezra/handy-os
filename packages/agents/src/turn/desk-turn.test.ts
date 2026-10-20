@@ -163,7 +163,7 @@ describe('the lead agent on the desk', () => {
     expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead']);
   });
 
-  it("reopens the gate on the quoter's question, asks only that, and passes again on the answer", async () => {
+  it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const valve = (evidence: number) => ({
       name: 'update_brief',
@@ -172,6 +172,7 @@ describe('the lead agent on the desk', () => {
         fields: [{ key: 'isolation_valve', value: 'yes', confidence: 0.9, evidence_message: evidence }],
       },
     });
+    const answer = valve(0);
     const ready = { name: 'transition', input: { to_stage: 'ready' } };
     const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
     onReady
@@ -193,8 +194,24 @@ describe('the lead agent on the desk', () => {
           { question: 'Should the old tap be left for the customer?', impact: 'low', field: null },
         ],
       });
+    if (fails) {
+      onReady.mockReset();
+      onReady
+        .mockResolvedValueOnce({
+          versionId: 'version-1',
+          openQuestions: [
+            {
+              question: 'Is there an isolation valve under the sink?',
+              impact: 'high',
+              field: 'isolation_valve',
+            },
+          ],
+          awaitingAnswers: true,
+        })
+        .mockRejectedValueOnce(new Error('the quote agent did not produce a replacement draft'));
+    }
     const recorded: string[] = [];
-    const { door } = leadDoor(
+    const { door, decisions } = leadDoor(
       [
         {
           tools: [
@@ -218,7 +235,9 @@ describe('the lead agent on the desk', () => {
         // The second pass on the reopened case: an answer read off the first message cannot close it.
         { tools: [valve(1), ready, send('Thanks. Is there an isolation valve under the sink?')] },
         final(),
-        { tools: [valve(3), ready, send('Thanks, your quote will follow.')] },
+        { tools: [valve(1), ready, send('Is there an isolation valve under the sink?')] },
+        final(),
+        { tools: [answer, ready, send('Thanks, your quote will follow.')] },
         final(),
       ],
       {
@@ -249,10 +268,19 @@ describe('the lead agent on the desk', () => {
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(recorded).toEqual(['gate.pass', 'gate.reopen']);
 
+    const steps = decisions.flat().map((d) => d.step);
+    expect(new Set(steps).size).toBe(steps.length);
+    const stale = await door.message({ from: DRAMA_PHONE, text: 'What do you mean?' });
+    expect(stale.file.stage).toBe('scoping');
+    expect(stale.file.gateReopen?.versionId).toBe('version-1');
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    answer.input.fields[0]!.evidence_message = stale.file.turns.length + 1;
     const answered = await door.message({ from: DRAMA_PHONE, text: 'Yes, there is a valve on each pipe.' });
     expect(answered.received).toEqual(['Thanks, your quote will follow.']);
     expect(answered.file.stage).toBe('ready');
-    expect(answered.file.gateReopen).toBeNull();
+    if (fails) expect(answered.file.gateReopen?.versionId).toBe('version-1');
+    else expect(answered.file.gateReopen).toBeNull();
     expect(onReady).toHaveBeenCalledTimes(2);
     expect(recorded).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
   });

@@ -72,7 +72,7 @@ export interface LeadBrief {
    * The quoter's high-impact questions reopened the gate: only these fields remain, and each is met
    * only by a field recorded after `atRevision`. Absent or null while nothing is reopened.
    */
-  reopened?: { fields: ReopenedField[]; atRevision: number } | null;
+  reopened?: { fields: ReopenedField[]; atRevision: number; atMessage: number } | null;
 }
 
 export interface LeadQuoteRef {

@@ -851,6 +851,7 @@ export interface GateReopenRecord {
   fields: GateReopenField[];
   /** How many facts stood on the file at the reopen: a reopened field is met only by a later one. */
   atFact: number;
+  atMessage: number;
   at: string;
 }
 

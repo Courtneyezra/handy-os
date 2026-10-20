@@ -393,16 +393,7 @@ export async function leadDeskTurn(
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
     const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
     const enriched = lead.enrich ? await lead.enrich(file, read) : read;
-    // No customer message has come since the reopen, so nothing this pass records can answer it.
-    const reopened: LeadCase = enriched.brief.reopened
-      ? {
-          ...enriched,
-          brief: {
-            ...enriched.brief,
-            reopened: { ...enriched.brief.reopened, atRevision: Number.MAX_SAFE_INTEGER },
-          },
-        }
-      : enriched;
+    const reopened = enriched;
     const entry = await lead.config(reopened.state);
     if (!entry) {
       hooks.hold(
@@ -412,7 +403,11 @@ export async function leadDeskTurn(
       );
       return { result, sent: null, held: true, note: `no state config for ${reopened.state}` };
     }
-    const again = await runPass(reopened, entry);
+    const next = await runPass(reopened, entry);
+    const again = {
+      ...next,
+      decisions: next.decisions.map((d) => ({ ...d, step: d.step + result.decisions.length })),
+    };
     await record(again, entry);
     result = { ...again, calls: [...result.calls, ...again.calls] };
     if (again.exit === 'error') {

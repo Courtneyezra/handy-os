@@ -80,7 +80,11 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
   const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
   const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const reopened = file.gateReopen
-    ? { fields: file.gateReopen.fields.map((f) => ({ ...f })), atRevision: file.gateReopen.atFact }
+    ? {
+        fields: file.gateReopen.fields.map((f) => ({ ...f })),
+        atRevision: file.gateReopen.atFact,
+        atMessage: file.gateReopen.atMessage,
+      }
     : null;
   const allowed = new Set<string>([
     'postcode',
@@ -136,7 +140,20 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
     fields: Object.fromEntries(
       Object.entries(leadCase.brief.fields).map(([key, f]) => [
         key,
-        { value: f.value, confidence: f.confidence, revision: f.revision ?? after },
+        {
+          value: f.value,
+          confidence: f.confidence,
+          revision:
+            leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
+            !leadCase.thread.some(
+              (m) =>
+                m.n === f.evidence &&
+                m.n > leadCase.brief.reopened!.atMessage &&
+                ['customer', 'call', 'ben'].includes(m.from),
+            )
+              ? 0
+              : (f.revision ?? after),
+        },
       ]),
     ),
     questionsAsked: leadCase.questionsAsked,
@@ -209,6 +226,15 @@ export function recordLeadBrief(
   const put = (key: string, value: string, evidence: number | null, confidence: number) => {
     const turnId = evidence !== null ? turnIdOf(evidence) : null;
     if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
+    const reopened = file.gateReopen;
+    const fieldKey = key === 'location' ? 'postcode' : key.replace(/^brief_note:/, '');
+    if (
+      reopened?.fields.some((field) => field.key === fieldKey) &&
+      !thread.some(
+        (m) => m.n === evidence && m.n > reopened.atMessage && ['customer', 'call', 'ben'].includes(m.from),
+      )
+    )
+      return refused.push(`${key}: a reopened field needs evidence after the reopen`);
     if (key === 'service_address' || key === 'customer_timeframe') {
       try {
         const contract = key === 'service_address' ? PostalAddress : CustomerTimeframe;

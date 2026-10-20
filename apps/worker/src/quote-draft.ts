@@ -112,6 +112,8 @@ export async function draftScopedQuote(
           deps.quoteAgent,
         )
       : null;
+  if (input.gate?.redraftOf && (!agent?.drafted || agent.drafted.versionId === input.gate.redraftOf))
+    throw new Error('the quote agent did not produce a replacement draft');
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);

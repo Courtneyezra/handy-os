@@ -32,7 +32,14 @@ import {
 } from '@handy-os/domain';
 import { schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { setStage, type CaseFile, type CaseFileDeps, type GateReopenRecord, type Outcome } from './case-file';
+import {
+  turnsAsRead,
+  setStage,
+  type CaseFile,
+  type CaseFileDeps,
+  type GateReopenRecord,
+  type Outcome,
+} from './case-file';
 import { recordAgentDecision } from './decision-log';
 
 const { caseFiles, events, quoteLines } = schema;
@@ -260,6 +267,7 @@ export function reopenCaseGate(
       minConfidence: f.minConfidence,
     })),
     atFact: file.facts.length,
+    atMessage: turnsAsRead(file).length,
     at: (deps.now ?? (() => new Date()))().toISOString(),
   };
   file.gateReopen = record;
@@ -270,7 +278,20 @@ export function reopenCaseGate(
 export function reopenAnswers(file: CaseFile): Array<{ question: string; answer: string }> {
   const reopen = file.gateReopen;
   if (!reopen) return [];
-  const since = file.facts.slice(reopen.atFact);
+  const messages = turnsAsRead(file);
+  const since = file.facts.slice(reopen.atFact).filter((fact) => {
+    if (fact.source.kind !== 'thread') return false;
+    const turnId = fact.source.turnId;
+    const index = messages.findIndex((m) => m.id === turnId);
+    const message = messages[index];
+    if (!message || index < reopen.atMessage) return false;
+    if (message.kind === 'call_transcript') return true;
+    const party = file.parties.find((p) => p.personId === message.partyId);
+    return (
+      party?.role !== 'contractor' &&
+      (message.direction === 'inbound' || !message.approver?.startsWith('agent:'))
+    );
+  });
   return reopen.fields.flatMap((field) => {
     const fact = since.findLast((f) => f.key === field.key);
     return fact ? [{ question: field.label, answer: fact.value }] : [];
