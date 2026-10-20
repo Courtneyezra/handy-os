@@ -195,6 +195,7 @@ export type OutboundPurpose = (typeof OUTBOUND_PURPOSES)[number];
 
 /** Why the outbound gate refused a send before any provider was asked. */
 export const SEND_REFUSALS = [
+  'superseded',
   'not_registered',
   'not_permitted',
   'no_run_id',

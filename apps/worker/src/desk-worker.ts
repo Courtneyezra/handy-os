@@ -48,7 +48,7 @@ import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { reviewCommunicationScope, routeOf } from './desk-intake';
-import { deskInputGuard } from './desk-currentness';
+import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -380,12 +380,14 @@ export async function workDeskQueue(
             turnId: string,
             kind: 'question' | 'acknowledgement',
             safety?: SafetyEmergencyKind,
+            claim?: DeskClaimGuard,
           ) => {
             await sendMessage(
               db,
               context,
               {
                 sender: 'system.case_router',
+                preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
                 channel: 'whatsapp',
@@ -397,15 +399,23 @@ export async function workDeskQueue(
                       : DEFAULT_FIXED_LINES.escalation_ack,
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
-              { providers: deps.providers, now: deps.now },
+              {
+                providers: deps.providers,
+                now: deps.now,
+                ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+              },
             );
           },
         }
       : {}),
     ...(deps.holdingReply
       ? {
-          holdingReply: async (reply) => {
-            await sendHoldingReply(db, context, reply, { providers: deps.providers, now: deps.now });
+          holdingReply: async (reply, claim) => {
+            await sendHoldingReply(db, context, reply, {
+              providers: deps.providers,
+              now: deps.now,
+              ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+            });
           },
         }
       : {}),

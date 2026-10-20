@@ -138,7 +138,13 @@ export async function holdNotConversational(
     by: CASE_ROUTER,
     at: now,
   });
-  return { partyId: row.partyId, conversationId: row.conversationId, channel: row.channel, jobId: row.jobId };
+  return {
+    partyId: row.partyId,
+    conversationId: row.conversationId,
+    channel: row.channel,
+    jobId: row.jobId,
+    preparedThrough: turnId,
+  };
 }
 
 /** The cases a person had open before this message: the open conversation's job, and any other live job. */

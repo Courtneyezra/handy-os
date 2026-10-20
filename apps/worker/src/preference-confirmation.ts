@@ -224,6 +224,7 @@ export async function confirmPreference(
         context,
         {
           sender: 'system.preference_confirmation',
+          preparedThrough: turnId,
           approver: systemActor('preference_confirmation'),
           toPartyId: input.partyId,
           channel,
