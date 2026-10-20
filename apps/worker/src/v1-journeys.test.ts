@@ -55,6 +55,37 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', () => {
+  it.each(['fresh-enquiry-job-pack', 'lead-to-handyman-approved-quote'])(
+    'waits for delayed offer work in %s',
+    async (id) => {
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
+        const door = createV1Door(isolated.db, seeded, isolated.admin);
+        await door.prepare(journey);
+        const beats = journey.stages[0]!.beats;
+        await door.play(beats[0]!, journey);
+        await door.play(beats[1]!, journey);
+        const delayed = await isolated.admin<{ id: string }>(
+          `update queue.jobs set run_at = $2
+           where business_id = $1 and status = 'pending' and type = 'offer.start' returning id`,
+          [seeded.businessId, new Date(Date.now() + 500)],
+        );
+        expect(delayed.length).toBeGreaterThan(0);
+        const seen = await door.play(beats[2]!, journey);
+        if (id === 'fresh-enquiry-job-pack') expect(seen.offerPackReady).toBe(true);
+        for (const beat of beats.slice(3)) {
+          const observed = await door.play(beat, journey);
+          if (beat.do === 'handyman_approve') expect(observed.hasQuoteLink).toBe(true);
+        }
+      } finally {
+        await isolated.close();
+      }
+    },
+    120_000,
+  );
+
   it('answers a taxonomy-scoped sent quote with its link without another journey configuring the origin', async () => {
     const isolated = await createTestDatabase();
     try {
