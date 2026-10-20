@@ -78,6 +78,7 @@ import {
   saveCaseFile,
   type CaseFile,
   type DeskLike,
+  type SafetyEmergencyKind,
   type DeskResult,
   type Party,
   type Role,
@@ -88,7 +89,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import { type OpenCase } from '@handy-os/agents';
+import { safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -177,7 +178,17 @@ export interface IntakeDeps {
    * holding reply. Unset, the desk answers them.
    */
   holdingReply?: (reply: HoldingReply) => Promise<void>;
-  routerReply?: (partyId: string, turnId: string, kind: 'question' | 'acknowledgement') => Promise<void>;
+  /**
+   * The case router's own reply where the desk does not run: the which-job question, or the
+   * acknowledgement of an escalation, which for a safety emergency is the fixed safety line of
+   * `safety`'s kind (@handy-os/desk `SAFETY_LINES`, ruling 256).
+   */
+  routerReply?: (
+    partyId: string,
+    turnId: string,
+    kind: 'question' | 'acknowledgement',
+    safety?: SafetyEmergencyKind,
+  ) => Promise<void>;
 }
 
 type TurnRow = typeof turns.$inferSelect;
@@ -194,7 +205,12 @@ type Prepared =
   | {
       go: false;
       outcome: IntakeOutcome;
-      routerReply?: { partyId: string; turnId: string; kind: 'question' | 'acknowledgement' };
+      routerReply?: {
+        partyId: string;
+        turnId: string;
+        kind: 'question' | 'acknowledgement';
+        safety?: SafetyEmergencyKind;
+      };
     }
   | {
       go: true;
@@ -309,6 +325,7 @@ export async function handleInboundTurn(
         prepared.routerReply.partyId,
         prepared.routerReply.turnId,
         prepared.routerReply.kind,
+        prepared.routerReply.safety,
       );
     return prepared.outcome;
   }
@@ -538,6 +555,13 @@ async function prepare(
     const decisionTurnId = pending?.turnIds.at(-1);
     const classification = decisionTurnId ? await recordedRouting(scope, decisionTurnId) : null;
     if (pending && decisionTurnId && classification?.attachment === 'ambiguous') {
+      const held = classification.escalations.length
+        ? await scope.tx
+            .select()
+            .from(turns)
+            .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
+        : [];
+      const safety = safetyEmergencyIn(held.map(turnWords).join('\n'))?.kind;
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
@@ -545,6 +569,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: decisionTurnId,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
+          ...(safety ? { safety } : {}),
         },
       };
     }
@@ -682,6 +707,9 @@ async function prepare(
           by: DESK_INTAKE,
           at: now,
         });
+      const safety = classification.escalations.length
+        ? safetyEmergencyIn(burst.map(turnWords).join('\n'))?.kind
+        : undefined;
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
@@ -689,6 +717,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
+          ...(safety ? { safety } : {}),
         },
       };
     }

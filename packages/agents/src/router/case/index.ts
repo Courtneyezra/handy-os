@@ -34,7 +34,7 @@ import { escalationsOf } from './escalate';
 import { readCase, type CaseReading, type CaseRouterInput } from './reading';
 
 export { attachCase, RECENCY_WINDOW_MS, type AttachInput, type Attached } from './attach';
-export { caseBelts, higherUrgency, ordinaryFenceDamage, type CaseBelts } from './belts';
+export { caseBelts, higherUrgency, ordinaryFenceDamage, safetyEmergencyIn, type CaseBelts } from './belts';
 export { escalationsOf, type EscalationInput } from './escalate';
 export {
   CASE_ROUTER_SYSTEM,

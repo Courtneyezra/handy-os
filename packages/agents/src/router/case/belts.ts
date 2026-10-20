@@ -12,7 +12,7 @@
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
-import { RE_COMPLAINT, RE_REFUND, RE_REGULATED } from '@handy-os/desk';
+import { RE_COMPLAINT, RE_REFUND, RE_REGULATED, type SafetyEmergencyKind } from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
 
 const COMPLAINT = [
@@ -82,6 +82,32 @@ export function caseBelts(text: string): CaseBelts {
         ? { level: 'urgent', words: urgent }
         : null,
   };
+}
+
+/**
+ * The safety emergencies, each over the belts' own patterns: a gas smell, carbon monoxide, electrical
+ * danger (sparking, burning, fire, bare wires, a shock), water pouring or coming through a ceiling,
+ * and a structure giving way. An urgent job that is no danger in itself (a lock-out, no heating, a
+ * door that will not lock) is not one: it gets the acknowledgement, not safety advice.
+ */
+const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = [
+  ['gas', SAFETY[0]!],
+  ['carbon_monoxide', SAFETY[1]!],
+  ['electrical', SAFETY[2]!],
+  ['electrical', SAFETY[3]!],
+  ['water', EMERGENCY[0]!],
+  ['water', EMERGENCY[1]!],
+  ['structural', SAFETY[4]!],
+  ['structural', SAFETY[5]!],
+];
+
+/** The first safety emergency one message's words name, and the words; null for none. */
+export function safetyEmergencyIn(text: string): { kind: SafetyEmergencyKind; words: string } | null {
+  for (const [kind, pattern] of SAFETY_EMERGENCIES) {
+    const match = pattern.exec(text);
+    if (match) return { kind, words: match[0] };
+  }
+  return null;
 }
 
 const URGENCY_RANK: Record<UrgencyLevel, number> = { none: 0, urgent: 1, emergency: 2 };

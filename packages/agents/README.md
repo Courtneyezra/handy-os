@@ -162,6 +162,19 @@ below names the test or journey that proves it.
   invitation does not block readiness); `not_serviceable` only proposed, for Ben to
   approve; every other move a person's or a payment's. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts).
+- **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
+  pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
+  the last reply (`safetyEmergencyIn`, over the case router's belts), never reaches the model: the
+  loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
+  (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
+  tools and guards, with no brief update and no scoping. A safety line, and no other reply, may carry
+  an official emergency number and immediate-action wording such as "now". Proved by
+  [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
+  adversarial binding in [`lead.test.ts`](../../tools/evals/lead.test.ts). The case router's
+  escalation sends the same line in production; see [the case router](#the-case-router-wp1).
+- **The closing answer survives the budget.** Once the state's tool-call budget is spent, the next
+  round is asked with `toolChoice: 'none'`, so the turn still ends in the model's closing answer and
+  a refusal it made (`declined`) is kept. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
   none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, a second
@@ -270,9 +283,14 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   queue before any reply beyond an acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
-  reviewed `complaint` line; other escalated turns get `escalation_ack`. Both put a
+  reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
+  for its kind, through the desk's guards, which accept its emergency number and "now" only as
+  that exact line; other escalated turns get `escalation_ack`. The worker's own router reply, for an
+  escalated message that names no one case, makes the same choice. Each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
-  can answer. The complaint wording is also proved by the V1 `complaint` journey.
+  can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
+  by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
+  [`guards.test.ts`](../desk/src/guards.test.ts).
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

@@ -14,6 +14,14 @@
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
  *
+ * A safety emergency in the customer's latest words (a gas smell, water through a ceiling,
+ * electrical burning; `safetyEmergencyIn`) never reaches the model: Ben is told with `escalate` and
+ * the fixed safety line for it goes with `send_message`, through the same guards, and nothing is
+ * scoped (ruling 256; @handy-os/desk `safety-lines.ts`).
+ *
+ * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
+ * ends in the model's closing answer: what it declined is not lost with the budget.
+ *
  * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
  * person. Escalations dispatch through a port during tool execution, so completed handoffs and
  * their decisions survive a later failure. This loop never opens a table.
@@ -25,7 +33,7 @@ import {
   type LeadTool,
   type StateConfigEntry,
 } from '@handy-os/contracts';
-import { type ModelCallRecord } from '@handy-os/desk';
+import { SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
 import type {
@@ -35,6 +43,7 @@ import type {
   CallContext,
   ModelClient,
 } from '../models/shape';
+import { safetyEmergencyIn } from '../router/case/belts';
 import { DAILY_REPLY_CAP, leadToolDefinitions, runLeadTool, type LeadToolCall } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
@@ -167,6 +176,17 @@ function decisionsOf(calls: LeadToolCall[], outcome: string, rationale: string):
   return decisions;
 }
 
+/** The safety emergency the customer's latest messages name (the ones since anyone else wrote), or null. */
+function safetyEmergencyOf(leadCase: LeadCase) {
+  for (let i = leadCase.thread.length - 1; i >= 0; i--) {
+    const m = leadCase.thread[i]!;
+    if (m.from !== 'customer') break;
+    const emergency = safetyEmergencyIn(m.text);
+    if (emergency) return { kind: emergency.kind, message: m.n };
+  }
+  return null;
+}
+
 function contentOf(call: LeadToolCall): string {
   if (call.refused) return `refused: ${call.refused}`;
   return JSON.stringify(call.result ?? null);
@@ -216,6 +236,29 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
 
   if (leadCase.humanHoldsThread)
     return finish('muted', 'silent', 'a person holds the thread; the agent is muted until it is released');
+
+  const emergency = input.trigger === 'inbound' ? safetyEmergencyOf(leadCase) : null;
+  if (emergency) {
+    const { kind, message } = emergency;
+    toolCalls.push(
+      await runLeadTool(
+        'escalate',
+        {
+          target: 'ben',
+          reason: 'safety',
+          note: `safety emergency (${kind}) in message ${message}: the fixed safety line goes to the customer and nothing is scoped`,
+        },
+        config.tools,
+        ctx,
+      ),
+      await runLeadTool('send_message', { text: SAFETY_LINES[kind], template: null }, config.tools, ctx),
+    );
+    return finish(
+      'answered',
+      'handed_to_person',
+      `a safety emergency (${kind}): Ben is told and the fixed safety line is sent, with no model call`,
+    );
+  }
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
@@ -236,6 +279,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
           leadCase.brief.category,
           leadCase.brief.reopened?.fields.map((f) => f.key),
         ),
+        ...(toolCalls.length >= config.toolBudget ? { toolChoice: 'none' as const } : {}),
         final: LeadTurnAnswer,
         context: input.context,
       });
@@ -247,7 +291,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (res.error) return finish('error', 'silent', 'the model failed', res.error);
     if (!res.toolUses.length) {
       if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
-      return finish('answered', res.output.outcome, res.output.rationale, null, res.output.declined);
+      return finish(
+        toolCalls.length >= config.toolBudget ? 'budget' : 'answered',
+        res.output.outcome,
+        res.output.rationale,
+        null,
+        res.output.declined,
+      );
     }
     const results: AgentToolResult[] = [];
     for (const use of res.toolUses) {
