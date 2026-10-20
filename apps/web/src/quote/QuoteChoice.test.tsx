@@ -16,7 +16,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
-import type { QuoteClient } from './api';
+import { QuoteFailure, type QuoteClient } from './api';
 import { QuotePage } from './QuotePage';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -125,7 +125,10 @@ interface Asked {
   paid: string[];
 }
 
-function renderPage(page: View, options: { messageUs?: boolean; cancelPage?: View } = {}): Asked {
+function renderPage(
+  page: View,
+  options: { messageUs?: boolean; cancelPage?: View; client?: Partial<QuoteClient> } = {},
+): Asked {
   const asked: Asked = { checkouts: [], prices: [], messages: 0, paid: [] };
   const client: QuoteClient = {
     open: async () => page,
@@ -168,6 +171,7 @@ function renderPage(page: View, options: { messageUs?: boolean; cancelPage?: Vie
           },
         }),
   };
+  Object.assign(client, options.client);
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
@@ -261,6 +265,59 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.queryByRole('button', { name: 'Wed 7 Oct' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Hold my place · pay £76 deposit' }));
     expect(asked.checkouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
+  });
+
+  it('refreshes selection dates and prices again when checkout reveals a revised quote', async () => {
+    const user = userEvent.setup();
+    let revision = 0;
+    let priceCalls = 0;
+    const revised = QuotePageView.parse({
+      ...CHOOSING,
+      quote: { ...CHOOSING.quote!, versionId: '00000000-0000-4000-8000-000000000002' },
+    });
+    renderPage(
+      QuotePageView.parse({
+        ...CHOOSING,
+        quote: { ...CHOOSING.quote!, versionId: '00000000-0000-4000-8000-000000000001' },
+      }),
+      {
+        client: {
+          view: async () => revised,
+          checkout: async () => {
+            revision = 1;
+            throw new QuoteFailure(409, 'quote_changed');
+          },
+          price: async () => {
+            priceCalls += 1;
+            return {
+              totalPence: revision ? 21_000 : 18_000,
+              discountPence: 0,
+              vatPence: 0,
+              deposit: { duePence: revision ? 7_000 : 6_000, balancePence: revision ? 14_000 : 12_000 },
+              dates: [{ day: '2026-10-08', slots: ['pm'] }],
+              dateTiers: [
+                {
+                  ...CHOOSING.quote!.dateTiers[1]!,
+                  days: [{ day: '2026-10-08', slots: ['pm'], reason: 'A shorter visit fits here' }],
+                },
+              ],
+            };
+          },
+        },
+      },
+    );
+    const door = await screen.findByRole('group', {
+      name: 'Ease the sticking back door: approve or decline',
+    });
+    await user.click(within(door).getByRole('button', { name: 'Decline' }));
+    expect(await screen.findByText('£180')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates · pay £60 deposit/ }));
+    expect(await screen.findByText('£210')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
+    expect(screen.getByRole('button', { name: /Hold my dates · pay £70 deposit/ })).toBeEnabled();
+    expect(priceCalls).toBe(2);
   });
 
   it('retries payment with recorded declines after cancelling and updating the quote', async () => {

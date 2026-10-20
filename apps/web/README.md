@@ -139,6 +139,7 @@ tracker and the web form:
   - The customer approves or declines each line, and the last line cannot be declined.
   - Where the quote offers date tiers, the customer picks Pick a Day, Flex (Most popular, the default)
     or Relax, then that tier's days.
+  - Selection previews refresh dates for the kept work and cache prices by quote version, proved by `QuoteChoice.test.tsx`.
   - The price shown is the API's for the lines kept at that tier. Their place is held while they pay,
     and the deposit confirms it.
   - Once booked, the job status reads approved, booked, on the way and complete. "Message us" asks the

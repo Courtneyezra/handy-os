@@ -376,6 +376,7 @@ async function quoteOnPage(
     typeof value === 'string' && value.trim() ? value.trim() : null;
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
   return {
+    versionId: version.id,
     explanation: words(choices.explanationOf(version)),
     answerable: answerable && !options.charged,
     dateTiers: options.dates
@@ -602,9 +603,11 @@ async function pageOf(
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const firstDay = addDays(ukDay(now), 1);
+  const { accepted } = await answersOf(scope, choices, version);
+  const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
   const dates =
     payable && standing.handyman
-      ? await diaryDates(scope, standing.handyman.partyId, onSiteMinutes(version.lines), now, held?.id)
+      ? await diaryDates(scope, standing.handyman.partyId, minutes, now, held?.id)
       : [];
   const quote = await quoteOnPage(scope, version, choices, payable ? { dates: { dates, firstDay } } : {});
   return { ...base, state: 'open', quote, priceLockedUntil, dates };
@@ -678,9 +681,11 @@ async function startCheckout(
 
   const booking = await loadJobBooking(scope, standing.jobId);
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
-  const dates = await diaryDates(scope, handyman.partyId, onSiteMinutes(version.lines), now, own);
+  const answers = await choices.lineAnswersOf(scope, version);
+  const accepted = keptFor(version, request.declined ?? [], answers, choices);
+  const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+  const dates = await diaryDates(scope, handyman.partyId, minutes, now, own);
   const choice = await resolveChoice(scope, choices, version, request, dates, addDays(ukDay(now), 1));
-  const minutes = onSiteMinutes(version.lines.filter((line) => choice.accepted.includes(line.lineKey)));
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   const inProgress = await loadOpenCheckout(scope, standing.jobId);
@@ -1235,7 +1240,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const accepted = keptFor(version, declined, answers, choices);
         const charged = await chargeFor(scope, choices, version, accepted, tier ?? null);
         const totals = await totalsOf(scope, charged.lines, await paymentTerms(scope));
-        return { ...totals, discountPence: charged.discountPence } satisfies QuoteChoicePrice;
+        const now = clock();
+        const booking = await loadJobBooking(scope, standing.jobId);
+        const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
+        const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+        const dates = standing.handyman
+          ? await diaryDates(scope, standing.handyman.partyId, minutes, now, own)
+          : [];
+        const dateTiers = await tiersOnPage(
+          scope,
+          choices,
+          version,
+          accepted,
+          dates,
+          addDays(ukDay(now), 1),
+          await paymentTerms(scope),
+        );
+        return {
+          ...totals,
+          discountPence: charged.discountPence,
+          dates,
+          dateTiers,
+        } satisfies QuoteChoicePrice;
       });
       return priced ? json(200, priced, cors) : json(404, NOT_FOUND, cors);
     } catch (error) {

@@ -1066,6 +1066,7 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      versionId: z.string().uuid().optional(),
       /**
        * The date tiers on offer, Pick a Day first (PRD requirement 21). Empty where the quote offers
        * none: the customer then picks from `dates`, at the price above.
@@ -1230,6 +1231,8 @@ export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
 /** The price of a choice, as the price writer works it out and the charge would take it. */
 export const QuoteChoicePrice = z.object({
+  dates: z.array(z.object({ day, slots: z.array(slot).min(1) })).optional(),
+  dateTiers: z.array(QuoteDateTier).optional(),
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,

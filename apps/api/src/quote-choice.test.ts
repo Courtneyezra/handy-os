@@ -21,6 +21,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { approveOrEditQuote, draftAgentQuote } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -172,6 +173,64 @@ describe('the quote page with line answers and date tiers', () => {
       declined: view.quote!.lines.map((line) => line.key),
     });
     expect([nothing.status, await nothing.json()]).toEqual([409, { error: 'lines_fixed' }]);
+  });
+
+  it('sizes preview dates, checkout holds and retry dates for the kept work', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, { handyman, threeLines: true, approve: false });
+    const drafted = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId: fixture.jobId,
+        pricedForPartyId: handyman,
+        lines: ['tap', 'shelves'].map((name, i) => ({
+          lineKey: `work_${i}`,
+          description: name,
+          category: 'shelving',
+          minutes: 180,
+          materials: [],
+          confidence: 0.9,
+          assumptions: [],
+        })),
+        openQuestions: [],
+        explanation: 'Two shelving jobs',
+        flexDays: {},
+        attemptKey: fixture.jobId,
+      },
+      NOW,
+    );
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: drafted.versionId,
+        byPartyId: handyman,
+      },
+      NOW,
+    );
+    const full = await page(fixture.token);
+    expect(full.dates[0]!.slots).toEqual(['full_day']);
+    const declined = [full.quote!.lines[1]!.key];
+    const preview = await price(fixture.token, { declined });
+    expect(preview.dates![0]!.slots).toEqual(['am', 'pm']);
+    expect(preview.dateTiers![0]!.days[0]!.slots).toEqual(['am', 'pm']);
+    const day = preview.dates![0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: 'am',
+      declined,
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const held = await bookingOf(fixture.jobId);
+    expect(held).toMatchObject({ status: 'held', slot: 'am' });
+    expect(held!.minutes).toBeGreaterThanOrEqual(180);
+    expect(held!.minutes).toBeLessThanOrEqual(240);
+    await post(routes, path('cancel', fixture.token));
+    const retry = await page(fixture.token);
+    expect(retry.dates[0]!.slots).toEqual(['am', 'pm']);
+    expect(retry.quote!.dateTiers[0]!.days[0]!.slots).toEqual(['am', 'pm']);
   });
 
   it('holds a day for the lines kept, charges their deposit, and records the answers once', async () => {

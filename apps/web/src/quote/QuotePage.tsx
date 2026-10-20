@@ -328,8 +328,27 @@ function BookAndPay({
   const [flexDays, setFlexDays] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Every line kept is the price the page already has; a line left out is the API's to price.
+  const choicePrice = useQuery({
+    queryKey: ['quote-price', quote.versionId ?? quote, tierId, [...declined].sort().join(',')],
+    queryFn: () => client.price!({ declined, ...(tierId ? { tier: tierId } : {}) }),
+    enabled: Boolean(client.price) && quote.answerable && declined.length > 0,
+    retry: false,
+  });
   const chooser = tier?.chooser ?? 'exact_date';
-  const days = tier ? tier.days : view.dates;
+  const partial = quote.answerable && declined.length > 0;
+  const availableTier = partial
+    ? choicePrice.data
+      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
+      : null
+    : tier;
+  const days = partial
+    ? availableTier
+      ? availableTier.days
+      : (choicePrice.data?.dates ?? [])
+    : tier
+      ? tier.days
+      : view.dates;
   const chosen = days.find((d) => d.day === day) ?? null;
   // A choice the diary no longer offers is no choice.
   useEffect(() => {
@@ -337,19 +356,12 @@ function BookAndPay({
     if (chosen && slot && !chosen.slots.includes(slot)) setSlot(null);
   }, [day, slot, chosen]);
   useEffect(() => {
-    const offered = new Set(tier?.days.map((d) => d.day) ?? []);
+    const offered = new Set(availableTier?.days.map((d) => d.day) ?? []);
     setFlexDays((picked) =>
       picked.every((d) => offered.has(d)) ? picked : picked.filter((d) => offered.has(d)),
     );
-  }, [tier]);
+  }, [availableTier]);
 
-  // Every line kept is the price the page already has; a line left out is the API's to price.
-  const choicePrice = useQuery({
-    queryKey: ['quote-price', tierId, [...declined].sort().join(',')],
-    queryFn: () => client.price!({ declined, ...(tierId ? { tier: tierId } : {}) }),
-    enabled: Boolean(client.price) && quote.answerable && declined.length > 0,
-    retry: false,
-  });
   const exact = !quote.answerable || declined.length === 0;
   const due = exact
     ? {
@@ -471,7 +483,7 @@ function BookAndPay({
           </p>
         ) : chooser === 'up_to_dates' && tier ? (
           <FlexDays
-            tier={tier}
+            tier={availableTier ?? tier}
             picked={flexDays}
             onPick={(next) => {
               setFlexDays(next);
