@@ -38,6 +38,13 @@ and reopen. `reopenCaseGate` puts a reopen on the conversation (the quoter's fie
 asked, the case back at scoping), and `closeCaseGateReopen` takes it off once the redraft from the
 answers is drafted. The journey `gate-reopens-on-quoter-questions` proves it end to end.
 
+The reopen records both the fact count and the thread message count. A reopened field needs a
+new fact citing a customer, call or Ben message after that boundary; re-recording an old message
+cannot answer it. The lead's brief writer and gate reader enforce this, and `reopenAnswers` passes
+the fresh answers to the redraft using the brief's field names (including stored `location` as
+`postcode` and `brief_note:` keys). Regression coverage is in
+`packages/agents/src/turn/desk-case.test.ts` and `packages/agents/src/turn/desk-turn.test.ts`.
+
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through
 `src/enquiry-projection.ts`, and keeps Ben's exceptions queue (the `exceptions` table:

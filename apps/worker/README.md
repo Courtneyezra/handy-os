@@ -95,15 +95,20 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
 - **Who the draft is for.** The draft is for the handyman the job is with, or else the first one the
   matcher would offer it to. The desk's quoting lane (`src/quote-draft.ts`) runs it only where the
   business's `quoting.drafter` is `quote_agent`. Anywhere else, or when the agent's run fails, the
-  engine drafts as before.
+  engine drafts as before, except that a gate redraft must produce a replacement version: failure
+  holds the turn for Ben and preserves the reopen.
 - **Where the tools are answered.** Each tool is answered in its own short transaction: the rate
   card, the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
   routing sidecar (`HANDY_VROOM_URL`). The model is called outside every transaction, and
   `draftAgentQuote` writes the result.
 - **What a redraft is.** When the handyman answers a draft (`recordQuoteClarification`), the queue's
   `quote.redraft` job redrafts it as a new version that carries a diff against the old one.
-- **Questions back to the gate.** High-impact open questions are handed to the `GateReopener` seam
-  for WP4's gate. Until that gate lands, the seam does nothing.
+- **Questions back to the gate.** The lane returns the stored version's open questions and whether
+  it awaits answers to the [lead turn](../../packages/agents/README.md#the-quote-agent-wp5).
+  Both this lane and `draftScopedQuote` read these from the returned version, including on replay
+  and engine fallback; a new model run cannot replace the stored questions. Under the gate, a
+  quote-agent version still at `draft` awaits answers when its stored questions reopen the gate.
+  `src/quote-agent-journeys.test.ts` and `src/quote-draft.test.ts` cover these replay paths.
 
 Proved by the journeys `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft`
 (`packages/evals/v1`, fixture `scoped-job`). `src/quote-agent-journeys.test.ts` plays both through
