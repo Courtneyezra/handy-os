@@ -7,6 +7,7 @@
 import { Desk, modelLayer, communicationThreshold, type DeskDeps, type ModelLayer } from '@handy-os/agents';
 import {
   reconcilePendingSends,
+  holdForWhichJob,
   recordClassifiedOptOut,
   sendHoldingReply,
   sendMessage,
@@ -16,6 +17,7 @@ import {
 } from '@handy-os/comms';
 import {
   loadCaseFile,
+  recordScopeAmendment,
   raiseQuoteReview,
   threadHoldOfParty,
   DEFAULT_FIXED_LINES,
@@ -104,6 +106,15 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           : [];
       }),
     reviewCustomerMedia: true,
+    holdScopeAmendment: (_file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        const turnIds = turn.burst ?? [turn.id];
+        await recordScopeAmendment(scope, turnIds);
+        return (await holdForWhichJob(scope, { turnIds, by: systemActor('desk-scope-review') }))
+          ? turnIds[0]!
+          : null;
+      }),
     reviewScopeChange: (file, turn, review) =>
       withBusiness(db, context, async (scope) => {
         await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);

@@ -327,6 +327,7 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  holdScopeAmendment?: (file: CaseFile, turn: Turn) => Promise<string | null>;
   reviewScopeChange?: (
     file: CaseFile,
     turn: Turn,
@@ -1065,7 +1066,14 @@ export class Desk implements DeskLike {
       .catch((error: unknown) =>
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
+    let scopeHoldId: string | null = null;
     const reviewAmendment = async (pendingOnly = false, clarify = false) => {
+      scopeHoldId = (await this.deps.holdScopeAmendment?.(file, turn)) ?? null;
+      if (scopeHoldId) {
+        file.scopeReviewTurnId = turn.id;
+        supersedePricedScopeRequests(file, turn);
+        return null;
+      }
       if (file.scopeReviewTurnId === turn.id) {
         supersedePricedScopeRequests(file, turn);
         return (
@@ -1183,7 +1191,7 @@ export class Desk implements DeskLike {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
         if (request.outcome === 'unresolved') {
           request.outcome = 'human';
-          request.evidenceId = amendmentItem?.id ?? null;
+          request.evidenceId = amendmentItem?.id ?? scopeHoldId;
         }
       }
     }
@@ -2057,15 +2065,22 @@ export class Desk implements DeskLike {
         scoping &&
         pricedScope !== JSON.stringify([file.job.type, recordedScope(file)?.assessment.lines])
       ) {
-        await this.deps.reviewScopeChange?.(file, turn);
+        scopeHoldId = (await this.deps.holdScopeAmendment?.(file, turn)) ?? null;
+        if (!scopeHoldId) await this.deps.reviewScopeChange?.(file, turn);
         file.scopeReviewTurnId = turn.id;
         supersedePricedScopeRequests(file, turn);
-        for (const request of requests.filter((q) => q.outcome === 'unresolved'))
+        for (const request of requests.filter((q) => q.outcome === 'unresolved')) {
+          if (scopeHoldId) {
+            request.outcome = 'human';
+            request.evidenceId = scopeHoldId;
+            continue;
+          }
           holdFor('no_source', 'scope_changed: changed scope needs review against the existing quote', {
             asked: request.words,
             requestId: request.id,
             detail: 'the current scope and quote version',
           });
+        }
         return this.nothing(file, party.personId, runId, calls, 'changed scope awaits review', 'hold');
       }
       // A first-turn price request can name the job Scoping has just confirmed, even before
