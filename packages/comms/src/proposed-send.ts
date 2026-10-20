@@ -7,7 +7,12 @@
  */
 import type { Actor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { readProposedSend, resolveCommunicationRecovery, type OpenException } from '@handy-os/desk';
+import {
+  claimProposedSend,
+  releaseProposedSendClaim,
+  resolveCommunicationRecovery,
+  type OpenException,
+} from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 /** The gate's key for an approved proposal: one send per held item, however often it is approved. */
@@ -28,40 +33,48 @@ export async function sendProposedReply(
   deps: GateDeps,
 ): Promise<ProposedSendOutcome | null> {
   if (!input.row.context.recovery) return null;
-  return withBusiness(db, context, async (scope) => {
-    const notOpen: ProposedSendOutcome = {
-      outcome: 'not_sent',
-      result: { outcome: 'refused', reason: 'not_permitted', detail: 'The send proposal is no longer open.' },
-    };
-    const proposed = await readProposedSend(scope, input.row);
-    if (!proposed) return notOpen;
-    const { proposal } = proposed;
-    const sent = await sendMessage(
-      scope.tx,
-      context,
-      {
-        sender: 'desk.human_reply',
-        approver: input.by,
-        toPartyId: proposed.partyId,
-        channel: proposal.channel,
-        body: proposal.body,
-        ...(proposal.template ? { template: proposal.template } : {}),
-        ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
-        ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
-        idempotencyKey: proposedSendKey(proposed.itemId),
-      },
-      deps,
-    );
-    if (sent.outcome !== 'sent') return { outcome: 'not_sent', result: sent };
-    const resolved = await resolveCommunicationRecovery(scope, {
+  const notOpen: ProposedSendOutcome = {
+    outcome: 'not_sent',
+    result: { outcome: 'refused', reason: 'not_permitted', detail: 'The send proposal is no longer open.' },
+  };
+  const proposed = await withBusiness(db, context, (scope) =>
+    claimProposedSend(scope, input.row, input.by, input.at),
+  );
+  if (!proposed) return notOpen;
+  const { proposal } = proposed;
+  const sent = await sendMessage(
+    db,
+    context,
+    {
+      sender: 'desk.human_reply',
+      approver: input.by,
+      toPartyId: proposed.partyId,
+      channel: proposal.channel,
+      body: proposal.body,
+      ...(proposal.template ? { template: proposal.template } : {}),
+      ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
+      ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
+      idempotencyKey: proposedSendKey(proposed.itemId),
+    },
+    deps,
+  );
+  if (sent.outcome !== 'sent') {
+    if (sent.outcome === 'refused' || sent.outcome === 'failed')
+      await withBusiness(db, context, (scope) =>
+        releaseProposedSendClaim(scope, input.row, proposed.itemId, input.by, input.at),
+      );
+    return { outcome: 'not_sent', result: sent };
+  }
+  const resolved = await withBusiness(db, context, (scope) =>
+    resolveCommunicationRecovery(scope, {
       row: input.row,
       by: input.by,
       note: input.note,
       at: input.at,
       resolution: 'approved',
       sent: { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : proposal.body },
-    });
-    if (!resolved) return notOpen;
-    return { outcome: 'sent', turnId: sent.turnId };
-  });
+    }),
+  );
+  if (!resolved) return notOpen;
+  return { outcome: 'sent', turnId: sent.turnId };
 }

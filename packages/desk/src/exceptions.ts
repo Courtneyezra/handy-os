@@ -297,12 +297,18 @@ export async function resolveException(
     by: Actor;
     at?: Date;
     note?: string;
+    approvalItemId?: string;
     /** Why a refund was given. A refund card raised with a reason word carries it when none is given. */
     refundReason?: RefundReason;
   },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key, true);
   if (!open) return null;
+  const claim =
+    open.kind === 'held'
+      ? (toOpen(open) as OpenException<'held'>).context.recovery?.approvalInProgress
+      : undefined;
+  if (claim && (input.resolution !== 'approved' || input.approvalItemId !== claim)) return null;
   const at = input.at ?? new Date();
   const refundReason =
     input.resolution !== 'refunded'
