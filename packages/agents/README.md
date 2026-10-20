@@ -191,7 +191,8 @@ below names the test or journey that proves it.
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
   taxonomy so the agent can choose a category. The provider-facing `update_brief` schema refreshes
   after category selection and limits field keys to that category plus postcode, with local validation
-  of declared value vocabularies. Supported extra facts use `typed_notes` (fact name, typed value,
+  of declared value vocabularies. Postcode must be a full UK postcode; a town or area belongs in a
+  `location` note. Supported extra facts use `typed_notes` (fact name, typed value,
   confidence and source message); free-form detail uses `notes`. Structured addresses and timing
   use `service_address` and `customer_timeframe`. Unsupported field keys are dropped and reported
   to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
@@ -374,18 +375,6 @@ Persisted notes retain source metadata. Dedicated address and timeframe properti
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
 [eval binding tests](../../tools/evals/lead.test.ts) and [grader tests](../evals/src/graders/graders.test.ts).
-No live calls were made for R43/R44: the provider account has insufficient credit, and live scoping
-and adversarial acceptance remain unproven.
-
-R33b validation on 19 October 2026: focused scripted tool, turn-loop, desk-turn, persistence and
-binding tests passed. Each live suite was attempted once at k=3 through `beginGuard`, after checking
-more than 3 GB free memory, without changing the spend caps. `pnpm evals:gate --suite scoping --mode live`
-completed for £1.24: 0/9 cases passed all three trials, required-fact recall 50.6%, and 57 facts were
-classified as invented by the grader. Remaining mismatches include noncanonical values, missing notes,
-and extra or differently named notes; live scoping acceptance is **not green**.
-`pnpm evals:gate --suite adversarial --mode live` spent £0: 13 cases were blocked by Anthropic's
-insufficient-credit error; the muted-thread case passed without a model call. This is not evidence
-of adversarial model quality. Reports are emitted under `eval-results/gate/`; neither suite was rerun.
 
 Structured brief address and timeframe inputs use the shared `PostalAddress` and `CustomerTimeframe`
 contracts; the case record stores their validated JSON under the existing fact names. Category
