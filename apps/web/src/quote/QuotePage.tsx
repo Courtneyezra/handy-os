@@ -388,6 +388,7 @@ function BookAndPay({
             ? null
             : COULD_NOT_START),
       );
+      if (partial && client.price) void choicePrice.refetch();
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
     },
@@ -1182,15 +1183,17 @@ function ExtraWork({
           <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
         </p>
         <ul aria-label="The job with the extra work" className="hs-stack">
-          {extra.lines.map((line, index) => (
-            <li key={index} className="hs-row hs-sp">
-              <span>
-                {line.description === extra.title ? <b>New · </b> : null}
-                {line.description}
-              </span>
-              <span>{pounds(line.pricePence)}</span>
-            </li>
-          ))}
+          {extra.lines
+            .filter((line) => line.answer !== 'declined')
+            .map((line, index) => (
+              <li key={index} className="hs-row hs-sp">
+                <span>
+                  {line.description === extra.title ? <b>New · </b> : null}
+                  {line.description}
+                </span>
+                <span>{pounds(line.pricePence)}</span>
+              </li>
+            ))}
         </ul>
         <p style={{ fontWeight: 700 }}>New job total {pounds(extra.totalPence)}</p>
         <p className="hs-tiny hs-mut">

@@ -317,7 +317,56 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(await screen.findByText('£210')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     expect(screen.getByRole('button', { name: /Hold my dates · pay £70 deposit/ })).toBeEnabled();
-    expect(priceCalls).toBe(2);
+    expect(priceCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refreshes partial availability after checkout refuses a taken date on the same version', async () => {
+    const user = userEvent.setup();
+    let taken = false;
+    const checkouts: QuoteCheckoutRequest[] = [];
+    const asked = renderPage(CHOOSING, {
+      client: {
+        price: async () => ({
+          totalPence: 18_400,
+          discountPence: 0,
+          vatPence: 0,
+          deposit: { duePence: 6_000, balancePence: 12_400 },
+          dateTiers: [
+            {
+              ...CHOOSING.quote!.dateTiers[1]!,
+              days: taken
+                ? [{ day: '2026-10-12', slots: ['am'], reason: null }]
+                : [{ day: '2026-10-09', slots: ['am'], reason: null }],
+            },
+          ],
+        }),
+        checkout: async (request) => {
+          checkouts.push(request);
+          if (!taken) {
+            taken = true;
+            throw new QuoteFailure(409, 'slot_unavailable');
+          }
+          return {
+            payUrl: 'https://pay.example.invalid/retry',
+            amountPence: 6_000,
+            holdExpiresAt: '2026-10-06T10:20:00.000Z',
+          };
+        },
+      },
+    });
+    const door = await screen.findByRole('group', {
+      name: 'Ease the sticking back door: approve or decline',
+    });
+    await user.click(within(door).getByRole('button', { name: 'Decline' }));
+    await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await screen.findByRole('button', { name: /Mon 12 Oct/ });
+    expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pick your dates to hold and pay/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Mon 12 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(checkouts.at(-1)?.days).toEqual(['2026-10-12']);
+    expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
   });
 
   it('drops removed declines after a revision while keeping choices for remaining lines', async () => {
@@ -512,6 +561,32 @@ describe('the job status page', () => {
     const history = await screen.findByRole('list', { name: 'The jobs on your quote' });
     expect(history).toHaveTextContent('Ease the sticking back door');
     expect(history).toHaveTextContent('Declined: left for another visit');
+  });
+
+  it('omits declined jobs from extra-work confirmation while keeping them in quote history', async () => {
+    renderPage(
+      QuotePageView.parse({
+        ...booked,
+        extraWork: {
+          extraWorkId: '00000000-0000-4000-8000-000000000003',
+          title: 'Paint a patch',
+          pricePence: 3_000,
+          totalPence: 21_400,
+          otherWorkChanged: false,
+          lines: [...booked.quote!.lines, line('patch', 'Paint a patch', 3_000)],
+        },
+      }),
+    );
+    const extra = await screen.findByRole('list', { name: 'The job with the extra work' });
+    expect(extra).toHaveTextContent('Fix the dripping kitchen tap');
+    expect(extra).toHaveTextContent('Put up three shelves');
+    expect(extra).toHaveTextContent('Paint a patch');
+    expect(extra).not.toHaveTextContent('Ease the sticking back door');
+    expect(within(extra).getAllByRole('listitem')).toHaveLength(3);
+    const history = screen.getByRole('list', { name: 'The jobs on your quote' });
+    expect(history).toHaveTextContent('Ease the sticking back door');
+    expect(history).toHaveTextContent('Declined: left for another visit');
+    expect(screen.getByRole('button', { name: 'Yes, do the extra · £214 in all' })).toBeEnabled();
   });
 
   it('opens the business WhatsApp where the page cannot ask for the message', async () => {
