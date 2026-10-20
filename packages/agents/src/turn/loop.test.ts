@@ -277,6 +277,27 @@ describe('a safety emergency', () => {
     expect(result.decisions.map((d) => d.action)).toEqual(['escalate', 'send_message', 'turn.replied']);
   });
 
+  it.each([
+    ['I can smell gas in the kitchen', 'The socket is sparking', 1],
+    ['The socket is sparking', 'I can smell gas in the kitchen', 2],
+    ['I can smell gas in the kitchen', 'I can smell gas in the hall', 1],
+  ] as const)(
+    'uses burst precedence and the earliest matching message: %s / %s',
+    async (first, second, message) => {
+      const client = scripted([]);
+      const escalated: string[] = [];
+      const result = await turn(client, {
+        leadCase: leadCase({ thread: thread(['customer', first], ['customer', second]) }),
+        ports: ports(escalated),
+      });
+      expect(result.reply?.text).toBe(SAFETY_LINES.gas);
+      expect(client.calls).toHaveLength(0);
+      expect(escalated).toEqual(['ben:safety']);
+      expect(result.toolCalls[0]?.args.note).toContain(`(gas) in message ${message}:`);
+      expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
+    },
+  );
+
   it('reads every customer message since the last reply, and only those', async () => {
     const burst = thread(['customer', 'I can smell gas in the hall'], ['customer', 'what should I do?']);
     const answered = thread(

@@ -178,13 +178,18 @@ function decisionsOf(calls: LeadToolCall[], outcome: string, rationale: string):
 
 /** The safety emergency the customer's latest messages name (the ones since anyone else wrote), or null. */
 function safetyEmergencyOf(leadCase: LeadCase) {
-  for (let i = leadCase.thread.length - 1; i >= 0; i--) {
-    const m = leadCase.thread[i]!;
-    if (m.from !== 'customer') break;
-    const emergency = safetyEmergencyIn(m.text);
-    if (emergency) return { kind: emergency.kind, message: m.n };
-  }
-  return null;
+  const start = leadCase.thread.findLastIndex((m) => m.from !== 'customer') + 1;
+  const burst = leadCase.thread.slice(start);
+  const text = burst.map((m) => m.text).join('\n');
+  const emergency = safetyEmergencyIn(text);
+  if (!emergency) return null;
+  let offset = 0;
+  const matchAt = text.indexOf(emergency.words);
+  const message = burst.find((m) => {
+    offset += m.text.length + 1;
+    return safetyEmergencyIn(m.text)?.kind === emergency.kind || matchAt < offset;
+  })!;
+  return { kind: emergency.kind, message: message.n };
 }
 
 function contentOf(call: LeadToolCall): string {
