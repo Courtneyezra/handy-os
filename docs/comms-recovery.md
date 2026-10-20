@@ -209,6 +209,8 @@ The corrected focused run passed 30 cases across six files with two workers
 agent currentness, call currentness and worker call-first. This does not replace
 full-suite/static validation or the separate combined journey acceptance.
 
+For the shared preparation boundary, superseded outcomes and sender exemptions, see
+[automated send currentness](../packages/comms/README.md#automated-send-currentness-srcgatets).
 A transport currentness guard rejection settles the already prepared message
 through the gate's existing failed transition before propagating the original
 obsolete-work error. This branch records zero provider attempts and keeps the

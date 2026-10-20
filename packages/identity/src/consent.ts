@@ -3,13 +3,15 @@
  * identifier: E.164 or a lower-case email. Whether a send may go is asked over every address the
  * person is known by, so a stop that arrived on WhatsApp holds for an email and the reverse.
  *
- * The scopes, from handyservices-app `server/opt-out.ts`:
+ * The ledger scopes (customer interpretation policy lives in README.md's message rules):
  *
- *   marketing  a plain STOP or UNSUBSCRIBE. Bars everything the business chose to start. It does not
+ *   marketing  bars everything the business chose to start. It does not
  *              normally bar a reply to the person's own enquiry or a message their job needs
  *              (rulings 196, 213); sender policy is applied by optOutCovers below.
- *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
+ *   all        nothing reaches them, a service reply
  *              included; the one exception is a sender registered to pass it (ruling 214).
+ *   call       bars outbound calls. A newer sourced call permission can lift call-only withdrawals;
+ *              the source-event order, under the customer lock, prevents older readings undoing it.
  *
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;

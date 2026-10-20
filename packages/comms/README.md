@@ -60,6 +60,24 @@ Call facts and Ben’s call list judge handyman control on the bridge’s select
 job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
 restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).
 
+## Automated send currentness (`src/gate.ts`)
+
+Every customer-facing automated `OutboundMessage` requires `preparedThrough`: the inbound event
+sequence, source turn id or source turn ids captured when preparing the message. Producers can use
+`customerInputSequence` before asynchronous preparation; zero represents no prior input. The gate
+refuses missing runtime boundaries, invalid sequences and unavailable sources as `superseded`;
+it never substitutes the newest input at send time. Newer inbound input is checked at preparation
+and again before transport. Channel fallback keeps the original boundary, and `superseded` is
+terminal rather than permission to try another channel. Prior send receipts return before these
+checks, preserving accepted, pending and unknown outcomes without another provider attempt.
+
+Human replies, contractor messages and `system.handyman_notice` are exempt from this customer-input
+sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
+require a preparation field. Ownership, consent and channel rules continue to apply.
+The [operational currentness tests](src/operational-currentness.test.ts),
+[gate tests](src/gate.test.ts), [call tests](src/call-currentness.test.ts) and
+[balance fallback tests](../money/src/balance-currentness.test.ts) cover these boundaries.
+
 ## The call-first flow (WP2)
 
 | Rule                                                                                                                                                                                                                                                                                                                                                                                                              | Where                                                                                                                   | Proved by                                                                                                                                 |
