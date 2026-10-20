@@ -52,6 +52,7 @@ export interface GateMessage {
   /** The desk run that produced the words. An agent's send is refused without one. */
   runId: string;
   contactRevision?: string;
+  preparedThrough?: string | readonly string[];
   datePicker?: boolean;
   unansweredSince?: string;
   jobId?: string;

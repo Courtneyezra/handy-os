@@ -3674,6 +3674,9 @@ export class Desk implements DeskLike {
     try {
       result = await this.deps.gate.send({
         sender: DESK_SENDER,
+        preparedThrough: file.turns
+          .filter((source) => source.direction === 'inbound' && source.partyId === party.personId)
+          .map((source) => source.id),
         ...(input.datePicker ? { datePicker: true } : {}),
         ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
         approver: DESK_APPROVER,

@@ -584,10 +584,11 @@ it.each(['input', 'owner'] as const)(
         return composerWrites(PREFERENCE_CONFIRMATION);
       },
     });
-    expect(await flushConfirmation(source.turnId, client)).toMatchObject({
-      outcome: 'blocked',
-      reason: 'stale_desk_input',
-    });
+    expect(await flushConfirmation(source.turnId, client)).toMatchObject(
+      change === 'input'
+        ? { outcome: 'refused', reason: 'superseded' }
+        : { outcome: 'blocked', reason: 'stale_desk_input' },
+    );
     expect(providers.messaging.sent.length).toBe(before);
   },
 );
