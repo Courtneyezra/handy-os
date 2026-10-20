@@ -111,6 +111,12 @@ job-total envelope. Inside his time steps the result is an `offered` version; ou
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
 
+Answered lines retain their answers and agreed charge, including the paid date-tier discount,
+through the shared version-building boundary. Answered lines cannot be removed or have their
+materials changed; extra work is added as new lines. Declined work stays outside the total,
+invoice, pay and tasks; only new work is priced. Accepting the offer accepts its new lines.
+Proved by `apps/api/src/quote-choice.test.ts` and `src/decide-quote-lines.test.ts` (PRD 20–21).
+
 An unassigned job's scoped draft queues `offer.start` in the same transaction, except for an
 agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). The worker starts
 the existing offer chain (`startDraftOfferChain`); acceptance queues the current draft's approval
@@ -167,7 +173,8 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   his queue. Each approval writes a `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
 - **The customer answers each line once (WP7).** `decideQuoteLines` takes the approved version's
   lines to `accepted`, or `declined` for the lines left out, each with its `quote.line_status_set`
-  event, in the caller's transaction. The same answers again write nothing; different ones, a line
+  event, in the caller's transaction. Revisions preserve recorded answers; newly added lines can
+  still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
   handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
   `keptTierPrice`: the tier's stored discount off their total, or the tier's stored price when every
@@ -246,6 +253,3 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
-
-Answered lines and their agreed Flex charge survive extra-work versions; only new work is priced.
-Proved by `apps/api/src/quote-choice.test.ts` (PRD 20–21).

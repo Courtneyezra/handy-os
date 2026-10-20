@@ -34,22 +34,10 @@ two of three lines, picks Flex, holds the date and pays the deposit").
 
 ### WP5's records
 
-WP5 owns these records:
-
-- each line's standing (the `quote_lines.status` schema, and the handyman's approval of each line);
-- the date tiers' config (`flex-tiers.json`, `quoting.flex_tiers`);
-- the tiers on a version (`quote_versions.flex_options`);
-- the explanation (`quote_versions.explanation`);
-- the discount, written by the one price writer.
-
-The page names what it needs of them in `QuoteChoices`, and defines none of them. `recordedQuoteChoices`
-is the only implementation, in production, the tests, the journeys and the iPhone lane:
-
-- the explanation and tiers are the version's own (`flexOptionsOf`, `@handy-os/quoting`);
-- a line's answer is its `quote_lines.status`, `accepted` or `declined`;
-- the answers are written by `decideQuoteLines` in the one price writer, once, in the checkout's own
-  transaction, so the answers and the hold commit together;
-- the lines kept at a tier cost the tier's stored discount off their total, rounded as the config
-  rounds (`keptTierPrice`); with every line kept it is the tier's stored price.
-
-The customer's side of those records is WP7's: `checkFlexChoice` (above) and `decideQuoteLines`.
+`recordedQuoteChoices` is the implementation used by production, tests, journeys and the iPhone
+lane. The [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns the
+stored explanation, line statuses, answer preservation and tier pricing; its
+[extra-work section](../../packages/quoting/README.md#extra-work-found-on-site) owns preservation
+of the agreed charge through later versions. The API records answers in the checkout transaction,
+so the answers and hold commit together. Each previously unanswered line can be answered once;
+requests must retain existing answers even when a revision adds new lines.

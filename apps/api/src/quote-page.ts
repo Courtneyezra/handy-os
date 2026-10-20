@@ -208,7 +208,7 @@ export interface QuotePageDeps {
   notices?: GateDeps | null;
   /**
    * Where the customer's line answers and date tiers are kept, and what a choice is charged as.
-   * Absent, today's: every line stands and the customer picks a day at the quote's price.
+   * Defaults to `recordedQuoteChoices`, over the quote's stored answers and tiers.
    */
   choices?: QuoteChoices;
 }
