@@ -114,12 +114,14 @@ function resolveSpecifier(
   from: string,
   packages: Map<string, WorkspacePackage>,
   files: GraphFiles,
+  seen: Set<string>,
 ): string | null {
   if (spec.startsWith('.')) return resolveFile(path.resolve(path.dirname(from), spec), files);
   const m = /^(@handy-os\/[^/]+)(\/.*)?$/.exec(spec);
   if (!m) return null;
   const pkg = packages.get(m[1]!);
   if (!pkg) return null;
+  seen.add(path.join(pkg.dir, 'package.json'));
   const target = pkg.exports[m[2] ? '.' + m[2] : '.'];
   return target ? resolveFile(path.resolve(pkg.dir, target), files) : null;
 }
@@ -162,7 +164,7 @@ export function agentClosure(
     if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
     const text = files.read(file);
     for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
-      const target = resolveSpecifier(ref.fileName, file, packages, files);
+      const target = resolveSpecifier(ref.fileName, file, packages, files, seen);
       if (target && !seen.has(target)) queue.push(target);
     }
     for (const match of text.matchAll(ASSET_URL)) {

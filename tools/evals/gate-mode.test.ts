@@ -111,6 +111,7 @@ describe('the eval gate mode', () => {
   });
 
   it.each([
+    ['packages/agents/package.json', 'live', false],
     ['packages/agents/src/turn/state-config.json', 'live', false],
     ['packages/agents/src/turn/state-config.json', 'live', true],
     ['packages/agents/facts/business-facts.json', 'live', false],
@@ -168,6 +169,11 @@ describe('the eval gate mode', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('runs live for reachable workspace manifests and label for unrelated manifests', () => {
+    expect(modeForChanges(['packages/agents/package.json'], closure).mode).toBe('live');
+    expect(modeForChanges(['packages/ui/package.json'], closure).mode).toBe('label');
   });
 
   it('runs live on a push or a schedule whatever changed', () => {
