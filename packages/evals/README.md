@@ -77,6 +77,12 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
+In the worker's V1 door, `run` for `fresh-enquiry-job-pack` repeats worker passes until
+`offerPackReady`; for `lead-to-handyman-approved-quote`, it waits for a durable job with
+`next_two_weeks` urgency and a pending or accepted offer. These passes catch the door's clock
+up to wall time without moving it backwards. Each wait has a 60-second wall-clock deadline
+and reports the awaited state and journey on timeout. Delayed-offer coverage is in
+[`v1-journeys.test.ts`](../../apps/worker/src/v1-journeys.test.ts).
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
 uses only `journeys/media/`. Synthetic fixture provenance is in [v1/media/README.md](v1/media/README.md).
 
