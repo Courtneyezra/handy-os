@@ -189,6 +189,7 @@ export interface Turn {
    * recorded, which answer everything before them (`customerTurnUnanswered`).
    */
   answers?: string[];
+  requestIds?: string[];
   nudgeFromTurnId?: string;
   /**
    * Inbound call turns from the telephony intake only: the `calls` row the turn was made from.

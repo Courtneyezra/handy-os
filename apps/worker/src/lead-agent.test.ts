@@ -70,15 +70,6 @@ type Step = { tools: { name: string; input: Record<string, unknown> }[] } | { fi
 const final = { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } };
 
 /**
-<<<<<<< HEAD
- * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
- * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
- */
-function scriptedLead(questions: string[], extraction?: unknown) {
-  let turn = 0;
-  return new FakeModelClient({
-    ...(extraction ? { specialist: () => extraction } : {}),
-=======
  * The router's part in each inbound turn beside the lead agent: the intake's opt-out and channel
  * preference reading (decision 061), then the route the desk keeps its requests from.
  */
@@ -87,12 +78,14 @@ const readsEveryTurn = (call: { system: string }) =>
 /** The calls the lead agent itself made. */
 const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role !== 'router');
 
-/** A scripted lead agent: each turn records the postcode and asks one question, then closes. */
-function scriptedLead(questions: string[]) {
+ * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
+ * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
+ */
+function scriptedLead(questions: string[], extraction?: unknown) {
   let turn = 0;
   return new FakeModelClient({
     router: readsEveryTurn,
->>>>>>> 8d3171bd (test: give the worker lead-agent tests the intake's opt-out reading)
+    ...(extraction ? { specialist: () => extraction } : {}),
     lead: ({ messages }) => {
       const last = messages?.at(-1);
       if (last?.role === 'tool_results') return final;
@@ -161,12 +154,8 @@ describe('the lead agent in the worker', () => {
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
-<<<<<<< HEAD
     // The loop's two rounds, then the brief's extraction pass; no lane, specialist lane or composer.
-    expect(client.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
-=======
-    expect(leadCalls(client).every((c) => c.role === 'lead')).toBe(true);
->>>>>>> 8d3171bd (test: give the worker lead-agent tests the intake's opt-out reading)
+    expect(leadCalls(client).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
 
     const synced = await withBusiness(t.db, business, (scope) => loadStateConfig(scope));
     expect([...synced.keys()].sort()).toEqual(

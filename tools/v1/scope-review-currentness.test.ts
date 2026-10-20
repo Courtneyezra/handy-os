@@ -242,6 +242,13 @@ const polarityCases = [
 ];
 const cases = [
   {
+    mode: 'blocked',
+    words: 'Actually, two blinds. One is into tiles.',
+    variant: 'human model amendment',
+    communicationScope: true,
+    advancesScope: false,
+  },
+  {
     mode: 'question',
     words: 'Please update my phone number for this job.',
     variant: 'contact update',
@@ -539,7 +546,10 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
       client: new FakeModelClient({
         router: ({ system }) =>
           system === COMMUNICATION_SYSTEM
-            ? routerReading({ communication: { kind: 'none', confidence: 1 } })
+            ? routerReading({
+                communication: { kind: 'none', confidence: 1 },
+                scopeAmendment: 'communicationScope' in entry && entry.communicationScope === true,
+              })
             : models(),
       }),
     },

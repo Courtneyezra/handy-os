@@ -450,7 +450,7 @@ describe('what stops a turn before anything is composed', () => {
     expect(second.file.held).toHaveLength(0);
   });
 
-  it('is muted while a person holds the thread: no model, no hold, nothing sent, and answers once released (non-negotiable 7)', async () => {
+  it('reads scope while a person holds the thread, sends nothing, and answers once released (non-negotiable 7)', async () => {
     let held = false;
     const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, noted.'], {
       threadHold: async () => ({ held, by: held ? 'party:00000000-0000-4000-8000-000000000001' : null }),
@@ -468,7 +468,7 @@ describe('what stops a turn before anything is composed', () => {
     const muted = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
     expect(muted.result.delivered).toBe(false);
     expect(muted.result.note).toMatch(/holds the thread; the agent is muted/);
-    expect(door.models.calls).toHaveLength(calls);
+    expect(door.models.calls.slice(calls).map((call) => call.role)).toEqual(['router']);
     expect(muted.file.held).toHaveLength(0);
     expect((await door.tick(muted.file)).note).toMatch(/holds the thread/);
     expect(door.gate.sent).toHaveLength(1);

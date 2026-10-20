@@ -1,4 +1,4 @@
-import { DAILY_REPLY_CAP } from './tools/lead';
+import { DAILY_REPLY_CAP, scopingQuestionsIn } from './tools/lead';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -346,7 +346,12 @@ export interface DeskDeps extends CaseFileDeps {
   readCommunication?: (
     file: CaseFile,
     turn: Turn,
-  ) => Promise<{ verdict: Route['communication']; sourceTurnIds: string[]; threshold: number } | null>;
+  ) => Promise<{
+    verdict: Route['communication'];
+    sourceTurnIds: string[];
+    threshold: number;
+    scopeAmendment?: boolean;
+  } | null>;
   commitCommunication?: (
     file: CaseFile,
     turn: Turn,
@@ -1061,7 +1066,6 @@ export class Desk implements DeskLike {
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
     const reviewAmendment = async (pendingOnly = false, clarify = false) => {
-      if (!file.job.quoteRef) return null;
       if (file.scopeReviewTurnId === turn.id) {
         supersedePricedScopeRequests(file, turn);
         return (
@@ -1095,18 +1099,16 @@ export class Desk implements DeskLike {
     const controlled = controlOn(file);
     const optedOut = optOutItem(file);
     const sourceScopeEvidence = async () =>
-      restrictedScopeReview(turn.body) ??
+      (!(file.job.quoteRef || recordedScope(file)) ? null : restrictedScopeReview(turn.body)) ??
       (file.job.quoteRef && this.deps.scopeReviewLineTitles
         ? restrictedScopeReview(turn.body, await this.deps.scopeReviewLineTitles(file))
         : null);
     let classifiedRoute: Route | null = null;
     const priorCommunication = !optOut ? await this.deps.readCommunication?.(file, turn) : null;
-    // A person holding the thread mutes the agent like control does: with the intake's verdict on
-    // record, no model reads the turn here.
     const threadHeld = await this.deps.threadHold?.(file, party.personId);
     if (!optOut) {
       try {
-        if (!(controlled || threadHeld?.held) || !priorCommunication)
+        if (!(controlled || threadHeld?.held) || priorCommunication?.scopeAmendment === undefined)
           classifiedRoute = await routeTurn(file, turn, client, new Set<string>(), new Set<string>(), {
             quoting: this.deps.quotingRoute,
             communication: priorCommunication?.verdict,
@@ -1128,7 +1130,7 @@ export class Desk implements DeskLike {
       }
       if (!confident) {
         const evidence = await sourceScopeEvidence();
-        if (evidence || classifiedRoute?.scopeAmendment)
+        if (evidence || classifiedRoute?.scopeAmendment || priorCommunication?.scopeAmendment)
           await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
         const item = this.holdFor(
           file,
@@ -1171,10 +1173,19 @@ export class Desk implements DeskLike {
       }
       if (verdict.kind === 'all_contact') optOut = { scope: 'all', keyword: turn.body, rule: 'phrase' };
     }
-    if (optOut || controlled || optedOut) {
-      const evidence = await sourceScopeEvidence();
-      if (evidence || classifiedRoute?.scopeAmendment)
-        await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
+    const scopeEvidence =
+      (await sourceScopeEvidence()) ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
+    const amendmentItem =
+      scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id
+        ? await reviewAmendment(scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
+        : null;
+    if (file.scopeReviewTurnId === turn.id) {
+      for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
+        if (request.outcome === 'unresolved') {
+          request.outcome = 'human';
+          request.evidenceId = amendmentItem?.id ?? null;
+        }
+      }
     }
     if (optOut) {
       const asked = `the customer asked us to stop ("${optOut.keyword}")`;
@@ -1213,26 +1224,6 @@ export class Desk implements DeskLike {
     if (optedOut) {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
-    }
-
-    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
-    const amendmentItem =
-      file.job.quoteRef &&
-      (scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id)
-        ? await reviewAmendment(
-            scopeEvidence
-              ? scopeEvidence !== 'explicit'
-              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
-            scopeEvidence === 'clarify',
-          )
-        : null;
-    if (file.scopeReviewTurnId === turn.id) {
-      for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
-        if (request.outcome === 'unresolved') {
-          request.outcome = 'human';
-          request.evidenceId = amendmentItem?.id ?? null;
-        }
-      }
     }
 
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
@@ -3361,6 +3352,11 @@ export class Desk implements DeskLike {
     trigger: LeadTrigger = 'inbound',
     nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
   ): Promise<DeskResult> {
+    const requests =
+      file.requests?.filter((request) => request.turnId === turn.id && request.outcome === 'unresolved') ??
+      [];
+    const holds: HeldItem[] = [];
+    const quoteBefore = file.job.quoteRef;
     const outcome = await leadDeskTurn(
       file,
       turn,
@@ -3430,16 +3426,72 @@ export class Desk implements DeskLike {
                 answers: messagesOf(turn),
               }),
         hold: (kind, why, onTop, proposal) => {
-          this.holdFor(file, kind, why, {
+          const item = this.holdFor(file, kind, why, {
             turn,
             ...(onTop ? { onTop: true } : {}),
             ...(proposal ? { proposal } : {}),
           });
+          if (item) {
+            if (requests.length === 1) item.requestId = requests[0]!.id;
+            holds.push(item);
+          }
         },
         log: (line) => this.log(line),
       },
       trigger,
     );
+    const dispositions = outcome.result?.requestOutcomes ?? [];
+    if (!dispositions.length && requests.length === 1 && requests[0]!.intent === 'quote_request') {
+      if (file.job.quoteRef && file.job.quoteRef !== quoteBefore)
+        dispositions.push({ requestId: requests[0]!.id, outcome: 'action' });
+      else if (
+        outcome.sent &&
+        scopingQuestionsIn(outcome.sent.bubbles.map((bubble) => bubble.text).join(' ')).length
+      )
+        dispositions.push({ requestId: requests[0]!.id, outcome: 'clarification' });
+    }
+    for (const disposition of dispositions) {
+      const request = requests.find((request) => request.id === disposition.requestId);
+      if (!request || request.outcome !== 'unresolved') continue;
+      if (disposition.outcome === 'human') {
+        let item = holds.find((item) => !item.requestId || item.requestId === request.id);
+        if (!item && holds[0]) {
+          const source = holds[0];
+          const kept = holdItem(
+            file,
+            {
+              requestId: request.id,
+              asked: request.words,
+              reason: source.reason,
+              approver: source.approver,
+              missing: source.missing,
+              exception: source.exception,
+              turnId: turn.id,
+            },
+            this.fileDeps(),
+          );
+          if (kept.ok) item = kept.value;
+        }
+        if (!item) continue;
+        item.requestId = request.id;
+        request.outcome = 'human';
+        request.evidenceId = item.id;
+      } else if (disposition.outcome === 'action') {
+        if (
+          !outcome.result?.effects.some((effect) => effect.kind === 'transition') ||
+          !file.job.quoteRef ||
+          file.job.quoteRef === quoteBefore
+        )
+          continue;
+        request.outcome = 'action';
+        request.evidenceId = file.job.quoteRef;
+      } else if (outcome.sent) {
+        request.outcome = disposition.outcome;
+        request.evidenceId = outcome.sent.turnId;
+        const outbound = file.turns.find((turn) => turn.id === outcome.sent!.turnId);
+        if (outbound) outbound.requestIds = [...new Set([...(outbound.requestIds ?? []), request.id])];
+      }
+    }
     calls.push(...(outcome.result?.calls ?? []));
     const summary = outcome.result
       ? `lead agent: ${outcome.result.toolCalls.map((c) => `${c.name}${c.refused ? ' (refused)' : ''}`).join(', ') || 'no tools'}`
