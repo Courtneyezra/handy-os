@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -340,13 +340,16 @@ describe('an inbound call goes through the case router before it is put on a job
     async (intent) => {
       const customer = await twoCases();
       const model = new FakeModelClient({
-        router: () => ({
-          intent,
-          case_id: null,
-          urgency: 'none',
-          confidence: 0.99,
-          entities: { job: null, location: null, when: null },
-        }),
+        router: (call) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : {
+                intent,
+                case_id: null,
+                urgency: 'none',
+                confidence: 0.99,
+                entities: { job: null, location: null, when: null },
+              },
         specialist: () => {
           throw new Error('filtered call reached specialist');
         },

@@ -6,7 +6,8 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '@handy-os/api';
-import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { FakeModelClient, composerWrites, routerReading, classifiedSource } from '@handy-os/agents/testing';
+import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   deliveryReported,
   receiveMessage,
@@ -135,7 +136,7 @@ it.each([
     const client = failed
       ? new FakeModelClient({
           router: ({ system }) =>
-            system.startsWith('Classify communication consent')
+            system === COMMUNICATION_SYSTEM
               ? routerReading({ communication: { kind: 'none', confidence: 1 } })
               : { error: 'synthetic provider unavailable' },
           specialist: () => ({ error: 'synthetic provider unavailable' }),
@@ -959,14 +960,10 @@ it.each([
       router: ({ system, user }) =>
         routerReading({
           communication: {
-            kind:
-              system.startsWith('Classify communication') && user.endsWith('Please stop all contact.')
-                ? 'all_contact'
-                : 'none',
-            confidence:
-              system.startsWith('Classify communication') && user.endsWith('Please stop all contact.')
-                ? 0.5
-                : 1,
+            kind: classifiedSource({ system, user })?.endsWith('Please stop all contact.')
+              ? 'all_contact'
+              : 'none',
+            confidence: classifiedSource({ system, user })?.endsWith('Please stop all contact.') ? 0.5 : 1,
           },
           intent: 'general_question',
           asks: [{ intent: 'general_question', words: 'Any update?' }],

@@ -8,6 +8,7 @@ import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { workDeskQueue } from '@handy-os/worker';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { receiveMessage, setConversationControl, linkConversationJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
@@ -537,7 +538,7 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
     desk: {
       client: new FakeModelClient({
         router: ({ system }) =>
-          system.startsWith('Classify communication consent')
+          system === COMMUNICATION_SYSTEM
             ? routerReading({ communication: { kind: 'none', confidence: 1 } })
             : models(),
       }),
@@ -599,7 +600,7 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
       desk: {
         client: new FakeModelClient({
           router: ({ system }) =>
-            system.startsWith('Classify communication consent')
+            system === COMMUNICATION_SYSTEM
               ? routerReading({ communication: { kind: 'none', confidence: 1 } })
               : models(),
         }),
@@ -889,7 +890,7 @@ it.each([
       desk: {
         client: new FakeModelClient({
           router: ({ system }) =>
-            system.startsWith('Classify communication consent')
+            system === COMMUNICATION_SYSTEM
               ? routerReading({ communication: { kind: 'none', confidence: 1 } })
               : models(),
         }),

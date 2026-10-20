@@ -72,4 +72,4 @@ export {
 } from './case';
 
 export { communicationSchema, type CommunicationVerdict } from './schema';
-export { classifyCommunication, communicationThreshold } from './communication';
+export { COMMUNICATION_SYSTEM, classifyCommunication, communicationThreshold } from './communication';
