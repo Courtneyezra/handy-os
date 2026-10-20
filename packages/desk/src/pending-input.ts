@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, gt, min, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, min, inArray, isNull, or, sql } from 'drizzle-orm';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
@@ -41,6 +41,46 @@ export async function approvedScopeJobIds(scope: BusinessScope, turnId: string):
       ),
     );
   return rows.map((row) => row.id);
+}
+
+export async function scopeReadPending(scope: BusinessScope, turnId: string): Promise<boolean> {
+  const rows = await scope.tx
+    .select({ type: schema.events.type, payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, turnId),
+        inArray(schema.events.type, ['turn.recorded', 'router.decided']),
+      ),
+    );
+  return (
+    rows.some(
+      (row) =>
+        row.type === 'turn.recorded' &&
+        (row.payload as { scopeReadersRequired?: boolean }).scopeReadersRequired === true,
+    ) &&
+    !rows.some(
+      (row) =>
+        (row.payload as { arguments?: { scopeReadComplete?: boolean } }).arguments?.scopeReadComplete ===
+        true,
+    )
+  );
+}
+
+export async function completeScopeRead(scope: BusinessScope, turnIds: readonly string[]): Promise<void> {
+  for (const turnId of turnIds) {
+    if (!(await scopeReadPending(scope, turnId))) continue;
+    await recordAgentDecision(scope, {
+      turnId,
+      agent: 'router',
+      action: 'scope.read',
+      autonomy: 'auto',
+      arguments: { scopeReadComplete: true },
+      rationale: 'both scope readers completed the source reading',
+      idempotencyKey: `scope-read:${turnId}`,
+    });
+  }
 }
 
 export async function recordScopeAmendment(scope: BusinessScope, turnIds: readonly string[]): Promise<void> {
@@ -119,6 +159,7 @@ export async function hasPendingQuoteInput(
   const inbound = await scope.tx
     .select({
       id: turns.id,
+      seq: events.seq,
       conversationId: turns.conversationId,
       jobId: turns.jobId,
       conversationJobId: conversations.jobId,
@@ -142,7 +183,7 @@ export async function hasPendingQuoteInput(
         eq(turns.businessId, scope.businessId),
         eq(turns.direction, 'inbound'),
         eq(conversations.partyId, job.customerPartyId),
-        gt(events.seq, boundary.seq),
+        or(gt(events.seq, boundary.seq), sql`${events.payload}->>'scopeReadersRequired' = 'true'`),
       ),
     );
   const records = await scope.tx
@@ -172,10 +213,12 @@ export async function hasPendingQuoteInput(
     )
   )
     return true;
-  const holds = await scope.tx
+  const holdRows = await scope.tx
     .select({ id: events.subjectId, payload: events.payload })
     .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job')));
+    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job')))
+    .orderBy(asc(events.seq));
+  const holds = [...new Map(holdRows.map((row) => [row.id, row])).values()];
   const done = await scope.tx
     .select({ id: events.subjectId })
     .from(events)
@@ -187,6 +230,13 @@ export async function hasPendingQuoteInput(
         .from(turns)
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldIds)))
     : [];
+  const selections = await scope.tx
+    .select({ turnId: events.subjectId, actor: events.actor })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.job_attributed')));
+  const ownerSelections = new Set(
+    selections.filter((row) => row.actor.startsWith('party:')).map((row) => row.turnId),
+  );
   const materialHolds = new Set<string>();
   const scopeJobIds = new Map<string, string[]>();
   for (const hold of holds) {
@@ -207,16 +257,36 @@ export async function hasPendingQuoteInput(
     })
   )
     return true;
+  const scopeReadsDone = new Set<string>();
+  const pendingJobIds = new Map<string, string[]>();
+  for (const input of inbound) {
+    if (!(await scopeReadPending(scope, input.id))) scopeReadsDone.add(input.id);
+    else pendingJobIds.set(input.id, await approvedScopeJobIds(scope, input.id));
+  }
   return inbound.some((input) => {
     const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
     if (hold) {
       if (done.some((closed) => closed.id === hold.id)) return false;
       if (input.jobId) {
+        if (!scopeReadsDone.has(input.id) && !ownerSelections.has(hold.id))
+          return (
+            (hold.payload as { jobIds: string[] }).jobIds.includes(jobId) ||
+            scopeJobIds.get(hold.id)?.includes(jobId)
+          );
         return input.jobId === jobId && materialHolds.has(hold.id);
       }
       return (hold.payload as { jobIds: string[] }).jobIds.includes(jobId);
     }
     const candidates = (input.payload as { candidateJobIds?: string[] }).candidateJobIds;
+    if (
+      (input.payload as { scopeReadersRequired?: boolean }).scopeReadersRequired &&
+      !scopeReadsDone.has(input.id)
+    )
+      return (
+        ((input.payload as { candidateJobIds?: string[] }).candidateJobIds ?? []).includes(jobId) ||
+        pendingJobIds.get(input.id)?.includes(jobId)
+      );
+    if (input.seq <= boundary.seq) return false;
     const relevant = input.jobId
       ? input.jobId === jobId
       : candidates?.length

@@ -426,6 +426,7 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ kind: z.enum(DOCUMENT_KINDS) }),
   },
   /** A document that came in on a turn naming no job is put on the job the turn was put on. */
+  'document.job_unattributed': { subject: 'documents', version: 1, payload: z.strictObject({ jobId: id }) },
   'document.job_attributed': { subject: 'documents', version: 1, payload: z.strictObject({ jobId: id }) },
   /** The object is in the durable store, so the row may say `stored`. Idempotent once it already does. */
   'document.stored': {
@@ -479,6 +480,7 @@ export const EVENT_REGISTRY = {
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
+      scopeReadersRequired: z.boolean().optional(),
     }),
     // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
     outbox: [DESK_INBOUND_TOPIC],

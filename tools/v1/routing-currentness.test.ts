@@ -1,4 +1,5 @@
 import { deliverApprovedQuote } from '@handy-os/quoting';
+import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
@@ -23,7 +24,7 @@ import {
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
-import { partyActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
+import { partyActor, systemActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import {
@@ -141,12 +142,12 @@ it.each(['route', 'close'] as const)(
           B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
           C: await hasPendingQuoteInput(scope, C.jobId, C.versionId),
         }));
-      expect(await pending()).toEqual({ A: true, B: true, C: false });
+      expect(await pending()).toEqual({ A: true, B: true, C: true });
       const recorded = await t.admin<{ payload: { candidateJobIds: string[] } }>(
         'select payload from events where subject_id=$1 and type=$2',
         [arrivals[0], 'turn.recorded'],
       );
-      expect(new Set(recorded[0]!.payload.candidateJobIds)).toEqual(new Set([A.jobId, B.jobId]));
+      expect(new Set(recorded[0]!.payload.candidateJobIds)).toEqual(new Set([A.jobId, B.jobId, C.jobId]));
       expect(await t.admin('select job_id from turns where id=any($1)', [arrivals])).toEqual([
         { job_id: null },
         { job_id: null },
@@ -553,194 +554,345 @@ it('keeps a selected quoted quantity correction fenced until owner disposition',
   }
 }, 30000);
 
-it.each(['assign', 'dismiss', 'human', 'attributed', 'desk-router'] as const)(
-  'holds model-read multi-job scope until Ben decides: %s',
-  async (action) => {
-    const t = await createTestDatabase();
-    try {
-      const business = (await seedTestBusinesses(t.db)).first;
-      const NOW = new Date('2026-10-06T10:00:00Z');
-      const now = () => NOW;
-      const by = partyActor(business.parties.operator);
-      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-      const A = await seedQuoteFixture(t.db, business, { handyman });
-      const B = await seedQuoteFixture(t.db, business, { handyman });
-      const history = await t.admin('select * from quote_versions where quote_id=any($1)', [
-        [A.quoteId, B.quoteId],
-      ]);
-      await withBusiness(t.db, business, async (scope) => {
-        for (const job of [A, B])
-          await setConversationControl(scope, {
-            conversationId: business.conversationId,
-            control: 'handyman',
-            jobId: job.jobId,
-            by,
-            at: new Date(),
-          });
-        await linkConversationJob(scope, { conversationId: business.conversationId, jobId: A.jobId, by });
-        if (action === 'human')
-          await setConversationControl(scope, {
-            conversationId: business.conversationId,
-            control: 'human',
-            by,
-            at: NOW,
-          });
-      });
-      if (action === 'desk-router') {
-        await withBusiness(t.db, business, async (scope) => {
-          const base = (await loadCaseFile(scope, business.caseFileId))!;
-          const file = structuredClone(base.file);
-          file.id = randomUUID();
-          file.stage = 'quoted';
-          file.job.quoteRef = A.quoteId;
-          for (const source of file.turns) source.handledBy = 'synthetic-history';
-          await createCaseFile(scope, {
-            file,
-            conversationId: business.conversationId,
-            jobId: A.jobId,
-            partyId: business.parties.customer,
-            by,
-          });
+it.each([
+  'assign',
+  'dismiss',
+  'human',
+  'attributed',
+  'desk-router',
+  'promote',
+  'promote-a',
+  'photo-dismiss',
+  'desk-clear',
+] as const)('holds model-read multi-job scope until Ben decides: %s', async (action) => {
+  const t = await createTestDatabase();
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const NOW = new Date('2026-10-06T10:00:00Z');
+    const now = () => NOW;
+    const by = partyActor(business.parties.operator);
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const A = await seedQuoteFixture(t.db, business, { handyman });
+    const B = await seedQuoteFixture(t.db, business, { handyman });
+    const selected = action === 'promote-a' ? A : B;
+    const history = await t.admin('select * from quote_versions where quote_id=any($1)', [
+      [A.quoteId, B.quoteId],
+    ]);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const job of [A, B])
+        await setConversationControl(scope, {
+          conversationId: business.conversationId,
+          control: 'handyman',
+          jobId: job.jobId,
+          by,
+          at: new Date(),
         });
-        expect(
-          await deliverApprovedQuote(t.db, business, {
-            jobId: A.jobId,
-            quoteId: A.quoteId,
-            versionId: A.versionId,
-            providers: createFakeProviders(),
-            publicSiteOrigin: 'https://quotes.example.invalid',
-            now: NOW,
-          }),
-        ).toBe(true);
-        expect(await withBusiness(t.db, business, (scope) => leadOwnsQuote(scope, A.jobId))).toBe(true);
-      }
-      const turn = await receiveMessage(
-        t.db,
-        business,
-        {
-          channel: 'whatsapp',
-          from: business.customerPhone,
-          to: business.businessPhone,
-          body: 'Actually, two blinds. One is into tiles.',
-          providerMessageId: randomUUID(),
-        },
-        { now },
-      );
-      if (turn.outcome !== 'recorded') throw Error(turn.outcome);
-      if (action === 'attributed')
-        await withBusiness(t.db, business, (scope) =>
-          attributeTurnToJob(scope, { turnId: turn.turnId, jobId: A.jobId, by, selected: true }),
-        );
-      const providers = createFakeProviders();
-      const leadCalls = vi.fn(() => {
-        throw Error('held scope must not run the lead');
+      await linkConversationJob(scope, { conversationId: business.conversationId, jobId: A.jobId, by });
+      if (action === 'human')
+        await setConversationControl(scope, {
+          conversationId: business.conversationId,
+          control: 'human',
+          by,
+          at: NOW,
+        });
+    });
+    if (
+      action === 'desk-router' ||
+      action === 'promote' ||
+      action === 'promote-a' ||
+      action === 'desk-clear'
+    ) {
+      await withBusiness(t.db, business, async (scope) => {
+        const base = (await loadCaseFile(scope, business.caseFileId))!;
+        const file = structuredClone(base.file);
+        file.id = randomUUID();
+        file.stage = 'quoted';
+        file.job.quoteRef = A.quoteId;
+        for (const source of file.turns) source.handledBy = 'synthetic-history';
+        await createCaseFile(scope, {
+          file,
+          conversationId: business.conversationId,
+          jobId: A.jobId,
+          partyId: business.parties.customer,
+          by,
+        });
       });
-      const deskReads = vi.fn(() =>
-        routerReading({
-          intent: 'after_quote',
-          proposedStage: 'quoted',
-          scopeAmendment: { words: 'Actually, two blinds. One is into tiles.' },
+      expect(
+        await deliverApprovedQuote(t.db, business, {
+          jobId: A.jobId,
+          quoteId: A.quoteId,
+          versionId: A.versionId,
+          providers: createFakeProviders(),
+          publicSiteOrigin: 'https://quotes.example.invalid',
+          now: NOW,
+        }),
+      ).toBe(true);
+      expect(await withBusiness(t.db, business, (scope) => leadOwnsQuote(scope, A.jobId))).toBe(true);
+    }
+    const paymentsDuringRead = createFakePaymentProvider({ now });
+    const paymentRoutes = createQuotePageRoutes({
+      db: t.db,
+      payments: paymentsDuringRead,
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => 'synthetic-secret',
+      publicBaseUrl: 'https://api.example.invalid',
+      webBaseUrl: 'https://web.example.invalid',
+      now,
+    });
+    let settleDuringRead: (() => Promise<Response>) | null = null;
+    if (
+      action === 'desk-router' ||
+      action === 'promote' ||
+      action === 'promote-a' ||
+      action === 'desk-clear'
+    ) {
+      const checkout = await paymentRoutes(
+        new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', B.token)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: '2026-10-07', slot: 'pm', paymentOption: 'deposit_then_balance' }),
         }),
       );
-      const client = new FakeModelClient({
-        router: ({ system }) => {
-          if (system === COMMUNICATION_SYSTEM)
-            return routerReading({
-              communication: { kind: 'none', confidence: 1 },
-              scopeAmendment: action !== 'desk-router',
-            });
-          if (action === 'desk-router' && system === CASE_ROUTER_SYSTEM)
-            return {
-              intent: 'quote_followup',
-              case_id: `case:${A.jobId}`,
-              urgency: 'none',
-              confidence: 1,
-              entities: { job: null, location: null, when: null },
-            };
-          if (action === 'desk-router') return deskReads();
-          throw Error('scope review must precede routing or reply');
-        },
-        lead: leadCalls,
-      });
-      const run = await workDeskQueue(t.db, business, {
-        providers,
-        now,
-        quietMs: 0,
-        desk: { client },
-        ...(action === 'desk-router' ? { caseRouter: true, leadAgent: true } : {}),
-      });
-      expect(leadCalls).not.toHaveBeenCalled();
-      if (action === 'desk-router') {
-        expect(deskReads).toHaveBeenCalledTimes(1);
-        expect(run.turns.find((entry) => entry.turnId === turn.turnId)?.outcome).toMatchObject({
-          outcome: 'held_for_job',
-          jobIds: expect.arrayContaining([A.jobId, B.jobId]),
-        });
-      }
-      expect(run.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
-      const pending = () =>
-        withBusiness(t.db, business, async (scope) => ({
-          A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
-          B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
-        }));
-      expect(await pending()).toEqual({ A: true, B: true });
-      const held = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId));
-      expect(held?.materialReviewRequired).toBe(true);
-      expect(new Set(held?.jobIds)).toEqual(new Set([A.jobId, B.jobId]));
-      expect(held?.messages[0]?.body).toBe('Actually, two blinds. One is into tiles.');
-      const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
-      expect(new Set(holds.filter((hold) => hold.turnId === turn.turnId).map((hold) => hold.jobId))).toEqual(
-        new Set([A.jobId, B.jobId]),
-      );
-      const routes = createQuotePageRoutes({
-        db: t.db,
-        payments: createFakePaymentProvider({ now }),
-        documents: createFakeDocumentStore(),
-        paymentWebhookSecretFor: () => 'synthetic-secret',
-        publicBaseUrl: 'https://api.example.invalid',
-        webBaseUrl: 'https://web.example.invalid',
-        now,
-      });
-      const checkout = (token: string) =>
-        routes(
-          new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', token)}`, {
+      expect(checkout.status).toBe(200);
+      const ref = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+      paymentsDuringRead.settlePayment(ref, NOW);
+      const signed = paymentsDuringRead.webhookFor(ref, 'synthetic-secret', NOW);
+      settleDuringRead = () =>
+        paymentRoutes(
+          new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+            body: signed.rawBody,
+            headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
           }),
         );
-      expect((await checkout(A.token)).status).toBe(409);
-      expect((await checkout(B.token)).status).toBe(409);
-      if (action === 'dismiss') {
-        expect(
-          await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: turn.turnId, by })),
-        ).toBe('done');
-        expect(await pending()).toEqual({ A: false, B: false });
-        expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId))).toBeNull();
-      } else {
-        expect(
-          await withBusiness(t.db, business, (scope) =>
-            routeHeldTurn(scope, { turnId: turn.turnId, jobId: B.jobId, by }),
-          ),
-        ).toBe('routed');
-        expect(await pending()).toEqual({ A: false, B: true });
-        expect((await checkout(B.token)).status).toBe(409);
-        const rows = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-        const recovery = rows.find(
-          (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${turn.turnId}`,
-        );
-        expect(recovery?.jobId).toBe(B.jobId);
-        expect(
-          (await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId)))?.attributedJobId,
-        ).toBe(B.jobId);
-      }
-      expect((await checkout(A.token)).status).toBe(200);
-      expect(providers.messaging.sent).toHaveLength(0);
-      expect(
-        await t.admin('select * from quote_versions where quote_id=any($1)', [[A.quoteId, B.quoteId]]),
-      ).toEqual(history);
-    } finally {
-      await t.close();
     }
-  },
-);
+    const turn = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: 'Actually, two blinds. One is into tiles.',
+        ...(action === 'photo-dismiss' ||
+        action === 'promote' ||
+        action === 'promote-a' ||
+        action === 'desk-router'
+          ? { media: [{ contentType: 'image/jpeg', ref: 'https://images.example.invalid/blind.jpg' }] }
+          : {}),
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (turn.outcome !== 'recorded') throw Error(turn.outcome);
+    const sourceDocuments = () =>
+      t.admin<{ id: string; job_id: string | null }>(
+        'select id, job_id from documents where id in (select jsonb_array_elements_text(media)::uuid from turns where id=$1)',
+        [turn.turnId],
+      );
+    const photoRows = await sourceDocuments();
+
+    if (action === 'attributed')
+      await withBusiness(t.db, business, (scope) =>
+        attributeTurnToJob(scope, { turnId: turn.turnId, jobId: A.jobId, by, selected: true }),
+      );
+    if (action === 'promote' || action === 'promote-a') {
+      await withBusiness(t.db, business, async (scope) => {
+        await holdForWhichJob(scope, {
+          turnIds: [turn.turnId],
+          jobIds: [A.jobId, B.jobId],
+          by: systemActor('desk-intake'),
+        });
+        await scope.tx.update(schema.turns).set({ jobId: A.jobId }).where(eq(schema.turns.id, turn.turnId));
+        await appendEvent(scope, {
+          type: 'turn.job_attributed',
+          actor: systemActor('desk-intake'),
+          subjectId: turn.turnId,
+          payload: { jobId: A.jobId },
+          idempotencyKey: `legacy-attribution:${turn.turnId}`,
+        });
+        const docs = photoRows;
+        for (const doc of docs) {
+          await scope.tx
+            .update(schema.documents)
+            .set({ jobId: A.jobId })
+            .where(eq(schema.documents.id, doc.id));
+          await appendEvent(scope, {
+            type: 'document.job_attributed',
+            actor: systemActor('desk-intake'),
+            subjectId: doc.id,
+            payload: { jobId: A.jobId },
+            idempotencyKey: `legacy-document:${doc.id}`,
+          });
+        }
+      });
+    }
+    const providers = createFakeProviders();
+    const leadCalls = vi.fn(() => {
+      if (action === 'desk-clear')
+        return { final: { rationale: 'No further reply needed', outcome: 'silent', declined: false } };
+      throw Error('held scope must not run the lead');
+    });
+    const deskReads = vi.fn(async () => {
+      expect(
+        await withBusiness(t.db, business, async (scope) => ({
+          A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
+          B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
+        })),
+      ).toEqual({ A: true, B: true });
+      if (settleDuringRead)
+        expect(await (await settleDuringRead()).json()).toEqual({ ok: true, outcome: 'unallocated' });
+      return routerReading({
+        intent: 'after_quote',
+        proposedStage: 'quoted',
+        scopeAmendment:
+          action === 'desk-clear' ? null : { words: 'Actually, two blinds. One is into tiles.' },
+      });
+    });
+    const client = new FakeModelClient({
+      router: ({ system }) => {
+        if (system === COMMUNICATION_SYSTEM)
+          return routerReading({
+            communication: { kind: 'none', confidence: 1 },
+            scopeAmendment: action !== 'desk-router' && action !== 'promote' && action !== 'desk-clear',
+          });
+        if (
+          (action === 'desk-router' ||
+            action === 'promote' ||
+            action === 'promote-a' ||
+            action === 'desk-clear') &&
+          system === CASE_ROUTER_SYSTEM
+        )
+          return {
+            intent: 'quote_followup',
+            case_id: `case:${A.jobId}`,
+            urgency: 'none',
+            confidence: 1,
+            entities: { job: null, location: null, when: null },
+          };
+        if (
+          action === 'desk-router' ||
+          action === 'promote' ||
+          action === 'promote-a' ||
+          action === 'desk-clear'
+        )
+          return deskReads();
+        throw Error('scope review must precede routing or reply');
+      },
+      lead: leadCalls,
+    });
+    const run = await workDeskQueue(t.db, business, {
+      providers,
+      now,
+      quietMs: 0,
+      desk: { client },
+      ...(action === 'desk-router' ||
+      action === 'promote' ||
+      action === 'promote-a' ||
+      action === 'desk-clear'
+        ? { caseRouter: true, leadAgent: true }
+        : {}),
+    });
+    if (action === 'desk-clear') {
+      expect(leadCalls).toHaveBeenCalled();
+      expect(
+        await withBusiness(t.db, business, async (scope) => ({
+          A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
+          B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
+        })),
+      ).toEqual({ A: false, B: false });
+      expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId))).toBeNull();
+      return;
+    }
+    expect(leadCalls).not.toHaveBeenCalled();
+    if (action === 'desk-router' || action === 'promote' || action === 'promote-a') {
+      expect(deskReads).toHaveBeenCalledTimes(1);
+      expect(run.turns.find((entry) => entry.turnId === turn.turnId)?.outcome).toMatchObject({
+        outcome: 'held_for_job',
+        jobIds: expect.arrayContaining([A.jobId, B.jobId]),
+      });
+    }
+    expect(run.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
+    const pending = () =>
+      withBusiness(t.db, business, async (scope) => ({
+        A: await hasPendingQuoteInput(scope, A.jobId, A.versionId),
+        B: await hasPendingQuoteInput(scope, B.jobId, B.versionId),
+      }));
+    expect(await pending()).toEqual({ A: true, B: true });
+    const held = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId));
+    expect(held?.materialReviewRequired).toBe(true);
+    expect(new Set(held?.jobIds)).toEqual(new Set([A.jobId, B.jobId]));
+    expect(held?.messages[0]?.body).toBe('Actually, two blinds. One is into tiles.');
+    if (
+      action === 'desk-router' ||
+      action === 'promote' ||
+      action === 'promote-a' ||
+      action === 'desk-clear' ||
+      action === 'photo-dismiss'
+    )
+      expect((await sourceDocuments()).map(({ job_id }) => ({ job_id }))).toEqual([
+        expect.objectContaining({ job_id: null }),
+      ]);
+    const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+    expect(new Set(holds.filter((hold) => hold.turnId === turn.turnId).map((hold) => hold.jobId))).toEqual(
+      new Set([A.jobId, B.jobId]),
+    );
+    const routes = createQuotePageRoutes({
+      db: t.db,
+      payments: createFakePaymentProvider({ now }),
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => 'synthetic-secret',
+      publicBaseUrl: 'https://api.example.invalid',
+      webBaseUrl: 'https://web.example.invalid',
+      now,
+    });
+    const checkout = (token: string) =>
+      routes(
+        new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', token)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+        }),
+      );
+    expect((await checkout(A.token)).status).toBe(409);
+    expect((await checkout(B.token)).status).toBe(409);
+    if (action === 'dismiss' || action === 'photo-dismiss') {
+      expect(
+        await withBusiness(t.db, business, (scope) => closeHeldTurn(scope, { turnId: turn.turnId, by })),
+      ).toBe('done');
+      expect(await pending()).toEqual({ A: false, B: false });
+      expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId))).toBeNull();
+    } else {
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeHeldTurn(scope, { turnId: turn.turnId, jobId: selected.jobId, by }),
+        ),
+      ).toBe('routed');
+      expect(await pending()).toEqual(action === 'promote-a' ? { A: true, B: false } : { A: false, B: true });
+      expect((await checkout(selected.token)).status).toBe(409);
+      const rows = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+      const recovery = rows.find(
+        (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${turn.turnId}`,
+      );
+      expect(recovery?.jobId).toBe(selected.jobId);
+      expect(
+        (await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId)))?.attributedJobId,
+      ).toBe(selected.jobId);
+    }
+    if (action === 'photo-dismiss')
+      expect((await sourceDocuments()).map(({ job_id }) => ({ job_id }))).toEqual([
+        expect.objectContaining({ job_id: null }),
+      ]);
+    if (action === 'promote' || action === 'promote-a' || action === 'desk-router')
+      expect((await sourceDocuments()).map(({ job_id }) => ({ job_id }))).toEqual([
+        expect.objectContaining({ job_id: selected.jobId }),
+      ]);
+    expect((await checkout(action === 'promote-a' ? B.token : A.token)).status).toBe(200);
+    expect(providers.messaging.sent).toHaveLength(0);
+    expect(
+      await t.admin('select * from quote_versions where quote_id=any($1)', [[A.quoteId, B.quoteId]]),
+    ).toEqual(history);
+  } finally {
+    await t.close();
+  }
+});

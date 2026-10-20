@@ -54,7 +54,7 @@ import {
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseException, turnWords } from '@handy-os/desk';
+import { raiseException, turnWords, approvedScopeJobIds } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
@@ -199,7 +199,8 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     jobId: null,
     media: turn.media ?? [],
   });
-  const candidateJobIds = (await liveJobsOf(scope, turn.from.partyId)).map((job) => job.jobId);
+  let candidateJobIds = (await liveJobsOf(scope, turn.from.partyId, true)).map((job) => job.jobId);
+  const scopeReadersRequired = candidateJobIds.length > 1;
   const turnId = randomUUID();
   await scope.tx.insert(turns).values({
     id: turnId,
@@ -217,6 +218,8 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     jobId: null,
     occurredAt: turn.at,
   });
+  if (scopeReadersRequired)
+    candidateJobIds = [...new Set([...candidateJobIds, ...(await approvedScopeJobIds(scope, turnId))])];
   await appendEvent(scope, {
     type: 'turn.recorded',
     actor: partyActor(turn.from.partyId),
@@ -226,6 +229,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
       direction: 'inbound',
       channel: turn.channel,
       candidateJobIds,
+      scopeReadersRequired,
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
