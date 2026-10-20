@@ -196,7 +196,7 @@ export interface IntakeDeps {
    * customer's SMS or email the desk would read goes on Ben's queue instead, and this sends the one
    * holding reply. Unset, the desk answers them.
    */
-  holdingReply?: (reply: HoldingReply) => Promise<void>;
+  holdingReply?: (reply: HoldingReply, claim?: ClaimGuard) => Promise<void>;
   /**
    * The case router's own reply where the desk does not run: the which-job question, or the
    * acknowledgement of an escalation, which for a safety emergency is the fixed safety line of
@@ -207,6 +207,7 @@ export interface IntakeDeps {
     turnId: string,
     kind: 'question' | 'acknowledgement',
     safety?: SafetyEmergencyKind,
+    claim?: ClaimGuard,
   ) => Promise<void>;
 }
 
@@ -329,7 +330,8 @@ async function readInboundTurn(
     });
     if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
     if (routedCall.kind === 'held') {
-      if (routedCall.ask && deps.routerReply) await deps.routerReply(routedCall.partyId, turnId, 'question');
+      if (routedCall.ask && deps.routerReply)
+        await deps.routerReply(routedCall.partyId, turnId, 'question', deps.claim);
       return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };
     }
   }
@@ -369,7 +371,7 @@ async function readInboundTurn(
       return holdNotConversational(scope, turnId, (partyId) => roleOf(scope, partyId), now());
     });
     if (holding) {
-      await deps.holdingReply(holding);
+      await deps.holdingReply(holding, deps.claim);
       return { outcome: 'skipped', reason: 'not_conversational' };
     }
   }
@@ -391,6 +393,7 @@ async function readInboundTurn(
         prepared.routerReply.turnId,
         prepared.routerReply.kind,
         prepared.routerReply.safety,
+        deps.claim,
       );
     return prepared.outcome;
   }

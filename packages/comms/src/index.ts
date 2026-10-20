@@ -241,3 +241,5 @@ export {
   type RelayOutcome,
 } from './masked-relay';
 export { recordClassifiedOptOut } from './classified-opt-out';
+
+export { hasNewerInbound } from './inbound-currentness';

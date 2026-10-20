@@ -478,6 +478,7 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id.optional(),
       datePicker: z.boolean().optional(),
       unansweredSince: id.optional(),
+      inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),

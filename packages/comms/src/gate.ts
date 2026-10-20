@@ -1,7 +1,8 @@
+import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
+import { takeThread, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -29,8 +30,6 @@ import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. Delivery re-checks contact ownership immediately before each provider attempt;
- * Agent and assigned-handyman delivery retain their transfer lock through provider IO; other
- * automated senders finish authorization transactions before IO and re-check before each attempt.
  * A refusal is an event too. A send retried with the same idempotency key is answered from
  * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
@@ -160,6 +159,7 @@ export interface OutboundMessage {
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
   contactRevision?: string;
+  preparedThrough?: string | readonly string[];
   datePicker?: boolean;
   unansweredSince?: string;
   jobId?: string;
@@ -243,6 +243,8 @@ async function hasInboundSms(scope: BusinessScope, identifierId: string): Promis
 
 /** Everything the wire needs, decided and recorded. */
 interface Plan {
+  inboundSequence?: number;
+  superseded?: boolean;
   businessId: string;
   turnId: string;
   partyId: string;
@@ -320,10 +322,21 @@ export async function sendMessage(
       transportGuard,
     );
   } catch (error) {
-    if (guardRejected)
-      await withBusiness(db, context, (scope) =>
+    if (guardRejected) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'stale_desk_input' &&
+        decision.plan.inboundSequence !== undefined
+      )
+        decision.plan.superseded = await withBusiness(db, context, (scope) =>
+          hasNewerInbound(scope, decision.plan.conversationId, decision.plan.inboundSequence!),
+        );
+      const result = await withBusiness(db, context, (scope) =>
         settle(scope, decision.plan, { attempts: [], sent: null }, now),
       );
+      if (decision.plan.superseded) return result;
+    }
     throw error;
   }
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
@@ -351,8 +364,13 @@ async function decide(
 
   const prior = await sendResultOf(scope, key);
   if (prior) return { go: false, result: prior };
-  await assertCurrent?.(scope);
-
+  let staleInput: unknown;
+  try {
+    await assertCurrent?.(scope);
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'stale_desk_input') throw error;
+    staleInput = error;
+  }
   const standing = await conversationOf(scope, message.toPartyId);
   const addressedJobId = message.jobId ?? standing?.jobId;
   const maskedCustomerHeld =
@@ -388,6 +406,45 @@ async function decide(
     (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
+  const safety =
+    (message.lines?.length ?? 0) > 0 &&
+    message.lines!.every(
+      (line) =>
+        (line.kind === 'gas' || line.kind === 'asbestos') && line.text === DEFAULT_FIXED_LINES[line.kind],
+    ) &&
+    smsBody(message.body) === smsBody(message.lines!.map((line) => line.text).join('\n\n'));
+  let inboundSequence: number | undefined = entry.kind !== 'person' && !safety ? 0 : undefined;
+  if (inboundSequence !== undefined && message.preparedThrough && !standing)
+    return refuse('superseded', 'the prepared conversation is unavailable');
+  if (inboundSequence !== undefined && standing) {
+    const [source] = await scope.tx
+      .select({ seq: events.seq })
+      .from(events)
+      .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'turn.recorded'),
+          eq(turns.conversationId, standing.conversationId),
+          eq(turns.direction, 'inbound'),
+          message.preparedThrough
+            ? inArray(
+                turns.id,
+                typeof message.preparedThrough === 'string'
+                  ? [message.preparedThrough]
+                  : [...message.preparedThrough],
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(desc(events.seq))
+      .limit(1);
+    if (message.preparedThrough && !source) return refuse('superseded', 'the prepared source is unavailable');
+    inboundSequence = source?.seq ?? 0;
+    if (await hasNewerInbound(scope, standing.conversationId, inboundSequence))
+      return refuse('superseded', 'new customer input superseded this reply');
+  }
+  if (staleInput) throw staleInput;
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
@@ -687,6 +744,7 @@ async function decide(
       sender: message.sender,
       ...(message.datePicker ? { datePicker: true } : {}),
       ...(message.unansweredSince ? { unansweredSince: message.unansweredSince } : {}),
+      ...(inboundSequence !== undefined ? { inboundSequence } : {}),
       ...(work ? { scopeVersion: work.scopeVersion } : {}),
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
@@ -725,6 +783,7 @@ async function decide(
       approver: who,
       datePicker: message.datePicker,
       unansweredSince: message.unansweredSince,
+      inboundSequence,
     },
   };
 }
@@ -739,7 +798,9 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
         eq(events.businessId, scope.businessId),
         inArray(events.idempotencyKey, [recordedKey(key), refusedKey(key)]),
       ),
-    );
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
   if (!prior) return null;
   if (prior.type === 'send.refused') {
     const reason = (prior.payload as { reason: SendRefusal }).reason;
@@ -942,6 +1003,7 @@ async function guardedDelivery(
   if (
     plan.sender === 'system.masked_relay' ||
     assertCurrent ||
+    plan.inboundSequence !== undefined ||
     plan.fallback ||
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
@@ -1046,6 +1108,13 @@ async function contactMayDeliver(
   )
     return false;
   const contact = await conversationControl(scope, plan.conversationId);
+  if (
+    plan.inboundSequence !== undefined &&
+    (await hasNewerInbound(scope, plan.conversationId, plan.inboundSequence))
+  ) {
+    plan.superseded = true;
+    return false;
+  }
   if (plan.fallback && !(await fallbackCurrent(scope, plan))) return false;
   if (contact.humanHoldsThread && plan.entry.kind !== 'person') return false;
   if (!(await remainsUnanswered(scope, plan))) return false;
@@ -1391,6 +1460,19 @@ async function settle(
       channel,
       ...about,
     });
+    if (plan.superseded && delivery.attempts.length === 0) {
+      const recorded = await recordedSend(scope, plan.turnId);
+      if (!recorded.idempotencyKey) throw new Error('superseded intent has no send key');
+      await appendEvent(scope, {
+        type: 'send.refused',
+        actor: plan.approver,
+        subjectId: plan.partyId,
+        payload: { sender: plan.sender, reason: 'superseded' },
+        idempotencyKey: refusedKey(recorded.idempotencyKey),
+        ...about,
+      });
+      return { outcome: 'refused', reason: 'superseded', detail: 'new customer input superseded this reply' };
+    }
     await noteUndelivered(scope, {
       jobId: plan.jobId,
       conversationId: plan.conversationId,
@@ -1529,6 +1611,7 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
 }
 
 interface RecordedSend {
+  inboundSequence?: number;
   seq?: number;
   scopeVersion?: number;
   quoteVersionId?: string;
@@ -1558,6 +1641,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
   const prefix = recordedKey('');
   return {
     seq: recorded?.seq,
+    inboundSequence: (recorded?.payload as { inboundSequence?: number } | undefined)?.inboundSequence,
     scopeVersion: payload?.scopeVersion,
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
@@ -1887,6 +1971,7 @@ async function fallbackPlan(
     approver: turn.approver as Actor,
     datePicker: recorded.datePicker,
     unansweredSince: recorded.unansweredSince,
+    inboundSequence: recorded.inboundSequence,
   };
   return (await fallbackCurrent(scope, plan)) ? plan : null;
 }

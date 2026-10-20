@@ -1,8 +1,8 @@
 /** The prepared input snapshot, independent of queue ownership and stable business keys. */
-import { and, eq, inArray, gt, max } from 'drizzle-orm';
+import { and, eq, inArray, max } from 'drizzle-orm';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { type StoredCaseFile } from '@handy-os/desk';
-import { conversationControl } from '@handy-os/comms';
+import { conversationControl, hasNewerInbound } from '@handy-os/comms';
 
 export class StaleDeskInputError extends Error {
   readonly code = 'stale_desk_input';
@@ -130,26 +130,6 @@ export function contactInputGuard(
         ),
       );
     if (!boundary?.seq) throw new StaleDeskInputError();
-    const [unseen] = await scope.tx
-      .select({ id: schema.turns.id })
-      .from(schema.turns)
-      .innerJoin(
-        schema.events,
-        and(
-          eq(schema.events.businessId, schema.turns.businessId),
-          eq(schema.events.subjectId, schema.turns.id),
-          eq(schema.events.type, 'turn.recorded'),
-        ),
-      )
-      .where(
-        and(
-          eq(schema.turns.businessId, scope.businessId),
-          eq(schema.turns.conversationId, conversationId),
-          eq(schema.turns.direction, 'inbound'),
-          gt(schema.events.seq, boundary.seq),
-        ),
-      )
-      .limit(1);
-    if (unseen) throw new StaleDeskInputError();
+    if (await hasNewerInbound(scope, conversationId, boundary.seq)) throw new StaleDeskInputError();
   };
 }
