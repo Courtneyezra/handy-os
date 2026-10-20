@@ -22,7 +22,16 @@ import {
   type LadderAction,
   type LeadTool,
 } from '@handy-os/contracts';
-import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import {
+  RE_DATE_TIME_DURATION,
+  RE_FIGURE,
+  contentWords,
+  isQuestion,
+  isSafetyLine,
+  sentencesOf,
+  withoutEmergencyNumbers,
+  withoutImmediateAction,
+} from '@handy-os/desk';
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
@@ -557,7 +566,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (!text) return refuse('a reply needs words');
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
-    if (RE_CONTACT_DETAIL.test(text))
+    // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
+    const safety = isSafetyLine(text);
+    if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
       return refuse(
         'a reply never carries a phone number or an email address; contact runs through the business number',
       );
@@ -567,7 +578,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
-    const date = undiariedDate(checked, ctx);
+    const date = undiariedDate(
+      safety ? withoutImmediateAction(withoutEmergencyNumbers(checked)) : checked,
+      ctx,
+    );
     if (date)
       return refuse(
         `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,

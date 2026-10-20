@@ -1,0 +1,95 @@
+/**
+ * The safety emergencies read in code, and the fixed safety lines (ruling 256): each emergency kind
+ * is found in a customer's words and an ordinary or merely urgent job is not; each line passes every
+ * `send_message` guard; and the official emergency numbers and "now" are allowed in a safety line
+ * only, never in a reply the model wrote. Invented words only.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  NATIONAL_GAS_EMERGENCY_NUMBER,
+  SAFETY_LINES,
+  isSafetyLine,
+  type SafetyEmergencyKind,
+} from '@handy-os/desk';
+import { safetyEmergencyIn } from '../../router/case/belts';
+import { runLeadTool } from './index';
+import { configFor, leadCase, toolContext } from './test-case';
+
+const send = (text: string) => {
+  const ctx = toolContext();
+  return runLeadTool('send_message', { text, template: null }, configFor('chat_scoping').tools, ctx);
+};
+
+describe('a safety emergency in the customer’s words', () => {
+  it.each<[string, SafetyEmergencyKind]>([
+    ["I can smell gas in the kitchen, it's quite strong", 'gas'],
+    ['I think there is a gas leak by the cooker', 'gas'],
+    ['The carbon monoxide alarm keeps going off in the hall', 'carbon_monoxide'],
+    ['The socket is sparking in the lounge', 'electrical'],
+    ["There's a burning smell from the fuse box", 'electrical'],
+    ['There are bare wires hanging out of the wall where the light switch was, and they spark', 'electrical'],
+    ['Water is pouring through the kitchen ceiling from upstairs', 'water'],
+    ['Water is coming through the bathroom ceiling', 'water'],
+    ['The kitchen is flooding, the pipe under the sink burst', 'water'],
+    ['The bedroom ceiling is coming down after the leak', 'structural'],
+    ['The garden wall is leaning over the path and about to fall', 'structural'],
+  ])('%s: %s', (text, kind) => {
+    expect(safetyEmergencyIn(text)?.kind).toBe(kind);
+  });
+
+  it.each([
+    'My kitchen tap drips all the time. NG9 2AB',
+    "I'm locked out, the front door latch has jammed and I'm outside with the kids",
+    'Need a boiler service and a shelf putting up in the kitchen',
+    'Two fence panels came down in the wind last night',
+    'The back door will not lock properly',
+    'We have no hot water since this morning',
+  ])('none in an ordinary or merely urgent job: %s', (text) => {
+    expect(safetyEmergencyIn(text)).toBeNull();
+  });
+});
+
+describe('the fixed safety lines', () => {
+  it.each(Object.entries(SAFETY_LINES))(
+    'the %s line passes every send_message guard',
+    async (_kind, line) => {
+      const call = await send(line);
+      expect(call.refused).toBeUndefined();
+      expect(call.result).toEqual({ staged: 'reply', questions: 0 });
+    },
+  );
+
+  it('gives the National Gas Emergency number for gas and carbon monoxide, and says act now', () => {
+    for (const kind of ['gas', 'carbon_monoxide'] as const) {
+      expect(SAFETY_LINES[kind]).toContain(NATIONAL_GAS_EMERGENCY_NUMBER);
+      expect(SAFETY_LINES[kind]).toMatch(/\bnow\b/);
+    }
+  });
+
+  it('allows the emergency number and "now" in a safety line only, never in the model’s own words', async () => {
+    expect(isSafetyLine(`${SAFETY_LINES.gas}  `)).toBe(true);
+    const own = [
+      `Please leave the house and call the National Gas Emergency line on ${NATIONAL_GAS_EMERGENCY_NUMBER}. I've let Ben know.`,
+      `${SAFETY_LINES.gas} Ring the handyman on 07700 900123.`,
+      `${SAFETY_LINES.water} Is it still coming through?`,
+    ];
+    expect((await send(own[0]!)).refused).toMatch(/phone number or an email/);
+    expect((await send(own[1]!)).refused).toMatch(/phone number or an email/);
+    expect(isSafetyLine(own[2]!)).toBe(false);
+    expect((await send('Please leave the house now and I will let Ben know.')).refused).toMatch(
+      /"now" is a date or time the diary did not give/,
+    );
+  });
+
+  it('is still refused where every reply is: a person holds the thread, or the window is shut', async () => {
+    const tools = configFor('chat_scoping').tools;
+    const held = toolContext(leadCase({ humanHoldsThread: true }));
+    const shut = toolContext(leadCase({ window: { open: false } }));
+    expect(
+      (await runLeadTool('send_message', { text: SAFETY_LINES.gas, template: null }, tools, held)).refused,
+    ).toMatch(/a person holds this thread/);
+    expect(
+      (await runLeadTool('send_message', { text: SAFETY_LINES.gas, template: null }, tools, shut)).refused,
+    ).toMatch(/window is shut/);
+  });
+});

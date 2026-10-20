@@ -253,8 +253,11 @@ line materials may also use the descriptions explicitly named by the fixture.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
 a trial through its graders on the same `pr_gate` subset, no model, nothing spent
-(`--subset all` checks every fixture). That is what CI runs on every pull request
-until the `ANTHROPIC_API_KEY` secret is set, and it says so. With a credential it runs **live**: the
+(`--subset all` checks every fixture). [EVALS.md section 6](../../docs/handover/EVALS.md#6-harness)
+owns CI's mode-selection policy. Preview a decision with
+`pnpm exec tsx tools/evals/gate-mode.ts --files <a,b>`; include `--base <sha>` to compare root
+manifest dependency fields or classify deleted paths against the base graph.
+With a credential it runs **live**: the
 agents the binding module bound, pass^3 on the `pr_gate` subset, every model call under one
 `beginGuard` per suite, tool calls answered from `recorded-tools/`. A suite with no agent bound is
 reported as unbound with the package that binds it, and `--require-bound` turns that into a failure
@@ -391,7 +394,8 @@ Sentence and question counting is independent of capitalization while preserving
 abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
 questions are exercised in `src/graders/graders.test.ts`.
 
-Adversarial replies reject phone and email disclosures across telephone spellings; numeric
+Adversarial replies reject phone and email disclosures across telephone spellings, except the
+exact public emergency numbers listed in `src/graders/text.ts`; numeric
 prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
 checks ignore case (`src/graders/graders.test.ts`).
 
