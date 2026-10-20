@@ -59,6 +59,7 @@ export {
   readCase,
   RECENCY_WINDOW_MS,
   routeCase,
+  safetyEmergencyIn,
   type AttachInput,
   type Attached,
   type CaseBelts,

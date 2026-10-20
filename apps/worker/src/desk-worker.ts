@@ -19,6 +19,8 @@ import {
   raiseQuoteReview,
   threadHoldOfParty,
   DEFAULT_FIXED_LINES,
+  SAFETY_LINES,
+  type SafetyEmergencyKind,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
@@ -170,7 +172,12 @@ export async function workDeskQueue(
     ...(deps.caseRouter
       ? {
           caseRouter: { client },
-          routerReply: async (partyId: string, turnId: string, kind: 'question' | 'acknowledgement') => {
+          routerReply: async (
+            partyId: string,
+            turnId: string,
+            kind: 'question' | 'acknowledgement',
+            safety?: SafetyEmergencyKind,
+          ) => {
             await sendMessage(
               db,
               context,
@@ -180,7 +187,11 @@ export async function workDeskQueue(
                 toPartyId: partyId,
                 channel: 'whatsapp',
                 body:
-                  kind === 'question' ? DEFAULT_FIXED_LINES.which_job : DEFAULT_FIXED_LINES.escalation_ack,
+                  kind === 'question'
+                    ? DEFAULT_FIXED_LINES.which_job
+                    : safety
+                      ? SAFETY_LINES[safety]
+                      : DEFAULT_FIXED_LINES.escalation_ack,
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               { providers: deps.providers, now: deps.now },

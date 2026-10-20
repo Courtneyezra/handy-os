@@ -37,6 +37,7 @@ import { measureSend } from './case-file';
 import { scopeFactIds } from './scoping';
 import { EMAIL_SIGN_OFF } from './sign-off';
 import { fixedLine, noFixedLineSource, type FixedLine } from './fixed-lines';
+import { SAFETY_LINES, safetyLine } from './safety-lines';
 import { missingFor } from './hold-reasons';
 import type { HoldException } from './route-types';
 
@@ -1153,6 +1154,38 @@ describe('guards', () => {
       runGuards(input('Whereabouts are you?', {}, 'Leaking pipe under the sink, and a roof tile slipped'))
         .guards.regulated.result,
     ).toBe('pass');
+  });
+  it('a fixed safety line passes every guard on its emergency, and its allowances are its own', () => {
+    const turns: [keyof typeof SAFETY_LINES, string][] = [
+      ['gas', "I can smell gas in the kitchen, it's quite strong"],
+      ['carbon_monoxide', 'The carbon monoxide alarm keeps going off'],
+      ['electrical', 'The socket is sparking'],
+      ['water', 'Water is pouring through the kitchen ceiling'],
+      ['structural', 'The bedroom ceiling is coming down'],
+    ];
+    for (const [kind, text] of turns) {
+      const line = safetyLine(kind);
+      const g = runGuards(input(line.text, { fixedLines: [line] }, text));
+      expect(g.failures, kind).toEqual([]);
+    }
+    // The same words not sent as the fixed line, or a line changed by a word, are judged as the desk's own.
+    const gas = "I can smell gas in the kitchen, it's quite strong";
+    expect(runGuards(input(SAFETY_LINES.gas, {}, gas)).guards.regulated.result).toBe('fail');
+    const changed = { ...safetyLine('gas'), text: SAFETY_LINES.gas.replace('outside now', 'outside') };
+    expect(runGuards(input(changed.text, { fixedLines: [changed] }, gas)).guards.regulated.result).toBe(
+      'fail',
+    );
+    // The water line does not stand in for Ben's gas-work line.
+    const water = safetyLine('water');
+    expect(
+      runGuards(
+        input(
+          water.text,
+          { fixedLines: [water] },
+          'Water is pouring through the ceiling, and my gas boiler needs a service',
+        ),
+      ).guards.regulated.result,
+    ).toBe('fail');
   });
   it('names every failure for the composer', () => {
     const g = runGuards(input("We'll fix it for £50 on Tuesday, I'm an AI."));

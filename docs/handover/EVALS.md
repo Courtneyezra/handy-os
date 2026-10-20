@@ -178,14 +178,16 @@ Baselines live in `packages/evals/baselines.json`. Before production, the baseli
 
 ### PR gate (every pull request)
 
+- The gate runs and reports on every pull request; whether it calls a model depends on what the pull request changes (the captain's approval of 20 October 2026). A pull request that touches the agents, meaning their prompts, tools, models, the router, the eval suites and their harness, the code the agents call, the worker's lead and desk entry points, the dependency lockfile, the root manifest’s dependency-bearing fields (`dependencies`, `devDependencies`, `pnpm.overrides`, `packageManager`) or the CI workflow, runs the agents live. Every other pull request runs the same gate in label mode with no model call, alongside all the normal tests. A push to main always runs live, and the nightly run below catches anything a label-mode pull request let through.
+- What counts as touching the agents is decided in one place, `tools/evals/gate-mode.ts`, from the import graph of the eval binding, production worker and gate entry points (every module they reach, workspace manifests used to resolve their imports, and every file such a module names with `new URL('…', import.meta.url)`). Changed paths absent at HEAD, including paths renamed away, are also checked against the base revision's graph; a test file or a README never counts. The job summary says which mode ran and why.
 - Promptfoo configs under `packages/evals/promptfoo/`, with Promptfoo's failed-test exit code set to 0 so the pass-rate check decides, and any Promptfoo error failing the gate; JUnit output, and a pass-rate check against the JSON report for each suite's threshold.
 - Agents run against **recorded tool outputs** in `recorded-tools/` (rate card, catalogue, calendar, past quotes, media analysis). A weekly job re-records from the staging environment.
-- Model calls in the PR gate go through `beginGuard`; keep the PR subset to tens of cases so the £5 run cap is never the reason a gate fails. The credential is the `ANTHROPIC_API_KEY` repository secret; without it the gate runs in label mode (each fixture's label played through its graders, no model call) and says so.
+- Model calls in the PR gate go through `beginGuard`; keep the PR subset to tens of cases so the £5 run cap is never the reason a gate fails. The credential is the `ANTHROPIC_API_KEY` repository secret; without it a pull request the rule sends live runs in label mode (each fixture's label played through its graders, no model call) and says so.
 - Judges are not run in the PR gate.
 
 ### Nightly
 
-- Full suites against the Railway preview environment; results written to Langfuse as an experiment; trend over the last ten runs is the launch-gate signal.
+- Every night on main (`.github/workflows/evals-nightly.yml`), live whatever the day's pull requests changed. Full suites against the Railway preview environment; results written to Langfuse as an experiment; trend over the last ten runs is the launch-gate signal.
 - Five trials per agentic case; pass^5 reported.
 - Online scoring: Langfuse managed judge samples live traces for the same rubrics; alert when offline scores rise while unedited-send falls.
 

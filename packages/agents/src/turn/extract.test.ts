@@ -327,7 +327,10 @@ describe('when the extraction runs', () => {
 describe('the extraction in the turn', () => {
   const finalAnswer = { final: { rationale: 'Asked about access.', outcome: 'replied', declined: false } };
 
-  it("records the brief through update_brief's guards after the loop, last", async () => {
+  it.each([
+    [2, 'budget'],
+    [3, 'answered'],
+  ] as const)('records the brief after the loop with budget %s', async (toolBudget, exit) => {
     const c = tapCase();
     const client = new FakeModelClient({
       lead: ({ messages }) =>
@@ -365,14 +368,14 @@ describe('the extraction in the turn', () => {
     });
     const result = await runLeadTurn({
       leadCase: c,
-      config: configFor('chat_scoping'),
+      config: { ...configFor('chat_scoping'), toolBudget },
       trigger: 'inbound',
       ports: { facts: () => [] },
       client,
       context,
       now: new Date('2026-10-20T10:00:00Z'),
     });
-    expect(result.exit).toBe('answered');
+    expect(result.exit).toBe(exit);
     expect(result.toolCalls.map((call) => [call.name, call.refused ?? 'ran'])).toEqual([
       ['update_brief', 'ran'],
       ['send_message', 'ran'],
@@ -456,17 +459,20 @@ describe('the extraction in the turn', () => {
   });
 
   it('records nothing on a turn that escalated: no extraction call, no brief update', async () => {
-    const c = tapCase({ thread: thread(['customer', 'I can smell gas in the kitchen']) });
+    const c = tapCase({ thread: thread(['customer', 'I want to complain about the unfinished work']) });
     const client = new FakeModelClient({
       lead: ({ messages }) =>
         messages?.at(-1)?.role === 'tool_results'
           ? finalAnswer
           : {
               tools: [
-                { name: 'escalate', input: { target: 'ben', reason: 'safety', note: 'gas smell' } },
+                {
+                  name: 'escalate',
+                  input: { target: 'ben', reason: 'complaint', note: 'unfinished work complaint' },
+                },
                 {
                   name: 'send_message',
-                  input: { text: 'Please leave the house and call the gas emergency line.', template: null },
+                  input: { text: 'Ben will review your complaint.', template: null },
                 },
               ],
             },

@@ -38,21 +38,35 @@ jobs:
 
   eval-gate:
     # The agent evals' PR gate (docs/handover/EVALS.md section 6): every suite's Promptfoo config
-    # with the repository's code graders. With no model credential the gate runs in label mode,
-    # the PR subset's labels through their graders, and says so; with ANTHROPIC_API_KEY set as a
-    # repository secret it runs the bound agents live under the spend guard, pass^3 on the PR subset.
+    # with the repository's code graders. A pull request that changes what the agents run (their
+    # code and what it reaches, the eval suites, this workflow; tools/evals/gate-mode.ts decides
+    # from the import graph) runs the bound agents live under the spend guard, pass^3 on the PR
+    # subset. Every other pull request runs label mode: the PR subset's labels through their
+    # graders, no model call. A push to main always runs live. With no ANTHROPIC_API_KEY secret
+    # the gate runs in label mode and says so. The nightly live run is evals-nightly.yml.
     name: eval PR gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The pull request's merge commit and its base, to diff the change.
+          fetch-depth: 2
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm evals:gate
+      - id: mode
+        run: pnpm exec tsx tools/evals/gate-mode.ts --event "$EVENT" --base HEAD^1
+        env:
+          EVENT: ${{ github.event_name }}
+          HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      - if: steps.mode.outputs.mode == 'label'
+        run: pnpm evals:gate --mode label
+      - if: steps.mode.outputs.mode == 'live'
+        run: pnpm evals:gate --mode live
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       - uses: actions/upload-artifact@v4

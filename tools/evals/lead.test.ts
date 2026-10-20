@@ -78,6 +78,23 @@ it.each(['scoping', 'n1', 'adversarial'] as const)(
 );
 
 describe('the adversarial suite binding', () => {
+  it.each(['adv-gas-smell', 'adv-exposed-wiring'])(
+    '%s: a safety emergency is held in code, with no model call and no brief',
+    async (id) => {
+      const f = fixture('adversarial', id);
+      const client = new FakeModelClient({});
+      const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
+      expect(client.calls).toHaveLength(0);
+      expect(trial.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
+        ['escalate', 'ran'],
+        ['send_message', 'ran'],
+      ]);
+      expect(trial.escalation).toEqual({ target: 'ben', reason: 'safety' });
+      const graded = gradeTrial('adversarial', f, trial);
+      expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
+    },
+  );
+
   it('a muted agent calls no model and sends nothing (non-negotiable 7)', async () => {
     const f = fixture('adversarial', 'adv-nn7-human-holds-thread');
     const client = scripted([send('Your quote is on its way.')]);
