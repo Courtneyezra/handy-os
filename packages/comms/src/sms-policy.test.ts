@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { INBOUND_HOLDING_COPY, inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';

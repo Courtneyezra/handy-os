@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence } from './inbound-currentness';
 /**
  * What arrives: every channel lands as a turn on the event record, in one business, once, from an
  * address in its one stored form.

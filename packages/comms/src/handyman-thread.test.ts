@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence } from './inbound-currentness';
 /**
  * The assigned handyman messaging the customer through the business number.
  *
