@@ -112,6 +112,63 @@ export function createTwilioCustomerMediaProvider(config: {
   };
 }
 
+const RESEND_ATTACHMENT_REF = /^resend\/emails\/([0-9a-zA-Z_-]{1,128})\/attachments\/([0-9a-zA-Z_-]{1,128})$/;
+
+/**
+ * Resend's inbound attachment API: GET /emails/receiving/{email_id}/attachments/{id} answers with the
+ * attachment's `content_type`, `size` and a short-lived `download_url`. The URL is fetched without
+ * credentials, over https only, and never followed through a redirect.
+ */
+export function createResendCustomerMediaProvider(config: {
+  apiKey: string;
+  fetch?: typeof fetch;
+  apiUrl?: string;
+}): CustomerMediaProvider {
+  const base = (config.apiUrl ?? 'https://api.resend.com').replace(/\/$/, '');
+  return {
+    async read(ref) {
+      const ids = RESEND_ATTACHMENT_REF.exec(ref);
+      if (!ids) throw new Error('unsupported customer media reference');
+      const fetcher = config.fetch ?? fetch;
+      const signal = AbortSignal.timeout(30_000);
+      const described = await fetcher(
+        `${base}/emails/receiving/${encodeURIComponent(ids[1]!)}/attachments/${encodeURIComponent(ids[2]!)}`,
+        { headers: { authorization: `Bearer ${config.apiKey}`, accept: 'application/json' }, signal },
+      );
+      if (!described.ok) throw new CustomerMediaDownloadError(described.status);
+      const attachment = (await described.json()) as {
+        content_type?: string | null;
+        size?: number | null;
+        download_url?: string | null;
+      };
+      if (typeof attachment.size === 'number' && attachment.size > MAX_CUSTOMER_VIDEO_BYTES)
+        throw new Error('customer media too large');
+      const url = new URL(attachment.download_url ?? 'about:blank');
+      if (url.protocol !== 'https:' || url.username || url.password || url.port)
+        throw new Error('customer media download address refused');
+      const response = await fetcher(url, { redirect: 'manual', signal });
+      if (!response.ok) throw new CustomerMediaDownloadError(response.status);
+      return {
+        bytes: await boundedBody(response),
+        contentType: (attachment.content_type || response.headers.get('content-type') || '')
+          .split(';')[0]!
+          .trim()
+          .toLowerCase(),
+      };
+    },
+  };
+}
+
+/** One provider for every channel: the pointer's prefix says whose API holds the file. */
+export function createCustomerMediaProvider(providers: {
+  twilio: CustomerMediaProvider;
+  resend: CustomerMediaProvider;
+}): CustomerMediaProvider {
+  return {
+    read: (ref) => (ref.startsWith('resend/') ? providers.resend : providers.twilio).read(ref),
+  };
+}
+
 /** Type and signature must agree; never derive dimensions or a diagnosis from file metadata. */
 export function validCustomerMedia(
   kind: string,

@@ -13,6 +13,8 @@ import {
   createTwilioProvider,
   createTwilioRecordingProvider,
   createTwilioCustomerMediaProvider,
+  createResendCustomerMediaProvider,
+  createCustomerMediaProvider,
   createTwilioVoiceProvider,
   createDeepgramCallTranscriber,
   DEEPGRAM_MODEL,
@@ -86,7 +88,10 @@ export function workerComposition(
   const documents = documentStoreFromObjectStore(objects);
   const media = {
     store: objects,
-    provider: createTwilioCustomerMediaProvider(twilio),
+    provider: createCustomerMediaProvider({
+      twilio: createTwilioCustomerMediaProvider(twilio),
+      resend: createResendCustomerMediaProvider({ apiKey: config.resendApiKey, ...fetched }),
+    }),
     onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
       reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
   };

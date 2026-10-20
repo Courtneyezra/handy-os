@@ -9,6 +9,8 @@ import {
 import { memoryObjectStore } from '@handy-os/money';
 import { receiveMessage } from './inbound';
 import {
+  createCustomerMediaProvider,
+  createResendCustomerMediaProvider,
   createTwilioCustomerMediaProvider,
   storeCustomerTurnMedia,
   validCustomerMedia,
@@ -194,5 +196,72 @@ describe('authenticated Twilio downloads', () => {
       'too large',
     );
     expect(cancelled).toBe(true);
+  });
+});
+
+describe('Resend inbound attachment downloads', () => {
+  const emailId = '4ef9a417-02e9-4d39-ad75-9611e0fcc33c';
+  const attachmentId = '2a0c9ce0-3112-4728-976e-47ddcd16ca10';
+  const resendRef = `resend/emails/${emailId}/attachments/${attachmentId}`;
+  const described = (over: object = {}) =>
+    new Response(
+      JSON.stringify({
+        object: 'attachment',
+        id: attachmentId,
+        content_type: 'image/png',
+        size: png.length,
+        download_url: 'https://inbound-cdn.example.invalid/file?token=temporary',
+        ...over,
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    );
+  it('reads the attachment record with the key, then downloads without it', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(described())
+      .mockResolvedValueOnce(new Response(png, { headers: { 'content-type': 'application/octet-stream' } }));
+    const provider = createResendCustomerMediaProvider({ apiKey: 're_test', fetch: fetcher });
+    expect(await provider.read(resendRef)).toEqual({ bytes: png, contentType: 'image/png' });
+    expect(String(fetcher.mock.calls[0]![0])).toBe(
+      `https://api.resend.com/emails/receiving/${emailId}/attachments/${attachmentId}`,
+    );
+    expect(fetcher.mock.calls[0]![1]!.headers).toMatchObject({ authorization: 'Bearer re_test' });
+    expect(String(fetcher.mock.calls[1]![0])).toBe(
+      'https://inbound-cdn.example.invalid/file?token=temporary',
+    );
+    expect(fetcher.mock.calls[1]![1]).toEqual(expect.objectContaining({ redirect: 'manual' }));
+    expect(fetcher.mock.calls[1]![1]!.headers).toBeUndefined();
+  });
+  it.each(['http://cdn.example.invalid/file', 'https://user:pw@cdn.example.invalid/file', 'not a url'])(
+    'refuses the download address %s',
+    async (download_url) => {
+      const fetcher = vi.fn<typeof fetch>(async () => described({ download_url }));
+      await expect(
+        createResendCustomerMediaProvider({ apiKey: 're_test', fetch: fetcher }).read(resendRef),
+      ).rejects.toThrow();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('refuses a declared size over the limit before downloading, and an unknown reference', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => described({ size: MAX_CUSTOMER_VIDEO_BYTES + 1 }));
+    const provider = createResendCustomerMediaProvider({ apiKey: 're_test', fetch: fetcher });
+    await expect(provider.read(resendRef)).rejects.toThrow('too large');
+    await expect(provider.read('resend/emails/../attachments/x')).rejects.toThrow('reference');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('reports the provider status when the attachment cannot be read', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}', { status: 404 }));
+    await expect(
+      createResendCustomerMediaProvider({ apiKey: 're_test', fetch: fetcher }).read(resendRef),
+    ).rejects.toThrow('(404)');
+  });
+  it('routes a pointer to the provider that holds it', async () => {
+    const twilio = { read: vi.fn(async () => ({ bytes: png, contentType: 'image/png' })) };
+    const resend = { read: vi.fn(async () => ({ bytes: mp4, contentType: 'video/mp4' })) };
+    const provider = createCustomerMediaProvider({ twilio, resend });
+    await provider.read(ref);
+    await provider.read(resendRef);
+    expect(twilio.read).toHaveBeenCalledWith(ref);
+    expect(resend.read).toHaveBeenCalledWith(resendRef);
   });
 });

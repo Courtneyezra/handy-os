@@ -35,10 +35,15 @@ response also grants a thumbnail link to the first readable customer photo, by c
 each offered or assigned job; unreadable photos are skipped. Work card display is documented in
 [the web app README](../apps/web/README.md).
 
-V1 media import is limited to WhatsApp. Email attachments remain in the email provider’s inbox;
-intake puts an “attachment received by email, open in the inbox” item on Ben’s desk, including
-unsupported attachments. Email media import is a follow-up. The readable email text continues
-through its existing handling, and the notice does not change customer contact after handover.
+Photos and videos arrive from WhatsApp and from email. An email's image and video attachments are
+copied by the same worker step, through Resend's inbound attachment API
+(`GET /emails/receiving/{email_id}/attachments/{id}`, which answers with a short-lived
+`download_url` that is fetched over https without credentials), under the same type, signature and
+size limits. Small inline images (signature logos) are ignored. An email attachment that is not a
+photo or video, is over the size limit, or is past the eighth, is not imported: it is named on the
+turn like an unsupported WhatsApp attachment and puts an “attachment received by email that was not
+imported, open in the inbox” item on Ben’s desk. The readable email text continues through its
+existing handling, and the notice does not change customer contact after handover.
 
 The production worker supplies a stored-media description route through the model layer. With
 `COMMS_MODEL_GATEWAY` unset, photos and videos use Gemini directly; set `GEMINI_API_KEY` on the
