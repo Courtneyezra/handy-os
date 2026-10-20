@@ -306,6 +306,19 @@ export async function holdForWhichJob(
   const [first] = input.turnIds;
   if (!first) return false;
   const previous = await holdOf(scope, first);
+  if (previous && (await readHeldTurn(scope, first))?.attributedJobId) {
+    const selections = await scope.tx
+      .select({ actor: events.actor })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, previous.turnId),
+          eq(events.type, 'turn.job_attributed'),
+        ),
+      );
+    if (selections.some((row) => row.actor.startsWith('party:'))) return false;
+  }
   const materialReviewRequired = await requiresScopeReview(scope, input.turnIds);
   if (previous && !materialReviewRequired) return true;
   if (previous && (await holdDone(scope, previous.turnId))) return false;
@@ -540,7 +553,12 @@ export async function readHeldTurn(
     (await requiresScopeReview(scope, hold.turnIds)) ||
     (!!attributedJobId &&
       (await materialReviewForJob(scope, attributedJobId, rows.map(turnWords).join('\n'))));
-  if (attributedJobId && !materialReviewRequired) return null;
+  if (
+    attributedJobId &&
+    !materialReviewRequired &&
+    !(await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
+  )
+    return null;
   const jobIds = attributedJobId
     ? [attributedJobId]
     : [
@@ -687,27 +705,20 @@ export async function routeHeldTurn(
         by: input.by,
       });
   }
-  if (input.by.startsWith('party:')) {
-    const selections = await scope.tx
-      .select({ actor: events.actor })
-      .from(events)
-      .where(
-        and(
-          eq(events.businessId, scope.businessId),
-          eq(events.subjectId, input.turnId),
-          eq(events.type, 'turn.job_attributed'),
-        ),
-      );
-    if (!selections.some((row) => row.actor.startsWith('party:')))
-      await appendEvent(scope, {
-        type: 'turn.job_attributed',
-        actor: input.by,
-        subjectId: input.turnId,
-        payload: { jobId: input.jobId },
-        idempotencyKey: `turn.job_attributed:owner:${input.turnId}:${input.jobId}`,
+  if (input.by.startsWith('party:'))
+    await appendEvent(scope, {
+      type: 'turn.job_attributed',
+      actor: input.by,
+      subjectId: input.turnId,
+      payload: {
         jobId: input.jobId,
-      });
-  }
+        scopeReadPending: (
+          await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))
+        ).some(Boolean),
+      },
+      idempotencyKey: `turn.job_attributed:owner:${input.turnId}:${input.jobId}`,
+      jobId: input.jobId,
+    });
   return 'routed';
 }
 

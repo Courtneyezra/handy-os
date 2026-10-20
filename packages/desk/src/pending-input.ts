@@ -273,7 +273,7 @@ export async function hasPendingQuoteInput(
             (hold.payload as { jobIds: string[] }).jobIds.includes(jobId) ||
             scopeJobIds.get(hold.id)?.includes(jobId)
           );
-        return input.jobId === jobId && materialHolds.has(hold.id);
+        return input.jobId === jobId && (!scopeReadsDone.has(input.id) || materialHolds.has(hold.id));
       }
       return (hold.payload as { jobIds: string[] }).jobIds.includes(jobId);
     }
