@@ -242,6 +242,64 @@ describe('the quote page with line answers and date tiers', () => {
     expect(retry.quote!.dateTiers[0]!.days[0]!.slots).toEqual(['am', 'pm']);
   });
 
+  it.each([false, true])(
+    'answers a revision’s new line after cancelling checkout (declined: %s)',
+    async (declineNew) => {
+      const fixture = await quoted();
+      const first = await page(fixture.token);
+      const door = keyOf(first, /back door/);
+      const started = await post(routes, path('checkout', fixture.token), {
+        day: first.dates[0]!.day,
+        slot: first.dates[0]!.slots[0],
+        declined: [door],
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(started.status).toBe(200);
+      expect((await post(routes, path('cancel', fixture.token))).status).toBe(200);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: fixture.versionId,
+          byPartyId: business.parties.operator,
+          edit: {
+            lines: [{ lineKey: 'patch', add: { title: 'Paint a patch', category: 'painting', minutes: 20 } }],
+          },
+        },
+        NOW,
+      );
+      const revised = await page(fixture.token);
+      expect(revised.quote!.answerable).toBe(true);
+      expect(revised.quote!.lines.map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        null,
+      ]);
+      const changedAnswer = await post(routes, path('price', fixture.token), { declined: [] });
+      expect(changedAnswer.status).toBe(409);
+      const declined = declineNew ? [door, 'patch'] : [door];
+      const expected = await price(fixture.token, { declined });
+      const day = expected.dates![0]!;
+      const checkout = await post(routes, path('checkout', fixture.token), {
+        day: day.day,
+        slot: day.slots[0],
+        declined,
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(checkout.status).toBe(200);
+      expect(QuoteCheckoutStarted.parse(await checkout.json()).amountPence).toBe(expected.deposit.duePence);
+      const holding = await page(fixture.token);
+      expect(holding.quote!.answerable).toBe(false);
+      expect(holding.quote!.lines.map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        declineNew ? 'declined' : 'accepted',
+      ]);
+    },
+  );
+
   it('holds a day for the lines kept, charges their deposit, and records the answers once', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);

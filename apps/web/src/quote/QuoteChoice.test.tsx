@@ -417,6 +417,36 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
   });
 
+  it('keeps recorded answers fixed while letting a new line be declined', async () => {
+    const user = userEvent.setup();
+    const mixed = QuotePageView.parse({
+      ...CHOOSING,
+      quote: {
+        ...CHOOSING.quote!,
+        lines: [
+          ...CHOOSING.quote!.lines.map((line, i) => ({ ...line, answer: i === 2 ? 'declined' : 'accepted' })),
+          line('patch', 'Paint a patch', 3_000),
+        ],
+      },
+    });
+    const asked = renderPage(mixed);
+    const patch = await screen.findByRole('group', { name: 'Paint a patch: approve or decline' });
+    expect(screen.getAllByRole('group', { name: /approve or decline/ })).toHaveLength(1);
+    expect(screen.getAllByText('Approved')).toHaveLength(2);
+    expect(screen.getByText('Declined: left for another visit')).toBeInTheDocument();
+    await user.click(within(patch).getByRole('button', { name: 'Decline' }));
+    expect(await screen.findByText('£184')).toBeInTheDocument();
+    expect(asked.prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_3', 'patch'] });
+    await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(asked.checkouts.at(-1)).toEqual({
+      paymentOption: 'deposit_then_balance',
+      tier: 'flex',
+      declined: ['line_3', 'patch'],
+      days: ['2026-10-09'],
+    });
+  });
+
   it('shows the answers once recorded, with nothing left to answer', async () => {
     const answered = QuotePageView.parse({
       ...CHOOSING,

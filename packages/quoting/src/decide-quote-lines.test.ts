@@ -178,6 +178,45 @@ describe('the customer’s answer to each line', () => {
     await expect(decide(approved.versionId, [])).rejects.toBeInstanceOf(QuoteLinesFixedError);
   });
 
+  it.each([false, true])('answers only a new line once (declined: %s)', async (declineNew) => {
+    const { jobId, versionId } = await drafted();
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId,
+      byPartyId: business.parties.contractor,
+    });
+    await decide(approved.versionId, ['door']);
+    const revised = await approveOrEditQuote(t.db, business, {
+      versionId: approved.versionId,
+      byPartyId: business.parties.operator,
+      edit: {
+        lines: [{ lineKey: 'patch', add: { title: 'Paint a patch', category: 'painting', minutes: 20 } }],
+      },
+    });
+    expect(await linesOf(revised.versionId)).toEqual([
+      ['tap', 'accepted'],
+      ['shelves', 'accepted'],
+      ['door', 'declined'],
+      ['patch', 'approved_by_handyman'],
+    ]);
+    const before = await lineEvents(jobId);
+    await expect(decide(revised.versionId, ['tap', 'door'])).rejects.toBeInstanceOf(QuoteLinesFixedError);
+    expect(await lineEvents(jobId)).toEqual(before);
+    const declines = declineNew ? ['door', 'patch'] : ['door'];
+    await decide(revised.versionId, declines);
+    expect(await linesOf(revised.versionId)).toEqual([
+      ['tap', 'accepted'],
+      ['shelves', 'accepted'],
+      ['door', 'declined'],
+      ['patch', declineNew ? 'declined' : 'accepted'],
+    ]);
+    expect(await lineEvents(jobId)).toHaveLength(before.length + 1);
+    await decide(revised.versionId, declines);
+    expect(await lineEvents(jobId)).toHaveLength(before.length + 1);
+    await expect(decide(revised.versionId, declineNew ? ['door'] : ['door', 'patch'])).rejects.toBeInstanceOf(
+      QuoteLinesFixedError,
+    );
+  });
+
   it('refuses a draft, a line the quote does not have, and answers that keep nothing', async () => {
     const { versionId } = await drafted();
     await expect(decide(versionId, [])).rejects.toBeInstanceOf(StaleQuoteVersionError);

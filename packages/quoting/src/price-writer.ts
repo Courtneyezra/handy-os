@@ -2620,12 +2620,14 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
     .for('update');
   const wanted = (lineKey: string) => (input.declined.includes(lineKey) ? 'declined' : 'accepted');
-  if (rows.some((row) => row.status === 'accepted' || row.status === 'declined')) {
-    if (rows.some((row) => row.status !== wanted(row.lineKey)))
-      throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
-    return;
-  }
+  if (
+    rows.some(
+      (row) => (row.status === 'accepted' || row.status === 'declined') && row.status !== wanted(row.lineKey),
+    )
+  )
+    throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
   for (const row of rows) {
+    if (row.status === 'accepted' || row.status === 'declined') continue;
     const to = wanted(row.lineKey);
     await scope.tx
       .update(quoteLines)

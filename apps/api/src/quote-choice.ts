@@ -82,11 +82,10 @@ export function keptFor(
   const keys = new Set(version.lines.map((line) => line.lineKey));
   const wanted = [...new Set(declined)];
   if (wanted.some((key) => !keys.has(key))) throw new ChoiceRefused('lines_fixed');
-  if (answers.size) {
-    const recorded = declinedIn(answers);
-    if (recorded.length !== wanted.length || recorded.some((key) => !wanted.includes(key)))
-      throw new ChoiceRefused('lines_fixed');
-  } else if (wanted.length && !choices.answersLines) throw new ChoiceRefused('lines_fixed');
+  if ([...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')))
+    throw new ChoiceRefused('lines_fixed');
+  if (!choices.answersLines && wanted.some((key) => !answers.has(key)))
+    throw new ChoiceRefused('lines_fixed');
   const kept = acceptedKeys(version, wanted);
   if (!kept.length) throw new ChoiceRefused('lines_fixed');
   return kept;
@@ -275,7 +274,7 @@ export async function answersOf(
   const answers = await choices.lineAnswersOf(scope, version);
   return {
     answers,
-    answerable: choices.answersLines && answers.size === 0,
+    answerable: choices.answersLines && version.lines.some((line) => !answers.has(line.lineKey)),
     accepted: acceptedKeys(version, declinedIn(answers)),
   };
 }

@@ -45,7 +45,7 @@ export function QuoteLines({ lines, declined, answerable, onChange }: QuoteLines
               {line.notIncluded.length > 0 && (
                 <span className="hs-tiny hs-mut">Not included: {line.notIncluded.join(', ')}</span>
               )}
-              {answerable ? (
+              {answerable && line.answer === null ? (
                 <div className="hs-seg" role="group" aria-label={`${line.description}: approve or decline`}>
                   <button type="button" aria-pressed={!off} onClick={() => set(line.key, false)}>
                     Approve
@@ -67,7 +67,9 @@ export function QuoteLines({ lines, declined, answerable, onChange }: QuoteLines
                   </span>
                 )
               )}
-              {answerable && off && <span className="hs-tiny hs-mut">Left for another visit</span>}
+              {answerable && line.answer === null && off && (
+                <span className="hs-tiny hs-mut">Left for another visit</span>
+              )}
             </li>
           );
         })}
@@ -83,4 +85,4 @@ export function QuoteLines({ lines, declined, answerable, onChange }: QuoteLines
 }
 
 const isDeclined = (line: QuotePageLine, declined: readonly string[], answerable: boolean) =>
-  answerable ? declined.includes(line.key) : line.answer === 'declined';
+  line.answer !== null ? line.answer === 'declined' : answerable && declined.includes(line.key);
