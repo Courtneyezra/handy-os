@@ -145,7 +145,8 @@ below names the test or journey that proves it.
   email address; at most two questions a reply, never one asked before, within the state's question
   budget; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
-  when the gate passes and nothing is still being asked; `not_serviceable` only proposed, for Ben to
+  when the gate passes and no scoping question is still being asked (a validated optional call
+  invitation does not block readiness); `not_serviceable` only proposed, for Ben to
   approve; every other move a person's or a payment's. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
@@ -175,7 +176,13 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
 - **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
-  taxonomy so the agent can choose a category. `src/turn/loop.test.ts` checks this emitted interface;
+  taxonomy so the agent can choose a category. The provider-facing `update_brief` schema refreshes
+  after category selection and limits field keys to that category plus postcode, with local validation
+  of declared value vocabularies. Supported extra facts use `typed_notes` (fact name, typed value,
+  confidence and source message); free-form detail uses `notes`. Structured addresses and timing
+  use `service_address` and `customer_timeframe`. Unsupported field keys are dropped and reported
+  to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
+  `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
   identity escalation and refusal of customer-set prices.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
