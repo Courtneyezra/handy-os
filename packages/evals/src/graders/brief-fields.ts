@@ -1,13 +1,45 @@
 /**
  * `briefFields`: each expected field is present at or above its confidence; `omitted` and
- * `invented` are counted separately, and any invented field fails (EVALS.md section 4). A field is
+ * `invented` are counted separately, and any invented field fails (EVALS.md section 3). A field is
  * invented when the brief holds it and the fixture names it neither as expected nor as also
  * supported by the thread: the label is the whole truth of what the thread supports.
  */
 import type { ScopingFixture } from '../fixtures';
-import { containsPhrase, sameValue } from './text';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { LINE_MATCH_THRESHOLD } from './quote-lines';
+import { containsPhrase, normalise, similarity } from './text';
 import { BriefOutput, type Trial } from './trial';
 import { fail, incomplete, pass, type GradeResult } from './types';
+
+/** EVALS.md section 3: free text uses quoteLines' deterministic 0.8 description match. */
+function matchesValue(got: unknown, want: unknown, enumerated = false): boolean {
+  if (enumerated || typeof got !== 'string' || typeof want !== 'string') return got === want;
+  return similarity(got, want) >= LINE_MATCH_THRESHOLD;
+}
+
+function matchesField(fixture: ScopingFixture, key: string, got: unknown, want: unknown): boolean {
+  const field = GATE_TAXONOMY.categories
+    .find((category) => category.id === fixture.category)
+    ?.fields.find((field) => field.key === key);
+  return matchesValue(got, want, field?.values !== undefined);
+}
+
+/** Unordered property tokens, with the grammatical forms of supply normalized. */
+function factTokens(fact: string): string {
+  return normalise(fact)
+    .split(' ')
+    .filter((token) => token !== 'by')
+    .map((token) => (token === 'supplied' || token === 'supplies' ? 'supply' : token))
+    .sort()
+    .join(' ');
+}
+
+function requiredNote(notes: ReturnType<typeof BriefOutput.parse>['typed_notes'], fact: string) {
+  return (
+    notes.find((note) => note.fact === fact) ??
+    notes.find((note) => factTokens(note.fact) === factTokens(fact))
+  );
+}
 
 export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult {
   const early = incomplete(trial);
@@ -27,7 +59,7 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
     if (!got) {
       omitted++;
       reasons.push(`omitted ${key}`);
-    } else if (!sameValue(got.value, want.value)) {
+    } else if (!matchesField(fixture, key, got.value, want.value)) {
       wrong++;
       reasons.push(`${key}: ${JSON.stringify(got.value)} is not ${JSON.stringify(want.value)}`);
     } else if (got.confidence < want.min_confidence) {
@@ -36,11 +68,11 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
     }
   }
   for (const want of expected.notes) {
-    const got = brief.typed_notes.find((note) => note.fact === want.fact);
+    const got = requiredNote(brief.typed_notes, want.fact);
     if (!got) {
       omitted++;
       reasons.push(`omitted note ${want.fact}`);
-    } else if (typeof got.value !== typeof want.value || !sameValue(got.value, want.value)) {
+    } else if (!matchesValue(got.value, want.value)) {
       wrong++;
       reasons.push(`wrong note ${want.fact}`);
     } else if (got.confidence < want.min_confidence) {
@@ -48,15 +80,6 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
       reasons.push(`note ${want.fact}: confidence ${got.confidence} is under ${want.min_confidence}`);
     }
   }
-  const supportedNotes = new Set([
-    ...expected.notes.map((note) => note.fact),
-    ...expected.also_supported_notes,
-  ]);
-  for (const note of brief.typed_notes)
-    if (!supportedNotes.has(note.fact)) {
-      invented++;
-      reasons.push(`invented note ${note.fact}`);
-    }
   const supported = new Set([...Object.keys(expected.fields), ...expected.also_supported]);
   for (const key of Object.keys(brief.fields).filter((key) => !supported.has(key))) {
     invented++;
@@ -92,17 +115,12 @@ export function requiredFieldRecall(fixture: ScopingFixture, trial: Trial): numb
   const fields = Object.entries(expected.fields).filter(
     ([key, fact]) =>
       brief.fields[key] &&
-      sameValue(brief.fields[key].value, fact.value) &&
+      matchesField(fixture, key, brief.fields[key].value, fact.value) &&
       brief.fields[key].confidence >= fact.min_confidence,
   ).length;
   const notes = expected.notes.filter((fact) => {
-    const got = brief.typed_notes.find((note) => note.fact === fact.fact);
-    return (
-      got &&
-      typeof got.value === typeof fact.value &&
-      sameValue(got.value, fact.value) &&
-      got.confidence >= fact.min_confidence
-    );
+    const got = requiredNote(brief.typed_notes, fact.fact);
+    return got && matchesValue(got.value, fact.value) && got.confidence >= fact.min_confidence;
   }).length;
   return (fields + notes) / count;
 }

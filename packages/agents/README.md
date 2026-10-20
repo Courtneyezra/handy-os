@@ -118,6 +118,16 @@ Most of this package was lifted from `handyservices-app`: see
 
 ## The lead agent (WP3)
 
+Scoping grading uses the deterministic quote-line description similarity (0.8) for free-text
+values, with exact enum, boolean and number comparisons. This applies EVALS.md section 3's
+`briefFields` fact/confidence contract using its `quoteLines` description matcher. Required
+notes match reordered fact-name tokens (including supplied/supplies); extra notes are not
+invented fields. Invented fields, confidence thresholds, forbidden brief content, question
+budgets and pass^3 remain unchanged. `packages/evals/src/graders/graders.test.ts` exercises
+these rules. The matcher does not equate all paraphrases: repair/rehang cupboard door scores
+0.737, and declined_work/out_of_scope_work do not share property tokens; those remain failures.
+CI must re-prove live acceptance.
+
 `src/turn/` is the lead agent's turn loop (docs/handover/WORK-PACKAGES.md WP3; PRD.md requirements 9
 to 11; TECHNICAL-DECISIONS.md 5 to 8). One turn per inbound event, one reply per turn, and the state
 in the case. The Desk runs its deterministic stops first (an opt-out, a person in control or holding

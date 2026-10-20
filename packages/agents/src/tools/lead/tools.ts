@@ -252,7 +252,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Never a guess or price.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
