@@ -125,7 +125,7 @@ interface Asked {
   paid: string[];
 }
 
-function renderPage(page: View, options: { messageUs?: boolean } = {}): Asked {
+function renderPage(page: View, options: { messageUs?: boolean; cancelPage?: View } = {}): Asked {
   const asked: Asked = { checkouts: [], prices: [], messages: 0, paid: [] };
   const client: QuoteClient = {
     open: async () => page,
@@ -139,7 +139,7 @@ function renderPage(page: View, options: { messageUs?: boolean } = {}): Asked {
       };
     },
     refresh: async () => page,
-    cancel: async () => page,
+    cancel: async () => options.cancelPage ?? page,
     acceptExtraWork: async () => page,
     declineExtraWork: async () => page,
     concern: async () => page,
@@ -263,6 +263,37 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(asked.checkouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
   });
 
+  it('retries payment with recorded declines after cancelling and updating the quote', async () => {
+    const user = userEvent.setup();
+    const answered = QuotePageView.parse({
+      ...CHOOSING,
+      quote: {
+        ...CHOOSING.quote!,
+        answerable: false,
+        lines: CHOOSING.quote!.lines.map((l, i) => ({ ...l, answer: i === 2 ? 'declined' : 'accepted' })),
+      },
+    });
+    const pending = QuotePageView.parse({
+      ...CHOOSING,
+      checkout: {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'am',
+        payUrl: 'https://pay.example.invalid/abc',
+        amountPence: 6_000,
+        holdExpiresAt: '2026-10-06T10:20:00.000Z',
+      },
+    });
+    const asked = renderPage(pending, { cancelPage: answered });
+    await user.click(await screen.findByRole('button', { name: 'Cancel this payment and choose again' }));
+    await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(asked.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'flex', declined: ['line_3'], days: ['2026-10-09'] },
+    ]);
+    expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
+  });
+
   it('shows the answers once recorded, with nothing left to answer', async () => {
     const answered = QuotePageView.parse({
       ...CHOOSING,
@@ -315,6 +346,19 @@ describe('the job status page', () => {
       'href',
       'https://wa.me/447700900123',
     );
+  });
+
+  it('lists only kept jobs as completed while retaining declined work in the quote', async () => {
+    renderPage(QuotePageView.parse({ ...booked, visit: 'done' }));
+    const completed = await screen.findByLabelText('What was done');
+    expect(completed).toHaveTextContent('Fix the dripping kitchen tap');
+    expect(completed).toHaveTextContent('Put up three shelves');
+    expect(completed).not.toHaveTextContent('Ease the sticking back door');
+    cleanup();
+    renderPage(booked);
+    const history = await screen.findByRole('list', { name: 'The jobs on your quote' });
+    expect(history).toHaveTextContent('Ease the sticking back door');
+    expect(history).toHaveTextContent('Declined: left for another visit');
   });
 
   it('opens the business WhatsApp where the page cannot ask for the message', async () => {

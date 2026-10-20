@@ -317,9 +317,12 @@ function BookAndPay({
     () => (tiers.find((tier) => tier.popular) ?? tiers[0])?.tier ?? null,
   );
   const tier = tiers.find((option) => option.tier === tierId) ?? null;
-  const [declined, setDeclined] = useState<string[]>(() =>
+  const [chosenDeclines, setDeclined] = useState<string[]>(() =>
     quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key),
   );
+  const declined = quote.answerable
+    ? chosenDeclines
+    : quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
   const [flexDays, setFlexDays] = useState<string[]>([]);
@@ -509,7 +512,7 @@ function BookAndPay({
             pay.mutate({
               paymentOption: 'deposit_then_balance',
               ...(tierId ? { tier: tierId } : {}),
-              ...(quote.answerable && declined.length ? { declined } : {}),
+              ...(declined.length ? { declined } : {}),
               ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
               ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
             });
@@ -1015,9 +1018,11 @@ function JobDone({
         <Photos items={photos.map((photo) => ({ label: photo.label }))} />
       )}
       <div className="hs-stack" aria-label="What was done">
-        {quote.lines.map((line) => (
-          <CheckItem key={line.description} done title={line.description} />
-        ))}
+        {quote.lines
+          .filter((line) => line.answer !== 'declined')
+          .map((line) => (
+            <CheckItem key={line.description} done title={line.description} />
+          ))}
       </div>
       <KeyValue
         rows={[
