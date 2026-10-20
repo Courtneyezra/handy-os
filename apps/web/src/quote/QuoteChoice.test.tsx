@@ -320,6 +320,72 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(priceCalls).toBe(2);
   });
 
+  it('drops removed declines after a revision while keeping choices for remaining lines', async () => {
+    const user = userEvent.setup();
+    let revised = false;
+    const prices: QuoteChoicePriceRequest[] = [];
+    const checkouts: QuoteCheckoutRequest[] = [];
+    const next = QuotePageView.parse({
+      ...CHOOSING,
+      quote: {
+        ...CHOOSING.quote!,
+        versionId: '00000000-0000-4000-8000-000000000002',
+        lines: CHOOSING.quote!.lines.filter((line) => line.key !== 'line_3'),
+      },
+    });
+    const asked = renderPage(CHOOSING, {
+      client: {
+        view: async () => next,
+        price: async (request) => {
+          prices.push(request);
+          if (revised && request.declined?.includes('line_3')) throw new QuoteFailure(409, 'lines_fixed');
+          return {
+            totalPence: revised ? 15_000 : 18_400,
+            discountPence: 0,
+            vatPence: 0,
+            deposit: { duePence: 6_000, balancePence: revised ? 9_000 : 12_400 },
+          };
+        },
+        checkout: async (request) => {
+          checkouts.push(request);
+          if (!revised) {
+            revised = true;
+            throw new QuoteFailure(409, 'lines_fixed');
+          }
+          if (request.declined?.includes('line_3')) throw new QuoteFailure(409, 'lines_fixed');
+          return {
+            payUrl: 'https://pay.example.invalid/retry',
+            amountPence: 6_000,
+            holdExpiresAt: '2026-10-06T10:20:00.000Z',
+          };
+        },
+      },
+    });
+    for (const name of ['Put up three shelves', 'Ease the sticking back door']) {
+      const group = await screen.findByRole('group', { name: `${name}: approve or decline` });
+      await user.click(within(group).getByRole('button', { name: 'Decline' }));
+    }
+    expect(await screen.findByText('£184')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(await screen.findByText('£150')).toBeInTheDocument();
+    expect(prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_2'] });
+    expect(
+      screen.queryByRole('group', { name: 'Ease the sticking back door: approve or decline' }),
+    ).not.toBeInTheDocument();
+    const shelves = screen.getByRole('group', { name: 'Put up three shelves: approve or decline' });
+    expect(within(shelves).getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
+    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(checkouts.at(-1)).toEqual({
+      paymentOption: 'deposit_then_balance',
+      tier: 'flex',
+      declined: ['line_2'],
+      days: ['2026-10-09'],
+    });
+    expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
+  });
+
   it('retries payment with recorded declines after cancelling and updating the quote', async () => {
     const user = userEvent.setup();
     const answered = QuotePageView.parse({

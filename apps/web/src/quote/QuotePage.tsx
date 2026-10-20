@@ -321,7 +321,7 @@ function BookAndPay({
     quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key),
   );
   const declined = quote.answerable
-    ? chosenDeclines
+    ? chosenDeclines.filter((key) => quote.lines.some((line) => line.key === key))
     : quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
