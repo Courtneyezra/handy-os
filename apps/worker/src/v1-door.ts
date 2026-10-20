@@ -1608,13 +1608,39 @@ export function createV1Door(
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
       case 'run': {
-        // The queue stamps work with the wall clock when it is enqueued, but the door's clock only
-        // moves when a beat moves it. Catch it up so work enqueued on a slow host is due, however
-        // long the earlier beats took.
-        if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
-          clock.ms = Math.max(clock.ms, Date.now());
-        const ran = await worker.runDue();
-        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        const awaitedState =
+          journey.id === 'fresh-enquiry-job-pack'
+            ? 'offerPackReady'
+            : journey.id === 'lead-to-handyman-approved-quote'
+              ? 'job with next_two_weeks timeframe and pending or accepted offer'
+              : null;
+        const deadline = Date.now() + 60_000;
+        do {
+          if (awaitedState) clock.ms = Math.max(clock.ms, Date.now());
+          const ran = await worker.runDue();
+          if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+          if (!awaitedState) break;
+          if (!play.jobId && play.partyId) {
+            const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
+            play.jobId = stored?.jobId ?? null;
+          }
+          if (journey.id === 'fresh-enquiry-job-pack') {
+            if (await offerPackIsReady()) break;
+          } else {
+            const [ready] = await admin<{ id: string }>(
+              `select j.id from jobs j
+               join offers o on o.business_id = j.business_id and o.job_id = j.id
+               where j.business_id = $1 and j.id = $2
+                 and j.customer_timeframe->>'urgency' = 'next_two_weeks'
+                 and (o.response is null or o.response = 'accepted') limit 1`,
+              [business.businessId, play.jobId],
+            );
+            if (ready) break;
+          }
+          if (Date.now() >= deadline)
+            throw new Error(`Timed out after 60 seconds waiting for ${awaitedState} in ${journey.id}`);
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        } while (true);
         if (LEAD_OFFER_JOURNEYS.includes(journey.id) && play.jobId) {
           const [quote] = await admin<{ id: string }>(
             `select id from quotes where business_id = $1 and job_id = $2`,
@@ -1843,6 +1869,62 @@ export function createV1Door(
     decisions: await routerDecisions(),
   });
 
+  const offerPackIsReady = async (): Promise<boolean> => {
+    const pack = play.jobId
+      ? (
+          await admin<{
+            title: string;
+            property_id: string | null;
+            address: { line1?: string };
+            scope: { summary?: string };
+          }>(
+            `select o.title, j.property_id, p.address, j.scope from jobs j
+       join objectives o on o.business_id = j.business_id and o.id = j.objective_id
+       left join properties p on p.business_id = j.business_id and p.id = j.property_id
+       where j.business_id = $1 and j.id = $2`,
+            [business.businessId, play.jobId],
+          )
+        )[0]
+      : null;
+    const ready = play.jobId
+      ? await withBusiness(db, business, async (scope) => {
+          const quote = (await loadCurrentQuoteVersions(scope, [play.jobId!])).get(play.jobId!);
+          const needs = await jobNeeds(scope, play.jobId!);
+          const fits = await matchJob(scope, { jobId: play.jobId! }, now());
+          const [offer] = await scope.tx
+            .select()
+            .from(schema.offers)
+            .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.jobId, play.jobId!)));
+          return (
+            !!quote &&
+            onSiteMinutes(quote.lines) > 0 &&
+            quote.lines.some((line) =>
+              line.materials.some(
+                (material) => material.name && material.unitCostPence > 0 && material.quantity > 0,
+              ),
+            ) &&
+            !!needs.location &&
+            !!offer &&
+            fits.some(
+              (fit) =>
+                fit.contractorPartyId === offer.contractorPartyId &&
+                fit.distanceMiles !== null &&
+                fit.distanceMiles <= 5,
+            ) &&
+            !!(await serviceAddressOf(scope, play.jobId!))
+          );
+        })
+      : false;
+    return (
+      ready &&
+      !!pack &&
+      pack.title !== 'New enquiry' &&
+      !!pack.property_id &&
+      !!pack.address?.line1 &&
+      !!pack.scope.summary
+    );
+  };
+
   const observe = async (
     journey: Journey,
     started: number,
@@ -1943,58 +2025,7 @@ export function createV1Door(
         : wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
           /now booked for/i.test(wire.body),
     );
-    const pack = play.jobId
-      ? (
-          await admin<{
-            title: string;
-            property_id: string | null;
-            address: { line1?: string };
-            scope: { summary?: string };
-          }>(
-            `select o.title, j.property_id, p.address, j.scope from jobs j
-       join objectives o on o.business_id = j.business_id and o.id = j.objective_id
-       left join properties p on p.business_id = j.business_id and p.id = j.property_id
-       where j.business_id = $1 and j.id = $2`,
-            [business.businessId, play.jobId],
-          )
-        )[0]
-      : null;
-    const ready = play.jobId
-      ? await withBusiness(db, business, async (scope) => {
-          const quote = (await loadCurrentQuoteVersions(scope, [play.jobId!])).get(play.jobId!);
-          const needs = await jobNeeds(scope, play.jobId!);
-          const fits = await matchJob(scope, { jobId: play.jobId! }, now());
-          const [offer] = await scope.tx
-            .select()
-            .from(schema.offers)
-            .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.jobId, play.jobId!)));
-          return (
-            !!quote &&
-            onSiteMinutes(quote.lines) > 0 &&
-            quote.lines.some((line) =>
-              line.materials.some(
-                (material) => material.name && material.unitCostPence > 0 && material.quantity > 0,
-              ),
-            ) &&
-            !!needs.location &&
-            !!offer &&
-            fits.some(
-              (fit) =>
-                fit.contractorPartyId === offer.contractorPartyId &&
-                fit.distanceMiles !== null &&
-                fit.distanceMiles <= 5,
-            ) &&
-            !!(await serviceAddressOf(scope, play.jobId!))
-          );
-        })
-      : false;
-    const offerPackReady =
-      ready &&
-      !!pack &&
-      pack.title !== 'New enquiry' &&
-      !!pack.property_id &&
-      !!pack.address?.line1 &&
-      !!pack.scope.summary;
+    const offerPackReady = await offerPackIsReady();
     const storedCustomerMedia: ('photo' | 'video')[] = [];
     if (play.jobId) {
       const docs = await withBusiness(db, business, (scope) =>
