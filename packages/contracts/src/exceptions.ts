@@ -172,6 +172,7 @@ export const CommunicationRecovery = z.strictObject({
   turnId: id.optional(),
   caseFileId: id.optional(),
   itemId: z.string().min(1).optional(),
+  approvalInProgress: z.string().min(1).optional(),
   attempts: z.number().int().positive().optional(),
   failureCode: z
     .string()

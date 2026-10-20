@@ -18,6 +18,7 @@ import {
   INBOUND_EXHAUSTED_HOLD,
   raiseCommunicationRecovery,
   resolveException,
+  openException,
   type CommunicationRecoveryRecord,
   type OpenException,
 } from './exceptions';
@@ -317,6 +318,68 @@ export async function readProposedSend(
   };
 }
 
+async function setProposedSendClaim(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  itemId: string,
+  active: boolean,
+  by: Actor,
+  at: Date,
+): Promise<boolean> {
+  if (!(await lockRecovery(scope, row))) return false;
+  const current = await openException(scope, row.key);
+  if (current?.kind !== 'held' || current.id !== row.id || current.context.recovery?.itemId !== itemId)
+    return false;
+  const recovery = { ...current.context.recovery };
+  if (active ? recovery.approvalInProgress === itemId : !recovery.approvalInProgress) return true;
+  if (active) recovery.approvalInProgress = itemId;
+  else delete recovery.approvalInProgress;
+  const [changes] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, row.id),
+        eq(schema.events.type, 'exception.context_changed'),
+      ),
+    );
+  await scope.tx
+    .update(schema.exceptions)
+    .set({ context: { ...current.context, recovery } })
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, row.id)));
+  await appendEvent(scope, {
+    type: 'exception.context_changed',
+    actor: by,
+    subjectId: row.id,
+    payload: {},
+    idempotencyKey: `exception.context_changed:${row.id}:${changes?.n ?? 0}`,
+    occurredAt: at,
+  });
+  return true;
+}
+
+export async function claimProposedSend(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  by: Actor,
+  at: Date,
+): Promise<ProposedSend | null> {
+  const proposed = await readProposedSend(scope, row);
+  if (!proposed || !(await setProposedSendClaim(scope, row, proposed.itemId, true, by, at))) return null;
+  return proposed;
+}
+
+export async function releaseProposedSendClaim(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  itemId: string,
+  by: Actor,
+  at: Date,
+): Promise<boolean> {
+  return setProposedSendClaim(scope, row, itemId, false, by, at);
+}
+
 /** What the gate sent for an approved proposal: landed on the conversation as the approver's. */
 export interface ApprovedSend {
   turnId: string;
@@ -360,6 +423,7 @@ export async function resolveCommunicationRecovery(
     by: input.by,
     at: input.at,
     note: input.note.trim(),
+    ...(input.sent ? { approvalItemId: recovery.itemId } : {}),
   });
   if (!closed) return false;
   if (recovery.caseFileId && recovery.itemId) {
