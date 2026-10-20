@@ -6,13 +6,16 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
-import { StubDoor, type StubDoorOptions } from '../testing';
+import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
 import { gate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
+
+/** The models the agent itself called: the desk's opt-out and channel-preference reading is the router's. */
+const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
 
 type Step =
   { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown } | { error: string };
@@ -40,7 +43,12 @@ function leadDoor(
       },
     },
     now: () => new Date('2026-10-20T10:00:00Z'),
-    models: { ...overDoor.models, lead: ({ n }) => steps[n - 1] ?? final('silent') },
+    // The desk reads every inbound turn for opt-outs and channel preferences before the lead agent.
+    models: {
+      router: () => routerReading(),
+      ...overDoor.models,
+      lead: ({ n }) => steps[n - 1] ?? final('silent'),
+    },
     threadHold: async () => ({
       held: held(),
       by: held() ? 'party:00000000-0000-4000-8000-000000000001' : null,
@@ -103,7 +111,7 @@ describe('the lead agent on the desk', () => {
       }),
     ]);
     expect(result.note).toMatch(rationale);
-    expect(door.models.calls).toHaveLength(0);
+    expect(agentCalls(door)).toHaveLength(0);
   });
 
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
@@ -159,7 +167,7 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the scoping specialist and the composer do not run; the brief's extraction pass
     // does, unanswered by this script, so the loop's own brief stands.
-    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
@@ -569,7 +577,7 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(false);
     expect(received).toEqual([]);
     expect(dateChange).not.toHaveBeenCalled();
-    expect(door.models.calls).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
     expect(file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
     expect(decisions.flat().map((d) => d.action)).toEqual(['turn.daily_reply_cap']);
   });
@@ -618,7 +626,7 @@ describe('the lead agent on the desk', () => {
       expect(accepted.file.callOffer?.state).toBe('offered');
       expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
       // The first message's two rounds and its extraction; the acceptance calls no model.
-      expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+      expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     },
   );
 
@@ -662,7 +670,7 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
     expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
-    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
   });
 
@@ -714,7 +722,7 @@ describe('the lead agent on the desk', () => {
     held = true;
     const { result } = await door.message({ from: DRAMA_PHONE, text: 'Hello?' });
     expect(result.delivered).toBe(false);
-    expect(door.models.calls).toHaveLength(0);
+    expect(agentCalls(door)).toHaveLength(0);
     expect(door.gate.sent).toHaveLength(0);
   });
 

@@ -11,7 +11,7 @@ import { boundedScope } from '@handy-os/agents/testing';
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DESK_APPROVER, type DeskDeps, type DraftInput } from '@handy-os/agents';
+import { DESK_APPROVER, type DeskDeps, type DraftInput, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   conversationOf,
@@ -417,8 +417,7 @@ describe('a worker that stops between the send and the record', () => {
     let deskReads = 0;
     const client = new FakeModelClient({
       router: ({ system }) => {
-        if (system.startsWith('Classify communication consent'))
-          return { communication: { kind: 'none', confidence: 1 } };
+        if (system === COMMUNICATION_SYSTEM) return { communication: { kind: 'none', confidence: 1 } };
         const n = ++deskReads;
         return routerReading(
           n === 1
