@@ -1,4 +1,3 @@
-import { communicationOf } from './communication-intake';
 /**
  * One inbound turn, from the channel layer to the desk and back out through the gate.
  *
@@ -46,6 +45,7 @@ import {
   conversationControl,
   setConversationControl,
   heldForJob,
+  readHeldTurn,
   holdForWhichJob,
   unresolvedJobHolds,
   routeHeldTurn,
@@ -60,6 +60,8 @@ import {
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  recordScopeAmendment,
+  requiresScopeReview,
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   appendTurn,
@@ -389,6 +391,26 @@ export async function handleInboundTurn(
         ...(route ? { pickerOnly: true } : {}),
         ...(escalation.length ? { escalation } : {}),
       });
+      if (file.scopeReviewTurnId === customerTurn.id) {
+        const scopeHold = await withBusiness(db, context, async (scope) => {
+          await deps.claim?.assertCurrent(scope);
+          await assertBurstCurrent(scope, held.file.id, holder, now());
+          for (const id of turnIds) {
+            const pending = await readHeldTurn(scope, id);
+            if (!pending?.materialReviewRequired) continue;
+            file.waits = (file.waits ?? []).filter((wait) => wait.holder !== holder);
+            await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: read!.runId, now: now() });
+            return pending;
+          }
+          return null;
+        });
+        if (scopeHold)
+          return {
+            outcome: 'held_for_job',
+            turnIds: scopeHold.messages.map((message) => message.id),
+            jobIds: scopeHold.jobIds,
+          };
+      }
     }
     if (route && !prepared.classification?.escalations.length && read?.decision !== 'send') {
       const runId = read?.runId;
@@ -965,8 +987,10 @@ async function reviewHandoff(
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null) ??
-    ((await communicationOf(scope, row.id))?.scopeAmendment ? 'uncertain' : null);
+    ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
+    await recordScopeAmendment(scope, [row.id]);
+    if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
     const versions = await reviewQuoteScope(scope, {
       jobId,
       turnId: row.id,
@@ -1444,7 +1468,7 @@ export async function reviewCommunicationScope(
   } else {
     const evidence =
       restrictedScopeReview(turnWords(row)) ??
-      ((await communicationOf(scope, row.id))?.scopeAmendment ? 'uncertain' : null);
+      ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
     if (evidence && (await loadQuoteForJob(scope, jobId)))
       await reviewQuoteScope(scope, { jobId, turnId, by: DESK_INTAKE, pendingOnly: evidence !== 'explicit' });
   }

@@ -2,6 +2,7 @@ import { and, asc, eq, exists, gt, min, inArray, isNull } from 'drizzle-orm';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
+import { recordAgentDecision } from './decision-log';
 
 export async function approvedScopeJobIds(scope: BusinessScope, turnId: string): Promise<string[]> {
   const { turns, conversations, jobs, quotes, quoteVersions } = schema;
@@ -42,6 +43,31 @@ export async function approvedScopeJobIds(scope: BusinessScope, turnId: string):
   return rows.map((row) => row.id);
 }
 
+export async function recordScopeAmendment(scope: BusinessScope, turnIds: readonly string[]): Promise<void> {
+  for (const turnId of turnIds) {
+    const key = `scope-amendment:${turnId}`;
+    const [existing] = await scope.tx
+      .select({ id: schema.events.id })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.idempotencyKey, `agent.decided:${key}`),
+        ),
+      );
+    if (existing) continue;
+    await recordAgentDecision(scope, {
+      turnId,
+      agent: 'router',
+      action: 'scope.amendment',
+      autonomy: 'auto',
+      arguments: { scopeAmendment: true },
+      rationale: 'a reader identified changed or withdrawn work requiring scope review',
+      idempotencyKey: key,
+    });
+  }
+}
+
 export async function requiresScopeReview(
   scope: BusinessScope,
   turnIds: readonly string[],
@@ -60,10 +86,7 @@ export async function requiresScopeReview(
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.type, 'router.decided'),
-        inArray(
-          schema.events.idempotencyKey,
-          turnIds.map((id) => `agent.decided:communication:${id}`),
-        ),
+        inArray(schema.events.subjectId, [...turnIds]),
       ),
     );
   return readings.some(
