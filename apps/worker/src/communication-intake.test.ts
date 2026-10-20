@@ -771,9 +771,10 @@ it.each([0.99, 0.5])(
       const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
         (row) =>
           row.conversationId === request.conversationId &&
+          row.kind === 'held' &&
           row.context.recovery?.communicationReview?.requiresConfirmation,
       );
-      expect(card?.context.recovery?.communicationReview).toMatchObject({
+      expect(card?.kind === 'held' ? card.context.recovery?.communicationReview : undefined).toMatchObject({
         proposedKind: 'calls_allowed',
         sourceTurnIds: [request.turnId],
       });

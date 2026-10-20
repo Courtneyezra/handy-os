@@ -155,7 +155,8 @@ export async function hasPendingQuoteInput(
     .select({ seq: min(events.seq) })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.subjectId, versionId)));
-  if (!boundary?.seq) return true;
+  const boundarySeq = boundary?.seq;
+  if (boundarySeq == null) return true;
   const inbound = await scope.tx
     .select({
       id: turns.id,
@@ -183,7 +184,7 @@ export async function hasPendingQuoteInput(
         eq(turns.businessId, scope.businessId),
         eq(turns.direction, 'inbound'),
         eq(conversations.partyId, job.customerPartyId),
-        or(gt(events.seq, boundary.seq), sql`${events.payload}->>'scopeReadersRequired' = 'true'`),
+        or(gt(events.seq, boundarySeq), sql`${events.payload}->>'scopeReadersRequired' = 'true'`),
       ),
     );
   const records = await scope.tx
@@ -286,7 +287,7 @@ export async function hasPendingQuoteInput(
         ((input.payload as { candidateJobIds?: string[] }).candidateJobIds ?? []).includes(jobId) ||
         pendingJobIds.get(input.id)?.includes(jobId)
       );
-    if (input.seq <= boundary.seq) return false;
+    if (input.seq <= boundarySeq) return false;
     const relevant = input.jobId
       ? input.jobId === jobId
       : candidates?.length

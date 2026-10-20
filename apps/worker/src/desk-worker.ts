@@ -314,6 +314,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             kind,
             at: (deps.now ?? (() => new Date()))(),
           });
+        return;
       }),
   });
 }

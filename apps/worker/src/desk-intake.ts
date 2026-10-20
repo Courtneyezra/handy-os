@@ -466,13 +466,14 @@ async function readInboundTurn(
         return routeOf(scope, held, await liveJobsOf(scope, held.partyId), turnIds, deps.leadAgent);
       });
     if (route && !prepared.classification?.escalations.length && read?.decision !== 'send') {
+      const contractorPartyId = route.to;
       const runId = read?.runId;
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
         for (const id of turnIds) {
           const turn = file.turns.find((turn) => turn.id === id);
-          if (turn) turn.handledBy = `routed:${route.to}`;
+          if (turn) turn.handledBy = `routed:${contractorPartyId}`;
         }
         file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
