@@ -493,6 +493,12 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
   if (held.isError) return <Failed what="her message" onRetry={() => void held.refetch()} />;
   return (
     <>
+      {held.data.materialReviewRequired && (
+        <p>
+          Scope review: approved quotes are paused until you assign or dismiss this change. Assigning it keeps
+          that job paused for scope review.
+        </p>
+      )}
       <ul aria-label="Her message" className="hs-stack">
         {held.data.messages.map((message) => (
           <li key={message.id}>

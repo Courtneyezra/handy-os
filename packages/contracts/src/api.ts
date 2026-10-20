@@ -1553,6 +1553,7 @@ export type HandymanMessageResult = z.infer<typeof HandymanMessageResult>;
  * words, oldest first, how many photos each brought, and the jobs it was held between.
  */
 export const HeldTurnView = z.object({
+  materialReviewRequired: z.boolean().optional(),
   turnId: id,
   customerName: z.string(),
   messages: z.array(

@@ -592,7 +592,7 @@ async function prepare(
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
-  if (router && !row.jobId && (await heldForJob(scope, row.id))) {
+  if (!row.jobId && (await heldForJob(scope, row.id))) {
     const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
       hold.turnIds.includes(row.id),
     );
@@ -1416,6 +1416,17 @@ export async function reviewCommunicationScope(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
     );
   if (!from) return;
+  const unread = await unreadOn(scope, row.conversationId, row.channel);
+  const turnIds: string[] = [];
+  for (const turn of [...unread, row])
+    if (
+      (turn.id === row.id || !turn.jobId) &&
+      !turnIds.includes(turn.id) &&
+      !(await heldForJob(scope, turn.id))
+    )
+      turnIds.push(turn.id);
+  if (await heldForJob(scope, row.id)) return;
+  if (await holdForWhichJob(scope, { turnIds, by: DESK_INTAKE })) return;
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now: at });
   const jobId = row.jobId ?? standing?.jobId;
   if (!jobId) return;
