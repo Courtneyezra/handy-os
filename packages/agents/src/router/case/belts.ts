@@ -101,7 +101,11 @@ const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = 
   ['structural', SAFETY[5]!],
 ];
 
-/** The first safety emergency one message's words name, and the words; null for none. */
+/**
+ * Classify message or burst text by pattern order, with gas first even if another danger appears
+ * earlier in the text: electrical advice can suggest switching power, which the gas line forbids.
+ * Returns the selected kind and matching words, or null for none.
+ */
 export function safetyEmergencyIn(text: string): { kind: SafetyEmergencyKind; words: string } | null {
   for (const [kind, pattern] of SAFETY_EMERGENCIES) {
     const match = pattern.exec(text);

@@ -7,8 +7,8 @@
  *   load        the caller hands in the case (`LeadCase`) and its state's entry from `state_config`.
  *   mute        a person holds the thread: no model is called and the turn ends silent.
  *   loop        rounds of the model with the state's tools mounted, each call run through its
- *               schema, precondition and guard, until the model gives its closing answer or the
- *               state's tool-call budget is spent (`toolBudget`).
+ *               schema, precondition and guard, until the model gives its closing answer; after
+ *               the state's tool-call budget is spent (`toolBudget`), tools are disabled.
  *   one reply   `send_message` stages at most one; a second is refused by its guard.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and

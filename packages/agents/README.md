@@ -143,8 +143,9 @@ below names the test or journey that proves it.
   block, mounted tools, tool-call budget, question budget, nudges) is read from the `state_config`
   table, synced from `src/turn/state-config.json`; the model runs rounds of `step` (Sonnet 5.5,
   strict tools, the closing answer through `zodOutputFormat`, one-hour cache breakpoints) until it
-  answers or the budget is spent; the effects are applied to the conversation and the one reply goes
-  through the desk's one exit. On model failure, staged effects and the reply are discarded and
+  gives its closing answer (including after the tool budget; see below); the effects are applied
+  to the conversation and the one reply goes through the desk's one exit. On model failure,
+  staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
   and their decision audits survive a later model failure. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
@@ -155,7 +156,8 @@ below names the test or journey that proves it.
   reason the model receives: one reply per turn; nothing while a person holds the thread; outside
   the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
   read it from the case's own quote on the turn; no date the diary did not give; no phone number or
-  email address; at most two questions a reply, never one asked before, within the state's question
+  email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
+  at most two questions a reply, never one asked before, within the state's question
   budget; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes and no scoping question is still being asked (a validated optional call
@@ -164,11 +166,12 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
-  the last reply (`safetyEmergencyIn`, over the case router's belts), never reaches the model: the
+  anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
+  classified once by `safetyEmergencyIn`, over the case router's belts; the
   loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
-  tools and guards, with no brief update and no scoping. A safety line, and no other reply, may carry
-  an official emergency number and immediate-action wording such as "now". Proved by
+  tools and guards, with no brief update and no scoping. The fixed-line allowances are owned by
+  [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
   adversarial binding in [`lead.test.ts`](../../tools/evals/lead.test.ts). The case router's
   escalation sends the same line in production; see [the case router](#the-case-router-wp1).
@@ -284,8 +287,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
-  for its kind, through the desk's guards, which accept its emergency number and "now" only as
-  that exact line; other escalated turns get `escalation_ack`. The worker's own router reply, for an
+  for its kind, through the desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts));
+  other escalated turns get `escalation_ack`. The worker's own router reply, for an
   escalated message that names no one case, makes the same choice. Each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
