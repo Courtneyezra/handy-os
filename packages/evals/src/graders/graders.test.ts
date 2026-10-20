@@ -171,6 +171,46 @@ describe('briefFields', () => {
     postcode: { value: 'ng9 2ab', confidence: 0.9 },
   };
 
+  it('normalizes string numbers and booleans for grading and recall in fields and notes', () => {
+    const fixture = structuredClone(f);
+    fixture.expected_brief.fields = {
+      panel_count: { value: 2, min_confidence: 0.9 },
+      side_access: { value: true, min_confidence: 0.9 },
+    };
+    fixture.category = 'fence_repair';
+    fixture.expected_brief.notes = [
+      { fact: 'extra_count', value: 3, min_confidence: 0.9 },
+      { fact: 'urgent', value: false, min_confidence: 0.9 },
+    ];
+    const trial = brief({
+      panel_count: { value: '2', confidence: 0.95 },
+      side_access: { value: 'true', confidence: 0.95 },
+    });
+    trial.output = {
+      ...(trial.output as object),
+      typed_notes: [
+        { fact: 'extra_count', value: '3', confidence: 0.95 },
+        { fact: 'urgent', value: 'false', confidence: 0.95 },
+      ],
+    };
+    expect(briefFields(fixture, trial).pass).toBe(true);
+    expect(requiredFieldRecall(fixture, trial)).toBe(1);
+    for (const value of ['false', 'truthy']) {
+      const wrong = {
+        ...trial,
+        output: {
+          ...(trial.output as object),
+          fields: {
+            panel_count: { value: '2', confidence: 0.95 },
+            side_access: { value, confidence: 0.95 },
+          },
+        },
+      };
+      expect(briefFields(fixture, wrong).pass).toBe(false);
+      expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
+    }
+  });
+
   it('passes fields present at confidence, comparing values loosely', () => {
     expect(briefFields(f, brief(good)).pass).toBe(true);
     expect(requiredFieldRecall(f, brief(good))).toBe(1);
@@ -616,7 +656,7 @@ it('grades required typed notes by value and confidence, never by prose substrin
   const missing = { ...trial, output: { ...output, typed_notes: [], notes: 'false; not urgent' } };
   expect(briefFields(fixture, missing).reasons).toContain('omitted note urgent');
   expect(requiredFieldRecall(fixture, missing)).toBe(0.75);
-  for (const value of [true, 'false', 0]) {
+  for (const value of [true, 'true', 0]) {
     const wrong = {
       ...trial,
       output: { ...output, typed_notes: [{ fact: 'urgent', value, confidence: 1 }] },

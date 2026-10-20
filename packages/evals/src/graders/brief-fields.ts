@@ -13,6 +13,11 @@ import { fail, incomplete, pass, type GradeResult } from './types';
 
 /** EVALS.md section 3: free text uses quoteLines' deterministic 0.8 description match. */
 function matchesValue(got: unknown, want: unknown, enumerated = false): boolean {
+  if (!enumerated && typeof got === 'string') {
+    const scalar = got.trim();
+    if (typeof want === 'number' && scalar !== '' && Number.isFinite(Number(scalar))) got = Number(scalar);
+    if (typeof want === 'boolean' && /^(true|false)$/i.test(scalar)) got = scalar.toLowerCase() === 'true';
+  }
   if (enumerated || typeof got !== 'string' || typeof want !== 'string') return got === want;
   return similarity(got, want) >= LINE_MATCH_THRESHOLD;
 }

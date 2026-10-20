@@ -944,3 +944,42 @@ it('never authorizes a draft summary’s figures or link', async () => {
     (await runLeadTool('send_message', { text: 'The total is £99.', template: null }, ALL, ctx)).refused,
   ).toBeDefined();
 });
+
+it('emits typed taxonomy scalars and notes and preserves them through update_brief', async () => {
+  for (const [category, key, value] of [
+    ['shelving', 'shelf_count', 3],
+    ['fence_repair', 'panel_count', 2],
+    ['fence_repair', 'panel_height_ft', 6],
+    ['shelving', 'customer_supplies_shelves', true],
+  ] as const) {
+    const definition = leadToolDefinitions(['update_brief'], category)[0]!;
+    const schema = z.fromJSONSchema(definition.input_schema as never);
+    const input = {
+      category,
+      notes: null,
+      service_address: null,
+      customer_timeframe: null,
+      fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
+      typed_notes: [
+        { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },
+        { fact: 'extra_count', value: 2, confidence: 0.95, evidence_message: 1 },
+      ],
+    };
+    expect(schema.parse(input)).toEqual(input);
+    const objectInput = { category, fields: { [key]: { value, confidence: 0.95, evidence_message: 1 } } };
+    expect(briefInputSchema(category).safeParse(objectInput).success).toBe(true);
+    expect(
+      briefInputSchema(category).safeParse({
+        ...objectInput,
+        fields: { [key]: { ...objectInput.fields[key], value: String(value) } },
+      }).success,
+    ).toBe(false);
+    for (const fields of [input.fields, objectInput.fields]) {
+      const ctx = toolContext();
+      expect((await runLeadTool('update_brief', { ...input, fields }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.leadCase.brief.fields[key]?.value).toBe(value);
+      expect(ctx.leadCase.brief.notes?.urgent?.value).toBe(false);
+      expect(ctx.leadCase.brief.notes?.extra_count?.value).toBe(2);
+    }
+  }
+});
