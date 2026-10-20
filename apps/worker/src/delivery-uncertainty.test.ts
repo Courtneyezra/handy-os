@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Synthetic D2/D3/W2 probes: real gate, worker, recovery producer and isolated database; no wire. */
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
@@ -70,6 +71,9 @@ async function customer(business = businesses.first) {
   );
   if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
   const message: OutboundMessage = {
+    preparedThrough: await withBusiness(t.db, business, (scope) =>
+      customerInputSequence(scope, inbound.partyId),
+    ),
     sender: 'system.notification',
     approver: 'system:notification',
     toPartyId: inbound.partyId,

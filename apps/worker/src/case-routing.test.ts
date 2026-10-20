@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * The case router at the worker's intake (WP1), wired as the production worker wires it: the
  * pre-filter, SMS and email as non-conversational channels, the decision recorded with its
@@ -696,6 +697,9 @@ it.each([
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, partyId),
+          ),
           sender: 'system.case_router',
           approver: systemActor('case_router'),
           toPartyId: partyId,

@@ -31,7 +31,7 @@ import {
 } from './call-bridge';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
 import { setConversationControl } from './conversations';
-import { recordCallRecording, readCallRecording } from './inbound';
+import { receiveMessage, recordCallRecording, readCallRecording } from './inbound';
 import { storeCallRecording, type RecordingCopyStore } from './recording-copy';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
@@ -952,6 +952,49 @@ describe('a handyman calling the customer', () => {
 describe('an inbound call to the business number', () => {
   const business = () => seeded.second;
   const sid = () => `CA${randomUUID().replaceAll('-', '')}`;
+
+  it('refuses the missed-call reply after withdrawal during line lookup', async () => {
+    const callSid = sid();
+    await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    const [bridge] = await t.admin<{ id: string }>('select id from bridge_calls where parent_call_sid=$1', [
+      callSid,
+    ]);
+    const fake = createFakeProviders(randomUUID());
+    fake.messaging.lineType = async () => {
+      await receiveMessage(
+        t.db,
+        business(),
+        {
+          channel: 'sms',
+          from: business().customerPhone,
+          to: business().businessPhone,
+          body: 'Please do not contact me again.',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => now },
+      );
+      return 'mobile';
+    };
+    await onInboundDialEnded(
+      t.db,
+      business(),
+      bridge!.id,
+      'assignee',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps({ providers: fake }),
+    );
+    expect(fake.messaging.sent).toHaveLength(0);
+    const refusals = await t.admin<{ payload: { reason: string } }>(
+      "select payload from events where type='send.refused' and idempotency_key=$1",
+      [`send.refused:call.missed_text:${bridge!.id}`],
+    );
+    expect(refusals).toEqual([{ payload: expect.objectContaining({ reason: 'superseded' }) }]);
+  });
 
   it('rings the assignee, then texts once, and a replay does not text again', async () => {
     const callSid = sid();

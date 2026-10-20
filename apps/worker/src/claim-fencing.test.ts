@@ -584,6 +584,7 @@ it.each(['correction', 'claim loss'] as const)(
         t.db,
         business,
         {
+          preparedThrough: 0,
           sender: 'agent.desk',
           approver: 'agent:desk',
           toPartyId: f.lead.partyId,

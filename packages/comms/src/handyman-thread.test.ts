@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * The assigned handyman messaging the customer through the business number.
  *
@@ -166,6 +167,9 @@ describe("the assigned handyman's message", () => {
       t.db,
       business(),
       {
+        preparedThrough: await withBusiness(t.db, business(), (scope) =>
+          customerInputSequence(scope, business().parties.customer),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run_after_handyman',
