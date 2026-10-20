@@ -26,10 +26,16 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { systemActor } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
 import { loadPrincipal } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
-import { listOpenExceptions, openCaseFileOf, openEnquiryJob, createCaseFile } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  openEnquiryJob,
+  createCaseFile,
+  readCommunicationRecovery,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { workDeskQueue } from './desk-worker';
 import { createWorker } from './queue';
@@ -276,7 +282,22 @@ it.each([false, true])(
       await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId)),
     ).toMatchObject({ verdict: { kind: 'call_only' }, blocked: false });
     expect(jobId).toBeTruthy();
-    expect((await flushConfirmation(source.turnId)).outcome).toBe('blocked');
+    expect(
+      await sendMessage(
+        db.db,
+        business,
+        {
+          sender: 'system.preference_confirmation',
+          approver: systemActor('preference_confirmation'),
+          toPartyId: source.partyId,
+          channel: 'whatsapp',
+          body: 'Arbitrary automated reply',
+          idempotencyKey: `invalid-confirmation:${source.turnId}`,
+        },
+        { providers, now },
+      ),
+    ).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    expect((await flushConfirmation(source.turnId)).outcome).toBe('sent');
   },
 );
 
@@ -484,7 +505,7 @@ async function flushConfirmation(
       [result!.payload.arguments.receiptTurnId],
     );
     expect(turn).toMatchObject({ status: 'sent' });
-    expect(turn!.body).toContain(PREFERENCE_CONFIRMATION);
+    expect(Object.values(PREFERENCE_CONFIRMATIONS)).toContain(turn!.body);
     expect(
       providers.messaging.sent.some((send) => send.body === turn!.body) ||
         providers.email.sent.some((send) => send.text === turn!.body),
@@ -499,8 +520,7 @@ it.each(['sms', 'email'] as const)(
     const source = await inbound(channel, 'Text rather than calls please.');
     await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
     const result = await flushConfirmation(source.turnId);
-    if (channel === 'email') expect(result.outcome).toBe('sent');
-    else expect(['blocked', 'refused']).toContain(result.outcome);
+    expect(result.outcome).toBe('sent');
     expect(result.reason).toBeTruthy();
     expect(await consents(source.partyId)).toEqual([
       { scope: 'call', channel, recorded_from_turn_id: source.turnId },
@@ -675,10 +695,80 @@ it('confirmation obligation retains a failed gate receipt on redelivery', async 
       at: now(),
     }),
   );
-  providers.messaging.failNext('whatsapp', source.phone, 63003);
+  providers.messaging.failNext('whatsapp', source.phone, 63007);
   const result = await flushConfirmation(source.turnId);
   expect(result.outcome).toBe('failed');
   expect(await db.admin('select status from turns where id=$1', [result.receiptTurnId])).toEqual([
     { status: 'failed' },
   ]);
 });
+
+it('surfaces the fixed preference confirmation during human takeover without sending', async () => {
+  const source = await inbound('whatsapp', 'Please text instead of calling.');
+  await withBusiness(db.db, business, async (scope) => {
+    await setConversationControl(scope, {
+      conversationId: source.conversationId,
+      control: 'human',
+      by: actor,
+      at: now(),
+    });
+    await recordClassifiedOptOut(scope, {
+      partyId: source.partyId,
+      turnIds: [source.turnId],
+      kind: 'call_only',
+      at: now(),
+    });
+  });
+  const before = providers.messaging.sent.length;
+  expect(await flushConfirmation(source.turnId)).toMatchObject({
+    outcome: 'blocked',
+    reason: 'human_control',
+  });
+  expect(providers.messaging.sent.length).toBe(before);
+  await withBusiness(db.db, business, async (scope) => {
+    const card = (await listOpenExceptions(scope)).find(
+      (row) => row.kind === 'held' && row.conversationId === source.conversationId,
+    );
+    if (!card || card.kind !== 'held') throw Error('missing confirmation');
+    expect(await readCommunicationRecovery(scope, card)).toMatchObject({
+      outgoingMessage: PREFERENCE_CONFIRMATION,
+    });
+  });
+});
+
+it.each([0.99, 0.5])(
+  'reads a later call request with confidence %s before changing consent',
+  async (confidence) => {
+    const stop = await inbound('sms', 'Text only please.');
+    await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
+    const request = await inbound('sms', 'Please call me now', stop.phone);
+    await run(clientFor('calls_allowed', confidence), { holdingReply: true, caseRouter: true });
+    const rows = await db.admin<{ kind: string; lifted_at: string | null; recorded_from_turn_id: string }>(
+      "select kind,lifted_at,recorded_from_turn_id from consents where scope='call' and party_identifier_id in (select id from party_identifiers where party_id=$1)",
+      [stop.partyId],
+    );
+    expect(rows.filter((row) => row.kind === 'consent')).toEqual(
+      confidence > 0.9 ? [expect.objectContaining({ recorded_from_turn_id: request.turnId })] : [],
+    );
+    expect(rows.find((row) => row.kind === 'opt_out')?.lifted_at !== null).toBe(confidence > 0.9);
+    if (confidence > 0.9) {
+      expect(
+        await flushConfirmation(
+          request.turnId,
+          new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATIONS.calls_allowed) }),
+        ),
+      ).toMatchObject({ outcome: 'sent' });
+    }
+    if (confidence < 0.9) {
+      const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+        (row) =>
+          row.conversationId === request.conversationId &&
+          row.context.recovery?.communicationReview?.requiresConfirmation,
+      );
+      expect(card?.context.recovery?.communicationReview).toMatchObject({
+        proposedKind: 'calls_allowed',
+        sourceTurnIds: [request.turnId],
+      });
+    }
+  },
+);

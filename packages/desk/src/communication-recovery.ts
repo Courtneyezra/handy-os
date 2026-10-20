@@ -1,5 +1,5 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
-import type { Actor, HeldException } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, type Actor, type HeldException } from '@handy-os/contracts';
 import { recordOffer } from './call-offer';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
@@ -183,6 +183,20 @@ export async function readCommunicationRecovery(
       ),
     );
   if (!conversation) return undefined;
+  const [preference] = recovery.sourceId.startsWith('communication_preference:')
+    ? await scope.tx
+        .select({ kind: schema.consents.kind })
+        .from(schema.consents)
+        .where(
+          and(
+            eq(schema.consents.businessId, scope.businessId),
+            eq(schema.consents.id, recovery.sourceId.slice('communication_preference:'.length)),
+          ),
+        )
+    : [];
+  const confirmation = preference
+    ? PREFERENCE_CONFIRMATIONS[preference.kind === 'opt_out' ? 'call_only' : 'calls_allowed']
+    : null;
   const file = recovery.caseFileId ? await loadCaseFile(scope, recovery.caseFileId) : null;
   const item = file?.file.held.find((held) => held.id === recovery.itemId);
   const released = file?.file.releases.find((held) => held.itemId === recovery.itemId);
@@ -277,7 +291,7 @@ export async function readCommunicationRecovery(
       (heldMessages.length ? heldMessages.map(turnWords).join('\n') : incoming?.body) ??
       '',
     originalMessage: incoming?.body ?? null,
-    outgoingMessage: source?.direction === 'outbound' ? source.body : (item?.proposal?.body ?? null),
+    outgoingMessage: source?.direction === 'outbound' ? source.body : (item?.proposal?.body ?? confirmation),
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
     reason:
       recovery.failureKind === 'inbound_exhausted'
@@ -515,7 +529,7 @@ export async function resolveCommunicationRecovery(
   }
   if (input.sent && resolution !== 'approved') throw new TypeError('only an approved send carries a send');
   const review = recovery.communicationReview;
-  let confirmed: { partyId: string; kind: 'call_only' | 'all_contact' } | null = null;
+  let confirmed: { partyId: string; kind: 'call_only' | 'all_contact' | 'calls_allowed' } | null = null;
   let restore: { conversationId: string; control: 'desk' | 'handyman'; partyId: string } | null = null;
   if (review?.requiresConfirmation || input.decision) {
     if (!review?.requiresConfirmation || !input.decision || !input.row.conversationId)
@@ -542,14 +556,22 @@ export async function resolveCommunicationRecovery(
       .for('update');
     const current = await conversationControl(scope, contact.id);
     if (input.decision === 'confirm_opt_out') {
-      if (review.proposedKind !== 'call_only' && review.proposedKind !== 'all_contact')
-        throw new TypeError('the model did not propose a withdrawal scope');
+      if (
+        review.proposedKind !== 'call_only' &&
+        review.proposedKind !== 'calls_allowed' &&
+        review.proposedKind !== 'all_contact'
+      )
+        throw new TypeError('the model did not propose a communication preference change');
       confirmed = { partyId: contact.partyId, kind: review.proposedKind };
-      if (review.proposedKind === 'call_only')
+      if (review.proposedKind === 'call_only' || review.proposedKind === 'calls_allowed')
         for (const stored of await openCaseFilesOf(scope, contact.partyId, true)) {
           for (const id of review.sourceTurnIds) {
-            const source = stored.file.turns.find((turn) => turn.id === id);
-            if (source) applyCommunicationPreference(stored.file, source);
+            const source = stored.file.turns.find((turn) => turn.id === id) ?? {
+              id,
+              partyId: contact.partyId,
+            };
+            if (source)
+              applyCommunicationPreference(stored.file, source, review.proposedKind === 'call_only');
           }
           await saveCaseFile(scope, stored, { by: input.by, now: input.at });
         }
@@ -557,7 +579,7 @@ export async function resolveCommunicationRecovery(
     if (
       current.revision === review.reviewRevision &&
       review.previousControl !== 'human' &&
-      (input.decision === 'decline_opt_out' || review.proposedKind === 'call_only')
+      (input.decision === 'decline_opt_out' || review.proposedKind !== 'all_contact')
     )
       restore = { conversationId: contact.id, control: review.previousControl, partyId: contact.partyId };
   }

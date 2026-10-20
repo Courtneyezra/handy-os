@@ -607,10 +607,15 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.kind === 'held' && item.recovery?.communicationReview?.requiresConfirmation) {
     const kind = item.recovery.communicationReview.proposedKind;
     return [
-      ...(kind === 'call_only' || kind === 'all_contact'
+      ...(kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact'
         ? [
             {
-              label: kind === 'call_only' ? 'Confirm no calls' : 'Confirm stop all contact',
+              label:
+                kind === 'call_only'
+                  ? 'Confirm no calls'
+                  : kind === 'calls_allowed'
+                    ? 'Confirm calls allowed'
+                    : 'Confirm stop all contact',
               key: 'resolveException' as const,
               body: { resolution: 'confirm_opt_out' as const },
               needs: 'note' as const,
@@ -618,7 +623,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
           ]
         : []),
       {
-        label: 'Decline opt-out',
+        label: kind === 'calls_allowed' ? 'Keep no calls' : 'Decline opt-out',
         key: 'resolveException',
         body: { resolution: 'decline_opt_out' },
         needs: 'note',

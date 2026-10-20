@@ -41,6 +41,7 @@ import { randomUUID } from 'node:crypto';
 import {
   Actor,
   EXCEPTION_REASON,
+  PREFERENCE_CONFIRMATIONS,
   isUuid,
   SendLine,
   type LineType,
@@ -370,6 +371,11 @@ async function decide(
 
   if (!entry)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
+  if (
+    message.sender === 'system.preference_confirmation' &&
+    (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
+  )
+    return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
@@ -406,7 +412,7 @@ async function decide(
       .for('update');
     const contact = await conversationControl(scope, conversation.conversationId);
     conversation.control = contact.control;
-    if (entry.kind === 'agent' && message.contactRevision && message.contactRevision !== contact.revision)
+    if (message.contactRevision && message.contactRevision !== contact.revision)
       return refuse('person_in_control', 'customer contact changed while this reply was being drafted', {
         purpose,
       });

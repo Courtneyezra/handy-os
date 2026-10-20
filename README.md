@@ -954,7 +954,10 @@ including its variables, retain their punctuation.
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
-  can still use the call path.
+  is read by the model: a confident reading records sourced consent allowing calls again before
+  the call path proceeds; an uncertain reading waits for Ben without changing consent. The fixed
+  preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
+  the person to send.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require

@@ -10,7 +10,15 @@ import {
 import { systemActor } from '@handy-os/contracts';
 import { recordClassifiedOptOut } from './classified-opt-out';
 import { receiveMessage } from './inbound';
-import { placeAssignedCall, placeBenCall, benBusy, onAssigneeStatus, beginInboundCall } from './call-bridge';
+import {
+  placeAssignedCall,
+  placeBenCall,
+  benBusy,
+  onAssigneeAnswered,
+  onBridgeAccepted,
+  onAssigneeStatus,
+  beginInboundCall,
+} from './call-bridge';
 import { setTestSetting } from './test-settings';
 import { createFakeVoiceProvider } from './providers/voice-fakes';
 
@@ -217,3 +225,71 @@ it('admits a customer-initiated call after a call-only withdrawal', async () => 
   expect(result).toContain(business.contractorPhone);
   expect(result).not.toContain('<Hangup');
 });
+
+it.each(['assigned', 'ben'] as const)(
+  'sourced calls-allowed consent restores the %s call and connection',
+  async (kind) => {
+    const business = seeded.first;
+    const now = () => new Date('2026-10-06T10:00:00Z');
+    for (const [body, preference] of [
+      ['Text only please.', 'call_only'],
+      ['Please call me now', 'calls_allowed'],
+      ['Please call me again', 'calls_allowed'],
+      ['Text only please.', 'call_only'],
+      ['Please call me now', 'calls_allowed'],
+    ] as const) {
+      const source = await receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: business.customerPhone,
+          to: business.businessPhone,
+          body,
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      if (source.outcome !== 'recorded') throw Error(source.outcome);
+      await withBusiness(t.db, business, (scope) =>
+        recordClassifiedOptOut(scope, {
+          partyId: source.partyId,
+          turnIds: [source.turnId],
+          kind: preference,
+          at: now(),
+        }),
+      );
+    }
+    const voice = createFakeVoiceProvider();
+    const deps = { voice, now, publicBaseUrl: 'https://api.example.invalid' };
+    const call =
+      kind === 'ben'
+        ? await placeBenCall(
+            t.db,
+            business,
+            { conversationId: business.conversationId, runId: randomUUID() },
+            deps,
+          )
+        : await placeAssignedCall(
+            t.db,
+            { businessId: business.businessId, partyId: business.parties.operator, roles: ['operator'] },
+            { jobId: business.jobId, runId: randomUUID() },
+            deps,
+          );
+    expect(call.ok).toBe(true);
+    expect(voice.placed).toHaveLength(1);
+    if (!call.ok) throw Error(call.reason);
+    const twiml =
+      kind === 'ben'
+        ? await onBridgeAccepted(t.db, business, call.bridgeId, '1', deps)
+        : await onAssigneeAnswered(
+            t.db,
+            business,
+            call.bridgeId,
+            { callSid: null, answeredBy: 'human' },
+            deps,
+          );
+    expect(twiml).toContain('<Dial');
+    expect(twiml).toContain(business.customerPhone);
+  },
+);
