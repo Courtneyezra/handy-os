@@ -9,12 +9,28 @@ import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts'
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import { figuresIn, questionsIn, sameQuestion } from './tools';
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 
 const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
 ) as { cases: { question: string; topic: string }[] };
 
 const ALL = LEAD_TOOLS;
+
+it('keeps emitted tool schemas within the provider union-parameter budget for every category', () => {
+  const unions = (value: unknown): number => {
+    if (!value || typeof value !== 'object') return 0;
+    if (Array.isArray(value)) return value.reduce((n, item) => n + unions(item), 0);
+    const schema = value as Record<string, unknown>;
+    return (
+      (Array.isArray(schema.anyOf) || Array.isArray(schema.oneOf) || Array.isArray(schema.type) ? 1 : 0) +
+      Object.values(schema).reduce<number>((n, item) => n + unions(item), 0)
+    );
+  };
+  for (const category of GATE_TAXONOMY.categories) {
+    expect(unions(leadToolDefinitions(ALL, category.id)), category.id).toBeLessThanOrEqual(16);
+  }
+});
 
 describe('the lead tools as the provider sees them', () => {
   it('renders every tool strict, closed and with every property required', () => {
@@ -729,7 +745,11 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
       expect(schema.safeParse(data('unsupported value')).success).toBe(false);
     }
     const provider = leadToolDefinitions(['update_brief'], category.id)[0]!;
-    expect(provider.input_schema.properties.fields).toMatchObject({ additionalProperties: false });
+    const fields = z.fromJSONSchema(provider.input_schema.properties.fields as never);
+    const fact = { key: 'postcode', value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
+    expect(fields.safeParse([fact]).success).toBe(true);
+    expect(fields.safeParse([{ key: 'postcode', value: 'NG9 2AB', confidence: 0.9 }]).success).toBe(false);
+    expect(fields.safeParse([{ ...fact, extra: true }]).success).toBe(false);
   }
   expect(Object.keys(briefInputSchema(null).shape.fields.shape)).toEqual(['postcode']);
   expect(

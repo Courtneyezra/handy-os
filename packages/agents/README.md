@@ -330,8 +330,12 @@ accompany readiness in either call order, while scoping questions still block re
 Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
 value vocabularies already named by its labels). Select a category before filling its refreshed
 schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
-dropped and counted without losing valid fields. Required extra facts use `typed_notes`;
-the eval projection preserves their scalar values and confidence. Free-form detail uses `notes`.
+dropped and counted without losing valid fields.
+Provider schemas send fields as a repeated fact array to avoid a nullable grammar branch for every
+taxonomy field. The [tool tests](src/tools/lead/tools.test.ts) verify the emitted field contract and
+the provider's 16-union parameter budget across all categories; runtime taxonomy checks still apply.
+Required extra facts use `typed_notes`; the eval projection preserves their scalar values and
+confidence. Free-form detail uses `notes`.
 Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),

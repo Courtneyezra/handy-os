@@ -30,3 +30,18 @@ export function briefInputSchema(category: string | null) {
     customer_timeframe: fact(CustomerTimeframe).nullable().optional(),
   });
 }
+
+/** A repeated fact has one grammar branch, rather than a nullable branch per taxonomy field. */
+export function briefProviderSchema(category: string | null) {
+  const schema = briefInputSchema(category);
+  return schema.extend({
+    fields: z.array(
+      z.strictObject({
+        key: z.enum(Object.keys(schema.shape.fields.shape) as [string, ...string[]]),
+        value: z.string(),
+        confidence: z.number().min(0).max(1),
+        evidence_message: z.number().int(),
+      }),
+    ),
+  });
+}

@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { providerToolDefinition, type ProviderToolDefinition } from '../../models/provider-tools';
 import type { ToolInputSchema } from '../servers';
 import { LEAD_TOOL_DEFS } from './tools';
-import { briefInputSchema } from './brief-schema';
+import { briefProviderSchema } from './brief-schema';
 export { briefInputSchema } from './brief-schema';
 import type { LeadToolContext, ToolRun } from './types';
 
@@ -26,7 +26,7 @@ export function leadToolDefinitions(
   return LEAD_TOOLS.filter((name) => mounted.includes(name)).map((name) => {
     const def = LEAD_TOOL_DEFS[name];
     const inputSchema = {
-      ...(z.toJSONSchema(name === 'update_brief' ? briefInputSchema(category) : def.input) as Record<
+      ...(z.toJSONSchema(name === 'update_brief' ? briefProviderSchema(category) : def.input) as Record<
         string,
         unknown
       >),
