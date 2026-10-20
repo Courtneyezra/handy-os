@@ -30,7 +30,12 @@ import { RE_FIGURE, type ModelCallRecord } from '@handy-os/desk';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
 import type { CallContext, ModelClient } from '../models/shape';
-import { briefFieldKind, fieldValue, type BriefFieldKind } from '../tools/lead/brief-schema';
+import {
+  RE_BRIEF_POSTCODE,
+  briefFieldKind,
+  fieldValue,
+  type BriefFieldKind,
+} from '../tools/lead/brief-schema';
 import { RE_CONTACT_DETAIL } from '../tools/lead/tools';
 import type { LeadCase, LeadPorts } from '../tools/lead/types';
 
@@ -116,9 +121,10 @@ message is the number of the message that says it; for a photo, the message the 
 Values.
 - A field with listed values takes exactly one of them. Map plain words to the listed term that means the same thing: two separate hot and cold taps are pillar taps; a plastic door is upvc.
 - A yes/no field or a flag is true or false. A count or a measurement is a number, in the unit the field names.
-- Any other value is the shortest lower-case phrase that answers its field: the distinguishing words only, without the field's own noun, articles, hedges, or a classification the customer did not give. Where the field's label names its terms, use the label's term: "the posts are fine" for a field asking whether the posts are sound is "sound". A state is its word: "the latch has rusted" is "rusted". A size given by comparison is the thing compared: "about the size of a fist" is "fist". A kind is the customer's words for it without the noun the field already names: "my bathroom cabinet door" for the kind of door is "bathroom cabinet".
+- Any other value is the shortest lower-case phrase that answers its field: all distinguishing words, without the field's own noun, articles, hedges, or a classification the customer did not give. Where the field's label names its terms, use the label's term: "the posts are fine" for a field asking whether the posts are sound is "sound". A state is its word: "the latch has rusted" is "rusted". A size given by comparison is the thing compared: "about the size of a fist" is "fist". A kind is the customer's words for it without the noun the field already names: "my bathroom cabinet door" for the kind of door is "bathroom cabinet".
+- Keep every stated aspect of a condition in the same field, including attachment as well as damage; do not reduce a compound condition to just one adjective or split the rest into notes. Use "attached" for "stuck on", and "detached" for "come away": "mouldy but still stuck on, not peeling" is "mouldy, still attached".
 - postcode is a full UK postcode exactly as given, in capitals. A town or an area is a location note, never a postcode.
-- job_type is the work as a tradesperson writes it on a job sheet: a trade verb, then for a repair the fault word, then the item. The verb is the work done, not the customer's request word: fit, replace, repair, rehang, patch, reseal, assemble, mount, ease, unblock. A door that has come off is rehung; old silicone that is redone is resealed; something with a fault is repaired unless the customer asks for it to be replaced. The item is the bare thing worked on. Only a replacement keeps the word that says which kind of item is bought, even when that word is a room, because a kitchen tap and a basin tap are different parts. Every other job drops the room, which one, hot or cold, size, count, material, cause and urgency from job_type: they go in their own fields and notes. Examples: "the bathroom shower head drips" is "repair dripping shower head"; "the kitchen sink waste leaks underneath" is "repair leaking sink waste"; "the basin tap is worn out, please replace it" is "replace basin tap"; "rehang wardrobe door", "reseal shower tray", "fit curtain pole", "patch crack in ceiling".
+- job_type is the work as a tradesperson writes it on a job sheet: a trade verb, then for a repair the fault word, then the item. The verb is the work done, not the customer's request word: fit, replace, repair, rehang, patch, reseal, assemble, mount, ease, unblock. A door that has come off is rehung; old silicone that is redone is resealed; something with a fault is repaired unless the customer asks for it to be replaced. The item is the bare thing worked on. Only a replacement keeps the word that says which kind of item is bought, even when that word is a room, because a kitchen tap and a basin tap are different parts. Every other job drops the room, which one, hot or cold, size, count, material, cause and urgency from job_type: they go in their own fields and notes. Use fit for shelves and curtain poles, mount for televisions. Examples: "put some shelves up" is "fit shelves"; "the bathroom shower head drips" is "repair dripping shower head"; "the kitchen sink waste leaks underneath" is "repair leaking sink waste"; "the basin tap is worn out, please replace it" is "replace basin tap"; "rehang wardrobe door", "reseal shower tray", "fit curtain pole", "patch crack in ceiling".
 
 Notes. A job detail with no field in the category is a note, named by the note conventions: put a true/false note in flags, a number in counts, and words in terms. The name is the property and the value is the answer: urgent false, never not_urgent true. A detail a field already holds is not repeated as a note, but the state and the kind of a part are notes of their own even when a field names the part. Never record price talk, contact details, or anything only the desk said.`;
 
@@ -149,7 +155,7 @@ export function extractionSchema(category: string) {
       .nullable()
       .describe(label);
   const fields: Record<string, z.ZodType> = {
-    postcode: fact(z.string(), 'The full UK postcode of the job, as given'),
+    postcode: fact(fieldValue('postcode'), 'The full UK postcode of the job, as given'),
   };
   for (const field of entry?.fields ?? [])
     fields[field.key] = fact(fieldValue(field.key, field.values), labelOf(field));
@@ -238,7 +244,6 @@ const slug = (name: string) =>
     .replace(/^_+|_+$/g, '');
 
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
-const RE_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/;
 /** Price talk in words as well as figures: a brief never holds it (PRD.md section 7, rule 1). */
 const RE_PRICE_TALK = /£|\b(?:price[sd]?|pricing|costs?|quid|pounds?|gbp|budget|discount|cheap|expensive)\b/i;
 const RESERVED_NOTES = new Set(['detail', 'service_address', 'customer_timeframe']);
@@ -295,7 +300,7 @@ export function briefArgs(
       return null;
     }
     if (name !== 'postcode') return words.toLowerCase();
-    const postcode = RE_POSTCODE.exec(words.toUpperCase());
+    const postcode = RE_BRIEF_POSTCODE.exec(words.toUpperCase());
     if (!postcode) left.push('postcode: not a full UK postcode');
     return postcode ? `${postcode[1]} ${postcode[2]}` : null;
   };
