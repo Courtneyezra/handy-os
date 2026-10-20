@@ -67,8 +67,11 @@ export async function recordOptOut(
       ),
     );
   // A stop of either scope withdraws marketing consent, on every address the person is known by.
-  if (optOut.scope !== 'call')
-    await withdrawMarketingConsent(scope, { partyId: optOut.partyId, by: optOut.by });
+  await withdrawConsent(
+    scope,
+    { partyId: optOut.partyId, by: optOut.by },
+    optOut.scope === 'call' ? 'call' : 'marketing',
+  );
   if (held) return { consentId: held.id, recorded: false };
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
@@ -120,6 +123,45 @@ export async function liftOptOut(
     idempotencyKey: `consent.lifted:${row.id}`,
   });
   return { lifted: true };
+}
+
+export async function recordCallConsent(scope: BusinessScope, consent: NewMarketingConsent) {
+  if (!consent.turnId) throw new TypeError('call consent requires a source turn');
+  const [prior] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(consents.recordedFromTurnId, consent.turnId),
+        eq(consents.kind, 'consent'),
+        eq(consents.scope, 'call'),
+      ),
+    );
+  if (prior) return { consentId: prior.id, recorded: false };
+  for (const stop of await optOutsOfParty(scope, consent.partyId))
+    if (stop.scope === 'call') await liftOptOut(scope, { consentId: stop.consentId, by: consent.by });
+  await withdrawConsent(scope, { partyId: consent.partyId, by: consent.by }, 'call');
+  const consentId = randomUUID();
+  await scope.tx.insert(consents).values({
+    id: consentId,
+    businessId: scope.businessId,
+    partyIdentifierId: consent.identifierId,
+    kind: 'consent',
+    scope: 'call',
+    channel: consent.channel ?? null,
+    recordedFromTurnId: consent.turnId,
+  });
+  await appendEvent(scope, {
+    type: 'consent.recorded',
+    actor: consent.by,
+    subjectId: consentId,
+    payload: { kind: 'consent', scope: 'call' },
+    idempotencyKey: `consent.recorded:${consentId}`,
+    partyId: consent.partyId,
+    ...(consent.channel ? { channel: consent.channel } : {}),
+  });
+  return { consentId, recorded: true };
 }
 
 /** Every live opt-out on any address the party is known by, oldest first. */
@@ -237,7 +279,11 @@ export async function recordMarketingConsent(
 }
 
 /** The live marketing consents on any address the party is known by. */
-async function marketingConsentsOf(scope: BusinessScope, partyId: string): Promise<string[]> {
+async function consentsOf(
+  scope: BusinessScope,
+  partyId: string,
+  consentScope: ConsentScope,
+): Promise<string[]> {
   const rows = await scope.tx
     .select({ id: consents.id })
     .from(consents)
@@ -253,7 +299,7 @@ async function marketingConsentsOf(scope: BusinessScope, partyId: string): Promi
         eq(consents.businessId, scope.businessId),
         eq(partyIdentifiers.partyId, partyId),
         eq(consents.kind, 'consent'),
-        eq(consents.scope, 'marketing'),
+        eq(consents.scope, consentScope),
         isNull(consents.liftedAt),
       ),
     );
@@ -265,8 +311,16 @@ export async function withdrawMarketingConsent(
   scope: BusinessScope,
   withdrawal: { partyId: string; by: Actor },
 ): Promise<{ withdrawn: number }> {
+  return withdrawConsent(scope, withdrawal, 'marketing');
+}
+
+async function withdrawConsent(
+  scope: BusinessScope,
+  withdrawal: { partyId: string; by: Actor },
+  consentScope: ConsentScope,
+): Promise<{ withdrawn: number }> {
   let withdrawn = 0;
-  for (const consentId of await marketingConsentsOf(scope, withdrawal.partyId)) {
+  for (const consentId of await consentsOf(scope, withdrawal.partyId, consentScope)) {
     const [row] = await scope.tx
       .update(consents)
       .set({ liftedAt: new Date(), liftedBy: withdrawal.by })
@@ -291,7 +345,7 @@ export async function withdrawMarketingConsent(
 /** Whether the party has live marketing consent and no live stop of any scope. */
 export async function hasMarketingConsent(scope: BusinessScope, partyId: string): Promise<boolean> {
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return false;
-  return (await marketingConsentsOf(scope, partyId)).length > 0;
+  return (await consentsOf(scope, partyId, 'marketing')).length > 0;
 }
 
 /** Whether this business makes marketing wait for consent. Off unless the setting is exactly true. */

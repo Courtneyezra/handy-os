@@ -406,7 +406,7 @@ export interface Missing {
 export interface HeldItem {
   optOutReview?: {
     sourceTurnIds: string[];
-    proposedKind: 'none' | 'call_only' | 'all_contact' | 'delivery_status' | null;
+    proposedKind: 'none' | 'call_only' | 'calls_allowed' | 'all_contact' | 'delivery_status' | null;
     confidence: number | null;
     threshold: number;
   };
@@ -1352,7 +1352,7 @@ export function recordFact(
   if (fact.key === 'job_type') file.job.type = fact.value;
   if (fact.key === 'location') file.job.location = fact.value;
   const party = file.parties[0];
-  if (party && fact.key === 'prefers_text' && /^(true|yes)$/i.test(fact.value)) party.prefersText = true;
+  if (party && fact.key === 'prefers_text') party.prefersText = /^(true|yes)$/i.test(fact.value);
   if (party && fact.key === 'already_rung' && /^(true|yes)$/i.test(fact.value)) party.alreadyRung = true;
   return accept(fact);
 }

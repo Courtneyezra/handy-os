@@ -361,7 +361,7 @@ export interface DeskDeps extends CaseFileDeps {
   commitCommunication?: (
     file: CaseFile,
     turn: Turn,
-    kind: 'call_only' | 'all_contact' | null,
+    kind: 'call_only' | 'all_contact' | 'calls_allowed' | null,
   ) => Promise<void>;
   /** Handed every customer turn's verdict on the models. */
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
@@ -518,7 +518,7 @@ export class Desk implements DeskLike {
   }> {
     const at = this.now();
     const offer = file.callOffer;
-    if (party.prefersText && !asksForCall(turn.body)) {
+    if (party.prefersText) {
       if (offer?.state === 'offered') recordDeclined(offer, at, 'explicit text preference', turn.id);
       return { line: null, pending: null, note: null };
     }
@@ -1140,7 +1140,12 @@ export class Desk implements DeskLike {
         await this.deps.commitCommunication?.(
           file,
           turn,
-          confident && (verdict.kind === 'call_only' || verdict.kind === 'all_contact') ? verdict.kind : null,
+          confident &&
+            (verdict.kind === 'call_only' ||
+              verdict.kind === 'calls_allowed' ||
+              verdict.kind === 'all_contact')
+            ? verdict.kind
+            : null,
         );
       }
       if (!confident) {
@@ -1169,13 +1174,13 @@ export class Desk implements DeskLike {
           'hold',
         );
       }
-      if (verdict.kind === 'call_only') {
+      if (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed') {
         if (priorCommunication) {
           for (const id of priorCommunication.sourceTurnIds) {
             const source = file.turns.find((candidate) => candidate.id === id);
-            if (source) applyCommunicationPreference(file, source);
+            if (source) applyCommunicationPreference(file, source, verdict.kind === 'call_only');
           }
-        } else applyCommunicationPreference(file, turn);
+        } else applyCommunicationPreference(file, turn, verdict.kind === 'call_only');
         for (const request of file.requests?.filter(
           (request) =>
             request.turnId === turn.id &&
@@ -1486,7 +1491,7 @@ export class Desk implements DeskLike {
     for (const request of requests) {
       if (
         request.intent === 'change_of_details' &&
-        route.communication?.kind === 'call_only' &&
+        (route.communication?.kind === 'call_only' || route.communication?.kind === 'calls_allowed') &&
         route.asks[request.ordinal]?.preference === true
       ) {
         request.outcome = 'action';
@@ -1807,7 +1812,7 @@ export class Desk implements DeskLike {
         const request = requestOf(h);
         if (
           h.intent === 'change_of_details' &&
-          route.communication?.kind === 'call_only' &&
+          (route.communication?.kind === 'call_only' || route.communication?.kind === 'calls_allowed') &&
           request &&
           route.asks[request.ordinal]?.preference === true
         ) {

@@ -161,7 +161,9 @@ export const CommunicationRecovery = z.strictObject({
     .object({
       requiresConfirmation: z.boolean().optional(),
       sourceTurnIds: z.array(z.uuid()).min(1),
-      proposedKind: z.enum(['none', 'call_only', 'all_contact', 'delivery_status']).nullable(),
+      proposedKind: z
+        .enum(['none', 'call_only', 'calls_allowed', 'all_contact', 'delivery_status'])
+        .nullable(),
       confidence: z.number().min(0).max(1).nullable(),
       threshold: z.number().gt(0).max(1),
       previousControl: z.enum(['desk', 'human', 'handyman']),

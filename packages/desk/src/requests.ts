@@ -45,11 +45,15 @@ export function registerRequests(
   });
 }
 
-export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
+export function applyCommunicationPreference(
+  file: CaseFile,
+  turn: Pick<Turn, 'id' | 'partyId' | 'burst'>,
+  prefersText = true,
+): void {
   const sourceTurn = turn.burst ? (file.turns.find((source) => source.id === turn.burst![0]) ?? turn) : turn;
   const party = file.parties.find((candidate) => candidate.personId === turn.partyId);
   if (!party || party.role === 'internal') return;
-  party.prefersText = true;
+  party.prefersText = prefersText;
   if (
     file.facts.some(
       (fact) =>
@@ -59,7 +63,7 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
     return;
   recordFact(file, {
     key: 'prefers_text',
-    value: 'true',
+    value: String(prefersText),
     source: {
       kind: 'thread',
       turnId: sourceTurn.id,

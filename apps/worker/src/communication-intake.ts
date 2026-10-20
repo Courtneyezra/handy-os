@@ -66,7 +66,10 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
         threshold: args.threshold as number,
         blocked: false,
       };
-    if (decision === 'confirm_opt_out' && (kind === 'call_only' || kind === 'all_contact'))
+    if (
+      decision === 'confirm_opt_out' &&
+      (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact')
+    )
       return {
         scopeAmendment: args.scopeAmendment === true,
         verdict: { kind, confidence: 1 },
@@ -172,7 +175,7 @@ async function classifySingleCommunication(
     const prior = await communicationOf(scope, turnId);
     if (prior) return prior.blocked;
     const kind = confident ? read.verdict!.kind : null;
-    if (kind === 'call_only' || kind === 'all_contact') {
+    if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
       await recordClassifiedOptOut(scope, {
         partyId: input.partyId,
         turnIds: [turnId],
@@ -180,11 +183,13 @@ async function classifySingleCommunication(
         at: deps.now(),
       });
     }
-    if (kind === 'call_only') {
+    if (kind === 'call_only' || kind === 'calls_allowed') {
       for (const stored of await openCaseFilesOf(scope, input.partyId, true)) {
-        if (!stored.file.turns.some((t) => t.id === turnId)) continue;
-        const source = stored.file.turns.find((t) => t.id === turnId)!;
-        applyCommunicationPreference(stored.file, source);
+        const source = stored.file.turns.find((t) => t.id === turnId) ?? {
+          id: turnId,
+          partyId: input.partyId,
+        };
+        applyCommunicationPreference(stored.file, source, kind === 'call_only');
         await saveCaseFile(scope, stored, { by: actor, now: deps.now() });
       }
     }

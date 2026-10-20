@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { compose, DESK_APPROVER, DESK_SENDER, modelLayer, type ModelClient } from '@handy-os/agents';
+import { compose, modelLayer, type ModelClient } from '@handy-os/agents';
 import {
   conversationControl,
   sendMessage,
@@ -19,13 +19,12 @@ import {
   type ReplyChannel,
   turnWords,
 } from '@handy-os/desk';
-import { systemActor } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
 import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
 import { LostQueueClaimError } from './claim';
 import type { QueueWork } from './queue';
 
-export const PREFERENCE_CONFIRMATION =
-  "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.";
+export const PREFERENCE_CONFIRMATION = PREFERENCE_CONFIRMATIONS.call_only;
 
 export async function confirmPreference(
   db: Database,
@@ -51,6 +50,7 @@ export async function confirmPreference(
     const [source] = await scope.tx
       .select({
         turn: schema.turns,
+        consentKind: schema.consents.kind,
         address: schema.partyIdentifiers.value,
         partyId: schema.partyIdentifiers.partyId,
       })
@@ -144,7 +144,7 @@ export async function confirmPreference(
   };
   try {
     await withBusiness(db, context, assertCurrent);
-    if (input.contact.control !== 'desk') return finish('blocked', `${input.contact.control}_control`);
+    if (input.contact.control === 'human') return finish('blocked', `${input.contact.control}_control`);
     const channel = input.turn.channel as ReplyChannel;
     const address = canonical(input.address);
     if (!address || !['whatsapp', 'sms', 'email'].includes(channel))
@@ -179,8 +179,15 @@ export async function confirmPreference(
     const turn = file.turns[0]!;
     turn.id = turnId;
     const party = file.parties[0]!;
-    party.prefersText = true;
-    const line: FixedLine = { kind: 'communication_preference', text: PREFERENCE_CONFIRMATION, kbId: null };
+    party.prefersText = input.consentKind === 'opt_out';
+    const line: FixedLine = {
+      kind: 'communication_preference',
+      text:
+        input.consentKind === 'opt_out'
+          ? PREFERENCE_CONFIRMATIONS.call_only
+          : PREFERENCE_CONFIRMATIONS.calls_allowed,
+      kbId: null,
+    };
     const composed = await compose(
       {
         file,
@@ -209,15 +216,15 @@ export async function confirmPreference(
       composed: null,
       shape: null,
     });
-    const rendered = render(channel, line.text, { name: null, verbatim: [line.text] });
+    const rendered = render(channel, line.text, { name: null, asTyped: true });
     if (!guards.ok || !rendered.ok) return finish('blocked', 'confirmation_guard_failed');
     return receipt(
       await sendMessage(
         db,
         context,
         {
-          sender: DESK_SENDER,
-          approver: DESK_APPROVER,
+          sender: 'system.preference_confirmation',
+          approver: systemActor('preference_confirmation'),
           toPartyId: input.partyId,
           channel,
           body: rendered.bubbles.map((bubble) => bubble.text).join('\n---\n'),

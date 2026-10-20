@@ -260,13 +260,25 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         const ids = turn.burst ?? [turn.id];
         const reads = await Promise.all(ids.map((id) => communicationOf(scope, id)));
         if (reads.some((read) => !read)) return null;
-        const calls = ids.filter((_id, i) => reads[i]?.verdict?.kind === 'call_only');
-        const verdict = calls.length
+        const preference = reads.findLast(
+          (read) => read?.verdict?.kind === 'call_only' || read?.verdict?.kind === 'calls_allowed',
+        )?.verdict;
+        const previous = preference
+          ? reads.findLastIndex(
+              (read) =>
+                (read?.verdict?.kind === 'call_only' || read?.verdict?.kind === 'calls_allowed') &&
+                read.verdict.kind !== preference.kind,
+            )
+          : -1;
+        const calls = ids.filter(
+          (_id, i) => i > previous && reads[i]?.verdict?.kind === preference?.kind && !!preference,
+        );
+        const verdict = preference
           ? {
-              kind: 'call_only' as const,
+              ...preference,
               confidence: Math.min(
                 ...reads
-                  .filter((read) => read?.verdict?.kind === 'call_only')
+                  .filter((read, i) => i > previous && read?.verdict?.kind === preference.kind)
                   .map((read) => read!.verdict!.confidence),
               ),
             }

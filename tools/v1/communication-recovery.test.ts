@@ -1115,67 +1115,76 @@ it('source opt-out reviews retain eligible control until the last related review
   );
 });
 
-it('Ben Confirm CALL commits a single confirmation obligation with its source and action', async () => {
-  at = new Date(T0.getTime() + 4_000_000);
-  const source = await inbound('Would text be better than calls?');
-  const client = new FakeModelClient({
-    router: () => routerReading({ communication: { kind: 'call_only', confidence: 0.5 } }),
-    composer: () =>
-      composerWrites(
-        "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.",
-      ),
-  });
-  await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  const [card] = await cards(source.conversationId);
-  const decide = () =>
-    request(resolvePath(card!.id), {
-      resolution: 'confirm_opt_out',
-      note: 'Synthetic CALL-only review confirmed',
+it.each(['call_only', 'calls_allowed'] as const)(
+  'Ben confirms %s with a single sourced confirmation obligation',
+  async (kind) => {
+    at = new Date(T0.getTime() + 4_000_000);
+    const source = await inbound(
+      kind === 'call_only' ? 'Would text be better than calls?' : 'Could you call me now?',
+    );
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind, confidence: 0.5 } }),
+      composer: () =>
+        composerWrites(
+          kind === 'call_only'
+            ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
+            : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
+        ),
     });
-  expect((await decide()).status).toBe(200);
-  expect((await decide()).status).toBe(200);
-  const jobs = await t.admin<{ id: string; payload: { consentId: string } }>(
-    "select id,payload from queue.jobs where business_id=$1 and type='communication.confirm_preference' and payload->>'turnId'=$2",
-    [business.businessId, source.turnId],
-  );
-  expect(jobs).toHaveLength(1);
-  expect(
-    await t.admin('select scope,recorded_from_turn_id from consents where id=$1', [
-      jobs[0]!.payload.consentId,
-    ]),
-  ).toEqual([{ scope: 'call', recorded_from_turn_id: source.turnId }]);
-  const worker = createWorker({
-    db: t.db,
-    clock: () => at,
-    handlers: queueHandlers({
+    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    const [card] = await cards(source.conversationId);
+    const decide = () =>
+      request(resolvePath(card!.id), {
+        resolution: 'confirm_opt_out',
+        note: 'Synthetic CALL-only review confirmed',
+      });
+    expect((await decide()).status).toBe(200);
+    expect((await decide()).status).toBe(200);
+    const jobs = await t.admin<{ id: string; payload: { consentId: string } }>(
+      "select id,payload from queue.jobs where business_id=$1 and type='communication.confirm_preference' and payload->>'turnId'=$2",
+      [business.businessId, source.turnId],
+    );
+    expect(jobs).toHaveLength(1);
+    expect(
+      await t.admin('select scope,recorded_from_turn_id from consents where id=$1', [
+        jobs[0]!.payload.consentId,
+      ]),
+    ).toEqual([{ scope: 'call', recorded_from_turn_id: source.turnId }]);
+    const worker = createWorker({
       db: t.db,
-      providers,
-      comms: { providers },
-      payments: createFakePaymentProvider(),
-      notifier: createHandymanNotifier(t.db, providers),
-      communicationClient: client,
-    }),
-  });
-  const before = providers.messaging.sent.length;
-  await worker.runDue();
-  await worker.runDue();
-  expect(await t.admin('select status from queue.jobs where id=$1', [jobs[0]!.id])).toEqual([
-    { status: 'done' },
-  ]);
-  const result = await t.admin<{
-    payload: { arguments: { consentId: string; outcome: string; reason: string } };
-  }>(
-    "select payload from events where subject_id=$1 and type='router.decided' and payload->>'action'='communication.confirmation'",
-    [source.turnId],
-  );
-  expect(result).toHaveLength(1);
-  expect(result[0]!.payload.arguments).toMatchObject({
-    consentId: jobs[0]!.payload.consentId,
-    outcome: 'sent',
-    reason: 'sent',
-  });
-  expect(providers.messaging.sent.length).toBe(before + 1);
-  expect(providers.messaging.sent.at(-1)?.body).toBe(
-    "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.",
-  );
-});
+      clock: () => at,
+      handlers: queueHandlers({
+        db: t.db,
+        providers,
+        comms: { providers },
+        payments: createFakePaymentProvider(),
+        notifier: createHandymanNotifier(t.db, providers),
+        communicationClient: client,
+      }),
+    });
+    const before = providers.messaging.sent.length;
+    await worker.runDue();
+    await worker.runDue();
+    expect(await t.admin('select status from queue.jobs where id=$1', [jobs[0]!.id])).toEqual([
+      { status: 'done' },
+    ]);
+    const result = await t.admin<{
+      payload: { arguments: { consentId: string; outcome: string; reason: string } };
+    }>(
+      "select payload from events where subject_id=$1 and type='router.decided' and payload->>'action'='communication.confirmation'",
+      [source.turnId],
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0]!.payload.arguments).toMatchObject({
+      consentId: jobs[0]!.payload.consentId,
+      outcome: 'sent',
+      reason: 'sent',
+    });
+    expect(providers.messaging.sent.length).toBe(before + 1);
+    expect(providers.messaging.sent.at(-1)?.body).toBe(
+      kind === 'call_only'
+        ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
+        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
+    );
+  },
+);

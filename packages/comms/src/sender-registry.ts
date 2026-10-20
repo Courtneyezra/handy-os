@@ -59,6 +59,12 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'agent',
   },
+  'system.preference_confirmation': {
+    what: 'the fixed confirmation of a recorded channel preference',
+    actor: { is: 'system', name: 'preference_confirmation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   'system.quote': {
     what: 'the link to a quote the handyman has approved, sent to the customer',
     actor: { is: 'system', name: 'quote' },
