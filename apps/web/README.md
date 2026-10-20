@@ -123,7 +123,8 @@ tracker and the web form:
   Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy
   shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
-  for sampling, promotion rules and the pending enforcement integration.
+  for sampling and promotion rules, and [the lead agent guide](../../packages/agents/README.md#the-lead-agent-wp3)
+  for enforcement.
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.

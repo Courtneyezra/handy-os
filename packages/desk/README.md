@@ -137,9 +137,8 @@ refused as capped, and the same cap disables its displayed eligibility (`ladder.
 promotions capped at the global … level without writing events”). [Ladder tests](src/ladder.test.ts) prove this in
 “caps a promoted segment immediately on global demotion”.
 This package records levels and computes promotions and demotions from the decision log. The lead
-agent's turn reads an action's level with `autonomyLevel`, in the segment `caseSegment` files the
-case's decisions under, through its `autonomy` port on every turn, so a move holds from the next
-turn without a restart (`packages/agents/README.md`, "The autonomy ladder"). A reply held at
+agent uses `autonomyLevel` in the segment `caseSegment` files the case's decisions under;
+[the lead agent guide](../agents/README.md#the-lead-agent-wp3) owns turn-loop enforcement. A reply held at
 `approve` is a `send_proposed` item carrying the send (`HeldItem.proposal`); its card on Ben's queue
 reads `sendProposed` with the words as `outgoingMessage`. The
 [comms guide](../comms/README.md#approved-agent-replies) owns approval delivery and claims.
@@ -191,7 +190,8 @@ by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs
 stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
 Ben's **Approve closure** action on an unsupported-work proposal moves the job through `transitionJobStage`
 to `not_serviceable` and closes its conversation, stopping scoping and nudges. A decline leaves the job
-open; other recovery cards retain **Close it** ([API closure approval tests](../../apps/api/src/closure-approval.test.ts)).
+open. Send proposals use the [approval delivery flow](../comms/README.md#approved-agent-replies);
+other recovery cards retain **Close it** ([API closure approval tests](../../apps/api/src/closure-approval.test.ts)).
 The job machine validates `chat_scoping` and `not_serviceable` through WP0's `transition`
 ([domain transition tests](../domain/src/transition.test.ts)).
 

@@ -180,8 +180,8 @@ below names the test or journey that proves it.
   level moved on the console holds from the next turn. At `never` the tool is refused. At `approve`
   the reply, which goes at the lowest level of its own action and of the offer and the facts answer
   riding on it (`replyAutonomy`), is held for Ben as a `send_proposed` item instead of sent; his
-  approval sends it through the one gate (`sendProposedReply`, @handy-os/comms) and his decline drops
-  it. At `auto` everything goes as at launch, and `transition.not_serviceable` closes the case
+  disposition follows the [approval delivery contract](../comms/README.md#approved-agent-replies).
+  At `auto` everything goes as at launch, and `transition.not_serviceable` closes the case
   without him. With no port each action stands at its launch level. Proved by
   [`ladder.test.ts`](src/turn/ladder.test.ts) for every level of every action,
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), the journey-level
