@@ -4,8 +4,8 @@ import { rethrowObsoleteWork } from '../currentness';
 import { communicationSchema } from './schema';
 
 /** The opt-out and channel-preference classifier's instructions (decision 061). */
-export const COMMUNICATION_SYSTEM = `Classify ONLY the current source's communication request. Conversation history helps resolve references; it is not a new request. An established preference or withdrawal in history must never be classified again on a later unrelated source such as "Thank you." (none).
-Return only the schema's JSON communication {kind, confidence}; no explanation or markdown.
+export const COMMUNICATION_SYSTEM = `Classify the current source's communication request and independently report scopeAmendment true when it changes or withdraws previously described work, quantities, materials or surfaces. Conversation history helps resolve references; it is not a new request. An established preference or withdrawal in history must never be classified again on a later unrelated source such as "Thank you." (none).
+Return only the schema's JSON communication {kind, confidence} and scopeAmendment boolean; no explanation or markdown.
 Kinds:
 - none: no communication request in this source. Work cancellation, "cancel", "remove", "no more" without a contact object, stopping a leak, stopping by, or cancelling visits are not communication withdrawals. Quoted third-party unsubscribe instructions are not the customer's withdrawal.
 - delivery_status: reporting missing messages/texts or delivery problems, not asking to stop them.
@@ -22,11 +22,15 @@ export async function classifyCommunication(client: ModelClient, source: string,
       model: ROUTER_MODEL,
       effort: 'low',
       maxTokens: 1000,
-      schema: z.object({ communication: communicationSchema }),
+      schema: z.object({ communication: communicationSchema, scopeAmendment: z.boolean().optional() }),
       system: COMMUNICATION_SYSTEM,
       user: JSON.stringify({ conversationHistory: context, currentSource: source }),
     });
-    return { verdict: result.output?.communication ?? null, call: result.record };
+    return {
+      verdict: result.output?.communication ?? null,
+      scopeAmendment: result.output?.scopeAmendment === true,
+      call: result.record,
+    };
   } catch (error) {
     rethrowObsoleteWork(error);
     return { verdict: null, call: null };

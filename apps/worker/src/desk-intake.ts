@@ -1,3 +1,4 @@
+import { communicationOf } from './communication-intake';
 /**
  * One inbound turn, from the channel layer to the desk and back out through the gate.
  *
@@ -977,7 +978,8 @@ async function reviewHandoff(
     restrictedScopeReview(turnWords(row)) ??
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
-      : null);
+      : null) ??
+    ((await communicationOf(scope, row.id))?.scopeAmendment ? 'uncertain' : null);
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     const versions = await reviewQuoteScope(scope, {
       jobId,
@@ -1461,7 +1463,9 @@ export async function reviewCommunicationScope(
     if (standing.file.scopeReviewTurnId !== previous)
       await saveCaseFile(scope, standing, { by: DESK_INTAKE, now: at });
   } else {
-    const evidence = restrictedScopeReview(turnWords(row));
+    const evidence =
+      restrictedScopeReview(turnWords(row)) ??
+      ((await communicationOf(scope, row.id))?.scopeAmendment ? 'uncertain' : null);
     if (evidence && (await loadQuoteForJob(scope, jobId)))
       await reviewQuoteScope(scope, { jobId, turnId, by: DESK_INTAKE, pendingOnly: evidence !== 'explicit' });
   }

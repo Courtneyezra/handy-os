@@ -61,12 +61,14 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
     const kind = context?.success ? context.data.communicationReview?.proposedKind : null;
     if (decision === 'decline_opt_out')
       return {
+        scopeAmendment: args.scopeAmendment === true,
         verdict: { kind: 'none' as const, confidence: 1 },
         threshold: args.threshold as number,
         blocked: false,
       };
     if (decision === 'confirm_opt_out' && (kind === 'call_only' || kind === 'all_contact'))
       return {
+        scopeAmendment: args.scopeAmendment === true,
         verdict: { kind, confidence: 1 },
         threshold: args.threshold as number,
         blocked: kind === 'all_contact',
@@ -74,6 +76,7 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
   }
   const parsed = communicationSchema.safeParse({ kind: args.kind, confidence: args.confidence });
   return {
+    scopeAmendment: args.scopeAmendment === true,
     verdict: parsed.success ? parsed.data : null,
     threshold: args.threshold as number,
     blocked: args.blocked === true,
@@ -152,7 +155,11 @@ async function classifySingleCommunication(
   await withBusiness(db, context, guard);
   const exact = detectOptOut(turnWords(input.row));
   const read = exact
-    ? { verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict, call: null }
+    ? {
+        verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
+        scopeAmendment: false,
+        call: null,
+      }
     : await classifyCommunication(
         deps.client,
         turnWords(input.row),
@@ -182,7 +189,6 @@ async function classifySingleCommunication(
       }
     }
     if (blocked) {
-      await deps.reviewScope(scope, turnId);
       const pending = await scope.tx
         .select({ context: schema.exceptions.context })
         .from(schema.exceptions)
@@ -246,6 +252,7 @@ async function classifySingleCommunication(
         threshold: deps.threshold,
         blocked,
         exact: !!exact,
+        scopeAmendment: read.scopeAmendment === true,
         ...(typeof read.call?.costPence === 'number' ? { costPence: read.call.costPence } : {}),
       },
       rationale: blocked
@@ -254,6 +261,7 @@ async function classifySingleCommunication(
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });
+    if (blocked || read.scopeAmendment) await deps.reviewScope(scope, turnId);
     return blocked;
   });
 }

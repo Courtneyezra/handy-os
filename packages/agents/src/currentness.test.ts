@@ -711,3 +711,33 @@ it('records the lead date picker receipt against its registered request', async 
     }),
   ]);
 });
+
+it.each([true, false])(
+  'keeps model amendments fenced under human control with cached quote %s',
+  async (cached) => {
+    const file = quoted('Fit one blind.');
+    if (!cached) file.job.quoteRef = null;
+    file.parties[0]!.control = { approver: 'ben', reason: 'reviewing', since: at.toISOString() };
+    const source = inbound(file, 'Actually, two blinds. One is into tiles.');
+    const review = { count: 0 };
+    const result = await new Desk({
+      client: new FakeModelClient({
+        router: () => routerReading({ scopeAmendment: { words: source.body } }),
+      }),
+      gate: new RecordingGate(),
+      now: () => at,
+      readCommunication: async () => ({
+        verdict: { kind: 'none', confidence: 1 },
+        sourceTurnIds: [source.id],
+        threshold: 0.9,
+      }),
+      reviewScopeChange: async () => {
+        review.count++;
+      },
+    }).handleTurn(file, source);
+    expect(result.delivered).toBe(false);
+    expect(review.count).toBe(1);
+    expect(file.scopeReviewTurnId).toBe(source.id);
+    expect(file.held.some((item) => item.reason.startsWith(`scope_changed:${source.id}:`))).toBe(true);
+  },
+);

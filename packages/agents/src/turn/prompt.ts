@@ -60,6 +60,7 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
   });
   return [
     'The case',
+    `Individual requests to serve (report requestOutcomes by id in your closing answer; leave genuinely unanswered asks out): ${JSON.stringify(c.requests ?? [])}`,
     facts.join('\n'),
     `Brief so far (category ${c.brief.category ?? 'not set'}):`,
     brief.length ? brief.join('\n') : '- nothing yet',

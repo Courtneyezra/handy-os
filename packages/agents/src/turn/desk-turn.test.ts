@@ -72,6 +72,149 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it('records a delivered postcode question as clarification of the quote request', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'What is the postcode for the job?', template: null } },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'quote_request',
+              asks: [{ intent: 'quote_request', words: 'Please quote for a tap repair' }],
+            }),
+        },
+      },
+    );
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Please quote for a tap repair' });
+    expect(result.delivered).toBe(true);
+    expect(file.requests).toEqual([
+      expect.objectContaining({ outcome: 'clarification', evidenceId: result.landedTurnId }),
+    ]);
+    expect(file.turns.find((turn) => turn.id === result.landedTurnId)?.requestIds).toEqual([
+      file.requests![0]!.id,
+    ]);
+  });
+
+  it('leaves unidentified lead answers unresolved', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [{ name: 'send_message', input: { text: 'Ben will check that for you.', template: null } }],
+        },
+        {
+          final: {
+            rationale: 'Answered the first question.',
+            outcome: 'replied',
+            declined: false,
+            requestOutcomes: [],
+          },
+        },
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              asks: [
+                { intent: 'general_question', words: 'Who checks this?' },
+                { intent: 'quote_request', words: 'Please quote for a tap repair' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Who checks this? Please quote for a tap repair',
+    });
+    expect(first.result.delivered).toBe(true);
+    expect(first.file.requests?.every((request) => request.outcome === 'unresolved')).toBe(true);
+  });
+
+  it('attributes an answer to its request without resolving its unanswered sibling', async () => {
+    const answer = {
+      rationale: 'Answered the first question.',
+      outcome: 'replied',
+      declined: false,
+      requestOutcomes: [] as { requestId: string; outcome: string }[],
+    };
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Ben checks the job details.', template: null } }] },
+        { final: answer },
+      ],
+      {
+        enrich: (file, leadCase) => {
+          answer.requestOutcomes = [{ requestId: file.requests![0]!.id, outcome: 'answered' }];
+          return leadCase;
+        },
+      },
+      () => false,
+      {
+        models: {
+          router: () => {
+            return routerReading({
+              intent: 'general_question',
+              asks: [
+                { intent: 'general_question', words: 'Who checks this?' },
+                { intent: 'quote_request', words: 'Please quote for a tap repair' },
+              ],
+            });
+          },
+        },
+      },
+    );
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Who checks this? Please quote for a tap repair',
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.requests?.map(({ outcome, evidenceId }) => ({ outcome, evidenceId }))).toEqual([
+      { outcome: 'answered', evidenceId: result.landedTurnId },
+      { outcome: 'unresolved', evidenceId: null },
+    ]);
+  });
+
+  it('keeps the lead human handoff evidence on the individual request', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'flag_human',
+              input: { reason: 'customer_request', note: 'Customer wants Ben to review the job.' },
+            },
+          ],
+        },
+        final('handed_to_person'),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'general_question',
+              asks: [{ intent: 'general_question', words: 'Can Ben review this?' }],
+            }),
+        },
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can Ben review this?' });
+    const request = file.requests![0]!;
+    expect(request.outcome).toBe('human');
+    expect(file.held.find((item) => item.id === request.evidenceId)?.requestId).toBe(request.id);
+  });
   it.each([
     ['new opt-out', /asked us to stop/],
     ['human control', /in control of this customer/],

@@ -108,7 +108,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       withBusiness(db, context, async (scope) => {
         await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
         const stored = await loadCaseFile(scope, file.id);
-        if (!stored?.jobId) throw new Error('scope review needs a durable job');
+        if (!stored?.jobId) return;
         const versions = await reviewQuoteScope(scope, {
           jobId: stored.jobId,
           turnId: turn.id,
@@ -196,7 +196,12 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
               ),
             }
           : reads.at(-1)!.verdict!;
-        return { verdict, sourceTurnIds: calls, threshold: reads.at(-1)!.threshold };
+        return {
+          verdict,
+          sourceTurnIds: calls,
+          threshold: reads.at(-1)!.threshold,
+          scopeAmendment: reads.some((read) => read?.scopeAmendment),
+        };
       }),
     commitCommunication: (_file, turn, kind) =>
       withBusiness(db, context, async (scope) => {
