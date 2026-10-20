@@ -6,6 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { receiveMessage, sendMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -48,7 +49,7 @@ const principal = () => ({
 });
 
 /** A case whose reply the ladder held for approval, and its card on Ben's queue. */
-async function heldSend(body: string, channel: ReplyChannel = 'whatsapp') {
+async function heldSend(body: string, channel: ReplyChannel = 'whatsapp', unansweredSince?: string) {
   const { file } = openConversation(
     { personId: business.parties.customer, text: 'My kitchen tap drips. NG9 2AB' },
     { newId: () => randomUUID() },
@@ -66,7 +67,14 @@ async function heldSend(body: string, channel: ReplyChannel = 'whatsapp') {
       asked: 'My kitchen tap drips. NG9 2AB',
       reason: `send_proposed: the autonomy ladder has this reply at approve, so Ben approves it before it goes (${randomUUID()}:lead)`,
       missing: missingFor('send_proposed'),
-      proposal: { channel, body, template: null, runId: randomUUID(), key: `${randomUUID()}:lead` },
+      proposal: {
+        channel,
+        body,
+        template: null,
+        runId: randomUUID(),
+        key: `${randomUUID()}:lead`,
+        ...(unansweredSince ? { unansweredSince } : {}),
+      },
     });
     if (!held.ok) throw new Error(held.reason);
     await saveCaseFile(scope, stored, { by: BY });
@@ -118,6 +126,53 @@ describe('approving a send the autonomy ladder held', () => {
       [business.conversationId],
     );
     expect(turn).toEqual({ approver: partyActor(business.parties.operator), body: words });
+  });
+
+  it('keeps an approved nudge open when the customer answered after its source turn', async () => {
+    const delivery = { providers, now: () => AT };
+    const source = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(business.parties.operator),
+        toPartyId: business.parties.customer,
+        channel: 'whatsapp',
+        body: 'Is the tap still dripping?',
+        idempotencyKey: randomUUID(),
+      },
+      delivery,
+    );
+    if (source.outcome !== 'sent') throw new Error('the source question was not sent');
+    const { key } = await heldSend('Do you still need help with the tap?', 'whatsapp', source.turnId);
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${business.customerPhone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'It has stopped dripping.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => AT },
+    );
+    const before = sentBodies().length;
+    const row = await withBusiness(t.db, business, (scope) => openException(scope, key));
+    if (!row || row.kind !== 'held') throw new Error('the nudge card was not open');
+    expect(
+      await sendProposedReply(
+        t.db,
+        business,
+        { row, by: partyActor(business.parties.operator), note: 'Send it', at: AT },
+        delivery,
+      ),
+    ).toMatchObject({ outcome: 'not_sent' });
+    expect(sentBodies().length).toBe(before);
+    expect(await stillOpen(key)).toBe(true);
+    expect(
+      await resolveDeskException(t.db, principal(), key, 'declined', AT, 'Already answered', null, delivery),
+    ).toMatchObject({ outcome: 'resolved' });
   });
 
   it('declining closes the card and nothing is sent', async () => {
