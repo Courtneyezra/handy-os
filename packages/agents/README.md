@@ -200,12 +200,13 @@ below names the test or journey that proves it.
   identity escalation and refusal of customer-set prices.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
   brief holds (`src/turn/extract.ts`). After the loop of an inbound turn in a state that mounts
-  `update_brief`, and never on a turn that escalated, one structured call (Sonnet 5.5, role
+  `update_brief`, and never on a turn that escalated, a structured call (the lead model, role
   `specialist`) reads the whole thread, photo descriptions included, against the category's
-  `GATE_TAXONOMY` fields and the note conventions (`BRIEF_NOTE_CONVENTIONS`: `room`, `urgent`,
-  `out_of_scope_work` and the other named facts, then `customer_supplies_<material>`,
-  `<item>_count`, `<part>_condition`, `<part>_type`). Each field is its own property typed by the
-  taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count or a term.
+  `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
+  [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
+  category-selection call; no matching category skips extraction. Each field is its own property
+  typed by the taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count
+  or a term.
   The model gives each value's basis (said, hedged, or a photo) and the confidence is that basis's
   number (`BASIS_CONFIDENCE`), not the model's. It lists every stated fact before recording, and a
   stated fact left unrecorded is put back to it once. The result goes through `update_brief`'s
@@ -365,15 +366,10 @@ The desk authorizes the customer-wide daily reply budget before deterministic re
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.
 
-Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
-value vocabularies already named by its labels). Select a category before filling its refreshed
-schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
-dropped and counted without losing valid fields.
-Provider schemas send fields as a repeated fact array to avoid a nullable grammar branch for every
-taxonomy field. The [tool tests](src/tools/lead/tools.test.ts) verify the emitted field contract and
-the provider's 16-union parameter budget across all categories; runtime taxonomy checks still apply.
-Required extra facts use `typed_notes`; the eval projection preserves their scalar values and
-confidence. Free-form detail uses `notes`.
+The [scoping vocabulary](#the-lead-agent-wp3) above owns the brief contract and distinguishes the
+loop's tool schema from the extraction schema. The loop's provider-facing `update_brief` schema
+sends fields as a repeated fact array to stay within the provider's 16-union parameter budget;
+the [tool tests](src/tools/lead/tools.test.ts) verify that budget across all categories.
 Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),

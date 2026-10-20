@@ -1,6 +1,6 @@
 /**
  * The brief's extraction pass (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 3, scoping):
- * after the conversation loop of a scoping turn, one structured call reads the whole thread against
+ * after the conversation loop of a scoping turn, a structured call reads the whole thread against
  * the category's GATE_TAXONOMY fields and the brief's note conventions, and what it found is recorded
  * through `update_brief`, under that tool's own guards, as the turn's last brief update.
  * The loop rechecks staged ready moves afterward, but never adds one: the next inbound loop can
@@ -40,8 +40,8 @@ export type Basis = (typeof BASES)[number];
 
 /**
  * The confidence each basis records. A fact said outright is at or above every field's threshold; a
- * hedged one ("brick I think", "about six") and one only a photo shows clear the photo-evidence
- * thresholds and not the 0.8 an answer needs.
+ * hedged one ("brick I think", "about six") clears a 0.7 threshold but not a 0.8 threshold.
+ * A photo-only fact clears either threshold; the gate still checks each field's own requirement.
  */
 export const BASIS_CONFIDENCE: Record<Basis, number> = { said: 0.95, hedged: 0.7, photo: 0.8 };
 
@@ -360,7 +360,7 @@ async function describeMedia(input: ExtractionInput): Promise<Map<string, string
   return out;
 }
 
-/** Read the thread into the brief: one structured call, and one repair when a stated fact went unrecorded. */
+/** Read the thread: pick an unknown category first, then extract with at most one repair for omissions. */
 export async function extractBrief(input: ExtractionInput): Promise<ExtractionResult> {
   const calls: ModelCallRecord[] = [];
   const failed = (error: string): ExtractionResult => ({ args: null, calls, gaps: [], error });
