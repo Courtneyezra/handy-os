@@ -26,7 +26,7 @@ import {
   draftAgentQuote,
   QUOTE_AGENT,
   type QuoteVersionView,
-  assertQuoteScopeCurrent,
+  StaleQuoteScopeError,
   setQuoteFlexDays,
   retainQuoteFlexDays,
   loadFlexConfig,
@@ -152,7 +152,9 @@ async function readJob(
             ),
           ),
         );
-      if (!receipt) await assertQuoteScopeCurrent(scope, priorVersion);
+      // A redraft consumes the pending answer; accepting the old quote still stays fenced.
+      if (!receipt && priorVersion.scopeVersion !== job.scopeVersion)
+        throw new StaleQuoteScopeError(priorVersion.id);
     }
     const named = input.intakeLines?.map((l) => l.category).find((c) => isJobCategory(c));
     const category: JobCategory =
