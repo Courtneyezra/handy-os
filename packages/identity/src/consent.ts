@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 
 const { consents, partyIdentifiers, settings } = schema;
 
@@ -44,6 +44,60 @@ export interface NewOptOut {
   recordedAt?: Date;
 }
 
+export async function newerCallPreference(
+  scope: BusinessScope,
+  partyId: string,
+  turnId: string,
+  lock = true,
+) {
+  if (lock)
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)))
+      .for('update');
+  const [source] = await scope.tx
+    .select({ seq: schema.events.seq })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, turnId),
+        eq(schema.events.type, 'turn.recorded'),
+      ),
+    );
+  if (!source) throw new TypeError('call preference requires a recorded source');
+  const [newer] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .innerJoin(
+      schema.events,
+      and(
+        eq(schema.events.businessId, consents.businessId),
+        eq(schema.events.subjectId, consents.recordedFromTurnId),
+        eq(schema.events.type, 'turn.recorded'),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.scope, 'call'),
+        gt(schema.events.seq, source.seq),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  return newer;
+}
+
 /**
  * Record that an address asked us to stop. An address already holding a live opt-out of that scope
  * keeps the one it has: nothing is written and `recorded` is false.
@@ -51,11 +105,15 @@ export interface NewOptOut {
 export async function recordOptOut(
   scope: BusinessScope,
   optOut: NewOptOut,
-): Promise<{ consentId: string; recorded: boolean }> {
+): Promise<{ consentId: string; recorded: boolean; obsolete?: boolean }> {
+  if (optOut.scope === 'call' && optOut.turnId) {
+    const newer = await newerCallPreference(scope, optOut.partyId, optOut.turnId);
+    if (newer) return { consentId: newer.id, recorded: false, obsolete: true };
+  }
   if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
     throw new TypeError('recordedAt must be a valid instant');
   const [held] = await scope.tx
-    .select({ id: consents.id })
+    .select({ id: consents.id, turnId: consents.recordedFromTurnId })
     .from(consents)
     .where(
       and(
@@ -72,7 +130,11 @@ export async function recordOptOut(
     { partyId: optOut.partyId, by: optOut.by },
     optOut.scope === 'call' ? 'call' : 'marketing',
   );
-  if (held) return { consentId: held.id, recorded: false };
+  if (held) {
+    if (optOut.scope !== 'call' || !optOut.turnId || held.turnId === optOut.turnId)
+      return { consentId: held.id, recorded: false };
+    await liftOptOut(scope, { consentId: held.id, by: optOut.by });
+  }
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
     id: consentId,
@@ -125,8 +187,13 @@ export async function liftOptOut(
   return { lifted: true };
 }
 
-export async function recordCallConsent(scope: BusinessScope, consent: NewMarketingConsent) {
+export async function recordCallConsent(
+  scope: BusinessScope,
+  consent: NewMarketingConsent,
+): Promise<{ consentId: string; recorded: boolean; obsolete?: boolean }> {
   if (!consent.turnId) throw new TypeError('call consent requires a source turn');
+  const newer = await newerCallPreference(scope, consent.partyId, consent.turnId);
+  if (newer) return { consentId: newer.id, recorded: false, obsolete: true };
   const [prior] = await scope.tx
     .select({ id: consents.id })
     .from(consents)

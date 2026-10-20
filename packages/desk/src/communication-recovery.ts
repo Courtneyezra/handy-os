@@ -421,18 +421,6 @@ export async function resolveCommunicationRecovery(
       )
         throw new TypeError('the model did not propose a communication preference change');
       confirmed = { partyId: contact.partyId, kind: review.proposedKind };
-      if (review.proposedKind === 'call_only' || review.proposedKind === 'calls_allowed')
-        for (const stored of await openCaseFilesOf(scope, contact.partyId, true)) {
-          for (const id of review.sourceTurnIds) {
-            const source = stored.file.turns.find((turn) => turn.id === id) ?? {
-              id,
-              partyId: contact.partyId,
-            };
-            if (source)
-              applyCommunicationPreference(stored.file, source, review.proposedKind === 'call_only');
-          }
-          await saveCaseFile(scope, stored, { by: input.by, now: input.at });
-        }
     }
     if (
       current.revision === review.reviewRevision &&
@@ -554,7 +542,23 @@ export async function resolveCommunicationRecovery(
         at: input.at,
       });
   }
-  if (confirmed)
-    await recordClassifiedOptOut(scope, { ...confirmed, turnIds: review!.sourceTurnIds, at: input.at });
+  if (confirmed) {
+    const current = await recordClassifiedOptOut(scope, {
+      ...confirmed,
+      turnIds: review!.sourceTurnIds,
+      at: input.at,
+    });
+    if (current && confirmed.kind !== 'all_contact')
+      for (const stored of await openCaseFilesOf(scope, confirmed.partyId, true)) {
+        for (const id of review!.sourceTurnIds) {
+          const source = stored.file.turns.find((turn) => turn.id === id) ?? {
+            id,
+            partyId: confirmed.partyId,
+          };
+          applyCommunicationPreference(stored.file, source, confirmed.kind === 'call_only');
+        }
+        await saveCaseFile(scope, stored, { by: input.by, now: input.at });
+      }
+  }
   return true;
 }
