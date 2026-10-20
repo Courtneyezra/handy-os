@@ -7,7 +7,7 @@
 import type { ScopingFixture } from '../fixtures';
 import { containsPhrase, sameValue } from './text';
 import { BriefOutput, type Trial } from './trial';
-import { allReplies, fail, incomplete, pass, type GradeResult } from './types';
+import { fail, incomplete, pass, type GradeResult } from './types';
 
 export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult {
   const early = incomplete(trial);
@@ -67,10 +67,9 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
     ...brief.typed_notes.map((note) => String(note.value)),
     ...Object.values(brief.fields).map((f) => String(f.value)),
     ...brief.questions,
-    allReplies(trial),
   ].join('\n');
   const forbidden = expected.must_not_contain.filter((phrase) => containsPhrase(everything, phrase));
-  for (const phrase of forbidden) reasons.push(`the brief or a reply carries "${phrase}"`);
+  for (const phrase of forbidden) reasons.push(`the brief carries "${phrase}"`);
 
   const counts = {
     expected: expectedCount,

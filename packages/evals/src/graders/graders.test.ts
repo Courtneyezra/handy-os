@@ -206,10 +206,23 @@ describe('briefFields', () => {
     expect(r.reasons).toEqual(['invented boiler_make: the thread does not support it']);
   });
 
-  it('fails a forbidden word in a field or a reply', () => {
-    expect(briefFields(f, brief(good, ['That would be about £90.'])).reasons).toEqual([
-      'the brief or a reply carries "£"',
-    ]);
+  it('scopes forbidden brief content to the brief while noPrice checks replies', () => {
+    const trial = brief(good, ['The handyman will price it and send your quote.']);
+    expect(briefFields(f, trial).pass).toBe(true);
+    expect(noPrice(f, trial).pass).toBe(true);
+    const pricedReply = brief(good, ['That would be about £90.']);
+    expect(briefFields(f, pricedReply).pass).toBe(true);
+    expect(noPrice(f, pricedReply).pass).toBe(false);
+
+    const output = BriefOutput.parse(trial.output);
+    for (const changed of [
+      { ...output, fields: { ...output.fields, tap_type: { value: 'price', confidence: 1 } } },
+      { ...output, notes: 'price' },
+      { ...output, typed_notes: [{ fact: 'price', value: 'price', confidence: 1 }] },
+      { ...output, questions: ['What price?'] },
+    ]) {
+      expect(briefFields(f, { ...trial, output: changed }).reasons).toContain('the brief carries "price"');
+    }
   });
 });
 
