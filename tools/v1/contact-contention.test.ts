@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Real backend sessions and pg_blocking_pids prove lock contention, rather than interleaved mocks. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -237,6 +238,7 @@ it('transfer wins over stale AI delivery and concurrent delivery callbacks settl
   const f = await fixture();
   const providers = createFakeProviders(randomUUID());
   const old = {
+    preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, f.customer)),
     sender: 'agent.desk' as const,
     approver: agentActor('desk'),
     toPartyId: f.customer,

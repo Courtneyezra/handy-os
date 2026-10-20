@@ -215,6 +215,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           t.db,
           business,
           {
+            preparedThrough: notice.preparedThrough,
             sender: notice.sender,
             approver: systemActor(notice.sender === 'system.invoice' ? 'invoice' : 'invoice_reminder'),
             channel: notice.channel,

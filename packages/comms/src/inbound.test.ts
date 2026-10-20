@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * What arrives: every channel lands as a turn on the event record, in one business, once, from an
  * address in its one stored form.
@@ -523,11 +524,14 @@ describe('a STOP', () => {
 
   it('is honoured by the gate: marketing is refused, their own enquiry is still answered, and a do-not-contact gets nothing', async () => {
     const operator = partyActor(seeded.first.parties.operator);
-    const gate = (toPartyId: string, sender: 'desk.human_reply' | 'system.lead_followup') =>
+    const gate = async (toPartyId: string, sender: 'desk.human_reply' | 'system.lead_followup') =>
       sendMessage(
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, toPartyId),
+          ),
           sender,
           approver: sender === 'desk.human_reply' ? operator : systemActor('lead_followup'),
           toPartyId,
@@ -808,6 +812,9 @@ describe('an inbound email', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, result.partyId),
+        ),
         sender: 'desk.human_reply',
         approver: partyActor(seeded.first.parties.operator),
         toPartyId: result.partyId,

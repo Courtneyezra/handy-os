@@ -216,3 +216,61 @@ it('uses the newest observed source sequence regardless of source array order', 
   ).toMatchObject({ outcome: 'sent' });
   expect(providers.messaging.sent).toHaveLength(1);
 });
+
+it('refuses an automated send with no runtime preparation boundary', async () => {
+  const source = await input('Please quote for my tap.');
+  const providers = createFakeProviders(randomUUID());
+  const message = {
+    sender: 'system.case_router',
+    approver: systemActor('case_router'),
+    toPartyId: source.partyId,
+    channel: 'whatsapp',
+    body: DEFAULT_FIXED_LINES.which_job,
+    idempotencyKey: randomUUID(),
+  } as OutboundMessage;
+  expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({
+    outcome: 'refused',
+    reason: 'superseded',
+  });
+  expect(providers.messaging.sent).toHaveLength(0);
+});
+
+it('does not supersede a contractor notice after contractor input', async () => {
+  const source = await receiveMessage(
+    db.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: business.contractorPhone,
+      to: business.businessPhone,
+      body: 'Ready for updates.',
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (source.outcome !== 'recorded') throw Error(source.outcome);
+  const message: OutboundMessage = {
+    sender: 'system.handyman_notice',
+    approver: systemActor('handyman_notice'),
+    toPartyId: source.partyId,
+    channel: 'whatsapp',
+    body: 'A job has been offered to you.',
+    preparedThrough: source.turnId,
+    idempotencyKey: randomUUID(),
+  };
+  await receiveMessage(
+    db.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: business.contractorPhone,
+      to: business.businessPhone,
+      body: 'I can take another job.',
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  const providers = createFakeProviders(randomUUID());
+  expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({ outcome: 'sent' });
+  expect(providers.messaging.sent).toHaveLength(1);
+});

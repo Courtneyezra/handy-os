@@ -48,6 +48,7 @@ async function sendOnChannel(
       context,
       {
         sender: notice.sender,
+        preparedThrough: notice.preparedThrough,
         approver,
         toPartyId: notice.toPartyId,
         body: notice.body,
@@ -60,7 +61,7 @@ async function sendOnChannel(
   };
 
   const result = await send({ channel: notice.channel, idempotencyKey: notice.idempotencyKey });
-  if (notice.channel === 'whatsapp' && result.outcome === 'refused') {
+  if (notice.channel === 'whatsapp' && result.outcome === 'refused' && result.reason !== 'superseded') {
     const template =
       result.reason === 'window_shut'
         ? await withBusiness(db, context, (scope) =>

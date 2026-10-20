@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -287,6 +288,9 @@ it.each([false, true])(
         db.db,
         business,
         {
+          preparedThrough: await withBusiness(db.db, business, (scope) =>
+            customerInputSequence(scope, source.partyId),
+          ),
           sender: 'system.preference_confirmation',
           approver: systemActor('preference_confirmation'),
           toPartyId: source.partyId,
@@ -661,6 +665,9 @@ it('confirmation obligation retains a pending gate attempt on redelivery', async
       interrupted,
       business,
       {
+        preparedThrough: await withBusiness(interrupted, business, (scope) =>
+          customerInputSequence(scope, source.partyId),
+        ),
         sender: 'agent.desk',
         approver: 'agent:desk',
         toPartyId: source.partyId,

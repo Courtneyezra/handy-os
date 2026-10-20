@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
@@ -25,11 +26,18 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-const send = (variables: Record<string, string>, business = seeded.first, id = 'post_call_followup_v1') =>
+const send = async (
+  variables: Record<string, string>,
+  business = seeded.first,
+  id = 'post_call_followup_v1',
+) =>
   sendMessage(
     t.db,
     business,
     {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, business.parties.customer),
+      ),
       sender: 'system.quote',
       approver: systemActor('quote'),
       toPartyId: business.parties.customer,

@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
@@ -1655,6 +1656,7 @@ async function ensureMissedText(
     return {
       send: true as const,
       partyId: row.customerPartyId,
+      preparedThrough: await customerInputSequence(scope, row.customerPartyId),
       phone,
       jobId: row.jobId,
       conversationId: row.conversationId,
@@ -1703,6 +1705,7 @@ async function ensureMissedText(
     context,
     {
       sender: 'system.call_bridge',
+      preparedThrough: cue.preparedThrough,
       approver: BRIDGE,
       toPartyId: cue.partyId,
       ...message,

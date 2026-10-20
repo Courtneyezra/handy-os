@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * A customer's reply on a job a handyman holds goes to his thread. The desk does not answer it,
  * and it does not open a new enquiry. A customer nobody holds is still answered by the desk. A
@@ -293,6 +294,9 @@ describe('a reply on a job a handyman holds', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, lead.partyId),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run_after_done',
@@ -362,6 +366,9 @@ describe('a reply on a job a handyman holds', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, lead.partyId),
+          ),
           sender: 'agent.desk',
           approver: agentActor('desk'),
           runId: `run_after_${ended}`,
@@ -488,6 +495,9 @@ describe('a message from a customer with more than one live job', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, lead.partyId),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run_which_job',

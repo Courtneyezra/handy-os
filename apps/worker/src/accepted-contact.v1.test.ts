@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** V1 step 8 scripted journeys: real services and queue handlers, invented people, no model or wire. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
@@ -343,6 +344,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, f.customer),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         toPartyId: f.customer,
@@ -394,6 +398,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
     });
     const providers = createFakeProviders(randomUUID());
     const message = {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, f.customer),
+      ),
       sender: 'agent.desk' as const,
       approver: agentActor('desk'),
       toPartyId: f.customer,
@@ -442,6 +449,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, f.customer),
+          ),
           sender: 'contractor.message',
           approver: partyActor(f.handyman),
           toPartyId: f.customer,
@@ -627,6 +637,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
     ).toMatchObject({ outcome: 'routed', contractorPartyId: f.handyman });
     const providers = createFakeProviders(randomUUID());
     const stale = {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, f.customer),
+      ),
       sender: 'agent.desk' as const,
       approver: agentActor('desk'),
       toPartyId: f.customer,
@@ -658,6 +671,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, f.customer),
+          ),
           sender: 'system.quote',
           approver: systemActor('quote'),
           toPartyId: f.customer,
@@ -710,6 +726,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, f.customer),
+          ),
           sender: 'desk.human_reply',
           approver: partyActor(operator.partyId),
           toPartyId: f.customer,
@@ -729,6 +748,9 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, f.customer),
+          ),
           sender: 'contractor.message',
           approver: partyActor(f.handyman),
           toPartyId: f.customer,

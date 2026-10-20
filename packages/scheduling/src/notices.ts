@@ -6,7 +6,7 @@
  *
  * `sendMessage` opens its own transaction. Call these after the caller's transaction has committed.
  */
-import { sendMessage, type GateDeps, type SendResult } from '@handy-os/comms';
+import { sendMessage, customerInputSequence, type GateDeps, type SendResult } from '@handy-os/comms';
 import { systemActor, type Actor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
@@ -20,6 +20,7 @@ export const JOB_NOTICE_CHANNEL = 'sms' as const;
 const NOTIFIER: Actor = systemActor('notification');
 
 export interface JobNotice {
+  preparedThrough: number;
   toPartyId: string;
   jobId: string;
   body: string;
@@ -38,6 +39,7 @@ export async function sendJobNotice(
     context,
     {
       sender: 'system.notification',
+      preparedThrough: notice.preparedThrough,
       approver: NOTIFIER,
       toPartyId: notice.toPartyId,
       channel: JOB_NOTICE_CHANNEL,
@@ -50,6 +52,7 @@ export async function sendJobNotice(
 }
 
 interface Confirmation {
+  preparedThrough: number;
   jobId: string;
   customerPartyId: string;
   handymanName: string;
@@ -79,6 +82,7 @@ async function confirmedVisit(scope: BusinessScope, bookingId: string): Promise<
   return {
     jobId: booking.jobId,
     customerPartyId: job.customerPartyId,
+    preparedThrough: await customerInputSequence(scope, job.customerPartyId),
     handymanName: handyman.name,
     day: booking.day,
   };
@@ -101,6 +105,7 @@ export async function sendBookingConfirmation(
     context,
     {
       toPartyId: visit.customerPartyId,
+      preparedThrough: visit.preparedThrough,
       jobId: visit.jobId,
       body: `You're booked with ${visit.handymanName} on ${ukDateWords(visit.day)}. We'll message you when he sets off.`,
       idempotencyKey: `booking.confirmed.notice:${bookingId}`,

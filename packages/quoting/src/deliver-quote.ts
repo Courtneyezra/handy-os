@@ -14,7 +14,7 @@ import { loadQuoteVersion } from './quotes';
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import { quoteLinkPath, systemActor } from '@handy-os/contracts';
-import { sendMessage, sendStatuses, type Providers } from '@handy-os/comms';
+import { sendMessage, sendStatuses, customerInputSequence, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
@@ -88,7 +88,13 @@ export async function deliverApprovedQuote(
           and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
         );
       const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
-      return { customerPartyId: job.customerPartyId, token: link.token, origin, name: customer?.name ?? '' };
+      return {
+        customerPartyId: job.customerPartyId,
+        token: link.token,
+        origin,
+        name: customer?.name ?? '',
+        preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      };
     });
     if (!prepared) return false;
 
@@ -105,6 +111,7 @@ export async function deliverApprovedQuote(
     const approver = systemActor('quote');
     const base = {
       sender: 'system.quote' as const,
+      preparedThrough: prepared.preparedThrough,
       approver,
       toPartyId: prepared.customerPartyId,
       body,

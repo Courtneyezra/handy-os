@@ -98,6 +98,7 @@ export {
   type DeliveryReport,
   type GateDeps,
   type OutboundMessage,
+  type PreparedThrough,
   type SendAttempt,
   type SendResult,
 } from './gate';
@@ -242,4 +243,4 @@ export {
 } from './masked-relay';
 export { recordClassifiedOptOut } from './classified-opt-out';
 
-export { hasNewerInbound } from './inbound-currentness';
+export { hasNewerInbound, customerInputSequence } from './inbound-currentness';

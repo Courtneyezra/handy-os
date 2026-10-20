@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** D1/W4/W5: real worker, durable records and authenticated public desk; all outcomes simulated. */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -233,6 +234,9 @@ it.each([
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, received.partyId),
+          ),
           sender: 'desk.human_reply',
           approver: human,
           toPartyId: received.partyId,
@@ -713,6 +717,9 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
     t.db,
     business,
     {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, received.partyId),
+      ),
       sender: 'desk.human_reply',
       approver: partyActor(business.parties.operator),
       toPartyId: received.partyId,

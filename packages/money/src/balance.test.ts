@@ -1179,6 +1179,7 @@ describe('collecting opening invoices', () => {
       const pauseDelivery = async (notices: BalanceNotice[]) => {
         const notice = notices.find((item) => item.channel === 'email')!;
         message = {
+          preparedThrough: notice.preparedThrough,
           sender: notice.sender,
           approver: 'system:opening_invoice',
           channel: notice.channel,

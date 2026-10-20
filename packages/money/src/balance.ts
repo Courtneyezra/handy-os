@@ -29,7 +29,7 @@ import {
   type JobStage,
   type TurnStatus,
 } from '@handy-os/contracts';
-import { sendStatuses } from '@handy-os/comms';
+import { sendStatuses, customerInputSequence } from '@handy-os/comms';
 import {
   appendEvent,
   enqueueJob,
@@ -111,6 +111,7 @@ export function reminderLead(today: string, dueOn: string | null, step: Customer
 }
 
 export interface BalanceNotice {
+  preparedThrough: number;
   kind: 'invoice' | 'reminder';
   step?: CustomerReminderStep;
   invoiceId: string;
@@ -318,7 +319,9 @@ async function noticesFor(
     due_on: view.dueOn ? formatDate(view.dueOn) : '',
     pay_url: view.payUrl ?? '',
   };
+  const preparedThrough = await customerInputSequence(scope, view.customerPartyId);
   return channels.map((channel) => ({
+    preparedThrough,
     kind: send.kind,
     ...(send.kind === 'reminder' ? { step: send.step } : {}),
     invoiceId: view.invoiceId,
