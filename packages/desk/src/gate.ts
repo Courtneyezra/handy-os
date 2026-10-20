@@ -13,8 +13,12 @@
  * and what became of its quote from the quote's own events on the same job (the engine's draft
  * against the version the handyman approved). The line keys it compares are the lines' stable identities.
  *
- * Seam: the lead agent's turn loop (WP3) calls the gate and records it; the quote agent (WP5)
- * supplies the open questions. Until they land, nothing in production calls these.
+ * The lead agent's turn (@handy-os/agents `leadDeskTurn`) records a pass when it moves the case to
+ * ready, and a reopen when the quote agent's draft from that pass comes back with high-impact open
+ * questions. `reopenCaseGate` puts the reopen on the conversation: the fields the quoter put back,
+ * the draft that asked, and the case back at scoping, so the next reading of the case asks only
+ * those. `closeCaseGateReopen` takes it off once the redraft that followed the answers is drafted.
+ * Proved by the journey `gate-reopens-on-quoter-questions` (packages/evals/v1).
  */
 import type { AutonomyLevel, EventPayload } from '@handy-os/contracts';
 import {
@@ -28,6 +32,7 @@ import {
 } from '@handy-os/domain';
 import { schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { setStage, type CaseFile, type CaseFileDeps, type GateReopenRecord, type Outcome } from './case-file';
 import { recordAgentDecision } from './decision-log';
 
 const { caseFiles, events, quoteLines } = schema;
@@ -228,4 +233,51 @@ export async function readGatePrecision(
     if (open?.selected) passes.push({ category: open.category, outcome: { kind: 'pending' } });
   }
   return gatePrecision(passes);
+}
+
+/**
+ * Put the quoter's fields back on the conversation: the reopen is recorded against the facts that
+ * stood when it was made, and a ready case steps back to scoping, the one backward move the stages
+ * allow, so the lead agent reads it as being scoped again.
+ */
+export function reopenCaseGate(
+  file: CaseFile,
+  input: { versionId: string; fields: readonly GateFieldRule[] },
+  deps: CaseFileDeps = {},
+): Outcome<GateReopenRecord> {
+  if (!input.fields.length) return { ok: false, reason: 'nothing was reopened' };
+  if (file.stage === 'ready') {
+    const moved = setStage(file, 'scoping', "the quoter's questions reopened the gate", deps);
+    if (!moved.ok) return moved;
+  } else if (file.stage !== 'scoping' && file.stage !== 'first_contact')
+    return { ok: false, reason: `a case at ${file.stage} is past the gate` };
+  const record: GateReopenRecord = {
+    versionId: input.versionId,
+    fields: input.fields.map((f) => ({
+      key: f.key,
+      label: f.label,
+      evidence: f.evidence,
+      minConfidence: f.minConfidence,
+    })),
+    atFact: file.facts.length,
+    at: (deps.now ?? (() => new Date()))().toISOString(),
+  };
+  file.gateReopen = record;
+  return { ok: true, value: record };
+}
+
+/** The customer's answers to the reopened fields, recorded since the reopen, as the quoter asked them. */
+export function reopenAnswers(file: CaseFile): Array<{ question: string; answer: string }> {
+  const reopen = file.gateReopen;
+  if (!reopen) return [];
+  const since = file.facts.slice(reopen.atFact);
+  return reopen.fields.flatMap((field) => {
+    const fact = since.findLast((f) => f.key === field.key);
+    return fact ? [{ question: field.label, answer: fact.value }] : [];
+  });
+}
+
+/** Take the reopen off the conversation: the answers closed it and the redraft is drafted. */
+export function closeCaseGateReopen(file: CaseFile): void {
+  file.gateReopen = null;
 }

@@ -829,6 +829,29 @@ export interface CaseFile {
    * while call-first is switched off.
    */
   callOffer?: CallOffer | null;
+  /**
+   * The quoter's questions put back on the gate (WP4, `reopenCaseGate` in ./gate.ts): the quote
+   * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.
+   */
+  gateReopen?: GateReopenRecord | null;
+}
+
+/** One field the quoter's questions put back, as the gate rule reads it. */
+export interface GateReopenField {
+  key: string;
+  /** The taxonomy's label, or the quoter's question when the taxonomy does not name the field. */
+  label: string;
+  evidence: 'photo' | 'measurement' | 'answer';
+  minConfidence: number;
+}
+
+export interface GateReopenRecord {
+  /** The quote agent's draft whose high-impact questions reopened the gate; it waits for the answers. */
+  versionId: string;
+  fields: GateReopenField[];
+  /** How many facts stood on the file at the reopen: a reopened field is met only by a later one. */
+  atFact: number;
+  at: string;
 }
 
 export type Refusal = { ok: false; reason: string };

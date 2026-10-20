@@ -45,6 +45,20 @@ export interface BriefField {
   confidence: number;
   /** The message the value came from. */
   evidence: number | null;
+  /**
+   * The brief revision it was recorded at (its fact's place on the case), carried while the gate is
+   * reopened; absent otherwise, and on a field recorded this turn.
+   */
+  revision?: number;
+}
+
+/** A field the quoter's questions put back on the gate (WP4), as the gate rule reads it. */
+export interface ReopenedField {
+  key: string;
+  /** The taxonomy's label, or the quoter's question when the taxonomy does not name the field. */
+  label: string;
+  evidence: 'photo' | 'measurement' | 'answer';
+  minConfidence: number;
 }
 
 /** The brief the agent builds while it scopes: a category and its fields. */
@@ -54,6 +68,11 @@ export interface LeadBrief {
   notes?: Record<string, BriefField>;
   /** The questions still open, in the agent's words. */
   questions: string[];
+  /**
+   * The quoter's high-impact questions reopened the gate: only these fields remain, and each is met
+   * only by a field recorded after `atRevision`. Absent or null while nothing is reopened.
+   */
+  reopened?: { fields: ReopenedField[]; atRevision: number } | null;
 }
 
 export interface LeadQuoteRef {

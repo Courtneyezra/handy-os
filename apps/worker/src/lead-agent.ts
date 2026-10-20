@@ -1,13 +1,15 @@
-import { gate } from '@handy-os/domain';
 /**
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
- * availability resolver, the gate); and its decisions written to the decision log.
+ * availability resolver, the gate); and its decisions written to the decision log, the gate's
+ * pass and the quoter's reopen among them.
  */
 import { createHash } from 'node:crypto';
+import { gate } from '@handy-os/domain';
 import {
   approvedFacts,
+  gateBriefOf,
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
@@ -27,6 +29,7 @@ import {
   openEnquiryJob,
   createCaseFile,
   recordAgentDecision,
+  recordGateDecision,
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
@@ -286,7 +289,7 @@ export function leadAgentFor(
         proposeSlots: ({ jobId, within }) =>
           proposeSlots(db, context, jobId ?? file.contactJobId ?? null, within, now()),
         gate: (brief, c) => {
-          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+          const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
           return { pass: result.verdict === 'pass', missing: result.missing.map((field) => field.key) };
         },
       };
@@ -359,6 +362,24 @@ export function leadAgentFor(
           by,
         });
       });
+    },
+    async recordGate(file, turn, decision) {
+      await withBusiness(db, context, (scope) =>
+        recordGateDecision(scope, {
+          ...decision,
+          caseFileId: file.id,
+          jobId: turn.jobId,
+          turnId: turn.turnId,
+          runId: turn.runId,
+          rationale:
+            decision.kind === 'reopen'
+              ? "the quoter's high-impact questions reopened the gate"
+              : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
+          autonomy: 'auto',
+          at: now(),
+          idempotencyKey: `${turn.runId}:gate.${decision.kind}`,
+        }),
+      );
     },
     async recordDecisions(file, turn, decisions) {
       await withBusiness(db, context, async (scope) => {

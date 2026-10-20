@@ -165,6 +165,11 @@ export const CASE_FILE: Census<CaseFile> = {
     why: "the call offer: its turn and bridge ids; state, menu visibility, slots and times are values, and its details are the desk's words, not read",
     read: (o) => [o.offeredTurnId, o.bridgeId, ...o.history.map((h) => h.turnId)],
   },
+  gateReopen: {
+    kind: 'minted',
+    why: "the reopened gate's draft version id; its field keys are the facts' keys, and a label is the taxonomy's or the quoter's words, not read",
+    read: (r) => [r.versionId],
+  },
 };
 
 export const PARTY: Census<Party> = {

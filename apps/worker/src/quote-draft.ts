@@ -3,7 +3,9 @@
  *
  * The draft is `draftQuoteFromIntake`, or the quote agent's (WP5) where the business's
  * `quoting.drafter` setting says `quote_agent`; a quote agent run that fails falls back to the
- * engine's draft. The price is written only by the quoting package's price
+ * engine's draft. A draft the desk asks for once its case passed the gate is asked for in the gate's
+ * terms: a quote agent draft whose questions reopen the gate waits for the customer's answers, and
+ * the draft after them redrafts it (WP4). The price is written only by the quoting package's price
  * writer. This file never writes a price of its own. The model is the desk's client, through the
  * adapters in @handy-os/agents, or a fake a test hands in.
  */
@@ -30,6 +32,7 @@ import {
   asEstimatorRunner,
   asQuotingModel,
   type DraftedLines,
+  type DraftInput,
   type ModelClient as DeskModel,
   type QuotingLane,
 } from '@handy-os/agents';
@@ -64,6 +67,7 @@ export async function draftScopedQuote(
     customerTimeframeFact?: Fact;
     caseFile?: CaseFile;
     location?: EnquiryLocation | null;
+    gate?: DraftInput['gate'];
   },
   deps: DraftFromIntakeDeps & { quoteAgent?: QuoteAgentLaneDeps },
 ): Promise<DraftedLines> {
@@ -97,6 +101,13 @@ export async function draftScopedQuote(
           {
             jobId: input.jobId,
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
+            ...(input.gate
+              ? {
+                  holdForAnswers: true,
+                  answers: input.gate.answers,
+                  ...(input.gate.redraftOf ? { sourceVersionId: input.gate.redraftOf } : {}),
+                }
+              : {}),
           },
           deps.quoteAgent,
         )
@@ -104,6 +115,7 @@ export async function draftScopedQuote(
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
+  const openQuestions = agent?.drafted ? agent.run.draft?.openQuestions : undefined;
   const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!view) throw new Error('the draft was not stored');
   return {
@@ -118,6 +130,7 @@ export async function draftScopedQuote(
       minutes: line.minutes,
       timeSource: line.timeSource,
     })),
+    ...(openQuestions ? { openQuestions, awaitingAnswers: agent?.awaitingAnswers ?? false } : {}),
   };
 }
 
@@ -143,6 +156,7 @@ export function quotingLane(
               ? locatePostcode(fullPostcodeIn(input.caseFile.job.location) ?? '')
               : null,
             ...(input.customerTimeframeFact ? { customerTimeframeFact: input.customerTimeframeFact } : {}),
+            ...(input.gate ? { gate: input.gate } : {}),
           },
           {
             llm: asQuotingModel(client),

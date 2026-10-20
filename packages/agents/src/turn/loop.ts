@@ -231,7 +231,11 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         effort: 'medium',
         system,
         messages,
-        tools: leadToolDefinitions(config.tools, leadCase.brief.category),
+        tools: leadToolDefinitions(
+          config.tools,
+          leadCase.brief.category,
+          leadCase.brief.reopened?.fields.map((f) => f.key),
+        ),
         final: LeadTurnAnswer,
         context: input.context,
       });

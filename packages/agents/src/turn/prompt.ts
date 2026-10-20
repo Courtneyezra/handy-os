@@ -71,6 +71,13 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
         )
         .join('\n') || '- none'
     }`,
+    ...(c.brief.reopened?.fields.length
+      ? [
+          `The quoter's questions reopened the gate: the handyman cannot stand behind the quote until the customer answers these, and nothing else in the brief is in doubt. Ask only these, in plain words, and nothing the brief already holds; record each answer with update_brief under its key; once every one is answered, move the case on with transition to ready:\n${c.brief.reopened.fields
+            .map((field) => `- ${field.key}: ${field.label}; evidence ${field.evidence}`)
+            .join('\n')}`,
+        ]
+      : []),
     `Field vocabulary (taxonomy version ${GATE_TAXONOMY.version}). Choose the matching category if not set; use these exact keys with update_brief:\n${GATE_TAXONOMY.categories
       .filter((entry) => !category || entry.id === category.id)
       .map(

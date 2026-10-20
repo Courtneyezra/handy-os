@@ -3,14 +3,16 @@
  * after the handyman's answer. The agent's tools are answered from the services, each in its own
  * short transaction; the model is called outside every transaction; the price is written only by
  * the quoting package's price writer (`draftAgentQuote`), at the rate card of the handyman the job
- * goes to. High-impact open questions reopen the gate through `GateReopener` (WP4's seam).
+ * goes to. A draft the desk asks for once its case passed the gate (`holdForAnswers`) and whose
+ * open questions reopen the gate waits for the customer's answers instead of going to a handyman;
+ * the desk's turn reopens the gate and asks them (WP4), and the draft after the answers redrafts it.
  *
  * Which drafter a business runs is its `quoting.drafter` setting: the engine until it is switched.
  * Proved by the journeys `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
  */
 import {
-  gateReopeningFields,
+  reopensGate,
   runQuoteAgent,
   type ModelClient,
   type QuoteAgentRun,
@@ -35,23 +37,11 @@ import {
 } from '@handy-os/quoting';
 import { and, eq, isNull } from 'drizzle-orm';
 
-/**
- * Where the quote agent's high-impact questions go: back to the gate with only those fields open
- * (WORK-PACKAGES.md WP4, "quoter feedback"). WP4 owns the gate; until it lands the default seam
- * records nothing and the questions wait on the draft for the handyman.
- */
-export interface GateReopener {
-  reopen(input: { jobId: string; versionId: string; fields: string[] }): Promise<void>;
-}
-
-export const NO_GATE: GateReopener = { reopen: async () => {} };
-
 export interface QuoteAgentLaneDeps {
   client: ModelClient;
   /** The routing sidecar; null estimates the drive (no `HANDY_VROOM_URL`). */
   vroom?: VroomSolver | null;
   travel?: TravelTimeProvider;
-  gate?: GateReopener;
   now?: () => Date;
 }
 
@@ -61,14 +51,23 @@ export interface QuoteAgentLaneInput {
   handymanPartyId?: string | null;
   /** The intake's lines, where the desk ran it: what the customer described. */
   intakeLines?: QuoteAgentInput['intakeLines'];
-  /** A redraft from the draft that stands and the handyman's answer kept on it. */
+  /** A redraft from the draft that stands and the answer kept on it: the handyman's, or the customer's to a reopened gate. */
   sourceVersionId?: string;
+  /**
+   * Asked for once the case passed the gate: a draft whose questions reopen the gate waits for the
+   * customer's answers and is not offered to a handyman (the desk's turn asks them).
+   */
+  holdForAnswers?: boolean;
+  /** The customer's answers to the questions a reopened gate asked, for the redraft. */
+  answers?: Array<{ question: string; answer: string }>;
 }
 
 export interface QuoteAgentLaneResult {
   drafted: DraftedQuote | null;
   run: QuoteAgentRun;
   handymanPartyId: string | null;
+  /** The draft waits for the customer's answers: no handyman has been offered it. */
+  awaitingAnswers: boolean;
 }
 
 interface JobRead {
@@ -225,6 +224,7 @@ export async function draftWithQuoteAgent(
         category: job.category,
         job: job.title,
         ...(typeof job.scope.summary === 'string' ? { summary: job.scope.summary } : {}),
+        ...(input.answers?.length ? { customer_answers: input.answers } : {}),
       },
       intakeLines: input.intakeLines ?? scopeLines,
       handyman: job.handyman ?? '',
@@ -238,8 +238,9 @@ export async function draftWithQuoteAgent(
     ),
     deps.client,
   );
-  if (!run.draft) return { drafted: null, run, handymanPartyId: job.handyman };
+  if (!run.draft) return { drafted: null, run, handymanPartyId: job.handyman, awaitingAnswers: false };
   const draft = run.draft;
+  const awaitingAnswers = !!input.holdForAnswers && reopensGate(draft);
   const drafted = await draftAgentQuote(
     db,
     context,
@@ -261,13 +262,11 @@ export async function draftWithQuoteAgent(
       flexDays: draft.flexDates as FlexDays,
       attemptKey: `${input.jobId}:${input.sourceVersionId ? `redraft:${input.sourceVersionId}` : 'first'}`,
       sourceVersionId: input.sourceVersionId,
+      awaitingAnswers,
     },
     now,
   );
-  const fields = gateReopeningFields(draft);
-  if (fields.length)
-    await (deps.gate ?? NO_GATE).reopen({ jobId: input.jobId, versionId: drafted.versionId, fields });
-  return { drafted, run, handymanPartyId: job.handyman };
+  return { drafted, run, handymanPartyId: job.handyman, awaitingAnswers };
 }
 
 export async function refreshQuoteFlex(

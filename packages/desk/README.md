@@ -33,8 +33,10 @@ with ids and short identifiers only (category, taxonomy version, reason, next st
 keys). `readGatePrecision` reads the decision and quote records for the
 [gate precision rules](../domain/README.md#gate-precision-srcgate-precisionts). [Gate tests](src/gate.test.ts) ("gate reopens on quoter questions")
 prove the pass, reopen, fail and pass sequence on the log, that only the quoter's field remains,
-and the metric's pending, reopened and minor-edit counts. The gate is not called in production
-until WP3's turn loop calls it.
+and the metric's pending, reopened and minor-edit counts. The lead agent's turn records each pass
+and reopen. `reopenCaseGate` puts a reopen on the conversation (the quoter's fields, the draft that
+asked, the case back at scoping), and `closeCaseGateReopen` takes it off once the redraft from the
+answers is drafted. The journey `gate-reopens-on-quoter-questions` proves it end to end.
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through
