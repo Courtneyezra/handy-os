@@ -39,7 +39,6 @@ import {
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
-  type CaseFile,
 } from '@handy-os/desk';
 import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
