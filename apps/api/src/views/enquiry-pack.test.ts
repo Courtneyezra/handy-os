@@ -105,13 +105,15 @@ it.each([false, true])(
     );
     await withBusiness(t.db, b, async (scope) => {
       const id = randomUUID();
+      const offeredAt = new Date('2026-10-10T10:00:00Z');
       await scope.tx.insert(schema.offers).values({
         id,
         businessId: scope.businessId,
         jobId,
         contractorPartyId: b.parties.contractor,
         rank: 1,
-        expiresAt: new Date('2026-10-20T10:00:00Z'),
+        offeredAt,
+        expiresAt: new Date(offeredAt.getTime() + 60 * 60 * 1000),
       });
       await appendEvent(scope, {
         type: 'offer.made',

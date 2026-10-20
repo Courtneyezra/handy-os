@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
-import { configFor, leadCase } from '../tools/lead/test-case';
+import type { ModelClient } from '../models/shape';
+import { SAFETY_LINES } from '@handy-os/desk';
+import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import { LEAD_SYSTEM, renderCase } from './prompt';
 import { runLeadTurn, type LeadTurnInput } from './loop';
 
@@ -97,6 +99,30 @@ describe('the lead turn loop', () => {
     expect(result.exit).toBe('budget');
     expect(result.toolCalls).toHaveLength(2);
     expect(client.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  it('asks for the closing answer with no tool once the budget is spent, so a refusal is kept', async () => {
+    const config = { ...configFor('chat_scoping'), toolBudget: 2 };
+    const brief = { name: 'business_facts', input: { topic: 'hours' } };
+    const fake = new FakeModelClient({
+      lead: ({ n }) =>
+        n <= 2
+          ? { tools: [brief] }
+          : { final: { rationale: 'declined the draft', outcome: 'replied', declined: true } },
+    });
+    const choices: (string | undefined)[] = [];
+    const client: ModelClient = {
+      structured: (call) => fake.structured(call),
+      step: (call) => {
+        choices.push(call.toolChoice);
+        return fake.step(call);
+      },
+    };
+    const result = await turn(fake, { config, client });
+    expect(choices).toEqual([undefined, undefined, 'none']);
+    expect(result.exit).toBe('budget');
+    expect(result.declined).toBe(true);
+    expect(result.rationale).toBe('declined the draft');
   });
 
   it('applies nothing and sends nothing when the model fails mid-turn', async () => {
@@ -216,3 +242,94 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
     }
   },
 );
+
+describe('a safety emergency', () => {
+  const ports = (escalated: string[]) => ({
+    facts: () => [],
+    escalate: async ({ target, reason }: { target: string; reason: string }) => {
+      escalated.push(`${target}:${reason}`);
+      return { ok: true as const };
+    },
+  });
+
+  it.each([
+    ['gas', "I can smell gas in the kitchen, it's quite strong"],
+    ['carbon_monoxide', 'The carbon monoxide alarm keeps going off'],
+    ['electrical', 'There are bare wires hanging out of the wall where the light switch was, and they spark'],
+    ['water', 'Water is pouring through the kitchen ceiling'],
+    ['structural', 'The bedroom ceiling is coming down'],
+  ] as const)('%s: Ben is told and the fixed safety line goes, with no model call', async (kind, text) => {
+    const client = scripted([]);
+    const escalated: string[] = [];
+    const result = await turn(client, {
+      leadCase: leadCase({ thread: thread(['customer', text]) }),
+      ports: ports(escalated),
+    });
+    expect(client.calls).toHaveLength(0);
+    expect(escalated).toEqual(['ben:safety']);
+    expect(result.exit).toBe('answered');
+    expect(result.reply).toEqual({ text: SAFETY_LINES[kind], template: null });
+    expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
+      ['escalate', 'ran'],
+      ['send_message', 'ran'],
+    ]);
+    expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
+    expect(result.decisions.map((d) => d.action)).toEqual(['escalate', 'send_message', 'turn.replied']);
+  });
+
+  it.each([
+    ['I can smell gas in the kitchen', 'The socket is sparking', 1],
+    ['The socket is sparking', 'I can smell gas in the kitchen', 2],
+    ['I can smell gas in the kitchen', 'I can smell gas in the hall', 1],
+  ] as const)(
+    'uses burst precedence and the earliest matching message: %s / %s',
+    async (first, second, message) => {
+      const client = scripted([]);
+      const escalated: string[] = [];
+      const result = await turn(client, {
+        leadCase: leadCase({ thread: thread(['customer', first], ['customer', second]) }),
+        ports: ports(escalated),
+      });
+      expect(result.reply?.text).toBe(SAFETY_LINES.gas);
+      expect(client.calls).toHaveLength(0);
+      expect(escalated).toEqual(['ben:safety']);
+      expect(result.toolCalls[0]?.args.note).toContain(`(gas) in message ${message}:`);
+      expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
+    },
+  );
+
+  it('reads every customer message since the last reply, and only those', async () => {
+    const burst = thread(['customer', 'I can smell gas in the hall'], ['customer', 'what should I do?']);
+    const answered = thread(
+      ['customer', 'I can smell gas in the hall'],
+      ['agent', SAFETY_LINES.gas],
+      ['customer', "Thanks, we're outside now"],
+    );
+    const first = await turn(scripted([]), { leadCase: leadCase({ thread: burst }), ports: ports([]) });
+    expect(first.reply?.text).toBe(SAFETY_LINES.gas);
+    const client = scripted([]);
+    await turn(client, { leadCase: leadCase({ thread: answered }), ports: ports([]) });
+    expect(client.calls).toHaveLength(1);
+  });
+
+  it('is not read on a nudge, which answers no new message', async () => {
+    const client = scripted([]);
+    await turn(client, {
+      leadCase: leadCase({ thread: thread(['customer', 'I can smell gas in the hall']) }),
+      trigger: 'nudge',
+      ports: ports([]),
+    });
+    expect(client.calls).toHaveLength(1);
+  });
+
+  it('still says nothing while a person holds the thread', async () => {
+    const client = scripted([]);
+    const escalated: string[] = [];
+    const result = await turn(client, {
+      leadCase: leadCase({ thread: thread(['customer', 'I can smell gas']), humanHoldsThread: true }),
+      ports: ports(escalated),
+    });
+    expect(result.exit).toBe('muted');
+    expect(escalated).toEqual([]);
+  });
+});

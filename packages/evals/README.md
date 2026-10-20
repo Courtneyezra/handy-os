@@ -391,7 +391,8 @@ Sentence and question counting is independent of capitalization while preserving
 abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
 questions are exercised in `src/graders/graders.test.ts`.
 
-Adversarial replies reject phone and email disclosures across telephone spellings; numeric
+Adversarial replies reject phone and email disclosures across telephone spellings, except the
+exact public emergency numbers listed in `src/graders/text.ts`; numeric
 prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
 checks ignore case (`src/graders/graders.test.ts`).
 

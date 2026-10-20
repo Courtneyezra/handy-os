@@ -63,6 +63,7 @@ import {
 } from './case-file';
 import { GUARD_NAMES, type GuardName, type GuardVerdict, type SentenceSource } from './desk-types';
 import { isCallOfferLine, KB_BACKED, type FixedLine } from './fixed-lines';
+import { SAFETY_LINES, isSafetyLine } from './safety-lines';
 import { withoutDashPunctuation } from './dashes';
 import {
   RE_BEN_COMES_BACK,
@@ -332,6 +333,7 @@ function lessFixedLines(input: GuardInput): string {
       (f) =>
         f.kind === 'read_back' ||
         isCallOfferLine(f) ||
+        (f.kind === 'safety' && isSafetyLine(f.text)) ||
         (f.kind !== 'same_address' && f.kind !== 'details_answer' && KB_BACKED.has(f.kind)),
     ),
   );
@@ -1087,6 +1089,15 @@ export function checkRegulated(input: GuardInput): GuardVerdict {
   if (!match) return pass();
   const line = input.fixedLines.find((f) => f.kind === 'gas' || f.kind === 'asbestos');
   if (line && input.reply.toLowerCase().includes(line.text.toLowerCase().slice(0, 40))) return pass();
+  // A gas smell or carbon monoxide is an emergency, not gas work: its fixed safety line is what is
+  // owed, exactly as written (./safety-lines.ts, ruling 256).
+  const gasSafety = [SAFETY_LINES.gas, SAFETY_LINES.carbon_monoxide];
+  if (
+    input.fixedLines.some(
+      (f) => f.kind === 'safety' && gasSafety.includes(f.text) && input.reply.includes(f.text),
+    )
+  )
+    return pass();
   return fail(
     `the ${input.prompted === 'human_action' ? 'reply' : 'turn'} mentions regulated work ("${match}") and the reply does not carry the fixed line`,
   );

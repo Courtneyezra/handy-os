@@ -146,6 +146,7 @@ import {
   repeatedSentences,
   replyAsksWhere,
   runGuards,
+  safetyLine,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -238,6 +239,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
+import { safetyEmergencyIn } from './router/case/belts';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
@@ -1020,12 +1022,16 @@ export class Desk implements DeskLike {
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
+      // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256).
+      const emergency = safetyEmergencyIn(turn.body);
       return this.offerLineAlone(
         file,
         party,
         turn,
         ctx,
-        await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
+        emergency
+          ? safetyLine(emergency.kind)
+          : await this.line(ctx.escalation.includes('complaint') ? 'complaint' : 'escalation_ack'),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
       );
     }
@@ -3720,7 +3726,9 @@ export class Desk implements DeskLike {
           ? 'price status'
           : line.kind === 'escalation_ack'
             ? 'acknowledgement'
-            : 'call offer';
+            : line.kind === 'safety'
+              ? 'safety'
+              : 'call offer';
       const why = `the ${what} line did not go alone (${sent.reason})`;
       this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
       return {
