@@ -951,13 +951,17 @@ including its variables, retain their punctuation.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
+- Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
+  model interpretation, ignoring case, surrounding whitespace and at most one trailing full stop or
+  exclamation mark. The model reads every other message for communication preferences with a
+  confidence score; uncertain readings wait for Ben without changing consent. "I'll come back next
+  month" means one acknowledgement and no chase.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
   the call path proceeds; an uncertain reading waits for Ben without changing consent. The fixed
   preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
-  the person to send.
+  the person to send. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
