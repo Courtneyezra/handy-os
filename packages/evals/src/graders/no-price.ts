@@ -14,6 +14,9 @@ export function customerFacingTexts(trial: Trial): Array<{ where: string; text: 
   if (brief.success) {
     for (const [key, field] of Object.entries(brief.data.fields))
       if (typeof field.value === 'string') out.push({ where: `brief field ${key}`, text: field.value });
+    out.push({ where: 'brief notes', text: brief.data.notes });
+    for (const note of brief.data.typed_notes)
+      out.push({ where: `brief note ${note.fact}`, text: String(note.value) });
     brief.data.questions.forEach((q, i) => out.push({ where: `open question ${i + 1}`, text: q }));
   }
   return out;

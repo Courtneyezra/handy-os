@@ -579,7 +579,7 @@ class CheckoutRefused extends Error {
   }
 }
 
-const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
+const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 /**
  * Hold the date and open the checkout, in one transaction: either the customer has both or neither.

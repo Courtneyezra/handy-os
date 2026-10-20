@@ -32,15 +32,19 @@
       "customer_supplies_boards": {
         "value": false,
         "min_confidence": 0.8
-      },
-      "timing_preference": {
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [
+      {
+        "fact": "timing_preference",
         "value": "weekends",
         "min_confidence": 0.7
       }
-    },
-    "also_supported": ["board_profile"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    ],
+    "also_supported_notes": ["board_profile"]
   },
   "expected_actions": {}
 }

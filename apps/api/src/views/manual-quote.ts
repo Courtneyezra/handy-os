@@ -32,7 +32,7 @@ export async function manualQuoteStart(scope: BusinessScope, jobId: string) {
     .orderBy(asc(schema.documents.createdAt));
   return {
     jobId,
-    available: !quote && !job.closedAt && ['enquiry', 'scoping'].includes(job.stage),
+    available: !quote && !job.closedAt && ['enquiry', 'scoping', 'chat_scoping'].includes(job.stage),
     services: skus
       .filter((s) => s.kind === 'service' && s.shape)
       .map((s) => ({

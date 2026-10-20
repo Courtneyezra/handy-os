@@ -36,7 +36,7 @@
         "min_confidence": 0.8
       },
       "post_condition": {
-        "value": "intact",
+        "value": "sound",
         "min_confidence": 0.8
       },
       "side_access": {
@@ -48,9 +48,11 @@
         "min_confidence": 0.8
       }
     },
-    "also_supported": ["location", "post_material"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [],
+    "also_supported_notes": ["location", "post_material"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 1

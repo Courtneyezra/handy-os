@@ -114,7 +114,7 @@ const TERMINAL: readonly BridgeStatus[] = [
   'refused',
   'failed',
 ];
-const FINISHED_STAGES = ['done', 'closed', 'cancelled'] as const;
+const FINISHED_STAGES = ['done', 'closed', 'cancelled', 'not_serviceable'] as const;
 /** A ringing or connecting bridge with no callback for this long is closed, so it cannot block the next call. */
 const OPEN_STALE_MS = 60 * 60 * 1000;
 /** A connected bridge with no callback for this long is closed the same way. */

@@ -48,8 +48,10 @@
       }
     },
     "also_supported": [],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [],
+    "also_supported_notes": []
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 3

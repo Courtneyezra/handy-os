@@ -102,6 +102,62 @@ export interface StructuredResult<T> {
   raw?: string | null;
 }
 
+// ---------------------------------------------------------------- step: one round of the lead agent's tool loop
+
+/** A tool the model asked to run, with its arguments as the strict tool schema shaped them. */
+export interface AgentToolUse {
+  /** The provider's id for the call, which its result answers. */
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+/** What a tool returned to the model: its result, or the guard's refusal with the reason. */
+export interface AgentToolResult {
+  toolUseId: string;
+  /** JSON or one line of words; never a customer's contact details. */
+  content: string;
+  isError: boolean;
+}
+
+/** The turn so far, in our own words: what was put to the model, what it asked for, what came back. */
+export type AgentMessage =
+  | { role: 'user'; text: string }
+  | { role: 'assistant'; text: string | null; toolUses: AgentToolUse[] }
+  | { role: 'tool_results'; results: AgentToolResult[] };
+
+/**
+ * One round of the turn loop (TECHNICAL-DECISIONS.md 5): the system prompt and the tools under one
+ * cache breakpoint (decision 8), the strict tool definitions (decision 7), the turn's messages so
+ * far, and the schema of the closing answer the model gives once it calls no more tools. The loop
+ * is the repository's own (`../turn/`); a step is one request.
+ */
+export interface AgentStepCall<T> {
+  role: 'lead';
+  model: string;
+  effort: Effort;
+  system: string;
+  messages: AgentMessage[];
+  tools: ProviderToolDefinition[];
+  /** The closing answer, structured (`zodOutputFormat`), once the model calls no tool. */
+  final: ZodType<T>;
+  maxTokens?: number;
+  context?: CallContext;
+}
+
+export interface AgentStepResult<T> {
+  /** The tools the model asked to run this round; empty when it gave its closing answer. */
+  toolUses: AgentToolUse[];
+  /** The closing answer, when the model called no tool and it fitted the schema. */
+  output: T | null;
+  /** Any words the model wrote beside its tool calls; never sent to anyone. */
+  text: string | null;
+  record: ModelCallRecord;
+  refused: boolean;
+  error: string | null;
+  failure?: 'provider' | 'output';
+}
+
 // ---------------------------------------------------------------- describe: a photo or a video, in words
 
 export interface DescribeCall {
@@ -195,6 +251,8 @@ export function audioExtFor(mime: string): string {
 /** The structured face of the layer, which is all the desk, the ask agent and the specialists hold. */
 export interface ModelClient {
   structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>>;
+  /** One round of the lead agent's tool loop. A client without it cannot run the lead agent. */
+  step?<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>>;
 }
 
 /** The whole layer: every kind of model call the product makes, in one place. */

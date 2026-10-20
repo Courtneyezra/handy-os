@@ -1,14 +1,12 @@
 /**
  * The ops console (WP9): one-tap takeover and release of a customer's thread (PRD.md requirement 11,
- * non-negotiable 7). Through the desk's `ThreadHolds` seam; today's implementation is the
- * conversation's control (`conversationThreadHolds`, @handy-os/comms), replaced by WP3's
- * `human_holds_thread` once it lands. Proved by apps/api/src/ops/threads.test.ts and the journey
+ * non-negotiable 7). Through the desk's `ThreadHolds` seam, implemented by WP3 over
+ * `human_holds_thread` and the human takeover and release events. Proved by apps/api/src/ops/threads.test.ts and the journey
  * `ben-takes-thread-agent-muted-releases`.
  */
-import { conversationThreadHolds } from '@handy-os/comms';
 import { isUuid, partyActor, type Actor, type ThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { loadCaseFile, type ThreadHoldState, type ThreadHolds } from '@handy-os/desk';
+import { loadCaseFile, threadHolds, type ThreadHoldState, type ThreadHolds } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
@@ -51,7 +49,7 @@ async function conversationOfJob(scope: BusinessScope, jobId: string): Promise<s
   return row?.id ?? null;
 }
 
-export function mountThreads(ctx: OpsContext, holds: ThreadHolds = conversationThreadHolds): void {
+export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds): void {
   opsRead(ctx, 'deskThread', async ({ scope, params }) => {
     if (!isUuid(params.conversationId)) return null;
     const state = await holds.state(scope, params.conversationId!);

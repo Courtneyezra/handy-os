@@ -30,7 +30,25 @@ What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that f
 attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,
 `GET /v1/desk/queue/dead`, proved by `src/queue.test.ts` and `apps/api/src/dead-letters.test.ts`.
 
-Model calls belong inside steps (decision 4); no workflow of this package calls a model yet.
+Model calls belong inside steps (decision 4).
+
+### The lead agent's nudge schedule (WP3)
+
+`src/dbos/lead-nudges.ts` is `lead.nudges`: after the lead agent sends a message that waits on the
+customer, the schedule of the case's state runs as one workflow per case and agent message
+(`lead.nudges:<businessId>:<caseFileId>:<fromTurnId>`, `reject` reuse policy; a second start for
+the same message returns the schedule already started). Each nudge waits in `DBOS.recv` with a
+deadline counted from the message, then from the nudge before, in plain minutes or, when the nudge
+is working hours only, in office hours (`workingHoursDelayMs`, the desk's `OFFICE_HOURS`; bank
+holidays are not known to it). A stop (`cancel`, with `reply`, `closed` or `held`) ends the
+schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
+Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
+running the desk turn and checking that the customer is still waiting.
+
+Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
+each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
+resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
+the working-hours count across a weekend and the October clock change.
 
 ## The case router at the intake (WP1)
 
@@ -159,3 +177,19 @@ Capturing a real VROOM response from invented inputs remains a follow-up.
 
 For queued Flex regeneration and inherited-day revalidation, see the
 [quoting contract](../../packages/quoting/README.md#the-quote-agents-draft-wp5).
+
+`src/lead-agent.test.ts` proves sparse calendar ranges, replay of each scheduled nudge without another send, and refusal of a nudge when the customer replies during generation.
+
+Working-hours recovery waits again through the same workflow (`src/dbos/lead-nudges.test.ts`). Dispatch and post-generation checks, plus the reply cap across customer cases and nudges, are proved by `src/lead-agent.test.ts`.
+
+The [lead-agent tests](src/lead-agent.test.ts) prove that `this_week`, `next_week` and `two_weeks`
+select Europe/London calendar windows before filtering diary capacity (PRD requirement 12).
+
+The lead quote reader selects the latest approved version with confirmed outbound delivery, including
+an approved version superseded by a draft. Unsent approvals and drafts supply no customer-facing
+figures. The mid-turn replacement regression is covered by [lead-agent tests](src/lead-agent.test.ts).
+
+Each nudge turn retains the original schedule's `fromTurnId` on the case record. A customer reply
+cancels that schedule rather than one keyed by the nudge's own outbound turn. The persistence,
+cancellation-target and later-delivery regression is in [lead-agent tests](src/lead-agent.test.ts);
+[durable workflow tests](src/dbos/lead-nudges.test.ts) prove a stop after the first nudge ends the rest.

@@ -1,3 +1,7 @@
+import { DAILY_REPLY_CAP } from './tools/lead';
+import { leadCaseOf } from './turn/desk-case';
+import { gate as taxonomyGate } from '@handy-os/domain';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 /**
  * The desk: one pipeline per customer turn, with one exit.
  *
@@ -56,6 +60,8 @@ import {
   SIGN_OFF_LINES,
   THANKS_SUBJECTS,
   appendTurn,
+  OFFICE_HOURS,
+  isWithinClock,
   approverFor,
   ask as ledgerAsk,
   answered as ledgerAnswered,
@@ -114,6 +120,7 @@ import {
   priceBeforeCall,
   opensWithWaitAck,
   optOutItem,
+  isClosed,
   partFor,
   partHeldBy,
   partyOf,
@@ -231,6 +238,8 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
+import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
+import type { LeadTrigger } from './tools/lead/types';
 
 /** What a page to a person carries: the conversation and what failed, never the customer's words. */
 export interface DeskPage {
@@ -318,6 +327,18 @@ export interface DeskDeps extends CaseFileDeps {
   detectOptOut?: (body: string) => { keyword: string } | null;
   /** Handed every customer turn's verdict on the models. */
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
+  /**
+   * Whether a person holds this customer's thread (@handy-os/desk `takeThread`; PRD.md section 7,
+   * non-negotiable 7). Held, no model is called and nothing is composed or sent until it is released;
+   * the gate refuses an automated send to a held thread besides. Unset, no thread is ever held.
+   */
+  threadHold?: (file: CaseFile, partyId: string) => Promise<{ held: boolean; by: string | null }>;
+  /**
+   * The lead agent (docs/handover/WORK-PACKAGES.md WP3). Present, a customer's turn that passes the
+   * deterministic stops is the lead agent's turn loop (./turn/), and the router's lanes, the
+   * specialists and the composer do not run. Absent, the desk's own pipeline answers.
+   */
+  lead?: LeadDeskDeps;
   /** A trace collector for a journey being played; unset in production. */
   trace?: TraceCollector | null;
 }
@@ -341,6 +362,7 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 
 interface RunContext {
   runId: string;
+  decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
   turnId: string;
   specialists: SpecialistReturn[];
@@ -654,6 +676,15 @@ export class Desk implements DeskLike {
   private async clockPassOnce(file: CaseFile): Promise<DeskResult> {
     const party = file.parties[0];
     if (!party) throw new Error(`conversation ${file.id} has no party`);
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held)
+      return this.nothing(
+        file,
+        party.personId,
+        `run_${randomUUID()}`,
+        [],
+        `clock pass: ${threadHeldNote(hold.by)}`,
+      );
     const waitingNote = (file.waits ?? []).some((w) => w.partyId === party.personId)
       ? 'a customer turn is waiting out its quiet window; the desk never chases, so it answers once quiet'
       : 'no customer turn, nothing to reply to; the desk never chases the customer';
@@ -771,6 +802,7 @@ export class Desk implements DeskLike {
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: turn.id, runId });
     const ctx: RunContext = {
       runId,
+      decisionStep: 0,
       turnId: turn.id,
       specialists: [],
       lateArrivals: opts.lateArrivals ?? null,
@@ -837,6 +869,28 @@ export class Desk implements DeskLike {
         `turn: ${turn.kind} on ${turn.channel}`,
         async (s) => {
           const r = await this.withOfferAnswer(file, turn, ctx, await this.runTurn(file, turn, client, ctx));
+          if (this.deps.lead && turn.direction === 'inbound' && ctx.decisionStep === 0) {
+            await this.recordLeadDecisions(
+              ctx,
+              file,
+              {
+                turnId: turn.id,
+                runId: ctx.runId,
+                jobId: ctx.jobId ?? file.contactJobId ?? null,
+                configVersion: 0,
+              },
+              [
+                {
+                  action: 'turn.deterministic',
+                  tool: null,
+                  arguments: {},
+                  autonomy: 'auto',
+                  rationale: r.note ?? r.summary ?? `deterministic desk exit: ${r.decision}`,
+                  step: 1,
+                },
+              ],
+            );
+          }
           s.set({
             output: {
               decision: r.decision,
@@ -904,6 +958,11 @@ export class Desk implements DeskLike {
       );
     if (turn.direction !== 'inbound')
       return this.nothing(file, party.personId, runId, calls, 'not a customer turn');
+    await this.deps.lead?.nudges
+      ?.replied(file)
+      .catch((error: unknown) =>
+        this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
+      );
     // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
     if (optOut) {
@@ -936,6 +995,16 @@ export class Desk implements DeskLike {
         );
       return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
     }
+    // A person holds the thread: the agent is muted. The turn is on the file for them to read, its
+    // photos described, and nothing is composed, held or sent until they release it.
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) {
+      if (turn.media.length)
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.nothing(file, party.personId, runId, calls, threadHeldNote(hold.by));
+    }
 
     // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
     // customer asked us to stop is silent, exactly as on the turn they asked.
@@ -944,6 +1013,9 @@ export class Desk implements DeskLike {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
+
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
+    if (capped) return capped;
 
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
@@ -983,6 +1055,80 @@ export class Desk implements DeskLike {
           },
         );
       }
+    }
+
+    // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
+    if (this.deps.lead) {
+      if (dateChangeMatch(turn.body)) {
+        await this.recordLeadDecisions(
+          ctx,
+          file,
+          { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+          [
+            {
+              action: 'turn.date_picker',
+              tool: null,
+              arguments: {},
+              autonomy: 'auto',
+              rationale: 'the customer requested a change of booked date',
+              step: 1,
+            },
+          ],
+        );
+        const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+        if (picked) return picked;
+        if (ctx.pickerOnly)
+          return this.nothing(file, party.personId, runId, calls, 'no date picker is available');
+      }
+      const offerDeps = (await this.callOfferSwitch()).deps;
+      const offer = file.callOffer;
+      if (offerDeps && offer?.state === 'offered') {
+        const answer = readOfferAnswer(turn.body, offer, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        });
+        if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
+        else if (answer) {
+          await this.recordLeadDecisions(
+            ctx,
+            file,
+            { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+            [
+              {
+                action: 'turn.call_answer',
+                tool: null,
+                arguments: { answer: answer.kind },
+                autonomy: 'auto',
+                rationale: 'the customer accepted the call offer',
+                step: 1,
+              },
+            ],
+          );
+          const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
+            answer,
+            scoping: null,
+            turnKind: 'acknowledgement',
+            stillListing: false,
+            busy: false,
+          });
+          if (taken.line)
+            return this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              taken.line,
+              this.nothing(file, party.personId, runId, calls, taken.note ?? 'call offer answered'),
+            );
+        }
+      }
+
+      if (turn.media.some((m) => !m.description))
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.leadTurn(file, turn, party, client, ctx, calls);
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -1214,107 +1360,10 @@ export class Desk implements DeskLike {
       route.exceptions.every((e) => e === 'date_change') &&
       route.asks.every((a) => a.intent === 'changing_booked_date' || a.intent === 'booking')
     ) {
-      const picker = await this.deps.dateChange(file, ctx.jobId, this.now());
-      if (picker) {
-        const choice = chooseChannel(party, turn, this.now());
-        if (!choice.ok) return this.nothing(file, party.personId, runId, calls, choice.reason, 'hold');
-        const window = windowOf(party, choice.channel, this.now());
-        const text = `Choose a new date from your handyman's diary: ${picker.url}\n\n${picker.feePence ? 'Moving inside 24 hours adds £15 to your invoice.' : ''}\n\nYour booking stays until you confirm.`;
-        const factIds: string[] = [];
-        for (const [key, value] of [
-          ['date_change_fee', picker.feePence ? '£15' : '£0'],
-          ['date_change_window', '24 hours'],
-        ] as const) {
-          const fact = recordFact(
-            file,
-            {
-              key,
-              value,
-              source: {
-                kind: 'customer_record',
-                customerId: party.personId,
-                field: `${RECORD_READ_FIELD_PREFIX}${key}`,
-              },
-              by: DESK_APPROVER,
-            },
-            this.fileDeps(),
-          );
-          if (fact.ok) factIds.push(fact.value.id);
-        }
-        const guards = runGuards({
-          file,
-          party,
-          turn,
-          // The link is ours, not words: its random token can read as a figure or a day ("-6p").
-          reply: text.replace(picker.url, ''),
-          factIds,
-          lookedUp: factIds,
-          kbIds: [],
-          kbRows: [],
-          fixedLines: [],
-          proposedSubject: null,
-          liveQuoteRefs: new Set(),
-          composed: null,
-          shape: null,
-        });
-        if (!guards.ok)
-          return this.heldSilently(
-            file,
-            party.personId,
-            turn,
-            ctx,
-            calls,
-            `date picker failed guards: ${guards.failures.join('; ')}`,
-            'send_refused',
-            0,
-            guards,
-          );
-        const rendered = render(choice.channel, text, { name: party.name });
-        if (!rendered.ok)
-          return this.nothing(
-            file,
-            party.personId,
-            runId,
-            calls,
-            'date picker could not be rendered',
-            'hold',
-          );
-        const sent = await this.send(file, party, {
-          channel: choice.channel,
-          window,
-          bubbles: rendered.bubbles,
-          runId,
-          key: `${ctx.turnId}:date-change`,
-          datePicker: true,
-          lines: [],
-          factIds,
-          kbIds: [],
-          calls,
-          answers: messagesOf(turn),
-        });
-        const result = this.nothing(
-          file,
-          party.personId,
-          runId,
-          calls,
-          'date change answered with the diary picker (rulings 136, 230, 252)',
-        );
-        return sent.ok
-          ? {
-              ...result,
-              decision: 'send',
-              factIds,
-              guards: guards.guards,
-              channel: sent.channel,
-              windowState: window.state,
-              bubbles: sent.bubbles,
-              approver: DESK_APPROVER,
-              delivered: true,
-              landedTurnId: sent.turnId,
-            }
-          : { ...result, decision: 'hold', note: sent.reason };
-      }
+      const picked = await this.datePickerTurn(file, turn, party, ctx, calls);
+      if (picked) return picked;
     }
+
     if (ctx.pickerOnly)
       return this.nothing(
         file,
@@ -2763,6 +2812,310 @@ export class Desk implements DeskLike {
    * what is recorded as said. A send the gate refused goes under a fresh key the next time. Never
    * throws for a refusal: the reason comes back.
    */
+  /**
+   * A nudge falling due with no reply (WP3): the lead agent's turn with trigger `nudge`, under the
+   * same stops as a customer's turn. Without the lead agent, or with the conversation closed, held by
+   * a person or stopped, nothing goes.
+   */
+  async nudge(
+    file: CaseFile,
+    scheduled: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
+  ): Promise<DeskResult> {
+    const runId = `run_${randomUUID()}`;
+    const party = file.parties[0];
+    const turn = file.turns.find((t) => t.id === scheduled.fromTurnId);
+    if (!party || !turn) throw new Error(`conversation ${file.id} has no party or no turn`);
+    const quiet = (note: string) => this.nothing(file, party.personId, runId, [], `nudge: ${note}`);
+    if (!this.deps.lead) return quiet('the lead agent is not running');
+    if (isClosed(file.stage)) return quiet('the conversation is closed');
+    if (controlOn(file) || optOutItem(file))
+      return quiet('a person has the customer, or they asked us to stop');
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) return quiet(threadHeldNote(hold.by));
+    const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
+    const ctx: RunContext = {
+      runId,
+      decisionStep: 0,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: null,
+      offerAnswerLine: null,
+      jobId: file.contactJobId ?? null,
+      pickerOnly: false,
+      escalation: [],
+    };
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'nudge');
+    if (capped) return capped;
+    return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge', scheduled);
+  }
+
+  /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
+  private async datePickerTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+  ): Promise<DeskResult | null> {
+    const runId = ctx.runId;
+    if (!this.deps.dateChange) return null;
+    const picker = await this.deps.dateChange(file, ctx.jobId, this.now());
+    if (picker) {
+      const choice = chooseChannel(party, turn, this.now());
+      if (!choice.ok) return this.nothing(file, party.personId, runId, calls, choice.reason, 'hold');
+      const window = windowOf(party, choice.channel, this.now());
+      const text = `Choose a new date from your handyman's diary: ${picker.url}\n\n${picker.feePence ? 'Moving inside 24 hours adds £15 to your invoice.' : ''}\n\nYour booking stays until you confirm.`;
+      const factIds: string[] = [];
+      for (const [key, value] of [
+        ['date_change_fee', picker.feePence ? '£15' : '£0'],
+        ['date_change_window', '24 hours'],
+      ] as const) {
+        const fact = recordFact(
+          file,
+          {
+            key,
+            value,
+            source: {
+              kind: 'customer_record',
+              customerId: party.personId,
+              field: `${RECORD_READ_FIELD_PREFIX}${key}`,
+            },
+            by: DESK_APPROVER,
+          },
+          this.fileDeps(),
+        );
+        if (fact.ok) factIds.push(fact.value.id);
+      }
+      const guards = runGuards({
+        file,
+        party,
+        turn,
+        // The link is ours, not words: its random token can read as a figure or a day ("-6p").
+        reply: text.replace(picker.url, ''),
+        factIds,
+        lookedUp: factIds,
+        kbIds: [],
+        kbRows: [],
+        fixedLines: [],
+        proposedSubject: null,
+        liveQuoteRefs: new Set(),
+        composed: null,
+        shape: null,
+      });
+      if (!guards.ok)
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `date picker failed guards: ${guards.failures.join('; ')}`,
+          'send_refused',
+          0,
+          guards,
+        );
+      const rendered = render(choice.channel, text, { name: party.name });
+      if (!rendered.ok)
+        return this.nothing(file, party.personId, runId, calls, 'date picker could not be rendered', 'hold');
+      const sent = await this.send(file, party, {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId,
+        key: `${ctx.turnId}:date-change`,
+        datePicker: true,
+        lines: [],
+        factIds,
+        kbIds: [],
+        calls,
+        answers: messagesOf(turn),
+      });
+      const result = this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'date change answered with the diary picker (rulings 136, 230, 252)',
+      );
+      return sent.ok
+        ? {
+            ...result,
+            decision: 'send',
+            factIds,
+            guards: guards.guards,
+            channel: sent.channel,
+            windowState: window.state,
+            bubbles: sent.bubbles,
+            approver: DESK_APPROVER,
+            delivered: true,
+            landedTurnId: sent.turnId,
+          }
+        : { ...result, decision: 'hold', note: sent.reason };
+    }
+
+    return null;
+  }
+
+  private async authorizeLeadReply(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
+  ): Promise<DeskResult | null> {
+    const lead = this.deps.lead;
+    if (!lead) return null;
+    const read = leadCaseOf(file, turn, party, {
+      now: this.now(),
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+    });
+    const current = lead.enrich ? await lead.enrich(file, read) : read;
+    if (current.repliesToday < (lead.dailyReplyCap ?? DAILY_REPLY_CAP)) return null;
+    if (trigger === 'inbound') await lead.nudges?.replied(file);
+    this.holdFor(file, 'lead_flag', 'daily reply cap reached', { turn });
+    await this.recordLeadDecisions(
+      ctx,
+      file,
+      {
+        turnId: trigger === 'inbound' ? turn.id : null,
+        runId: ctx.runId,
+        jobId: current.jobId,
+        configVersion: 0,
+      },
+      [
+        {
+          action: 'turn.daily_reply_cap',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          rationale: 'daily reply cap reached',
+          step: 1,
+        },
+      ],
+    );
+    return this.nothing(file, party.personId, ctx.runId, calls, 'daily reply cap reached', 'hold');
+  }
+
+  private recordLeadDecisions(
+    ctx: RunContext,
+    ...[file, turn, decisions]: Parameters<LeadDeskDeps['recordDecisions']>
+  ): Promise<void> {
+    return this.deps.lead!.recordDecisions(
+      file,
+      turn,
+      decisions.map((decision) => ({
+        ...decision,
+        step: ++ctx.decisionStep,
+      })),
+    );
+  }
+
+  private async leadTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
+    nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
+  ): Promise<DeskResult> {
+    const outcome = await leadDeskTurn(
+      file,
+      turn,
+      party,
+      {
+        ...this.deps.lead!,
+        recordDecisions: (...args) => this.recordLeadDecisions(ctx, ...args),
+        ...(this.deps.lead!.onReady || !this.deps.quoting
+          ? {}
+          : {
+              onReady: async (_file, leadCase) => {
+                const verdict = taxonomyGate(GATE_TAXONOMY, {
+                  ...leadCase.brief,
+                  questionsAsked: leadCase.questionsAsked,
+                });
+                if (verdict.verdict !== 'pass')
+                  throw new Error(
+                    `the taxonomy gate is incomplete: ${verdict.missing.map((field) => field.key).join(', ')}`,
+                  );
+                const drafted = await quote(
+                  file,
+                  turn,
+                  party,
+                  { intent: 'quote_request', turnKind: 'acknowledgement', asks: [] },
+                  client,
+                  {
+                    lane: this.deps.quoting!,
+                    jobId: ctx.jobId,
+                    now: this.now,
+                    file: this.fileDeps(),
+                    gatePassed: true,
+                  },
+                );
+                calls.push(...drafted.calls);
+                if (drafted.error) throw new Error(drafted.error);
+                if (!file.job.quoteRef)
+                  throw new Error(drafted.note ?? 'quote drafting was deferred and needs review');
+              },
+            }),
+      },
+      {
+        now: this.now(),
+        nudge,
+        runId: ctx.runId,
+        jobId: ctx.jobId ?? file.contactJobId ?? null,
+        client,
+        fileDeps: this.fileDeps(),
+        send: (input) =>
+          nudge?.workingHoursOnly && !isWithinClock(this.now(), OFFICE_HOURS)
+            ? Promise.resolve({ ok: false as const, reason: 'outside working hours' })
+            : this.send(file, party, {
+                ...input,
+                runId: ctx.runId,
+                lines: [],
+                factIds: [],
+                kbIds: [],
+                calls,
+                answers: messagesOf(turn),
+              }),
+        hold: (kind, why, onTop) => {
+          this.holdFor(file, kind, why, { turn, ...(onTop ? { onTop: true } : {}) });
+        },
+        log: (line) => this.log(line),
+      },
+      trigger,
+    );
+    calls.push(...(outcome.result?.calls ?? []));
+    const summary = outcome.result
+      ? `lead agent: ${outcome.result.toolCalls.map((c) => `${c.name}${c.refused ? ' (refused)' : ''}`).join(', ') || 'no tools'}`
+      : null;
+    if (!outcome.sent) {
+      const r = this.nothing(
+        file,
+        party.personId,
+        ctx.runId,
+        calls,
+        outcome.note,
+        outcome.held ? 'hold' : 'none',
+      );
+      return { ...r, summary };
+    }
+    return {
+      ...this.nothing(file, party.personId, ctx.runId, calls, outcome.note),
+      decision: 'send',
+      channel: outcome.sent.channel,
+      windowState: outcome.sent.window.state,
+      templateId: outcome.result?.reply?.template ?? null,
+      bubbles: outcome.sent.bubbles,
+      approver: DESK_APPROVER,
+      delivered: true,
+      landedTurnId: outcome.sent.turnId,
+      summary,
+    };
+  }
+
   private async send(
     file: CaseFile,
     party: Party,
@@ -2780,6 +3133,9 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      unansweredSince?: string;
+      /** An approved template in place of free words, when the window is shut (the lead agent's). */
+      template?: { id: string; variables: Record<string, string> } | null;
     },
   ): Promise<
     | {
@@ -2831,6 +3187,9 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
       datePicker?: boolean;
+      unansweredSince?: string;
+      /** An approved template in place of free words, when the window is shut (the lead agent's). */
+      template?: { id: string; variables: Record<string, string> } | null;
     },
   ): Promise<
     | {
@@ -2856,6 +3215,7 @@ export class Desk implements DeskLike {
       result = await this.deps.gate.send({
         sender: DESK_SENDER,
         ...(input.datePicker ? { datePicker: true } : {}),
+        ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),
@@ -2863,8 +3223,9 @@ export class Desk implements DeskLike {
         channel: input.channel,
         body: input.bubbles.map((b) => b.text).join(BUBBLE_BREAK),
         lines: input.lines,
-        idempotencyKey: refusals ? `${key}:after-refusal-${refusals}` : key,
+        idempotencyKey: refusals && !input.unansweredSince ? `${key}:after-refusal-${refusals}` : key,
         runId: input.runId,
+        ...(input.template ? { template: input.template } : {}),
       });
     } catch (error) {
       return { ok: false, reason: `the gate could not be reached (${messageOf(error)})` };
@@ -2885,6 +3246,8 @@ export class Desk implements DeskLike {
     const lines = !result.duplicate
       ? input.lines
       : (result.lines ?? input.lines.filter((l) => l.kind === 'call_offer'));
+    if (result.duplicate && file.turns.some((t) => t.id === result.turnId))
+      return { ok: true, turnId: result.turnId, channel: result.channel, bubbles, lines, duplicate: true };
     // A reply is never dated before the turn it answers: a provider's own timestamp can run ahead of this clock.
     const last = file.turns[file.turns.length - 1];
     const at = new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
@@ -2916,7 +3279,7 @@ export class Desk implements DeskLike {
       partyId: party.personId,
       channel: result.channel,
       windowState: input.window.state,
-      templateId: null,
+      templateId: input.template?.id ?? null,
       bubbles,
       factIds: input.factIds,
       kbIds: input.kbIds,
@@ -3479,6 +3842,11 @@ function controlOn(file: CaseFile): NonNullable<Party['control']> | null {
 
 function controlRefusal(control: NonNullable<Party['control']>): string {
   return `${control.approver} is in control of this customer since ${control.since} (${control.reason}); nothing automated goes to them until a person switches it back`;
+}
+
+/** Why a turn on a held thread went unanswered. */
+export function threadHeldNote(by: string | null): string {
+  return `${by ?? 'a person'} holds the thread; the agent is muted and nothing automated goes to the customer until it is released`;
 }
 
 /** Where a stop arrived, as the hold says it. */

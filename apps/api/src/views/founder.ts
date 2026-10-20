@@ -28,6 +28,7 @@ const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAs
 const STAGE_RANK: Record<JobStage, number> = {
   enquiry: 0,
   scoping: 1,
+  chat_scoping: 1,
   quoted: 2,
   accepted: 3,
   scheduled: 4,
@@ -36,6 +37,7 @@ const STAGE_RANK: Record<JobStage, number> = {
   done: 7,
   closed: 8,
   cancelled: -1,
+  not_serviceable: -1,
 };
 
 const FUNNEL: ReadonlyArray<{ label: string; atLeast: number }> = [

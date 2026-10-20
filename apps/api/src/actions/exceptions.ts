@@ -138,10 +138,12 @@ export async function resolveDeskException(
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && open.context.recovery) {
-    if (resolution !== 'cleared' || !note?.trim()) throw new DeskActionError(400, 'bad_request');
+    if ((resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined') || !note?.trim())
+      throw new DeskActionError(400, 'bad_request');
     const closed = await withBusiness(db, principal, (scope) =>
       resolveCommunicationRecovery(scope, {
         row: open,
+        resolution,
         by: partyActor(principal.partyId),
         note,
         at: now,

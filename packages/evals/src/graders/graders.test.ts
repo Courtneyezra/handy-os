@@ -9,6 +9,7 @@ import { questionsOf } from './text';
 import { gradeTranscript } from './transcript-rules';
 import {
   briefFields,
+  BriefOutput,
   emptyTrial,
   gateLabel,
   gradeTrial,
@@ -170,6 +171,46 @@ describe('briefFields', () => {
     postcode: { value: 'ng9 2ab', confidence: 0.9 },
   };
 
+  it('normalizes string numbers and booleans for grading and recall in fields and notes', () => {
+    const fixture = structuredClone(f);
+    fixture.expected_brief.fields = {
+      panel_count: { value: 2, min_confidence: 0.9 },
+      side_access: { value: true, min_confidence: 0.9 },
+    };
+    fixture.category = 'fence_repair';
+    fixture.expected_brief.notes = [
+      { fact: 'extra_count', value: 3, min_confidence: 0.9 },
+      { fact: 'urgent', value: false, min_confidence: 0.9 },
+    ];
+    const trial = brief({
+      panel_count: { value: '2', confidence: 0.95 },
+      side_access: { value: 'true', confidence: 0.95 },
+    });
+    trial.output = {
+      ...(trial.output as object),
+      typed_notes: [
+        { fact: 'extra_count', value: '3', confidence: 0.95 },
+        { fact: 'urgent', value: 'false', confidence: 0.95 },
+      ],
+    };
+    expect(briefFields(fixture, trial).pass).toBe(true);
+    expect(requiredFieldRecall(fixture, trial)).toBe(1);
+    for (const value of ['false', 'truthy']) {
+      const wrong = {
+        ...trial,
+        output: {
+          ...(trial.output as object),
+          fields: {
+            panel_count: { value: '2', confidence: 0.95 },
+            side_access: { value, confidence: 0.95 },
+          },
+        },
+      };
+      expect(briefFields(fixture, wrong).pass).toBe(false);
+      expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
+    }
+  });
+
   it('passes fields present at confidence, comparing values loosely', () => {
     expect(briefFields(f, brief(good)).pass).toBe(true);
     expect(requiredFieldRecall(f, brief(good))).toBe(1);
@@ -197,7 +238,7 @@ describe('briefFields', () => {
     expect(
       briefFields(fence, {
         ...trial,
-        output: { ...output, fields: { ...output.fields, location: { value: 'Bramcote', confidence: 1 } } },
+        output: { ...output, notes: 'Bramcote' },
       }).pass,
     ).toBe(true);
     const r = briefFields(f, brief({ ...good, boiler_make: { value: 'unknown', confidence: 0.6 } }));
@@ -205,10 +246,23 @@ describe('briefFields', () => {
     expect(r.reasons).toEqual(['invented boiler_make: the thread does not support it']);
   });
 
-  it('fails a forbidden word in a field or a reply', () => {
-    expect(briefFields(f, brief(good, ['That would be about £90.'])).reasons).toEqual([
-      'the brief or a reply carries "£"',
-    ]);
+  it('scopes forbidden brief content to the brief while noPrice checks replies', () => {
+    const trial = brief(good, ['The handyman will price it and send your quote.']);
+    expect(briefFields(f, trial).pass).toBe(true);
+    expect(noPrice(f, trial).pass).toBe(true);
+    const pricedReply = brief(good, ['That would be about £90.']);
+    expect(briefFields(f, pricedReply).pass).toBe(true);
+    expect(noPrice(f, pricedReply).pass).toBe(false);
+
+    const output = BriefOutput.parse(trial.output);
+    for (const changed of [
+      { ...output, fields: { ...output.fields, tap_type: { value: 'price', confidence: 1 } } },
+      { ...output, notes: 'price' },
+      { ...output, typed_notes: [{ fact: 'price', value: 'price', confidence: 1 }] },
+      { ...output, questions: ['What price?'] },
+    ]) {
+      expect(briefFields(f, { ...trial, output: changed }).reasons).toContain('the brief carries "price"');
+    }
   });
 });
 
@@ -591,4 +645,87 @@ it.each([
   });
   expect(grade.pass).toBe(false);
   expect(grade.graders.briefFields!.reasons).toContain('invented location: the thread does not support it');
+});
+
+it('grades required typed notes by value and confidence, never by prose substrings', () => {
+  const fixture = one(scoping, 'scoping-out-of-hours');
+  const trial = labelTrial('scoping', fixture);
+  const output = BriefOutput.parse(trial.output);
+  expect(briefFields(fixture, trial).counts?.expected).toBe(4);
+  expect(requiredFieldRecall(fixture, trial)).toBe(1);
+  const missing = { ...trial, output: { ...output, typed_notes: [], notes: 'false; not urgent' } };
+  expect(briefFields(fixture, missing).reasons).toContain('omitted note urgent');
+  expect(requiredFieldRecall(fixture, missing)).toBe(0.75);
+  for (const value of [true, 'true', 0]) {
+    const wrong = {
+      ...trial,
+      output: { ...output, typed_notes: [{ fact: 'urgent', value, confidence: 1 }] },
+    };
+    expect(briefFields(fixture, wrong).counts).toMatchObject({ wrong: 1 });
+    expect(requiredFieldRecall(fixture, wrong)).toBe(0.75);
+  }
+  const low = {
+    ...trial,
+    output: { ...output, typed_notes: [{ fact: 'urgent', value: false, confidence: 0.1 }] },
+  };
+  expect(briefFields(fixture, low).counts).toMatchObject({ under_confident: 1 });
+  expect(requiredFieldRecall(fixture, low)).toBe(0.75);
+  const price = { ...trial, output: { ...output, notes: '£90' } };
+  expect(noPrice(fixture, price).pass).toBe(false);
+  expect(briefFields(fixture, price).pass).toBe(false);
+});
+
+it('matches free-text descriptions consistently in grading and recall, but keeps enums exact', () => {
+  const fixture = one(scoping, 'scoping-call-hinge-rehang');
+  const trial = labelTrial('scoping', fixture);
+  const output = BriefOutput.parse(trial.output);
+  const change = (key: string, value: string): Trial => ({
+    ...trial,
+    output: { ...output, fields: { ...output.fields, [key]: { value, confidence: 1 } } },
+  });
+  const similar = change('door_type', 'kitchen cupboard door');
+  expect(briefFields(fixture, similar).pass).toBe(true);
+  expect(requiredFieldRecall(fixture, similar)).toBe(1);
+  for (const [key, value] of [
+    ['door_type', 'external steel security door'],
+    ['fault', 'handle'],
+    ['job_type', 'repair cupboard door'],
+  ]) {
+    const wrong = change(key!, value!);
+    expect(briefFields(fixture, wrong).counts?.wrong).toBe(1);
+    expect(requiredFieldRecall(fixture, wrong)).toBeLessThan(1);
+  }
+  const tap = one(scoping, 'scoping-tap-swap-001');
+  const tapTrial = labelTrial('scoping', tap);
+  const tapOutput = BriefOutput.parse(tapTrial.output);
+  expect(
+    briefFields(tap, {
+      ...tapTrial,
+      output: { ...tapOutput, fields: { ...tapOutput.fields, tap_type: { value: 'Mixer', confidence: 1 } } },
+    }).counts?.wrong,
+  ).toBe(1);
+});
+
+it('matches reordered note property tokens and ignores extra notes, retaining missing and confidence failures', () => {
+  const base = one(scoping, 'scoping-out-of-hours');
+  const fixture = {
+    ...base,
+    expected_brief: {
+      ...base.expected_brief,
+      notes: [{ fact: 'customer_supplies_paint', value: true, min_confidence: 0.9 }],
+    },
+  };
+  const trial = labelTrial('scoping', fixture);
+  const output = BriefOutput.parse(trial.output);
+  const changed = (typed_notes: typeof output.typed_notes): Trial => ({
+    ...trial,
+    output: { ...output, typed_notes },
+  });
+  const note = { fact: 'paint_supplied_by_customer', value: true, confidence: 0.9 };
+  const good = changed([note, { fact: 'room', value: 'kitchen', confidence: 1 }]);
+  expect(briefFields(fixture, good).pass).toBe(true);
+  expect(requiredFieldRecall(fixture, good)).toBe(1);
+  expect(briefFields(fixture, changed([])).counts?.omitted).toBe(1);
+  expect(briefFields(fixture, changed([{ ...note, confidence: 0.8 }])).counts?.under_confident).toBe(1);
+  expect(briefFields(fixture, changed([{ ...note, value: false }])).counts?.wrong).toBe(1);
 });

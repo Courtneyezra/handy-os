@@ -53,7 +53,10 @@ export interface GateMessage {
   runId: string;
   contactRevision?: string;
   datePicker?: boolean;
+  unansweredSince?: string;
   jobId?: string;
+  /** An approved template and its variables, in place of free words outside the window (`body` is its filled text). */
+  template?: { id: string; variables: Record<string, string> };
 }
 
 export type GateResult =

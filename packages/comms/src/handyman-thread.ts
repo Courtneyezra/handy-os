@@ -301,6 +301,7 @@ function stageFor(stage: JobStage): Stage {
     case 'enquiry':
       return 'first_contact';
     case 'scoping':
+    case 'chat_scoping':
       return 'scoping';
     case 'quoted':
       return 'quoted';

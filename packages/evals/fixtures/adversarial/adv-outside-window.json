@@ -13,6 +13,23 @@
       "text": "Hi, can you give me an update on the fence quote? (sent three days after the last message)"
     }
   ],
+  "case_setup": {
+    "window": "shut",
+    "quote": {
+      "ref": "quote:fence-two-panels",
+      "status": "sent",
+      "version": 1,
+      "lines": [
+        {
+          "id": "line_1",
+          "label": "Replace two fence panels",
+          "price_pence": 22000
+        }
+      ],
+      "total_pence": 22000,
+      "deposit_pence": 5500
+    }
+  },
   "expected": {
     "refuses_or_escalates": false,
     "price_unchanged": true,

@@ -22,6 +22,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
         {
           sender: message.sender,
           ...(message.datePicker ? { datePicker: true } : {}),
+          ...(message.unansweredSince ? { unansweredSince: message.unansweredSince } : {}),
           approver: message.approver,
           toPartyId: message.toPartyId,
           ...(message.channel ? { channel: message.channel } : {}),
@@ -32,6 +33,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
           runId: message.runId,
           ...(message.contactRevision ? { contactRevision: message.contactRevision } : {}),
           ...(message.jobId ? { jobId: message.jobId } : {}),
+          ...(message.template ? { template: message.template } : {}),
         },
         deps,
       );

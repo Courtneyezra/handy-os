@@ -1,0 +1,366 @@
+/**
+ * The lead agent's turn on the desk (docs/handover/WORK-PACKAGES.md WP3: the turn loop extracted
+ * from the desk). The Desk runs its deterministic stops first, an opt-out, a person in control or
+ * holding the thread, the case router's escalation, then hands the turn here: the case is read off
+ * the conversation, the state's entry is read from `state_config`, the loop runs, and its effects
+ * are applied to the conversation, its decisions written to the decision log, and its one reply
+ * sent through the desk's one exit. What the desk does with the outcome (its run record, its
+ * health report) stays the Desk's.
+ */
+import { APPROVED_TEMPLATES, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
+import {
+  render,
+  sentencesOf,
+  recordOffer,
+  setStage,
+  turnsAsRead,
+  windowOf,
+  type CaseFile,
+  type CaseFileDeps,
+  type HeldKind,
+  type Party,
+  type RenderedBubble,
+  type ReplyChannel,
+  type Turn,
+  type WindowState,
+} from '@handy-os/desk';
+import { isCallInvitation } from '../tools/lead/tools';
+import type { ModelClient } from '../models/shape';
+import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
+import { leadCaseOf, recordLeadBrief } from './desk-case';
+import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+
+/** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
+export interface LeadDeskDeps {
+  /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
+  config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
+  /**
+   * The case as the record of the job holds it, over what the conversation carries: the job's stage
+   * and its quote (a quote delivered by its own lane moves the job before the conversation knows).
+   * Absent, the conversation's own reading stands.
+   */
+  enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
+  /**
+   * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
+   * Ben is asked to draft it, so a ready case never waits on nobody.
+   */
+  onReady?(file: CaseFile, leadCase: LeadCase): Promise<void>;
+  escalateHandyman?(
+    file: CaseFile,
+    turn: Turn,
+    jobId: string | null,
+  ): Promise<{ ok: true } | { ok: false; reason: string }>;
+  openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
+  /** The services the tools read through, for this conversation. */
+  ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
+  /** Writes the turn's decisions to the decision log (`agent.decided`), with their rationale rows. */
+  recordDecisions(
+    file: CaseFile,
+    turn: { turnId: string | null; runId: string; jobId: string | null; configVersion: number },
+    decisions: LeadDecision[],
+  ): Promise<void>;
+  /**
+   * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
+   * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
+   * turn answers. Absent, nothing nudges.
+   */
+  nudges?: {
+    sent(
+      file: CaseFile,
+      from: { turnId: string; sentAt: string; nudges: StateConfigEntry['nudges'] },
+    ): Promise<void>;
+    replied(file: CaseFile): Promise<void>;
+  };
+  /** In place of `LEAD_MODEL`. */
+  model?: string;
+  dailyReplyCap?: number;
+}
+
+/** What the desk lends the lead turn: its one exit, its holds and its clock. */
+export interface DeskHooks {
+  now: Date;
+  nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean };
+  runId: string;
+  jobId: string | null;
+  client: ModelClient;
+  fileDeps: CaseFileDeps;
+  send(input: {
+    channel: ReplyChannel;
+    window: WindowState;
+    bubbles: RenderedBubble[];
+    key: string;
+    unansweredSince?: string;
+    template: { id: string; variables: Record<string, string> } | null;
+  }): Promise<
+    | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
+    | { ok: false; reason: string }
+  >;
+  hold(kind: HeldKind, why: string, onTop?: boolean): void;
+  log(line: string): void;
+}
+
+export interface LeadDeskOutcome {
+  result: LeadTurnResult | null;
+  sent: { turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[]; window: WindowState } | null;
+  /** Something was held for a person on this turn. */
+  held: boolean;
+  note: string;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Escalations a person reads first: put on top of the desk. */
+const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
+
+/** A template's words with its variables filled, as the record keeps them. */
+function filled(templateId: string, variables: Record<string, string>): string {
+  const body = APPROVED_TEMPLATES[templateId]?.body ?? '';
+  return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[n] ?? '');
+}
+
+const briefWords = (leadCase: LeadCase, key: string): string | null => {
+  const value = leadCase.brief.fields[key]?.value;
+  return typeof value === 'string' && value.trim() ? value : null;
+};
+
+function applyEffect(
+  file: CaseFile,
+  effect: LeadEffect,
+  leadCase: LeadCase,
+  hooks: DeskHooks,
+  ready: boolean,
+): boolean {
+  const turnIdOf = (n: number) => turnsAsRead(file)[n - 1]?.id ?? null;
+  switch (effect.kind) {
+    case 'brief': {
+      const refused = recordLeadBrief(file, effect, leadCase.thread, turnIdOf, hooks.fileDeps);
+      for (const r of refused) hooks.log(`lead agent: a brief field was not kept (${r})`);
+      return false;
+    }
+    case 'transition': {
+      if (effect.autonomy === 'approve') {
+        hooks.hold(
+          'not_serviceable_proposed',
+          `the lead agent proposes closing this case as ${effect.to}; Ben approves it before the case closes`,
+        );
+        return true;
+      }
+      // The job and where it is, as the brief holds them, are the record's job and location.
+      file.job.type ??= briefWords(leadCase, 'job_type');
+      file.job.location ??= briefWords(leadCase, 'postcode') ?? briefWords(leadCase, 'location');
+      // A first contact is scoped before it is ready: the stages walk forward one at a time.
+      if (file.stage === 'first_contact')
+        setStage(file, 'scoping', 'the lead agent is scoping in chat', hooks.fileDeps);
+      const moved = setStage(
+        file,
+        'ready',
+        'the lead agent moved the case on: the gate passed',
+        hooks.fileDeps,
+      );
+      if (!moved.ok) {
+        hooks.hold('lead_turn_failed', `the case did not move to ready: ${moved.reason}`, true);
+        return true;
+      }
+      if (ready) return false;
+      hooks.hold(
+        'ready_to_quote',
+        'the brief passed the gate and the case is ready to quote; no quote agent is wired, so draft it by hand',
+      );
+      return true;
+    }
+    case 'offer_call':
+      return false;
+    case 'record_response':
+      hooks.hold(
+        'quote_response',
+        `the customer said ${effect.response} in chat about ${effect.lineIds.length} line(s) of quote ${effect.quoteRef}; acceptance is on the quote page`,
+      );
+      return true;
+    case 'flag_human':
+      if (effect.reason === 'new_job') return false;
+      hooks.hold('lead_flag', `${effect.reason}: ${effect.note}`);
+      return true;
+    case 'escalate':
+      return effect.target === 'ben';
+    case 'reply':
+      return false;
+  }
+}
+
+/** Run the lead agent on one turn of the conversation. Never throws for the model: a failed turn is held. */
+export async function leadDeskTurn(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  trigger: LeadTrigger = 'inbound',
+): Promise<LeadDeskOutcome> {
+  const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
+  const config = await lead.config(leadCase.state);
+  if (!config) {
+    await lead.recordDecisions(
+      file,
+      {
+        turnId: trigger === 'inbound' ? turn.id : null,
+        runId: hooks.runId,
+        jobId: hooks.jobId,
+        configVersion: 0,
+      },
+      [
+        {
+          action: 'turn.missing_config',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          rationale: 'the state config is missing',
+          step: 1,
+        },
+      ],
+    );
+
+    hooks.hold(
+      'lead_turn_failed',
+      `the state config has no entry for ${leadCase.state}; nothing was sent`,
+      true,
+    );
+    return { result: null, sent: null, held: true, note: `no state config for ${leadCase.state}` };
+  }
+  if (hooks.nudge && !config.nudges[hooks.nudge.nudge - 1]) {
+    await lead.recordDecisions(
+      file,
+      { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion: config.version },
+      [
+        {
+          action: 'turn.nudge_ineligible',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          rationale: 'the current state has no matching nudge',
+          step: 1,
+        },
+      ],
+    );
+    return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
+  }
+  const result = await runLeadTurn({
+    leadCase,
+    config,
+    trigger,
+    ports: {
+      ...lead.ports(file, leadCase),
+      escalate: async ({ target, reason, note }) => {
+        if (target === 'handyman')
+          return lead.escalateHandyman
+            ? lead.escalateHandyman(file, turn, leadCase.jobId)
+            : { ok: false, reason: 'handyman dispatch is not configured' };
+        hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
+        return { ok: true };
+      },
+    },
+    client: hooks.client,
+    context: { caseId: file.id, turnId: trigger === 'inbound' ? turn.id : null, runId: hooks.runId },
+    now: hooks.now,
+    ...(lead.model ? { model: lead.model } : {}),
+    ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
+  });
+  await lead.recordDecisions(
+    file,
+    {
+      turnId: trigger === 'inbound' ? turn.id : null,
+      runId: hooks.runId,
+      jobId: hooks.jobId,
+      configVersion: config.version,
+    },
+    result.decisions,
+  );
+  if (result.exit === 'error') {
+    hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
+    return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
+  }
+  for (const effect of result.effects) {
+    if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
+    if (!lead.openCase) throw new Error('the second-case operation is not configured');
+    await lead.openCase(file, turn, effect.note);
+  }
+  let held = false;
+  for (const effect of result.effects) {
+    if (effect.kind === 'transition' && effect.to === 'ready')
+      await lead.ports(file, leadCase).transitionStage?.('scoping');
+    held = applyEffect(file, effect, leadCase, hooks, !!lead.onReady) || held;
+  }
+  if (
+    lead.onReady &&
+    file.stage === 'ready' &&
+    result.effects.some((e) => e.kind === 'transition' && e.to === 'ready')
+  )
+    await lead.onReady(file, leadCase).catch((error: unknown) => {
+      hooks.hold(
+        'lead_turn_failed',
+        `the case is ready to quote and the draft did not start (${messageOf(error)})`,
+        true,
+      );
+      held = true;
+    });
+  if (!result.reply) {
+    const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
+    if (refused) {
+      hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
+      held = true;
+    }
+    return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
+  }
+
+  const channel: ReplyChannel =
+    turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
+  const window = windowOf(party, channel, hooks.now);
+  const template = result.reply.template
+    ? {
+        id: result.reply.template,
+        variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
+      }
+    : null;
+  const words = template ? filled(template.id, template.variables) : result.reply.text;
+  const rendered = template ? null : render(channel, words, { name: party.name });
+  if (rendered && !rendered.ok) {
+    hooks.hold('reply_not_rendered', `the lead reply could not be rendered (${rendered.reason})`);
+    return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
+  }
+  const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
+  const sent = await hooks.send({
+    channel,
+    window,
+    bubbles,
+    key: hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`,
+    ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
+    template,
+  });
+  if (!sent.ok) {
+    if (sent.reason === 'outside working hours') return { result, sent: null, held, note: sent.reason };
+    hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
+    return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
+  }
+  if (hooks.nudge) {
+    const outbound = file.turns.find((t) => t.id === sent.turnId);
+    if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
+  }
+  const offer = result.effects.find((e) => e.kind === 'offer_call');
+  if (
+    offer?.kind === 'offer_call' &&
+    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
+  ) {
+    recordOffer(file, { at: hooks.now, turnId: sent.turnId, nowOffered: offer.when === 'now', slots: [] });
+    party.callOffered = true;
+  }
+  // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
+  const current = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+  if (trigger === 'inbound' && nextConfig?.nudges.length)
+    await lead.nudges
+      ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })
+      .catch((error: unknown) =>
+        hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+      );
+  return { result, sent: { ...sent, window }, held, note: `lead agent: ${result.rationale}` };
+}

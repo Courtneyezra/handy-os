@@ -90,16 +90,28 @@ export const RouterOutput = z.object({
 export type RouterOutput = z.infer<typeof RouterOutput>;
 
 /** The brief the lead agent holds after scoping (WP3). */
+const briefFacts = z.record(
+  z.string(),
+  z.object({
+    value: z.union([z.string(), z.number(), z.boolean()]),
+    confidence: z.number().min(0).max(1),
+    evidence: z.string().optional(),
+  }),
+);
+
 export const BriefOutput = z.object({
   category: z.string().optional(),
-  fields: z.record(
-    z.string(),
-    z.object({
-      value: z.union([z.string(), z.number(), z.boolean()]),
-      confidence: z.number().min(0).max(1),
-      evidence: z.string().optional(),
-    }),
-  ),
+  fields: briefFacts,
+  notes: z.string().default(''),
+  typed_notes: z
+    .array(
+      z.strictObject({
+        fact: z.string(),
+        value: z.union([z.boolean(), z.number(), z.string()]),
+        confidence: z.number().min(0).max(1),
+      }),
+    )
+    .default([]),
   /** The questions still open, in the agent's words. */
   questions: z.array(z.string()).default([]),
 });

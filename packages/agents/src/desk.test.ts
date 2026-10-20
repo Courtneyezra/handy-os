@@ -451,6 +451,29 @@ describe('what stops a turn before anything is composed', () => {
     expect(second.file.held).toHaveLength(0);
   });
 
+  it('is muted while a person holds the thread: no model, no hold, nothing sent, and answers once released (non-negotiable 7)', async () => {
+    let held = false;
+    const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, noted.'], {
+      threadHold: async () => ({ held, by: held ? 'party:00000000-0000-4000-8000-000000000001' : null }),
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(first.result.delivered).toBe(true);
+    held = true;
+    const calls = door.models.calls.length;
+    const muted = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    expect(muted.result.delivered).toBe(false);
+    expect(muted.result.note).toMatch(/holds the thread; the agent is muted/);
+    expect(door.models.calls).toHaveLength(calls);
+    expect(muted.file.held).toHaveLength(0);
+    expect((await door.tick(muted.file)).note).toMatch(/holds the thread/);
+    expect(door.gate.sent).toHaveLength(1);
+
+    held = false;
+    const released = await door.message({ from: DRAMA_PHONE, text: 'Any news?' });
+    expect(released.result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(2);
+  });
+
   it('lists a turn that is not a customer for a person, and sends nothing', async () => {
     const door = tapDoor(['never written'], {
       models: {

@@ -68,6 +68,7 @@ import {
   JOB_CATEGORIES,
   JOB_COMPLEXITIES,
   JOB_STAGES,
+  LEAD_STATES,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
   LOGIN_PROVIDERS,
@@ -103,6 +104,7 @@ import {
   TURN_STATUSES,
   VAT_SCHEMES,
   type DocumentIssuer,
+  type LeadNudge,
   type DocumentSubcontractor,
   type MonthlyCisStatementDocument,
   type PostalAddress,
@@ -774,6 +776,15 @@ export const conversations = pgTable(
     /** Per channel: the messaging window, what is switched on. */
     channelState: jsonb('channel_state').notNull().default({}),
     control: text('control', { enum: CONVERSATION_CONTROLS }).notNull().default('desk'),
+    /**
+     * A person has taken the thread (PRD.md section 7, non-negotiable 7): the lead agent is muted and
+     * the gate sends nothing automated to this customer until they release it. Written only by
+     * `takeThread` and `releaseThread` in @handy-os/desk, with `human.took_thread` or
+     * `human.released_thread`.
+     */
+    humanHoldsThread: boolean('human_holds_thread').notNull().default(false),
+    /** Who holds it, `party:<uuid>`; set exactly while the thread is held. */
+    threadHeldBy: text('thread_held_by'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -782,6 +793,8 @@ export const conversations = pgTable(
     within('conversations_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     index('conversations_party_idx').on(t.businessId, t.partyId),
     oneOf('conversations_control_check', t.control, CONVERSATION_CONTROLS),
+    isActor('conversations_thread_held_by_check', t.threadHeldBy),
+    check('conversations_thread_hold_check', sql`${t.humanHoldsThread} = (${t.threadHeldBy} IS NOT NULL)`),
   ],
 );
 
@@ -1802,6 +1815,39 @@ export const settings = pgTable(
     unique('settings_key').on(t.businessId, t.key),
     oneOf('settings_kind_check', t.kind, SETTING_KINDS),
     isActor('settings_changed_by_check', t.changedBy),
+  ],
+);
+
+/**
+ * The lead agent's state config (@handy-os/desk, `putStateConfig`): one row per lead state, holding
+ * the instruction block, the tools mounted, the budgets and the nudge schedule the agent works under
+ * in that state. The entries are written in the repository and reviewed like code, then synced here;
+ * the turn loop reads them from this table. The version rises on every change, so the decision log
+ * can name the version a turn ran under.
+ */
+export const stateConfig = pgTable(
+  'state_config',
+  {
+    id: id(),
+    businessId: businessId(),
+    state: text('state', { enum: LEAD_STATES }).notNull(),
+    version: integer('version').notNull(),
+    instructions: text('instructions').notNull(),
+    tools: jsonb('tools').$type<string[]>().notNull(),
+    toolBudget: integer('tool_budget').notNull(),
+    questionBudget: integer('question_budget').notNull(),
+    nudges: jsonb('nudges').$type<LeadNudge[]>().notNull(),
+    changedBy: text('changed_by').notNull(),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('state_config_state').on(t.businessId, t.state),
+    oneOf('state_config_state_check', t.state, LEAD_STATES),
+    check('state_config_version_check', sql`${t.version} >= 1`),
+    check('state_config_tool_budget_check', sql`${t.toolBudget} between 1 and 20`),
+    check('state_config_question_budget_check', sql`${t.questionBudget} between 0 and 20`),
+    isActor('state_config_changed_by_check', t.changedBy),
   ],
 );
 

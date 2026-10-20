@@ -46,7 +46,7 @@ export async function projectEnquiry(
 ): Promise<void> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
   const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
   const postcode =
     locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;

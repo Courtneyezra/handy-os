@@ -147,6 +147,36 @@ tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regress
 [ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
 routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).
 
+## A person holding the thread (WP3)
+
+`src/thread-hold.ts` is the only writer of `conversations.human_holds_thread` and who holds it
+(PRD.md requirement 11; section 7, non-negotiable 7). `takeThread` and `releaseThread` write the flag
+and `human.took_thread` or `human.released_thread` in the caller's transaction; a repeat changes
+nothing; only a person takes or releases a thread, and who may is the caller's to ask `can`
+(`threads.hold`). The database refuses a flag with nobody holding it. While a thread is held the
+desk calls no model for it and the outbound gate refuses every automated send to it. Proved by
+[`thread-hold.test.ts`](src/thread-hold.test.ts), the gate's case in
+[`gate.test.ts`](../comms/src/gate.test.ts), and journey `ben-takes-thread-agent-muted`. WP9's
+takeover controls use the `threadHolds` implementation of `ThreadHolds` over these same functions.
+Release restores contact to the lead handyman on live jobs, or to the desk when there is none,
+as proved by [the ops thread tests](../../apps/api/src/ops/threads.test.ts) and journey
+`ben-takes-thread-agent-muted-releases`.
+
+## The lead agent's state config (WP3)
+
+`src/state-config.ts` reads and writes the `state_config` table: one entry per lead state
+(`LEAD_STATES` in @handy-os/contracts) with the instruction block, the tools mounted, the tool-call
+and question budgets and the nudges. `putStateConfig` writes the row and `state_config.set`
+together; a change must raise the version, and the same version with other content is refused.
+`syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
+by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached only on Ben's approval. The conversation
+stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
+Ben's **Approve closure** action on an unsupported-work proposal moves the job through `transitionJobStage`
+to `not_serviceable` and closes its conversation, stopping scoping and nudges. A decline leaves the job
+open; other recovery cards retain **Close it** ([API closure approval tests](../../apps/api/src/closure-approval.test.ts)).
+The job machine validates `chat_scoping` and `not_serviceable` through WP0's `transition`
+([domain transition tests](../domain/src/transition.test.ts)).
+
 ## Rulings a file holds
 
 A rule cites the ruling it comes from in a comment beside it ("answer N" in a lifted comment is
@@ -171,3 +201,7 @@ Router decisions made before case selection are `router.decided` events on the i
 Their rationale uses the same erasable `decision_rationales` store as case decisions; erasure follows
 either reference (`packages/compliance/src/erasure.test.ts`). Case decision logs also include router
 decisions for turns attributed to that case's job (`apps/worker/src/case-routing.test.ts`).
+
+Existing human-controlled threads are backfilled by migration 0059, retaining the actor from their
+latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
+executes the migration and proves actor selection, business separation and the unchanged desk threads.

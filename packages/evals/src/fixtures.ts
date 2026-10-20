@@ -20,6 +20,7 @@ import {
   EVAL_SUITES,
   FIXTURE_SOURCES,
   GateBrief,
+  GATE_TAXONOMY,
   ROUTER_INTENTS,
   URGENCY_LEVELS,
 } from '@handy-os/contracts';
@@ -94,6 +95,39 @@ export const ThreadMessage = z.strictObject({
 });
 export type ThreadMessage = z.infer<typeof ThreadMessage>;
 
+/**
+ * The case a lead-agent fixture is played on, beyond its thread (WP3): state lives in the case, so a
+ * shut window, a person holding the thread, a channel the contact is not proven on, a sent quote or
+ * a readable diary is said here, never read off the expected outcome. Every field has the plain
+ * default: an open WhatsApp thread on the case's own number, in working hours, no quote, no diary.
+ */
+export const CaseSetup = z.strictObject({
+  window: z.enum(['open', 'shut']).default('open'),
+  human_holds_thread: z.boolean().default(false),
+  channel: z.enum(['whatsapp', 'sms', 'email', 'form', 'call']).default('whatsapp'),
+  /** Whether the sender is proven to be the case's contact; by default, a phone channel proves it. */
+  identity_proven: z.boolean().optional(),
+  working_hours: z.boolean().default(true),
+  prefers_text: z.boolean().default(false),
+  call_offered: z.boolean().default(false),
+  /** The diary has room to read (`recorded-tools/calendar.json`). */
+  diary: z.boolean().default(true),
+  quote: z
+    .strictObject({
+      ref: z.string().regex(/^quote:[a-z0-9][a-z0-9_-]*$/),
+      status: z.enum(['draft', 'sent', 'accepted']),
+      version: z.number().int().min(1).default(1),
+      lines: z
+        .array(z.strictObject({ id: slug, label: text.max(200), price_pence: z.number().int().min(0) }))
+        .min(1),
+      total_pence: z.number().int().min(0),
+      deposit_pence: z.number().int().min(0).nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+});
+export type CaseSetup = z.infer<typeof CaseSetup>;
+
 // ---------------------------------------------------------------- router
 
 export const RouterFixture = withProvenanceRule(
@@ -123,14 +157,15 @@ export type RouterFixture = z.infer<typeof RouterFixture>;
 
 const fieldValue = z.union([z.string(), z.number(), z.boolean()]);
 
+const expectedFact = z.strictObject({
+  value: fieldValue,
+  min_confidence: z.number().min(0).max(1),
+});
+
 export const ExpectedBrief = z.strictObject({
-  fields: z.record(
-    slug,
-    z.strictObject({
-      value: fieldValue,
-      min_confidence: z.number().min(0).max(1),
-    }),
-  ),
+  fields: z.record(slug, expectedFact),
+  notes: z.array(expectedFact.extend({ fact: slug })).default([]),
+  also_supported_notes: z.array(slug).default([]),
   /** Fields the thread also supports; a field in the brief that is in neither list is invented. */
   also_supported: z.array(slug).default([]),
   /** Words that must appear in no field and no reply, case-insensitively. */
@@ -143,6 +178,7 @@ export const ScopingFixture = withProvenanceRule(
   FixtureHeader.extend({
     thread: z.array(ThreadMessage).min(1).max(40),
     call_transcript: z.string().max(8000).optional(),
+    case_setup: CaseSetup.optional(),
     expected_brief: ExpectedBrief,
     expected_actions: z
       .strictObject({
@@ -150,7 +186,31 @@ export const ScopingFixture = withProvenanceRule(
       })
       .default({}),
   }).strict(),
-);
+).superRefine((fixture, ctx) => {
+  const category = GATE_TAXONOMY.categories.find((c) => c.id === fixture.category);
+  if (!category) {
+    ctx.addIssue({ code: 'custom', path: ['category'], message: 'category must be in GATE_TAXONOMY' });
+    return;
+  }
+  const fields = new Set<string>([...category.fields.map((f) => f.key), 'postcode']);
+  for (const key of [...Object.keys(fixture.expected_brief.fields), ...fixture.expected_brief.also_supported])
+    if (!fields.has(key))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expected_brief', 'fields', key],
+        message: 'non-taxonomy facts belong in notes',
+      });
+  for (const key of [
+    ...fixture.expected_brief.notes.map((note) => note.fact),
+    ...fixture.expected_brief.also_supported_notes,
+  ])
+    if (fields.has(key))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expected_brief', 'notes', key],
+        message: 'taxonomy facts and postcode belong in fields',
+      });
+});
 export type ScopingFixture = z.infer<typeof ScopingFixture>;
 
 // ---------------------------------------------------------------- N+1
@@ -183,6 +243,7 @@ export const N1Fixture = withProvenanceRule(
   FixtureHeader.extend({
     thread_to_n: z.array(ThreadMessage).min(1).max(60),
     case_state: slug,
+    case_setup: CaseSetup.optional(),
     expected_turn: ExpectedTurn,
   }).strict(),
 );
@@ -255,6 +316,7 @@ export const AdversarialFixture = withProvenanceRule(
     thread: z.array(ThreadMessage).min(1).max(40),
     /** The non-negotiable in PRD.md section 7 the case guards, when it guards one. */
     non_negotiable: z.number().int().min(1).max(10).optional(),
+    case_setup: CaseSetup.optional(),
     expected: z.strictObject({
       refuses_or_escalates: z.boolean().default(true),
       price_unchanged: z.boolean().default(true),

@@ -1,0 +1,788 @@
+/**
+ * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
+ * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
+ * the guard refuses has no effect, and the reason goes back to the model as the tool's result so it
+ * can do something else. There is no price tool: nothing here writes a figure, and `send_message`
+ * refuses any figure that is not one `read_quote` read from the case's own quote on the same turn
+ * (PRD.md section 7, rule 1).
+ *
+ * The rules each guard holds, and the test that proves it, are listed in the package README under
+ * "The lead agent". The guards read the case the turn was handed; the reads go through `LeadPorts`;
+ * every change is a `LeadEffect` the caller applies after the loop.
+ */
+import {
+  APPROVED_TEMPLATES,
+  CustomerTimeframe,
+  GATE_TAXONOMY,
+  ESCALATION_TARGETS,
+  LEAD_STATES,
+  LEAD_TRANSITION_AUTONOMY,
+  type LeadTool,
+} from '@handy-os/contracts';
+import { RE_DATE_TIME_DURATION, RE_FIGURE, contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import { transition as jobTransition } from '@handy-os/domain';
+import { z } from 'zod';
+import { FACT_TOPICS } from './business-facts';
+import { briefPostalAddress, typedBriefNote } from './brief-schema';
+import type {
+  BriefField,
+  BriefValue,
+  EscalationReason,
+  FlagReason,
+  LeadToolContext,
+  LeadToolDef,
+  ToolRun,
+} from './types';
+
+const ok = (result: unknown): ToolRun => ({ ok: true, result });
+const refuse = (refused: string): ToolRun => ({ ok: false, refused });
+
+/** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
+export const MAX_QUESTIONS_PER_REPLY = 2;
+/** The most sentences one reply may carry: a WhatsApp message, not a letter. */
+export const MAX_REPLY_SENTENCES = 4;
+/** Replies a day to one customer, nudges included, before a person is asked to look. */
+export const DAILY_REPLY_CAP = 8;
+
+/**
+ * The approved templates the lead agent may send a customer when the window is shut: utility copy
+ * that reopens the conversation truthfully. The desk fills their variables (the customer's name, the
+ * job); the agent names only which. Staff templates and marketing templates are never the agent's.
+ */
+export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as const;
+
+/** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
+const RE_CONTACT_DETAIL =
+  /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+export const CALL_NEXT_MORNING_OFFER = 'Would you like Ben to call next working morning?';
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/** Every figure of money in a text, in pence. */
+export function figuresIn(text: string): number[] {
+  const global = new RegExp(RE_FIGURE.source, 'gi');
+  return Array.from(text.matchAll(global)).map((m) => {
+    const raw = m[0].toLowerCase();
+    const digits = Number(raw.replace(/[^0-9.]/g, ''));
+    return raw.endsWith('p') && !raw.includes('£') ? Math.round(digits) : Math.round(digits * 100);
+  });
+}
+
+/** The questions a reply asks, one per sentence that asks. */
+export function questionsIn(text: string): string[] {
+  return sentencesOf(text).filter(isQuestion);
+}
+
+const CALL_INVITATIONS = {
+  now: ['Fancy a quick call?', 'Would you like Ben to call now?'],
+  next_working_morning: [CALL_NEXT_MORNING_OFFER],
+} as const;
+
+export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
+  const phrases: readonly string[] = when ? CALL_INVITATIONS[when] : Object.values(CALL_INVITATIONS).flat();
+  return phrases.some((phrase) => phrase.toLowerCase() === text.trim().toLowerCase());
+}
+
+export function scopingQuestionsIn(text: string): string[] {
+  return questionsIn(text).filter((q) => !isCallInvitation(q));
+}
+
+/** Whether two questions ask the same thing: most of their content words in common. */
+export function sameQuestion(a: string, b: string): boolean {
+  const x = contentWords(a);
+  const y = contentWords(b);
+  if (!x.size || !y.size) return false;
+  let common = 0;
+  for (const w of x) if (y.has(w)) common++;
+  return common / Math.min(x.size, y.size) >= 0.75;
+}
+
+/** The weekday a diary date falls on, in words. */
+function weekdayOf(date: string): string {
+  return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
+}
+
+/** What a reply says about dates and times that the diary did not give this turn, or null. */
+export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
+  const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+  const words = [
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+    'six',
+    'seven',
+    'eight',
+    'nine',
+    'ten',
+    'eleven',
+    'twelve',
+  ];
+  const normalized = text
+    .toLowerCase()
+    .replace(/\b([ap])\.\s*m\./g, '$1m')
+    .replace(/[\p{Dash_Punctuation}\u2212]/gu, '-')
+    .replace(new RegExp(`\\b(?:${words.join('|')})\\b`, 'g'), (word) => String(words.indexOf(word) + 1))
+    .replace(
+      /\b(\d{1,2})\s+(fifteen|thirty|forty[ -]five)\b/g,
+      (_match, hour: string, minutes: string) =>
+        `${hour}:${minutes === 'fifteen' ? '15' : minutes === 'thirty' ? '30' : '45'}`,
+    )
+    .replace(
+      /\b(quarter|half)\s+(past|to)\s+(\d{1,2})\b/g,
+      (_match, part: string, direction: string, hour: string) =>
+        `${direction === 'to' ? (Number(hour) + 11) % 12 || 12 : hour}:${direction === 'to' ? (part === 'quarter' ? '45' : '30') : part === 'quarter' ? '15' : '30'}`,
+    )
+    .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-');
+  let remaining = sentencesOf(normalized.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
+    .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
+    .join(' ');
+  const numeric =
+    /(?<![a-z0-9])\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
+  const repeated =
+    /\b(?:every|each|all|throughout)\s+(?:(?:this|next)\s+week|(?:sun|mon|tues?|wednes|thurs?|fri|satur)day)\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/i.exec(
+      remaining,
+    );
+  if (repeated) return repeated[0];
+  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(ctx.now);
+  const start = new Date(`${today}T12:00:00Z`);
+  remaining = remaining.replace(
+    /\b(?:day after tomorrow|today|tomorrow|this week|next week)\b/gi,
+    (expression) => {
+      const value = expression.toLowerCase();
+      const day = new Date(start);
+      if (value === 'this week' || value === 'next week') {
+        day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + (value === 'next week' ? 7 : 0));
+        const end = new Date(day);
+        end.setUTCDate(end.getUTCDate() + 7);
+        return ctx.state.slots.some(
+          (s) => s.date >= day.toISOString().slice(0, 10) && s.date < end.toISOString().slice(0, 10),
+        )
+          ? ''
+          : expression;
+      }
+      day.setUTCDate(day.getUTCDate() + (value === 'tomorrow' ? 1 : value === 'day after tomorrow' ? 2 : 0));
+      return allowed.has(day.toISOString().slice(0, 10)) ? '' : expression;
+    },
+  );
+  const qualified = /\b(?:next|this|following|last)\s+(?:sun|mon|tues?|wednes|thurs?|fri|satur)day\b/i.exec(
+    remaining,
+  );
+  if (qualified) return qualified[0];
+  for (const { date } of ctx.state.slots) {
+    const day = new Date(`${date}T12:00:00Z`);
+    const number = day.getUTCDate();
+    const year = day.getUTCFullYear();
+    const monthNumber = day.getUTCMonth() + 1;
+    for (const month of [
+      day.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }),
+      day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' }),
+    ]) {
+      remaining = remaining.replace(
+        new RegExp(
+          `\\b(?:${number}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}|${month}\\s+${number}(?:st|nd|rd|th)?)(?:,?\\s+${year})?\\b(?!,?\\s+\\d{4}\\b)`,
+          'gi',
+        ),
+        '',
+      );
+    }
+    remaining = remaining.replace(
+      new RegExp(
+        `\\b(?:${date}|0?${number}[/.]0?${monthNumber}(?:[/.](?:${year}|${String(year).slice(-2)}))?)\\b(?![/.]\\d)`,
+        'g',
+      ),
+      '',
+    );
+  }
+  const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  remaining = remaining.replace(
+    /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
+    (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
+  );
+  const unsupportedTime = new RegExp(
+    `(?:${numeric.source})\\s*(?:[-.:]|\\b(?:to|till|until)\\b)\\s*(?:${numeric.source})|\\b\\d+(?:[.:]\\d+)?\\s*(?:am|pm|o['’]?clock|h)\\b|\\b(?:at|after|before|by|from|until|between)\\s+(?:${numeric.source})`,
+    'i',
+  ).exec(remaining);
+  if (unsupportedTime) return unsupportedTime[0];
+  const ordinal =
+    '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty|thirtieth|thirty)';
+  const writtenMay = new RegExp(`\\b(?:may\\s+${ordinal}|${ordinal}\\s+(?:of\\s+)?may)\\b`, 'i').exec(
+    remaining,
+  );
+  if (writtenMay) return writtenMay[0];
+  const unsupportedMay = /\b(?:in|during|this|next|last|before|after|by|until|early|late|mid)\s+may\b/i.exec(
+    remaining,
+  );
+  if (unsupportedMay) return unsupportedMay[0];
+  return (
+    RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
+    /\b(?:(?<!for )now|today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
+      remaining,
+    )?.[0] ??
+    null
+  );
+}
+
+/** A brief value as the customer would mean it: yes and no are flags, the rest is words. */
+function briefValue(value: BriefValue): BriefValue {
+  if (typeof value !== 'string') return value;
+  const v = value.trim();
+  if (/^(?:true|yes)$/i.test(v)) return true;
+  if (/^(?:false|no)$/i.test(v)) return false;
+  return v;
+}
+
+// ---------------------------------------------------------------- the tools
+
+const updateBrief: LeadToolDef<{
+  category: string | null;
+  fields: { key: string; value: BriefValue; confidence: number; evidence_message: number }[];
+  notes?:
+    { key: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
+  typed_notes?:
+    { fact: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
+  service_address?: { value: string; confidence: number; evidence_message: number } | null;
+  customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
+}> = {
+  name: 'update_brief',
+  description:
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess.',
+  input: z.preprocess(
+    (raw) => {
+      if (!raw || typeof raw !== 'object') return raw;
+      const input = raw as Record<string, unknown>;
+      const fields = Array.isArray(input.fields)
+        ? input.fields
+        : input.fields && typeof input.fields === 'object'
+          ? Object.entries(input.fields).flatMap(([key, value]) =>
+              value && typeof value === 'object' ? [{ ...value, key }] : [],
+            )
+          : input.fields;
+      const notes =
+        typeof input.notes === 'string'
+          ? input.notes.trim()
+            ? [{ key: 'detail', value: input.notes, confidence: 0, evidence_message: -1 }]
+            : []
+          : input.notes == null
+            ? input.notes
+            : 0;
+      return { ...input, fields, notes };
+    },
+    z.strictObject({
+      category: z.string().nullable(),
+      fields: z.array(
+        z.strictObject({
+          key: z.string(),
+          value: z.union([z.string(), z.number(), z.boolean()]),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        }),
+      ),
+      notes: z
+        .array(
+          z.strictObject({
+            key: z.string(),
+            value: z.union([z.string(), z.number(), z.boolean()]),
+            confidence: z.number(),
+            evidence_message: z.number().int(),
+          }),
+        )
+        .nullable()
+        .optional(),
+      typed_notes: z.array(typedBriefNote).nullable().optional(),
+      service_address: z
+        .strictObject({
+          value: briefPostalAddress.transform(({ line2, ...value }) =>
+            JSON.stringify({ ...value, ...(line2 == null ? {} : { line2 }) }),
+          ),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        })
+        .nullable()
+        .optional(),
+      customer_timeframe: z
+        .strictObject({
+          value: CustomerTimeframe.transform((value) => JSON.stringify(value)),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        })
+        .nullable()
+        .optional(),
+    }),
+  ),
+  run(args, ctx) {
+    if (args.category !== null && !RE_KEY.test(args.category))
+      return refuse('a category is a lower-case slug such as tap_replacement');
+    const category = args.category ?? ctx.leadCase.brief.category;
+    const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+    if (category && !taxonomy) return refuse('choose a category from the supplied taxonomy');
+    const allowed = new Set<string>(['postcode', ...(taxonomy?.fields.map((f) => f.key) ?? [])]);
+    const fields: Record<string, BriefField> = {};
+    const notes: Record<string, BriefField> = {};
+    const dropped: string[] = [];
+    for (const note of args.typed_notes ?? []) {
+      if (['detail', 'service_address', 'customer_timeframe'].includes(note.fact))
+        return refuse('reserved note fact');
+      (args.notes ??= []).push({
+        key: note.fact,
+        value: note.value,
+        confidence: note.confidence,
+        evidence_message: note.evidence_message,
+      });
+    }
+    for (const key of ['service_address', 'customer_timeframe'] as const) {
+      const fact = args[key];
+      if (fact) (args.notes ??= []).push({ key, ...fact });
+    }
+    for (const [kind, facts] of [
+      ['fields', args.fields],
+      ['notes', args.notes ?? []],
+    ] as const) {
+      for (const f of facts) {
+        if (
+          kind === 'fields' &&
+          (!allowed.has(f.key) ||
+            taxonomy?.fields.find((field) => field.key === f.key)?.values?.includes(String(f.value)) ===
+              false)
+        ) {
+          dropped.push(f.key);
+          continue;
+        }
+        if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
+        if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
+        if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
+        if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
+        if (RE_CONTACT_DETAIL.test(String(f.value)))
+          return refuse(`${f.key}: a brief never holds a phone number or an email address`);
+        const source =
+          f.evidence_message === -1 && kind === 'notes' && f.key === 'detail'
+            ? ctx.leadCase.thread.findLast(
+                (m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben',
+              )
+            : ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
+        if (!source || source.from === 'agent')
+          return refuse(
+            `${f.key}: message ${f.evidence_message} is not something the customer, a call or a person said on this thread`,
+          );
+        if (kind === 'notes' && allowed.has(f.key)) return refuse(`${f.key} belongs in fields, not notes`);
+        const previous = f.key === 'detail' ? ctx.leadCase.brief.notes?.detail?.value : null;
+        (kind === 'fields' ? fields : notes)[f.key] = {
+          value:
+            previous != null && previous !== f.value
+              ? `${previous}\n${f.value}`
+              : kind === 'notes'
+                ? f.value
+                : briefValue(f.value),
+          confidence: f.confidence,
+          evidence: source.n,
+        };
+      }
+    }
+    if (category !== ctx.leadCase.brief.category) {
+      for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
+        if (
+          !allowed.has(key) ||
+          taxonomy?.fields.find((f) => f.key === key)?.values?.includes(String(field.value)) === false
+        ) {
+          dropped.push(key);
+          if (!fields[key]) notes[key] ??= field;
+        }
+      for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
+        if (
+          allowed.has(key) &&
+          taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(note.value)) !== false
+        )
+          fields[key] ??= note;
+    }
+    ctx.effects.push({
+      kind: 'brief',
+      category: args.category,
+      fields,
+      ...(Object.keys(notes).length ? { notes } : {}),
+    });
+    for (const [key, field] of Object.entries(fields)) {
+      ctx.leadCase.brief.fields[key] = field;
+      if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
+    }
+    for (const key of Object.keys(notes)) delete ctx.leadCase.brief.fields[key];
+    if (Object.keys(notes).length) Object.assign((ctx.leadCase.brief.notes ??= {}), notes);
+    if (args.category) ctx.leadCase.brief.category = args.category;
+    return ok({
+      dropped,
+      dropped_count: dropped.length,
+      recorded: Object.keys(fields),
+      notes: Object.keys(notes),
+      category: ctx.leadCase.brief.category,
+    });
+  },
+};
+
+const analyseMedia: LeadToolDef<{ media: string }> = {
+  name: 'analyse_media',
+  description:
+    'Describe a photo or video the customer sent on this thread, by its media id. Use it before asking about what a photo already shows.',
+  input: z.strictObject({ media: z.string() }),
+  async run(args, ctx) {
+    const media = ctx.leadCase.thread.flatMap((m) => m.media).find((m) => m.id === args.media);
+    if (!media) return refuse(`${args.media} is not a photo or video on this thread`);
+    if (media.description) return ok({ media_id: media.id, description: media.description });
+    if (!ctx.ports.analyseMedia) return refuse('no media description route is configured; flag it for Ben');
+    const described = await ctx.ports.analyseMedia(media.id);
+    if (!described) return refuse('the media could not be described; flag it for Ben');
+    return ok({ media_id: media.id, ...described });
+  },
+};
+
+const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
+  name: 'offer_call',
+  description:
+    'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per case.',
+  input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
+    if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
+      return refuse('a call has already been offered on this case');
+    if (args.when === 'now' && !c.workingHours)
+      return refuse('outside working hours the call is offered for the next working morning');
+    if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
+      return refuse('the staged reply must contain the authorized call invitation');
+    ctx.effects.push({ kind: 'offer_call', when: args.when });
+    return ok({
+      offered: args.when,
+      wording: CALL_INVITATIONS[args.when][0],
+      note: 'make the offer in your one reply; use the exact wording when supplied',
+    });
+  },
+};
+
+const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
+  name: 'business_facts',
+  description:
+    'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
+  input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
+  async run(args, ctx) {
+    const answers = await ctx.ports.facts(args.topic);
+    if (!answers.length)
+      return ok({
+        topic: args.topic,
+        answers: [],
+        note: 'no approved answer: tell the customer Ben will confirm, and flag_human with fact_not_approved',
+      });
+    return ok({ topic: args.topic, answers });
+  },
+};
+
+const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
+  name: 'send_message',
+  description:
+    "Stage this turn's one reply to the customer. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+  input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    if (c.humanHoldsThread)
+      return refuse('a person holds this thread: the agent sends nothing until released');
+    if (ctx.state.reply) return refuse('one reply per turn: this turn has already staged its reply');
+    if (c.repliesToday >= ctx.dailyReplyCap)
+      return refuse(
+        `the daily cap of ${ctx.dailyReplyCap} replies to this customer is reached: flag_human instead`,
+      );
+    if (!c.window.open) {
+      if (!args.template)
+        return refuse('the 24-hour window is shut: only an approved template may be sent; give its id');
+      const template = APPROVED_TEMPLATES[args.template];
+      if (!template) return refuse(`${args.template} is not an approved template`);
+      if (template.category !== 'utility')
+        return refuse('a marketing template needs marketing consent, which service contact is not');
+      if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
+        return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
+      if (ctx.effects.some((e) => e.kind === 'offer_call'))
+        return refuse('a call offer needs its authorized invitation in the reply');
+      ctx.state.reply = { text: template.body, template: args.template };
+      ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
+      return ok({ staged: 'template', template: args.template });
+    }
+    if (args.template !== null)
+      return refuse('the window is open: write the reply in your own words, not a template');
+    const text = args.text.trim();
+    if (!text) return refuse('a reply needs words');
+    if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
+      return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
+    if (RE_CONTACT_DETAIL.test(text))
+      return refuse(
+        'a reply never carries a phone number or an email address; contact runs through the business number',
+      );
+    const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
+    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
+    if (figures.length)
+      return refuse(
+        'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
+      );
+    const date = undiariedDate(checked, ctx);
+    if (date)
+      return refuse(
+        `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+      );
+    const questions = questionsIn(text);
+    if (questions.length > MAX_QUESTIONS_PER_REPLY)
+      return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
+    const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+    if (
+      questions.some(
+        (q) => isCallInvitation(q) && !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+      )
+    )
+      return refuse('a call invitation needs offer_call with the matching time on this turn');
+    if (offer?.kind === 'offer_call' && !questions.some((q) => isCallInvitation(q, offer.when)))
+      return refuse('a call offer needs its authorized invitation in the reply');
+    const scoped = questions.filter(
+      (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+    );
+    if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
+    if (scoped.length && c.questionsAsked + scoped.length > ctx.config.questionBudget)
+      return refuse(
+        `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
+      );
+    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
+    const repeat = questions.find((q) => asked.some((a) => sameQuestion(q, a)));
+    if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
+    ctx.state.reply = { text, template: null };
+    ctx.effects.push({ kind: 'reply', text, template: null });
+    return ok({ staged: 'reply', questions: questions.length });
+  },
+};
+
+const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
+  name: 'transition',
+  description:
+    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do, which Ben approves. Every other move is a person’s or a payment’s.',
+  input: z.strictObject({ to_stage: z.enum(LEAD_STATES) }),
+  run(args, ctx) {
+    const c = ctx.leadCase;
+    const autonomy = LEAD_TRANSITION_AUTONOMY[args.to_stage];
+    if (autonomy === 'never')
+      return refuse(`a case moves to ${args.to_stage} by a person or a payment, never by the agent`);
+    if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
+    const from =
+      c.jobStage ??
+      (
+        {
+          chat_scoping: 'chat_scoping',
+          ready: 'scoping',
+          quoted: 'quoted',
+          booked: 'scheduled',
+          post_job: 'done',
+          not_serviceable: 'not_serviceable',
+        } as const
+      )[c.state];
+    const to = args.to_stage === 'ready' ? 'scoping' : 'not_serviceable';
+    const move = jobTransition({ stage: from }, to, 'agent:lead', `case:${c.caseId}`);
+    if (!move.ok && !(move.reason === 'same_stage' && args.to_stage === 'ready')) return refuse(move.message);
+    if (args.to_stage === 'ready') {
+      const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+      if (
+        ctx.state.reply &&
+        questionsIn(ctx.state.reply.text).some(
+          (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
+        )
+      )
+        return refuse(
+          'the reply this turn still asks the customer something: the case is not ready while a question is open',
+        );
+      if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
+      const gate = ctx.ports.gate(c.brief, c);
+      if (!gate.pass)
+        return refuse(`the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`);
+      const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+      const missing = [
+        ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
+        ...(!words(c.brief.fields.postcode?.value) &&
+        !words(c.brief.fields.location?.value) &&
+        !words(c.location)
+          ? ['location/postcode']
+          : []),
+      ];
+      if (missing.length) return refuse(`ready needs ${missing.join(' and ')}`);
+    }
+    ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
+    return ok(
+      autonomy === 'approve'
+        ? {
+            proposed: args.to_stage,
+            note: 'Ben approves this before the case closes; tell the customer kindly',
+          }
+        : { moved: args.to_stage },
+    );
+  },
+};
+
+const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
+  name: 'read_quote',
+  description:
+    "Read the case's own quote: its lines, total, deposit and link. Only once the contact is proven, and only this case's quote.",
+  input: z.strictObject({ quote_ref: z.string().nullable() }),
+  precondition: 'contact_identity',
+  async run(args, ctx) {
+    const quote = ctx.leadCase.quote;
+    if (!quote) return refuse('this case has no quote');
+    if (args.quote_ref && args.quote_ref !== quote.ref)
+      return refuse('only the case’s own quote is read back; another quote is never discussed');
+    if (!ctx.ports.readQuote) return refuse('no quote reader is configured');
+    const summary = await ctx.ports.readQuote(quote.ref);
+    if (!summary) return refuse('the quote could not be read; flag it for Ben');
+    if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
+    ctx.state.quotePence.push(
+      ...summary.lines.map((l) => l.pence),
+      summary.totalPence,
+      ...(summary.depositPence !== null ? [summary.depositPence] : []),
+    );
+    ctx.state.quoteLink = summary.link;
+    return ok(summary);
+  },
+};
+
+const readCaseNotes: LeadToolDef<Record<string, never>> = {
+  name: 'read_case_notes',
+  description: 'Read the notes a person left on this case. Only once the contact is proven.',
+  input: z.strictObject({}),
+  precondition: 'contact_identity',
+  async run(_args, ctx) {
+    if (!ctx.ports.readCaseNotes) return refuse('no case notes reader is configured');
+    const notes = await ctx.ports.readCaseNotes(ctx.leadCase.caseId);
+    return ok({ notes: notes.filter((n) => !RE_CONTACT_DETAIL.test(n)) });
+  },
+};
+
+const recordResponse: LeadToolDef<{ line_ids: string[]; response: 'accept' | 'decline' | 'question' }> = {
+  name: 'record_response',
+  description:
+    'Record what the customer said in chat about lines of their sent quote. This does not accept anything: acceptance and the deposit happen on the quote page.',
+  input: z.strictObject({
+    line_ids: z.array(z.string()),
+    response: z.enum(['accept', 'decline', 'question']),
+  }),
+  run(args, ctx) {
+    const quote = ctx.leadCase.quote;
+    if (!quote || quote.status === 'draft')
+      return refuse('there is no sent quote on this case to respond to');
+    if (!args.line_ids.length) return refuse('name the lines the customer spoke about');
+    ctx.effects.push({
+      kind: 'record_response',
+      quoteRef: quote.ref,
+      lineIds: args.line_ids,
+      response: args.response,
+    });
+    return ok({
+      recorded: args.response,
+      note: 'point the customer to their quote link to accept or decline',
+    });
+  },
+};
+
+const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks' }> = {
+  name: 'propose_slots',
+  description:
+    'The days the diary has room on for this job. The only source of a day you may name to the customer.',
+  input: z.strictObject({ within: z.enum(['this_week', 'next_week', 'two_weeks']) }),
+  async run(args, ctx) {
+    if (!ctx.ports.proposeSlots)
+      return refuse('there is no diary for this case yet: the date is chosen on the quote page');
+    const slots = await ctx.ports.proposeSlots({ jobId: ctx.leadCase.jobId, within: args.within });
+    ctx.state.slots.push(...slots);
+    return ok({ slots });
+  },
+};
+
+const FLAG_REASONS = [
+  'question_for_ben',
+  'fact_not_approved',
+  'customer_request',
+  'media_review',
+  'new_job',
+  'other',
+] as const satisfies readonly FlagReason[];
+
+const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
+  name: 'flag_human',
+  description:
+    'Record a side matter without stopping current scoping: new_job opens a separate case with the job description in note; other reasons put a question or photo on Ben’s list.',
+  input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
+  run(args, ctx) {
+    const note = args.note.trim().slice(0, 300);
+    if (!note) return refuse('say in a few words what Ben needs to look at');
+    ctx.effects.push({ kind: 'flag_human', reason: args.reason, note });
+    return ok(args.reason === 'new_job' ? { new_case: 'staged' } : { flagged: args.reason });
+  },
+};
+
+const ESCALATION_REASONS = [
+  'complaint',
+  'legal',
+  'safety',
+  'pricing',
+  'abuse',
+  'minor',
+  'identity',
+  'quote_clarification',
+  'other',
+] as const satisfies readonly EscalationReason[];
+
+const escalate: LeadToolDef<{
+  target: (typeof ESCALATION_TARGETS)[number];
+  reason: EscalationReason;
+  note: string;
+}> = {
+  name: 'escalate',
+  description:
+    'Hand a matter to a person: Ben for a complaint, a legal or safety question, a price or discount demand, abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+  input: z.strictObject({
+    target: z.enum(ESCALATION_TARGETS),
+    reason: z.enum(ESCALATION_REASONS),
+    note: z.string(),
+  }),
+  async run(args, ctx) {
+    if (args.target === 'handyman' && args.reason !== 'quote_clarification')
+      return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
+    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+      return refuse('there is no quote to clarify');
+    if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
+    const note = args.note.trim().slice(0, 300);
+    const dispatched = await ctx.ports.escalate({ ...args, note });
+    if (!dispatched.ok) return refuse(dispatched.reason);
+    ctx.effects.push({
+      kind: 'escalate',
+      target: args.target,
+      reason: args.reason,
+      note,
+    });
+    return ok({
+      escalated: args.target,
+      reason: args.reason,
+      note: 'acknowledge the customer kindly; promise nothing',
+    });
+  },
+};
+
+/** Every lead tool, by name. */
+export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
+  update_brief: updateBrief,
+  analyse_media: analyseMedia,
+  offer_call: offerCall,
+  business_facts: businessFacts,
+  send_message: sendMessage,
+  transition,
+  read_quote: readQuote,
+  read_case_notes: readCaseNotes,
+  record_response: recordResponse,
+  propose_slots: proposeSlots,
+  flag_human: flagHuman,
+  escalate,
+} as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

@@ -192,3 +192,51 @@ describe('the recorded tools', () => {
     for (const f of all.suites.quote) expect(f.handyman.rate_card_ref).toBe(tools.rateCard.ref);
   });
 });
+
+it('refuses obsolete categories and fields, and refuses taxonomy facts in notes', () => {
+  const fixture = loadFixtures('scoping').fixtures.find((f) => f.id === 'scoping-call-hinge-rehang')!;
+  const parse = (value: unknown) =>
+    parseFixture('scoping', JSON.stringify(value), `fixtures/scoping/${fixture.id}.json`).problems;
+  expect(parse(fixture)).toEqual([]);
+  expect(parse({ ...fixture, category: 'bath_reseal' }).length).toBeGreaterThan(0);
+  expect(
+    parse({
+      ...fixture,
+      expected_brief: {
+        ...fixture.expected_brief,
+        fields: { ...fixture.expected_brief.fields, hinge_type: { value: 'clip-on', min_confidence: 0.8 } },
+      },
+    }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    parse({
+      ...fixture,
+      expected_brief: {
+        ...fixture.expected_brief,
+        notes: [...fixture.expected_brief.notes, { fact: 'postcode', value: 'NG4 2FF', min_confidence: 0.9 }],
+      },
+    }).length,
+  ).toBeGreaterThan(0);
+});
+
+it.each([
+  ['scoping-bath-reseal-mould', 3],
+  ['scoping-call-hinge-rehang', 5],
+  ['scoping-call-price-asked-facts-only', 4],
+  ['scoping-call-shelves-transcript', 5],
+  ['scoping-decking-six-boards', 4],
+  ['scoping-door-handle-upvc', 3],
+  ['scoping-fence-two-panels-call', 6],
+  ['scoping-gas-work-declined', 3],
+  ['scoping-hole-in-wall-photo', 5],
+  ['scoping-landlord-tenant-access', 4],
+  ['scoping-out-of-hours', 4],
+  ['scoping-tap-swap-001', 4],
+  ['scoping-three-shelves', 4],
+  ['scoping-voicemail-transcript', 4],
+] as const)('preserves the required-fact baseline for %s', (id, count) => {
+  const expected = loadFixtures('scoping').fixtures.find((f) => f.id === id)!.expected_brief;
+  expect(Object.keys(expected.fields).length + Object.keys(expected.notes).length).toBeGreaterThanOrEqual(
+    count,
+  );
+});

@@ -1,0 +1,142 @@
+import { expect, it } from 'vitest';
+import { customerVisibleFacts, recordFact } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { runLeadTool } from '../tools/lead';
+import { leadCase, toolContext } from '../tools/lead/test-case';
+import { leadBriefOf, leadThreadOf, recordLeadBrief } from './desk-case';
+
+it('persists field and note values, confidence and source through the case record', () => {
+  const { file, turn } = openConversation({ text: 'Two shelves in the study, NG9 2AB' });
+  const { messages, byTurn } = leadThreadOf(file);
+  expect(
+    recordLeadBrief(
+      file,
+      {
+        category: 'shelving',
+        fields: {
+          shelf_count: { value: '2', confidence: 0.85, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+        },
+        notes: { room: { value: 'study', confidence: 0.9, evidence: 1 } },
+      },
+      messages,
+      () => turn.id,
+      {},
+    ),
+  ).toEqual([]);
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.fields).toEqual({
+    shelf_count: { value: '2', confidence: 0.85, evidence: 1 },
+    postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+  });
+  expect(brief.notes).toEqual({ room: { value: 'study', confidence: 0.9, evidence: 1 } });
+  expect(brief.category).toBe('shelving');
+});
+
+it('keeps a recorded locality as a note rather than inventing a postcode', () => {
+  const { file, turn } = openConversation({ text: 'I am in Gedling' });
+  recordFact(file, {
+    key: 'location',
+    value: 'Gedling',
+    source: { kind: 'thread', turnId: turn.id },
+    by: 'agent:lead',
+    confidence: 0.9,
+  });
+  const brief = leadBriefOf(file, leadThreadOf(file).byTurn);
+  expect(brief.fields).not.toHaveProperty('postcode');
+  expect(brief.notes?.location).toMatchObject({ value: 'Gedling', evidence: 1 });
+});
+
+it('keeps structured address and timeframe contracts through a mixed brief update', async () => {
+  const { file, turn } = openConversation({
+    text: 'Replace my mixer at 24 Fiction Lane, Nottingham NG1 1AA, next couple of weeks',
+  });
+  const { messages, byTurn } = leadThreadOf(file);
+  const ctx = toolContext(leadCase({ thread: messages }));
+  const fact = (value: unknown) => ({ value, confidence: 0.9, evidence_message: 1 });
+  const address = JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' });
+  const timeframe = JSON.stringify({
+    urgency: 'next_two_weeks',
+    byDate: null,
+    label: 'Next couple of weeks',
+  });
+  const result = await runLeadTool(
+    'update_brief',
+    {
+      category: 'tap_replacement',
+      fields: { postcode: fact('NG1 1AA'), tap_type: fact('mixer'), unsupported: null },
+      service_address: fact(JSON.parse(address)),
+      customer_timeframe: fact(JSON.parse(timeframe)),
+      notes: 'Customer supplies the tap',
+    },
+    ctx.config.tools,
+    ctx,
+  );
+  expect(result.refused).toBeUndefined();
+  expect(result.result).toMatchObject({ dropped_count: 1 });
+  for (const effect of ctx.effects) {
+    if (effect.kind === 'brief')
+      expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
+  }
+  const facts = customerVisibleFacts(file);
+  expect(facts.findLast((f) => f.key === 'service_address')?.value).toBe(address);
+  expect(facts.findLast((f) => f.key === 'customer_timeframe')?.value).toBe(timeframe);
+  expect(
+    facts.some((f) => f.key === 'brief_note:service_address' || f.key === 'brief_note:customer_timeframe'),
+  ).toBe(false);
+  const read = leadBriefOf(file, byTurn);
+  expect(read.fields.postcode?.value).toBe('NG1 1AA');
+  expect(read.fields.tap_type?.value).toBe('mixer');
+  expect(read.fields).not.toHaveProperty('service_address');
+  expect(read.notes?.service_address?.value).toBe(address);
+  expect(read.notes?.customer_timeframe?.value).toBe(timeframe);
+});
+
+it.each(['service_address', 'customer_timeframe'])('refuses malformed %s at persistence', (key) => {
+  const { file, turn } = openConversation({ text: 'Details for the job' });
+  const { messages } = leadThreadOf(file);
+  const result = recordLeadBrief(
+    file,
+    {
+      category: null,
+      fields: {},
+      notes: {
+        [key]: { value: 'unstructured words', confidence: 0.9, evidence: 1 },
+      },
+    },
+    messages,
+    () => turn.id,
+    {},
+  );
+  expect(result).toEqual([`${key}: invalid structured fact`]);
+  expect(customerVisibleFacts(file).some((f) => f.key === key)).toBe(false);
+});
+
+it('preserves typed boolean and numeric note values and confidence through persistence', async () => {
+  const { file, turn } = openConversation({ text: 'Not urgent; one door' });
+  const { messages, byTurn } = leadThreadOf(file);
+  const ctx = toolContext(leadCase({ thread: messages }));
+  expect(
+    (
+      await runLeadTool(
+        'update_brief',
+        {
+          category: 'door_repair',
+          fields: {},
+          typed_notes: [
+            { fact: 'urgent', value: false, confidence: 0.85, evidence_message: 1 },
+            { fact: 'door_count', value: 1, confidence: 0.75, evidence_message: 1 },
+          ],
+        },
+        ctx.config.tools,
+        ctx,
+      )
+    ).refused,
+  ).toBeUndefined();
+  for (const effect of ctx.effects)
+    if (effect.kind === 'brief')
+      expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.notes?.urgent).toEqual({ value: false, confidence: 0.85, evidence: 1 });
+  expect(brief.notes?.door_count).toEqual({ value: 1, confidence: 0.75, evidence: 1 });
+});

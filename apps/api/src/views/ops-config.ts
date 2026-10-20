@@ -21,6 +21,7 @@ import {
   type OpsTemplate,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { loadStateConfig } from '@handy-os/desk';
 import { loadFlexConfig } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 
@@ -34,13 +35,6 @@ export const PENDING_CONFIG: ReadonlyArray<
     owner: 'WP3 (packages/agents)',
     reason:
       'Not on main yet: WP3 adds the facts file; its approved answers are an open question (PRD.md section 11). The eval harness’s invented sheet is not an approved answer and is not shown.',
-  },
-  {
-    key: 'state_config',
-    title: 'State config',
-    owner: 'WP3 (packages/agents)',
-    reason:
-      'Not on main yet: WP3 adds the state_config table that mounts instructions and tools per case stage.',
   },
 ];
 
@@ -117,6 +111,15 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
         reason: null,
         source: 'packages/contracts/src/gate-taxonomy.json',
         taxonomy: GATE_TAXONOMY,
+      },
+      {
+        key: 'state_config',
+        title: 'State config',
+        owner: 'WP3 (packages/agents)',
+        available: true,
+        reason: null,
+        source: 'state_config table, synced from packages/agents/src/turn/state-config.json',
+        stateConfig: [...(await loadStateConfig(scope)).values()],
       },
       ...PENDING_CONFIG.map((section) => ({ ...section, available: false, source: null })),
     ],

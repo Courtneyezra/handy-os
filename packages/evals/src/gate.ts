@@ -251,8 +251,9 @@ export function runPromptfoo(
     '--no-write',
     '--no-table',
     '--no-progress-bar',
+    // Independent trials share one suite guard; turns inside each trial remain sequential.
     '-j',
-    '1',
+    '3',
   ];
   log(`${suite}: ${cases} cases × ${flags.k} trials, ${flags.mode} mode`);
   const res = spawnSync('pnpm', args, {

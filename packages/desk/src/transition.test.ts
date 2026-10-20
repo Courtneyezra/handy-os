@@ -55,6 +55,35 @@ describe('transitionJobStage', () => {
     ]);
   });
 
+  it('persists chat scoping and a human-approved unsupported-work closure', async () => {
+    const { jobId } = await newJob();
+    await withBusiness(t.db, business, async (scope) => {
+      await transitionJobStage(scope, { jobId, to: 'chat_scoping', by: BY, evidence: 'case:chat' });
+      await transitionJobStage(scope, {
+        jobId,
+        to: 'not_serviceable',
+        by: BY,
+        evidence: 'approval:unsupported',
+      });
+    });
+    expect(await stageOf(jobId)).toBe('not_serviceable');
+    expect((await stageEvents(jobId)).map((event) => event.payload.to)).toEqual([
+      'chat_scoping',
+      'not_serviceable',
+    ]);
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        transitionJobStage(scope, {
+          jobId,
+          to: 'chat_scoping',
+          by: BY,
+          evidence: 'test:reopen',
+        }),
+      ),
+    ).rejects.toMatchObject({ reason: 'terminal_stage' });
+    expect(await stageOf(jobId)).toBe('not_serviceable');
+  });
+
   it('refuses a move the machine does not allow and leaves the row and the record untouched', async () => {
     const { jobId } = await newJob();
     await expect(

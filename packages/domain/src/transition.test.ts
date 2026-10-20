@@ -82,3 +82,21 @@ describe('the job state machine', () => {
     });
   });
 });
+
+describe('lead job stages', () => {
+  it('scopes chat through the job machine and closes unsupported work before quoting', () => {
+    expect(transition({ stage: 'enquiry' }, 'chat_scoping', ACTOR, 'test:chat').ok).toBe(true);
+    expect(transition({ stage: 'chat_scoping' }, 'scoping', ACTOR, 'test:ready').ok).toBe(true);
+    for (const stage of ['enquiry', 'scoping', 'chat_scoping'] as const)
+      expect(transition({ stage }, 'not_serviceable', ACTOR, 'test:close').ok).toBe(true);
+    expect(transition({ stage: 'quoted' }, 'not_serviceable', ACTOR, 'test:late')).toMatchObject({
+      ok: false,
+      reason: 'move_not_allowed',
+    });
+    expect(transition({ stage: 'not_serviceable' }, 'chat_scoping', ACTOR, 'test:terminal')).toMatchObject({
+      ok: false,
+      reason: 'terminal_stage',
+    });
+    expect(isTerminalStage('not_serviceable')).toBe(true);
+  });
+});

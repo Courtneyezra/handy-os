@@ -1190,3 +1190,57 @@ it.each(['SMS', 'email'])(
     );
   },
 );
+
+it.each([
+  { closureProposed: true, label: 'Approve closure', resolution: 'approved' },
+  { closureProposed: true, label: 'Decline', resolution: 'declined' },
+  { closureProposed: false, label: 'Done', resolution: 'cleared' },
+])(
+  'submits $resolution for a recovery card with closureProposed=$closureProposed',
+  async ({ closureProposed, label, resolution }) => {
+    const item: ExceptionItem = {
+      ...held,
+      reason: 'communication_unresolved_hold',
+      recovery: {
+        sourceId: 'source-closure',
+        failureKind: 'unresolved_hold',
+        nextAction: 'inspect_and_answer',
+        conversationId: '00000000-0000-4000-8000-000000000901',
+        customerPartyId: '00000000-0000-4000-8000-000000000902',
+        request: 'Repair a gas boiler',
+        originalMessage: null,
+        outgoingMessage: null,
+        outgoingStatus: null,
+        reason: 'Ben must decide',
+        evidence: [],
+        control: 'desk',
+        contactStopped: false,
+        closureProposed,
+        notification: 'not_recorded',
+        acknowledgement: 'not_recorded',
+      },
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    const button = await screen.findByRole('button', { name: label });
+    expect(button).toBeDisabled();
+    if (!closureProposed) {
+      expect(screen.queryByRole('button', { name: 'Approve closure' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+    }
+    await userEvent.type(screen.getByLabelText('How you settled it'), 'Reviewed the proposal');
+    await userEvent.click(button);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { resolution, note: 'Reviewed the proposal' },
+      }),
+    );
+  },
+);

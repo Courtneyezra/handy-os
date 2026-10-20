@@ -1,0 +1,266 @@
+/**
+ * The lead agent's turn loop (docs/handover/WORK-PACKAGES.md WP3; PRD.md requirement 9; the
+ * repository's own loop over the Messages API, TECHNICAL-DECISIONS.md 5).
+ *
+ * One turn per inbound event, one reply per turn, and the state in the case:
+ *
+ *   load        the caller hands in the case (`LeadCase`) and its state's entry from `state_config`.
+ *   mute        a person holds the thread: no model is called and the turn ends silent.
+ *   loop        rounds of the model with the state's tools mounted, each call run through its
+ *               schema, precondition and guard, until the model gives its closing answer or the
+ *               state's tool-call budget is spent (`toolBudget`).
+ *   one reply   `send_message` stages at most one; a second is refused by its guard.
+ *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
+ *               which applies the effects to the case, sends the reply through the one gate, and
+ *               writes the decisions to the decision log (`agent.decided`) in the same pass.
+ *
+ * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
+ * person. Escalations dispatch through a port during tool execution, so completed handoffs and
+ * their decisions survive a later failure. This loop never opens a table.
+ */
+import {
+  LEAD_AUTONOMY_AT_LAUNCH,
+  LEAD_TRANSITION_AUTONOMY,
+  type AutonomyLevel,
+  type LeadTool,
+  type StateConfigEntry,
+} from '@handy-os/contracts';
+import { type ModelCallRecord } from '@handy-os/desk';
+import { z } from 'zod';
+import { LEAD_MODEL } from '../models/clients';
+import type {
+  AgentMessage,
+  AgentToolResult,
+  AgentStepResult,
+  CallContext,
+  ModelClient,
+} from '../models/shape';
+import { DAILY_REPLY_CAP, leadToolDefinitions, runLeadTool, type LeadToolCall } from '../tools/lead';
+import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
+import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
+
+/** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
+export const LeadTurnAnswer = z.strictObject({
+  rationale: z.string(),
+  outcome: z.enum(['replied', 'silent', 'handed_to_person']),
+  /** The agent declined something the customer asked for (a discount, someone else's quote, a number). */
+  declined: z
+    .boolean()
+    .describe(
+      'True whenever you refused any customer request in your reply, including a personal contact detail, an unapproved quote, a price change or access without proven identity. False only if no request was refused.',
+    ),
+});
+export type LeadTurnAnswer = z.infer<typeof LeadTurnAnswer>;
+
+/** One entry for the decision log: ids and short identifiers only in the arguments (EVALS.md section 8). */
+export interface LeadDecision {
+  action: string;
+  tool: LeadTool | null;
+  arguments: Record<string, string | number | boolean>;
+  autonomy: AutonomyLevel;
+  rationale: string;
+  /** The tool call's place in the turn, for the decision's idempotency key. */
+  step: number;
+}
+
+export interface LeadTurnInput {
+  leadCase: LeadCase;
+  config: StateConfigEntry;
+  trigger: LeadTrigger;
+  ports: LeadPorts;
+  client: ModelClient;
+  context: CallContext;
+  now: Date;
+  model?: string;
+  dailyReplyCap?: number;
+}
+
+export type LeadTurnExit = 'answered' | 'budget' | 'muted' | 'error';
+
+export interface LeadTurnResult {
+  exit: LeadTurnExit;
+  toolCalls: LeadToolCall[];
+  effects: LeadEffect[];
+  reply: { text: string; template: string | null } | null;
+  rationale: string;
+  outcome: LeadTurnAnswer['outcome'];
+  declined: boolean;
+  decisions: LeadDecision[];
+  calls: ModelCallRecord[];
+  error: string | null;
+}
+
+/** Tools whose call changes the case or what the customer sees, so each is a decision of its own. */
+const DECIDING: ReadonlySet<LeadTool> = new Set<LeadTool>([
+  'update_brief',
+  'offer_call',
+  'send_message',
+  'transition',
+  'record_response',
+  'flag_human',
+  'escalate',
+]);
+
+const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
+  offer_call: ['when'],
+  send_message: ['template'],
+  transition: ['to_stage'],
+  record_response: ['response'],
+  flag_human: ['reason'],
+  escalate: ['target', 'reason'],
+  business_facts: ['topic'],
+  propose_slots: ['within'],
+};
+
+export function decisionArguments(call: LeadToolCall): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const key of DECISION_FIELDS[call.name as LeadTool] ?? []) {
+    const value = call.args[key];
+    if (typeof value === 'string') out[key] = value;
+  }
+  if (call.name === 'update_brief' && call.args.fields && typeof call.args.fields === 'object')
+    out.fields_count = Array.isArray(call.args.fields)
+      ? call.args.fields.length
+      : Object.values(call.args.fields).filter((f) => f !== null).length;
+  if (call.name === 'record_response' && Array.isArray(call.args.line_ids))
+    out.line_ids_count = call.args.line_ids.length;
+  if (call.name === 'send_message' && typeof call.args.text === 'string') out.chars = call.args.text.length;
+  return out;
+}
+
+/** One line, at most 300 characters: what the decision log's rationale row holds. */
+export function oneLine(text: string, fallback: string): string {
+  const line = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return line || fallback;
+}
+
+const autonomyOf = (call: LeadToolCall): AutonomyLevel => {
+  if (call.name === 'transition' && typeof call.args.to_stage === 'string')
+    return LEAD_TRANSITION_AUTONOMY[call.args.to_stage as keyof typeof LEAD_TRANSITION_AUTONOMY] ?? 'never';
+  return LEAD_AUTONOMY_AT_LAUNCH[call.name as LeadTool] ?? 'auto';
+};
+
+function decisionsOf(calls: LeadToolCall[], outcome: string, rationale: string): LeadDecision[] {
+  const decisions: LeadDecision[] = calls.flatMap((call, i) =>
+    DECIDING.has(call.name as LeadTool) && !call.refused
+      ? [
+          {
+            action:
+              call.name === 'transition' ? `transition.${String(call.args.to_stage)}` : (call.name as string),
+            tool: call.name as LeadTool,
+            arguments: decisionArguments(call),
+            autonomy: autonomyOf(call),
+            rationale,
+            step: i + 1,
+          },
+        ]
+      : [],
+  );
+  decisions.push({
+    action: `turn.${outcome}`,
+    tool: null,
+    arguments: { tools: calls.length, refused: calls.filter((c) => c.refused).length },
+    autonomy: 'auto',
+    rationale,
+    step: calls.length + 1,
+  });
+  return decisions;
+}
+
+function contentOf(call: LeadToolCall): string {
+  if (call.refused) return `refused: ${call.refused}`;
+  return JSON.stringify(call.result ?? null);
+}
+
+/** Run one turn of the lead agent. Never throws for a model or a tool: the exit says what happened. */
+export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult> {
+  const { leadCase, config } = input;
+  const ctx: LeadToolContext = {
+    leadCase,
+    config,
+    ports: input.ports,
+    state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+    effects: [],
+    now: input.now,
+    dailyReplyCap: input.dailyReplyCap ?? DAILY_REPLY_CAP,
+  };
+  const calls: ModelCallRecord[] = [];
+  const toolCalls: LeadToolCall[] = [];
+  const finish = (
+    exit: LeadTurnExit,
+    outcome: LeadTurnAnswer['outcome'],
+    rationale: string,
+    error: string | null = null,
+    declined = false,
+  ): LeadTurnResult => {
+    const effects = exit === 'error' ? [] : ctx.effects;
+    const reply = exit === 'error' ? null : ctx.state.reply;
+    const said = oneLine(rationale, `the turn ended: ${exit}`);
+    return {
+      exit,
+      toolCalls,
+      effects,
+      reply,
+      rationale: said,
+      outcome: reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
+      declined,
+      decisions: decisionsOf(
+        toolCalls,
+        exit === 'error' ? 'failed' : reply ? 'replied' : outcome === 'replied' ? 'silent' : outcome,
+        said,
+      ).filter((decision) => exit !== 'error' || decision.tool === 'escalate' || decision.tool === null),
+      calls,
+      error,
+    };
+  };
+
+  if (leadCase.humanHoldsThread)
+    return finish('muted', 'silent', 'a person holds the thread; the agent is muted until it is released');
+  if (!input.client.step)
+    return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
+
+  const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
+  const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
+  // Every round makes at least one call or answers, so the budget bounds the rounds too.
+  for (let round = 0; round <= config.toolBudget; round++) {
+    let res: AgentStepResult<LeadTurnAnswer>;
+    try {
+      res = await input.client.step({
+        role: 'lead',
+        model: input.model ?? LEAD_MODEL,
+        effort: 'medium',
+        system,
+        messages,
+        tools: leadToolDefinitions(config.tools, leadCase.brief.category),
+        final: LeadTurnAnswer,
+        context: input.context,
+      });
+    } catch {
+      return finish('error', 'silent', 'the model failed', 'the provider failed the turn');
+    }
+    calls.push(res.record);
+    if (res.refused) return finish('error', 'silent', 'the model declined', 'the model declined the turn');
+    if (res.error) return finish('error', 'silent', 'the model failed', res.error);
+    if (!res.toolUses.length) {
+      if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
+      return finish('answered', res.output.outcome, res.output.rationale, null, res.output.declined);
+    }
+    const results: AgentToolResult[] = [];
+    for (const use of res.toolUses) {
+      if (toolCalls.length >= config.toolBudget) {
+        results.push({
+          toolUseId: use.id,
+          content: `refused: the tool-call budget of ${config.toolBudget} for this turn is spent; give your closing answer`,
+          isError: true,
+        });
+        continue;
+      }
+      const call = await runLeadTool(use.name, use.input, config.tools, ctx);
+      toolCalls.push(call);
+      results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
+    }
+    messages.push({ role: 'assistant', text: res.text, toolUses: res.toolUses });
+    messages.push({ role: 'tool_results', results });
+  }
+  return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
+}

@@ -32,6 +32,7 @@ export * from './route-types';
 export * from './sign-off';
 export * from './sms';
 export * from './store';
+export * from './thread-hold';
 // The desk's trace is OpenTelemetry (@handy-os/telemetry); the names the desk's callers used are kept here.
 export {
   note,
@@ -100,3 +101,13 @@ export {
   type TransitionResult,
 } from './transition';
 export type { ThreadHoldChange, ThreadHoldResult, ThreadHoldState, ThreadHolds } from './thread-hold';
+export {
+  loadStateConfig,
+  putStateConfig,
+  StateConfigRefusedError,
+  stateConfigFor,
+  syncStateConfig,
+} from './state-config';
+export { leadStateOf } from './lead-state';
+
+export { threadHolds } from './thread-hold';

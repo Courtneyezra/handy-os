@@ -143,12 +143,15 @@ order of its section 10 and names no agent: each package binds its own (`tools/e
 through `src/binding.ts`), and this package statically imports only contracts and domain among
 workspace packages.
 The runners load the binding module by path; its agents receive recorded tools and a spend guard.
-The default binding binds the `router` suite to the case router (WP1, @handy-os/agents `routeCase`),
-the `gate` suite to the pure gate function (WP4, @handy-os/domain `gate` over `GATE_TAXONOMY`),
-and the `quote` suite to the quote agent (WP5, @handy-os/agents `runQuoteAgent`, its tools answered
-from `recorded-tools/` and its lines priced by the rate card's arithmetic). Every model call is metered
-under the guard the harness began; the gate calls no model and spends nothing. Every other suite
-is unbound until its package lands. [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) plays the binding
+The default binding binds the `router` suite to the case router (WP1), the `gate` suite
+to the pure gate function (WP4), the `quote` suite to the quote agent (WP5), and the
+`scoping`, `n1` and `adversarial` suites to the lead agent's turn loop (WP3,
+[`tools/evals/lead.ts`](../../tools/evals/lead.ts)). Every model call is metered under
+the harness guard; the gate calls no model. A lead-agent fixture may carry `case_setup`:
+the window, a person holding the thread, the channel and whether the contact is proven
+on it, a quote, and the diary. State lives in the case rather than the expected outcome.
+[`tools/evals/lead.test.ts`](../../tools/evals/lead.test.ts) and
+[`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) play the bindings
 with scripted models and no spend:
 
 - a model that reads every fixture right passes every fixture, so the pre-filters, the belts and
@@ -398,3 +401,32 @@ Capturing a real VROOM response from invented inputs remains a follow-up.
 The ops history marks a run incomplete unless the export includes its expected case count and every
 case has distinct trials 1 through k. A page cap does not invalidate fully fetched runs; a run
 missing its own cases or trials is incomplete, with no pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).
+
+Scoping fixtures use `gate-taxonomy.json`'s category and field keys; postcode remains a
+conversation prerequisite. Required non-taxonomy facts live in `expected_brief.notes`, with their
+original confidence thresholds; optional supported notes live in `also_supported_notes`.
+Trial `output.typed_notes` carries fact names, typed values and confidence; `output.notes` is prose. The projection
+reads notes from the brief itself and does not convert unsupported fields into notes. The grader,
+required-fact recall and no-price check all read both stores. Proved by `fixtures.test.ts`,
+`graders/graders.test.ts` and `tools/evals/lead.test.ts`. Agent note extraction is separate from
+this fixture/projection contract.
+
+Reconciliation against `packages/contracts/src/gate-taxonomy.json` version 1:
+
+| Taxonomy entry                                         | Fixture reconciliation                                                                                                                                                                                                     |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `door_repair.fields` (`door_type`, `fault`)            | Hinge rehang adds cupboard type and hinge fault; count, snapped condition and clip-on type remain required notes. Handle repair adds handle fault and retains lever type as a required note.                               |
+| `sealant.fields` (`scope`, `existing_sealant_removal`) | Call-price fixture replaces `bath_reseal`, `areas` and `sealant_condition` with these keys, preserving edge extent and condition. Bath-mould fixture records old sealant condition and retains required removal as a note. |
+| `shelving.fields.wall_type`                            | Call-shelves uses `brick`; optional room, length and location facts stay notes. Gas-work fixture retains the boiler service as a required out-of-scope note.                                                               |
+| `tap_replacement.fields.tap_type`                      | Voicemail uses `pillar` for separate taps and retains bathroom as a required room note. Out-of-hours retains the not-urgent fact as a required note.                                                                       |
+| `fence_repair.fields.post_condition`                   | Fence fixture uses `sound` for intact posts; material and location stay supported notes.                                                                                                                                   |
+| `decking.fields`                                       | Weekend preference remains required as a note; board profile remains supported as a note.                                                                                                                                  |
+| `plaster_repair.fields`                                | Paint supplied by the customer remains required as a note.                                                                                                                                                                 |
+| `extractor_fan.fields`                                 | Tenant access and landlord role remain required as notes; access contact stays supported as a note.                                                                                                                        |
+
+No scoping fixture is in the signed journey manifests; those manifests are unchanged.
+
+Scoping note expectations are typed facts with their original minimum confidence. The shared
+projection emits typed values and confidence separately from prose; both grading and recall require
+matching typed values at the stated threshold. [Grader tests](src/graders/graders.test.ts) prove that
+unrelated prose containing “false” cannot satisfy non-urgency and low confidence cannot pass.

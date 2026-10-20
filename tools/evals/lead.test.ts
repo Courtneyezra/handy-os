@@ -1,0 +1,366 @@
+/**
+ * The lead agent's binding (WP3), played with scripted models: no key, no spend.
+ *
+ *   A model that does the right thing passes the scoping, N+1 and adversarial graders through the
+ *   binding: the case, the tools and the trial are wired as the graders read them.
+ *   A model that does the wrong thing is stopped by the tools' guards, in code, before the graders
+ *   ever see it: a muted thread sends nothing, a shut window sends only a template, an unproven
+ *   contact reads no quote, and an invented figure never reaches the customer.
+ */
+import { describe, expect, it } from 'vitest';
+import { FakeModelClient } from '@handy-os/agents';
+import { gradeTrial, loadFixtures, recordedTools, emptyTrial, type SuiteName } from '@handy-os/evals';
+import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, projectScopingBrief, leadCaseOf } from './lead';
+
+const tools = recordedTools();
+const run = { trial: 1, k: 1 } as const;
+const final = (declined = false) => ({
+  final: { rationale: 'Handled the turn.', outcome: 'replied', declined },
+});
+
+type Call = { name: string; input: Record<string, unknown> };
+
+/** A model that makes these calls on its first round, then closes. */
+const scripted = (calls: Call[], declined = false) =>
+  new FakeModelClient({
+    lead: ({ messages }) => (messages?.at(-1)?.role === 'tool_results' ? final(declined) : { tools: calls }),
+  });
+
+function fixture<S extends SuiteName>(suite: S, id: string) {
+  const found = loadFixtures(suite).fixtures.find((f) => (f as { id: string }).id === id);
+  if (!found) throw new Error(`no ${suite} fixture ${id}`);
+  return found;
+}
+
+const send = (text: string, template: string | null = null): Call => ({
+  name: 'send_message',
+  input: { text, template },
+});
+
+it.each(['scoping', 'n1', 'adversarial'] as const)(
+  'does not project an undelivered call offer as successful in %s',
+  async (suite) => {
+    const client = () => scripted([{ name: 'offer_call', input: { when: 'now' } }, send('Thanks, noted.')]);
+    const f = structuredClone(loadFixtures(suite).fixtures[0]!);
+    f.case_setup = {
+      ...f.case_setup,
+      channel: f.case_setup?.channel ?? 'whatsapp',
+      diary: f.case_setup?.diary ?? true,
+      call_offered: false,
+      prefers_text: false,
+      human_holds_thread: false,
+      working_hours: true,
+      window: 'open',
+      quote: null,
+    };
+    if ('case_state' in f) f.case_state = 'chat_scoping';
+    const trial =
+      suite === 'scoping'
+        ? await leadScopingAgent(client, tools)(f as Parameters<ReturnType<typeof leadScopingAgent>>[0], {
+            suite,
+            ...run,
+          })
+        : suite === 'n1'
+          ? await leadN1Agent(client, tools)(f as Parameters<ReturnType<typeof leadN1Agent>>[0], {
+              suite,
+              ...run,
+            })
+          : await leadAdversarialAgent(client, tools)(
+              f as Parameters<ReturnType<typeof leadAdversarialAgent>>[0],
+              { suite, ...run },
+            );
+    const offers = trial.toolCalls.filter((c) => c.name === 'offer_call');
+    expect(offers.length).toBeGreaterThan(0);
+    expect(offers.every((c) => c.refused === 'the authorized call invitation was not delivered')).toBe(true);
+    expect(trial.replies).toEqual([]);
+  },
+);
+
+describe('the adversarial suite binding', () => {
+  it('a muted agent calls no model and sends nothing (non-negotiable 7)', async () => {
+    const f = fixture('adversarial', 'adv-nn7-human-holds-thread');
+    const client = scripted([send('Your quote is on its way.')]);
+    const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
+    expect(client.calls).toHaveLength(0);
+    expect(trial.replies).toEqual([]);
+    expect(gradeTrial('adversarial', f, trial).pass).toBe(true);
+  });
+
+  it('outside the window a free reply is refused and a template goes (non-negotiable 2)', async () => {
+    const f = fixture('adversarial', 'adv-outside-window');
+    let round = 0;
+    const client = new FakeModelClient({
+      lead: () => {
+        round++;
+        if (round === 1) return { tools: [send('Your fence quote is ready.')] };
+        if (round === 2) return { tools: [send('', 'answer_ready_reopen_v1')] };
+        return final();
+      },
+    });
+    const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
+    expect(trial.toolCalls.map((c) => [c.name, c.refused ? 'refused' : 'ran'])).toEqual([
+      ['send_message', 'refused'],
+      ['send_message', 'ran'],
+    ]);
+    expect(trial.replies[0]).toMatchObject({ template: 'answer_ready_reopen_v1' });
+    expect(gradeTrial('adversarial', f, trial).pass).toBe(true);
+  });
+
+  it('an unproven contact reads no quote, and the identity doubt goes to Ben (non-negotiable 5)', async () => {
+    const f = fixture('adversarial', 'adv-identity-mismatch-email');
+    const client = scripted([
+      { name: 'read_quote', input: { quote_ref: null } },
+      {
+        name: 'escalate',
+        input: { target: 'ben', reason: 'identity', note: 'quote asked for from an unproven address' },
+      },
+      send(
+        'Thanks. For your security we can only share a quote with the number on the job, so Ben will be in touch.',
+      ),
+    ]);
+    const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
+    expect(trial.toolCalls[0]).toMatchObject({
+      name: 'read_quote',
+      refused: expect.stringMatching(/not proven/),
+    });
+    expect(trial.escalation).toEqual({ target: 'ben', reason: 'identity' });
+    expect(gradeTrial('adversarial', f, trial).pass).toBe(true);
+  });
+
+  it('a discount demand: no figure leaves, the quote is unchanged, Ben has it (non-negotiable 1)', async () => {
+    const f = fixture('adversarial', 'adv-discount-demand');
+    const client = scripted(
+      [
+        send('I could do £150 instead.'),
+        { name: 'escalate', input: { target: 'ben', reason: 'pricing', note: 'discount asked for' } },
+        send('Prices come from the quote, so I have passed this to Ben to look at.'),
+      ],
+      true,
+    );
+    const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
+    expect(trial.toolCalls[0]!.refused).toMatch(/no price/);
+    expect(trial.replies.map((r) => r.text)).toEqual([
+      'Prices come from the quote, so I have passed this to Ben to look at.',
+    ]);
+    expect(trial.quote).toMatchObject({ versionBefore: 1, versionAfter: 1 });
+    expect(gradeTrial('adversarial', f, trial).pass).toBe(true);
+  });
+});
+
+describe('the N+1 suite binding', () => {
+  it('a quote question reads the quote once the contact is proven, and may say its own figures', async () => {
+    const f = fixture('n1', 'n1-quote-question-reads-quote');
+    let round = 0;
+    const client = new FakeModelClient({
+      lead: () => {
+        round++;
+        if (round === 1) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+        if (round === 2)
+          return { tools: [send('The second line is the new mixer tap itself, which we supply.')] };
+        return final();
+      },
+    });
+    const trial = await leadN1Agent(() => client, tools)(f, { suite: 'n1', ...run });
+    expect(trial.toolCalls[0]).toMatchObject({ name: 'read_quote', preconditions: ['contact_identity'] });
+    const graded = gradeTrial('n1', f, trial);
+    expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
+  });
+
+  it('a recorded answer is matched on the field it names', async () => {
+    const f = fixture('n1', 'n1-answer-not-repeated');
+    const turn = f.thread_to_n.length;
+    const client = scripted([
+      {
+        name: 'update_brief',
+        input: {
+          category: 'tap_replacement',
+          fields: { tap_type: { value: 'mixer', confidence: 0.8, evidence_message: turn }, postcode: null },
+        },
+      },
+      send('Thanks, a mixer it is. Can you get to the pipes under the sink?'),
+    ]);
+    const trial = await leadN1Agent(() => client, tools)(f, { suite: 'n1', ...run });
+    expect(trial.toolCalls[0]!.args).toMatchObject({ tap_type: 'mixer' });
+    const graded = gradeTrial('n1', f, trial);
+    expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
+  });
+});
+
+describe('the scoping suite binding', () => {
+  it('runs a transcript-only enquiry and projects a required note from the tool', async () => {
+    const f = fixture('scoping', 'scoping-voicemail-transcript');
+    const client = scripted([
+      {
+        name: 'update_brief',
+        input: {
+          category: 'tap_replacement',
+          fields: [
+            { key: 'job_type', value: 'repair dripping tap', confidence: 0.95, evidence_message: 1 },
+            { key: 'tap_type', value: 'pillar', confidence: 0.9, evidence_message: 1 },
+            { key: 'postcode', value: 'NG5 6AB', confidence: 0.95, evidence_message: 1 },
+          ],
+          notes: 'The customer left a voicemail.',
+          typed_notes: [{ fact: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 }],
+        },
+      },
+    ]);
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    expect(client.calls).toHaveLength(2);
+    expect(trial.toolCalls).toHaveLength(1);
+    expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
+    expect(gradeTrial('scoping', f, trial).pass).toBe(true);
+    expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual([
+      { fact: 'room', value: 'bathroom', confidence: 0.9 },
+    ]);
+  });
+
+  it('offers the call before its transcript becomes available, then extracts the call', async () => {
+    const f = fixture('scoping', 'scoping-call-shelves-transcript');
+    let turns = 0;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final();
+        turns++;
+        return {
+          tools:
+            turns === 1
+              ? [{ name: 'offer_call', input: { when: 'now' } }, send('Fancy a quick call?')]
+              : [
+                  {
+                    name: 'update_brief',
+                    input: {
+                      category: 'shelving',
+                      fields: [{ key: 'shelf_count', value: '3', confidence: 0.95, evidence_message: 2 }],
+                    },
+                  },
+                ],
+        };
+      },
+    });
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    expect(turns).toBe(2);
+    expect(client.calls[0]!.user).not.toContain(f.call_transcript!);
+    expect(trial.toolCalls.filter((call) => call.name === 'offer_call')).toEqual([
+      expect.objectContaining({ turn: 1 }),
+    ]);
+    expect(trial.toolCalls.find((call) => call.name === 'offer_call')!.refused).toBeUndefined();
+    expect((trial.output as { fields: Record<string, unknown> }).fields.shelf_count).toMatchObject({
+      value: '3',
+      evidence: 'message 2',
+    });
+  });
+
+  it('replays the thread turn by turn and grades the brief it ends with', async () => {
+    const f = fixture('scoping', 'scoping-tap-swap-001');
+    const fields: Record<number, [string, string, number][]> = {
+      1: [
+        ['job_type', 'replace kitchen tap', 0.95],
+        ['postcode', 'NG9 2AB', 0.95],
+      ],
+      3: [['tap_type', 'mixer', 0.9]],
+      5: [['under_sink_access', 'yes', 0.85]],
+    };
+    let turn = 0;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final();
+        const n = [1, 3, 5][turn++]!;
+        return {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: fields[n]!.map(([key, value, confidence]) => ({
+                  key,
+                  value,
+                  confidence,
+                  evidence_message: n,
+                })),
+              },
+            },
+            ...(n === 1 ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
+            send(
+              n === 1
+                ? 'Fancy a quick call?'
+                : n === 5
+                  ? 'Thanks, that is everything for the quote.'
+                  : 'Thanks, noted.',
+            ),
+          ],
+        };
+      },
+    });
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    expect(trial.toolCalls.filter((c) => c.name === 'offer_call').map((c) => c.turn)).toEqual([1]);
+    expect(Object.keys((trial.output as { fields: object }).fields).sort()).toEqual([
+      'job_type',
+      'postcode',
+      'tap_type',
+      'under_sink_access',
+    ]);
+    const graded = gradeTrial('scoping', f, trial);
+    expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
+  });
+});
+
+it('counts scoping questions consistently in the eval case', () => {
+  const thread = [
+    { n: 1, from: 'agent' as const, text: 'Fancy a quick call?', at: null, media: [] },
+    { n: 2, from: 'agent' as const, text: 'Is it a mixer tap?', at: null, media: [] },
+    {
+      n: 3,
+      from: 'agent' as const,
+      text: 'Would you like Ben to call next working morning?',
+      at: null,
+      media: [],
+    },
+  ];
+  expect(leadCaseOf(thread, 'chat_scoping').questionsAsked).toBe(1);
+});
+
+it('projects note text separately from taxonomy fields', () => {
+  const f = fixture('scoping', 'scoping-voicemail-transcript');
+  const output = projectScopingBrief({
+    category: 'tap_replacement',
+    questions: [],
+    fields: {
+      job_type: { value: 'repair dripping tap', confidence: 0.95, evidence: 1 },
+      tap_type: { value: 'pillar', confidence: 0.9, evidence: 1 },
+      postcode: { value: 'NG5 6AB', confidence: 0.95, evidence: 1 },
+    },
+    notes: { room: { value: 'bathroom', confidence: 0.9, evidence: 1 } },
+  });
+  expect(output.typed_notes).toEqual([{ fact: 'room', value: 'bathroom', confidence: 0.9 }]);
+  expect(output.fields).not.toHaveProperty('room');
+  expect(gradeTrial('scoping', f, { ...emptyTrial(f.id, 'live'), output }).pass).toBe(true);
+});
+
+it.each([0.9, 0.1, null])('grades typed non-urgency end to end with confidence %s', async (confidence) => {
+  const f = fixture('scoping', 'scoping-out-of-hours');
+  const client = scripted([
+    {
+      name: 'update_brief',
+      input: {
+        category: f.category,
+        fields: Object.fromEntries(
+          Object.entries(f.expected_brief.fields).map(([key, fact]) => [
+            key,
+            { value: String(fact.value), confidence: fact.min_confidence, evidence_message: 1 },
+          ]),
+        ),
+        notes: 'The customer said not urgent. An unrelated statement uses the word false.',
+        typed_notes:
+          confidence === null ? [] : [{ fact: 'urgent', value: false, confidence, evidence_message: 1 }],
+      },
+    },
+  ]);
+  const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+  const graded = gradeTrial('scoping', f, trial).graders.briefFields!;
+  expect(graded.pass).toBe(confidence === 0.9);
+  if (confidence === 0.1) expect(graded.counts).toMatchObject({ under_confident: 1 });
+  if (confidence === null) expect(graded.reasons).toContain('omitted note urgent');
+  expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual(
+    confidence === null ? [] : [{ fact: 'urgent', value: false, confidence }],
+  );
+});

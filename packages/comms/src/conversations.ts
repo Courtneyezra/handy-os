@@ -18,6 +18,8 @@ export interface Conversation {
   jobId: string | null;
   /** The automatic desk, the assigned handyman, or Ben's explicit takeover. */
   control: ConversationControl;
+  /** A person holds the thread and the lead agent is muted (@handy-os/desk `takeThread`). */
+  humanHoldsThread: boolean;
   emailThread: EmailThread | null;
 }
 
@@ -38,6 +40,7 @@ export async function conversationOf(scope: BusinessScope, partyId: string): Pro
       conversationId: conversations.id,
       jobId: conversations.jobId,
       control: conversations.control,
+      humanHoldsThread: conversations.humanHoldsThread,
       channelState: conversations.channelState,
     })
     .from(conversations)
@@ -76,7 +79,7 @@ export async function ensureConversation(
     idempotencyKey: `conversation.opened:${conversationId}`,
     partyId,
   });
-  return { conversationId, jobId: null, control: 'desk', emailThread: null };
+  return { conversationId, jobId: null, control: 'desk', humanHoldsThread: false, emailThread: null };
 }
 
 /** Keep the thread an email arrived on, so the reply stays on it. `eventKey` is the turn it came with. */
@@ -141,9 +144,15 @@ export async function setConversationControl(
 export async function conversationControl(
   scope: BusinessScope,
   conversationId: string,
-): Promise<{ control: ConversationControl; by: Actor | null; since: Date | null; revision: string }> {
+): Promise<{
+  control: ConversationControl;
+  humanHoldsThread: boolean;
+  by: Actor | null;
+  since: Date | null;
+  revision: string;
+}> {
   const [row] = await scope.tx
-    .select({ control: conversations.control })
+    .select({ control: conversations.control, humanHoldsThread: conversations.humanHoldsThread })
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
   if (!row) throw new Error(`no conversation ${conversationId} in this business`);
@@ -162,6 +171,7 @@ export async function conversationControl(
     .limit(1);
   return {
     control: row.control,
+    humanHoldsThread: row.humanHoldsThread,
     by: (changed?.actor as Actor | undefined) ?? null,
     since: changed?.occurredAt ?? null,
     revision: changed?.id ?? 'contact.initial',

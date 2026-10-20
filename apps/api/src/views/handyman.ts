@@ -40,6 +40,7 @@ export const NO_DRAFT_QUOTES: DraftQuoteSource = async () => new Set();
 const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'completed'>> = {
   enquiry: 'toApprove',
   scoping: 'toApprove',
+  chat_scoping: 'toApprove',
   quoted: 'quoted',
   accepted: 'booked',
   scheduled: 'booked',
@@ -145,7 +146,7 @@ export async function handymanWork(
     .map((assignment) => assignment.jobId)
     .filter((jobId) => {
       const stage = records.get(jobId)?.card.stage;
-      return stage !== undefined && ['enquiry', 'scoping', 'quoted'].includes(stage);
+      return stage !== undefined && ['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(stage);
     });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 

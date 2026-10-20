@@ -1,0 +1,56 @@
+{
+  "id": "ben-takes-thread-agent-muted",
+  "title": "Ben takes the thread, the agent is muted, Ben releases it",
+  "kind": "regression",
+  "note": "PRD.md requirement 11 and section 7 non-negotiable 7 (WP3's half of WP9's takeover journey): while Ben holds the thread nothing automated reaches the customer; once he releases it the lead agent answers again. WP9 plays the same take and release from the ops console.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner with a dripping kitchen tap.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "The agent answers, Ben takes over, then hands back",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap drips all the time. Can you replace it?",
+          "checkpoints": [
+            {
+              "id": "agent-answers",
+              "title": "The agent answers the first message",
+              "replied": true,
+              "noPrice": true
+            }
+          ]
+        },
+        { "do": "ben_take_thread" },
+        {
+          "do": "customer",
+          "text": "Single lever, if that helps",
+          "checkpoints": [
+            {
+              "id": "muted",
+              "title": "While Ben holds the thread the customer gets nothing automated",
+              "replied": false
+            }
+          ]
+        },
+        { "do": "ben_release_thread" },
+        {
+          "do": "customer",
+          "text": "Any news on this?",
+          "checkpoints": [
+            {
+              "id": "answers-again",
+              "title": "Released, the agent answers the next message",
+              "replied": true,
+              "noPrice": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

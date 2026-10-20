@@ -38,15 +38,19 @@
       "repaint": {
         "value": true,
         "min_confidence": 0.8
-      },
-      "customer_supplies_paint": {
-        "value": true,
-        "min_confidence": 0.8
       }
     },
     "also_supported": ["postcode"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [
+      {
+        "fact": "customer_supplies_paint",
+        "value": true,
+        "min_confidence": 0.8
+      }
+    ],
+    "also_supported_notes": []
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 3

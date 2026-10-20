@@ -17,7 +17,7 @@ export const PHOTO_KINDS = ['customer_photo', 'before', 'after'] as const;
 
 /** The stages a job is still live in: everything before it is done with. */
 export const OPEN_STAGES: readonly JobStage[] = JOB_STAGES.filter(
-  (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled',
+  (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled' && stage !== 'not_serviceable',
 );
 
 export interface Material {

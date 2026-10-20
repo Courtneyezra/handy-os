@@ -12,6 +12,7 @@ import {
   type ApiRouteKey,
 } from '@handy-os/contracts';
 import { DEFAULT_FLEX_CONFIG, setQuotingSetting } from '@handy-os/quoting';
+import { loadStateConfig } from '@handy-os/desk';
 import { opsConfig } from '../views/ops-config';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -151,11 +152,16 @@ describe('the ops console’s read-only routes', () => {
     });
     expect(view.sections.find((s) => s.key === 'taxonomy')).toMatchObject({
       available: true,
-      taxonomy: GATE_TAXONOMY,
+      taxonomy: JSON.parse(JSON.stringify(GATE_TAXONOMY)),
+    });
+    const stateConfig = await withBusiness(t.db, seeded.first, loadStateConfig);
+    expect(stateConfig.size).toBeGreaterThan(0);
+    expect(view.sections.find((s) => s.key === 'state_config')).toMatchObject({
+      available: true,
+      stateConfig: [...stateConfig.values()],
     });
     expect(view.sections.filter((s) => !s.available).map((s) => [s.key, s.owner])).toEqual([
       ['facts', 'WP3 (packages/agents)'],
-      ['state_config', 'WP3 (packages/agents)'],
     ]);
   });
 });

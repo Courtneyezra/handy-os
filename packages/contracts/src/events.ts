@@ -67,6 +67,7 @@ import {
   PAYOUT_REVERSAL_REASONS,
   REFUND_REASONS,
 } from './exceptions';
+import { LEAD_STATES } from './lead-agent';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -140,6 +141,7 @@ export const DOMAIN_TABLES = [
   'estimate_adjustments',
   'erasure_requests',
   'decision_rationales',
+  'state_config',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -439,6 +441,22 @@ export const EVENT_REGISTRY = {
   },
   /** The conversation was tied to the job it is about. */
   'conversation.job_linked': { subject: 'conversations', version: 1, payload: z.strictObject({ jobId: id }) },
+  /**
+   * A person took the thread (PRD.md section 7, non-negotiable 7): the lead agent is muted and nothing
+   * automated reaches the customer until it is released. The actor is the person; the case it was
+   * taken from, when it was taken from one.
+   */
+  'human.took_thread': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ caseFileId: id.optional() }),
+  },
+  /** The person released the thread: the lead agent answers the customer's next turn again. */
+  'human.released_thread': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ caseFileId: id.optional() }),
+  },
   'turn.recorded': {
     subject: 'turns',
     version: 2,
@@ -449,6 +467,7 @@ export const EVENT_REGISTRY = {
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
       datePicker: z.boolean().optional(),
+      unansweredSince: id.optional(),
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
@@ -527,6 +546,17 @@ export const EVENT_REGISTRY = {
       to: z.enum(AUTONOMY_LEVELS),
       cause: z.enum(AUTONOMY_CHANGE_CAUSES),
     }),
+  },
+  /**
+   * An entry of the lead agent's state config was written (@handy-os/desk, `putStateConfig`). The
+   * instructions, tools and budgets are in the row, reviewed in the repository before they are
+   * synced; the event says which state changed and to which version, so a turn's decision can be
+   * read against the version it ran under.
+   */
+  'state_config.set': {
+    subject: 'state_config',
+    version: 1,
+    payload: z.strictObject({ state: z.enum(LEAD_STATES), version: z.number().int().min(1) }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {

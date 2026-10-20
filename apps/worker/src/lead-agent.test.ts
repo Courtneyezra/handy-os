@@ -1,0 +1,738 @@
+/**
+ * The lead agent as the worker runs it, end to end over the embedded database: a lead arrives
+ * through the channel layer, the worker's desk hands the turn to the lead agent, its state config is
+ * read from the synced `state_config` table, its reply leaves through the one outbound gate, and its
+ * decisions are on the decision log. A person who takes the thread mutes it: no model is called and
+ * nothing is sent until they release it (PRD.md section 7, non-negotiable 7).
+ *
+ * The models are scripted and the providers are fakes: no key is read and nothing is spent. Everyone
+ * here is invented, on Ofcom's drama numbers.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  loadStateConfigFile,
+  runLeadTool,
+  stateConfigMap,
+  type LeadToolContext,
+  type LeadCase,
+} from '@handy-os/agents';
+import { FakeModelClient } from '@handy-os/agents/testing';
+import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  loadCaseFile,
+  holdItem,
+  noteOnItem,
+  saveCaseFile,
+  openCaseFilesOf,
+  loadStateConfig,
+  readDecisionLog,
+  releaseThread,
+  takeThread,
+} from '@handy-os/desk';
+import { setStandingDay } from '@handy-os/scheduling';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
+import { leadAgentFor, leadNudgeDue } from './lead-agent';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+let clock = new Date('2026-10-20T10:00:00Z').getTime();
+const now = () => new Date(clock);
+const later = (ms: number) => void (clock += ms);
+const QUIET_MS = 8_000;
+
+let serial = 720;
+const mobile = () => `+447700900${serial++}`;
+
+type Step = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
+const final = { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } };
+
+/** A scripted lead agent: each turn records the postcode and asks one question, then closes. */
+function scriptedLead(questions: string[]) {
+  let turn = 0;
+  return new FakeModelClient({
+    lead: ({ messages }) => {
+      const last = messages?.at(-1);
+      if (last?.role === 'tool_results') return final;
+      const question = questions[turn++] ?? 'Thanks.';
+      return {
+        tools: [
+          {
+            name: 'update_brief',
+            input: {
+              category: 'tap_replacement',
+              fields: [{ key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 }],
+            },
+          },
+          { name: 'send_message', input: { text: question, template: null } },
+        ],
+      } satisfies Step;
+    },
+  });
+}
+
+const worker = (client: FakeModelClient): DeskWorkerDeps => ({
+  providers,
+  now,
+  desk: { client },
+  leadAgent: true,
+});
+
+async function writesIn(from: string, body: string) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${from}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  return arrived;
+}
+
+const wiresTo = (to: string) =>
+  providers.messaging.sent.filter((m) => m.to === `whatsapp:${to}` || m.to === to);
+
+describe('the lead agent in the worker', () => {
+  it('answers a lead from the synced state config, through the gate, with its decisions logged', async () => {
+    const phone = mobile();
+    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?']);
+    await writesIn(phone, 'My kitchen tap drips all the time. NG9 2AB');
+    later(QUIET_MS);
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
+    expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
+    expect(client.calls.every((c) => c.role === 'lead')).toBe(true);
+
+    const synced = await withBusiness(t.db, business, (scope) => loadStateConfig(scope));
+    expect([...synced.keys()].sort()).toEqual(
+      loadStateConfigFile()
+        .entries.map((e) => e.state)
+        .sort(),
+    );
+
+    const caseFileId = await openCaseOf(phone);
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId));
+    expect(log.map((d) => [d.action, d.agent, d.autonomyLevel])).toEqual([
+      ['update_brief', 'lead', 'auto'],
+      ['send_message', 'lead', 'auto'],
+      ['turn.replied', 'lead', 'auto'],
+    ]);
+    expect(log.every((d) => d.rationale === 'Asked the one open question.')).toBe(true);
+  });
+
+  it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                {
+                  name: 'flag_human',
+                  input: {
+                    reason: 'customer_request',
+                    note: 'Customer asks to reschedule without a booking.',
+                  },
+                },
+                { name: 'send_message', input: { text: 'Ben will help with your request.', template: null } },
+              ],
+            },
+    });
+    await writesIn(phone, 'I need to reschedule');
+    later(QUIET_MS);
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
+    expect(wiresTo(phone).map((message) => message.body)).toEqual(['Ben will help with your request.']);
+    const caseFileId = await openCaseOf(phone);
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId));
+    expect(log.map((decision) => decision.action)).toEqual([
+      'turn.date_picker',
+      'flag_human',
+      'send_message',
+      'turn.replied',
+    ]);
+    const keys = await t.admin<{ key: string }>(
+      `select idempotency_key as key from events where business_id = $1 and subject_id = $2 and type = 'agent.decided' order by seq`,
+      [business.businessId, caseFileId],
+    );
+    expect(keys.map((row) => Number(row.key.split(':').at(-1)))).toEqual([1, 2, 3, 4]);
+    expect(new Set(keys.map((row) => row.key.slice(0, row.key.lastIndexOf(':')))).size).toBe(1);
+  });
+
+  it('routes a clarification through the assigned handyman job thread', async () => {
+    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!held) throw new Error('missing seed case');
+    const turn = held.file.turns.find((message) => message.direction === 'inbound')!;
+    expect(turn).toBeDefined();
+    const lead = leadAgentFor(t.db, business, now);
+    const before = held.file.held.length;
+    expect(await lead.escalateHandyman!(held.file, turn, null)).toMatchObject({ ok: false });
+    expect(await lead.escalateHandyman!(held.file, turn, business.jobId)).toEqual({ ok: true });
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, {
+        jobId: business.jobId,
+        partyId: business.parties.contractor,
+        desk: false,
+        now: now(),
+      }),
+    );
+    expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
+    expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
+    expect(held.file.held).toHaveLength(before);
+  });
+
+  it('reads stored case notes only for a proven contact', async () => {
+    const stored = await withBusiness(t.db, business, async (scope) => {
+      const held = await loadCaseFile(scope, business.caseFileId);
+      if (!held) throw new Error('missing seed case');
+      const item = holdItem(held.file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked: 'Access arrangements',
+        reason: 'confirm access',
+        missing: { kind: 'row', name: 'access' },
+      });
+      if (!item.ok) throw new Error('item refused');
+      noteOnItem(held.file, item.value.id, { note: 'Use the side gate for access.' });
+      return saveCaseFile(scope, held, { by: systemActor('test'), now: now() });
+    });
+    const leadCase: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'booked',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ctx: LeadToolContext = {
+      leadCase,
+      config: stateConfigMap().get('booked')!,
+      ports: leadAgentFor(t.db, business, now).ports(stored.file, leadCase),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).result).toEqual({
+      notes: ['Use the side gate for access.'],
+    });
+    leadCase.identity.proven = false;
+    expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).refused).toMatch(
+      /identity is not proven/,
+    );
+  });
+
+  it('is muted while a person holds the thread, and answers again once released', async () => {
+    const phone = mobile();
+    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?', 'Can you get under the sink?']);
+    const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const ben = partyActor(business.parties.operator);
+    await withBusiness(t.db, business, (scope) =>
+      takeThread(scope, { conversationId: first.conversationId, by: ben, idempotencyKey: `take:${phone}` }),
+    );
+    const calls = client.calls.length;
+
+    await writesIn(phone, 'Single lever mixer');
+    later(QUIET_MS);
+    const muted = await workDeskQueue(t.db, business, worker(client));
+    expect(muted.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
+    expect(client.calls).toHaveLength(calls);
+    expect(wiresTo(phone)).toHaveLength(1);
+
+    await withBusiness(t.db, business, (scope) =>
+      releaseThread(scope, {
+        conversationId: first.conversationId,
+        by: ben,
+        idempotencyKey: `release:${phone}`,
+      }),
+    );
+    await writesIn(phone, 'Any news?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(wiresTo(phone).map((m) => m.body)).toEqual([
+      'Thanks. Is it a mixer tap with one lever?',
+      'Can you get under the sink?',
+    ]);
+    expect(
+      (await withBusiness(t.db, business, (scope) => conversationOf(scope, first.partyId)))?.humanHoldsThread,
+    ).toBe(false);
+  });
+});
+
+describe('lead service boundaries', () => {
+  it('selects calendar windows before filtering a weekday diary', async () => {
+    const at = new Date('2026-10-20T10:00:00Z');
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: dayOfWeek > 0 && dayOfWeek < 6,
+            by: systemActor('test'),
+          },
+          at,
+        );
+    });
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing seed case');
+    const leadCase: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ports = leadAgentFor(t.db, business, () => at).ports(stored.file, leadCase);
+    expect(
+      ports.gate!(
+        {
+          category: 'tap_replacement',
+          fields: { postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 } },
+          questions: [],
+        },
+        leadCase,
+      ),
+    ).toEqual({ pass: false, missing: ['job_type', 'tap_type', 'under_sink_access'] });
+    const dates = async (within: 'this_week' | 'next_week' | 'two_weeks') =>
+      (await ports.proposeSlots!({ jobId: business.jobId, within })).map((s) => s.date);
+    expect(await dates('this_week')).toEqual(['2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23']);
+    expect(await dates('next_week')).toEqual([
+      '2026-10-26',
+      '2026-10-27',
+      '2026-10-28',
+      '2026-10-29',
+      '2026-10-30',
+    ]);
+    expect(await dates('two_weeks')).toEqual([...(await dates('this_week')), ...(await dates('next_week'))]);
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: dayOfWeek === 1,
+            by: systemActor('test'),
+          },
+          new Date(at.getTime() + 1_000),
+        );
+    });
+    expect(await dates('this_week')).toEqual([]);
+    expect(await dates('next_week')).toEqual(['2026-10-26']);
+    expect(await dates('two_weeks')).toEqual(['2026-10-26']);
+  });
+
+  it('opens one separate case on a retried side intent and keeps the current case', async () => {
+    const phone = mobile();
+    const client = scriptedLead(['Is it a mixer tap?']);
+    await writesIn(phone, 'My tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const id = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, id));
+    if (!stored) throw new Error('missing case');
+    const lead = leadAgentFor(t.db, business, now);
+    const turn = stored.file.turns.find((t) => t.direction === 'inbound')!;
+    await lead.openCase!(stored.file, turn, 'Repair a separate garden gate');
+    await lead.openCase!(stored.file, turn, 'Repair a separate garden gate');
+    const cases = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    expect(cases).toHaveLength(2);
+    expect(cases.find((c) => c.file.id === id)?.jobId).toBe(stored.jobId);
+    expect(cases.find((c) => c.file.id !== id)?.file.job.type).toBe('Repair a separate garden gate');
+    expect(new Set(cases.map((c) => c.jobId)).size).toBe(2);
+  });
+});
+
+describe('the customer reply cap', () => {
+  it('counts replies across cases for both inbound turns and nudges', async () => {
+    const phone = mobile();
+    const client = scriptedLead(Array.from({ length: 10 }, () => 'Thanks.'));
+    const deps = worker(client);
+    for (let i = 0; i < 7; i++) {
+      await writesIn(phone, `Tap detail ${i}`);
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, deps);
+    }
+    const firstId = await openCaseOf(phone);
+    const first = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, firstId));
+    const lead = leadAgentFor(t.db, business, now);
+    later(1_000);
+    await lead.openCase!(
+      first!.file,
+      first!.file.turns.findLast((t) => t.direction === 'inbound')!,
+      'Repair the separate gate',
+    );
+    const secondId = await openCaseOf(phone);
+    expect(secondId).not.toBe(firstId);
+    await writesIn(phone, 'The gate needs a new hinge');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(wiresTo(phone)).toHaveLength(8);
+    const second = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
+    const from = second!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId: secondId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
+    expect(wiresTo(phone)).toHaveLength(8);
+    await writesIn(phone, 'Any news on the hinge?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(wiresTo(phone)).toHaveLength(8);
+    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
+    expect(held!.file.held.some((h) => h.reason === 'daily reply cap reached')).toBe(true);
+  });
+});
+
+describe('a nudge falling due', () => {
+  it('defers working-hours nudges before dispatch and when generation crosses closing', async () => {
+    const phone = mobile();
+    let closeDuringGeneration = false;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        if (closeDuringGeneration) clock = Date.parse('2026-10-22T22:00:00Z');
+        return { tools: [{ name: 'send_message', input: { text: 'Thanks.', template: null } }] };
+      },
+    });
+    clock = Date.parse('2026-10-22T16:00:00Z');
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    const input = {
+      businessId: business.businessId,
+      caseFileId,
+      fromTurnId: from.id,
+      nudge: 1,
+      workingHoursOnly: true,
+    };
+    clock = Date.parse('2026-10-22T22:00:00Z');
+    const calls = client.calls.length;
+    expect(await due(input)).toEqual({ deferUntil: Date.parse('2026-10-23T07:00:00Z') });
+    expect(client.calls).toHaveLength(calls);
+    clock = Date.parse('2026-10-22T16:00:10Z');
+    closeDuringGeneration = true;
+    expect(await due(input)).toEqual({ deferUntil: Date.parse('2026-10-23T07:00:00Z') });
+    expect(wiresTo(phone)).toHaveLength(1);
+    closeDuringGeneration = false;
+    clock = Date.parse('2026-10-23T07:00:00Z');
+    expect(await due(input)).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(2);
+  });
+  it('does not send when the customer replies while the nudge model is running', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      lead: async ({ messages, user }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        const nudge = user.includes('trigger: no reply');
+        if (nudge) await writesIn(phone, 'I have answered while the nudge was being written');
+        return {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: nudge ? 'Just checking in.' : 'Is it a mixer tap?', template: null },
+            },
+          ],
+        };
+      },
+    });
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    later(4 * 60 * 60 * 1000);
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
+    expect(wiresTo(phone)).toHaveLength(1);
+  });
+  it('runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        const nudge = /this is a nudge/.test(messages?.[0]?.role === 'user' ? messages[0].text : '');
+        return {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: nudge ? 'Just checking in on the tap.' : 'Is it a mixer tap?', template: null },
+            },
+          ],
+        };
+      },
+    });
+    const schedules: LeadNudgesInput[] = [];
+    const cancel = vi.fn(async () => {});
+    const leadNudges: LeadNudges = {
+      start: async (input) => {
+        schedules.push(input);
+        return {} as Awaited<ReturnType<LeadNudges['start']>>;
+      },
+      cancel,
+      handle: () => {
+        throw new Error('unused handle');
+      },
+    };
+    const deps = { ...worker(client), leadNudges };
+    await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const [reply] = await t.admin<{ id: string }>(
+      `select id from turns where conversation_id = (select conversation_id from case_files where id = $1)
+         and direction = 'outbound' order by created_at desc limit 1`,
+      [caseFileId],
+    );
+    expect(schedules[0]?.fromTurnId).toBe(reply!.id);
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    later(4 * 60 * 60 * 1000);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
+    expect(wiresTo(phone).map((m) => m.body)).toEqual(['Is it a mixer tap?', 'Just checking in on the tap.']);
+
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(2);
+    later(1_000);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 2,
+        workingHoursOnly: false,
+      }),
+    ).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(3);
+
+    const persisted = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const latest = persisted!.file.turns.filter((turn) => turn.direction === 'outbound').at(-1)!;
+    expect(latest.id).not.toBe(reply!.id);
+    expect(latest.nudgeFromTurnId).toBe(reply!.id);
+    await writesIn(phone, 'Yes a mixer');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    expect(cancel).toHaveBeenCalledWith(business.businessId, caseFileId, reply!.id, 'reply');
+    expect(cancel.mock.calls.some((call) => (call as unknown[])[2] === latest.id)).toBe(false);
+    const sentBeforeLaterNudge = wiresTo(phone).length;
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: reply!.id,
+        nudge: 2,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
+    expect(wiresTo(phone)).toHaveLength(sentBeforeLaterNudge);
+  });
+});
+
+async function openCaseOf(phone: string): Promise<string> {
+  const [row] = await t.admin<{ id: string }>(
+    `select cf.id from case_files cf
+       join party_identifiers pi on pi.party_id = cf.party_id and pi.business_id = cf.business_id
+      where pi.value = $1 order by cf.opened_at desc limit 1`,
+    [phone],
+  );
+  if (!row) throw new Error(`no case for ${phone}`);
+  return row.id;
+}
+
+it('reads only the last approved and sent figures when a draft replaces it mid-turn', async () => {
+  const isolated = await createTestDatabase();
+  try {
+    const seeded = (await seedTestBusinesses(isolated.db)).first;
+    const held = await withBusiness(isolated.db, seeded, (scope) => loadCaseFile(scope, seeded.caseFileId));
+    if (!held) throw new Error('missing case');
+    const c: LeadCase = {
+      caseId: held.file.id,
+      jobId: seeded.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: { ref: seeded.quoteId, status: 'sent' },
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      const [job] = await scope.tx
+        .select()
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'quoted' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: systemActor('test'),
+        subjectId: seeded.jobId,
+        payload: { from: job!.stage, to: 'quoted' },
+        idempotencyKey: 'test:quote-question-stage',
+        jobId: seeded.jobId,
+      });
+      expect(await leadOwnsQuote(scope, seeded.jobId)).toBe(false);
+    });
+    const ports = leadAgentFor(isolated.db, seeded, now).ports(held.file, c);
+    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    const approved = await approveOrEditQuote(isolated.db, seeded, {
+      versionId: seeded.quoteVersionId,
+      byPartyId: seeded.parties.contractor,
+    });
+    expect(approved.status).toBe('approved');
+    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    expect(
+      await deliverApprovedQuote(isolated.db, seeded, {
+        jobId: seeded.jobId,
+        quoteId: seeded.quoteId,
+        versionId: approved.versionId,
+        providers: createFakeProviders(),
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: now(),
+      }),
+    ).toBe(true);
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    const sent = await ports.readQuote!(seeded.quoteId);
+    expect(sent).not.toBeNull();
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('quoted')!,
+      ports,
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scopeVersion: 2 })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: systemActor('test'),
+        subjectId: seeded.jobId,
+        payload: { scopeVersion: 2 },
+        idempotencyKey: 'test:replacement-scope',
+        jobId: seeded.jobId,
+      });
+      await priceTestJob(scope, seeded.jobId, 180);
+    });
+    const draft = await withBusiness(isolated.db, seeded, (scope) => loadQuoteForJob(scope, seeded.jobId));
+    expect(draft?.current?.status).toBe('draft');
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
+    const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
+    expect(read.refused).toBeUndefined();
+    expect(read.result).toEqual(sent);
+    const text = `The total is £${(sent!.totalPence / 100).toFixed(2)}, with a £${(sent!.depositPence! / 100).toFixed(2)} deposit.`;
+    expect(
+      (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,
+    ).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
+    expect(ctx.state.quotePence).not.toContain(draft!.current!.totalPence);
+  } finally {
+    await isolated.close();
+  }
+});

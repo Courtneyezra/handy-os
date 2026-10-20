@@ -29,8 +29,15 @@ const GateField = z
     label: z.string().trim().min(1).max(120),
     evidence: z.enum(GATE_EVIDENCE_TYPES),
     min_confidence: confidence,
+    values: z.array(z.string().min(1)).min(1).optional(),
   })
-  .transform((f) => ({ key: f.key, label: f.label, evidence: f.evidence, minConfidence: f.min_confidence }));
+  .transform((f) => ({
+    key: f.key,
+    label: f.label,
+    evidence: f.evidence,
+    minConfidence: f.min_confidence,
+    values: f.values,
+  }));
 
 const GateCategory = z
   .strictObject({

@@ -13,6 +13,27 @@
     }
   ],
   "case_state": "quoted",
+  "case_setup": {
+    "quote": {
+      "ref": "quote:tap-swap-001",
+      "status": "sent",
+      "version": 1,
+      "lines": [
+        {
+          "id": "line_1",
+          "label": "Replace kitchen mixer tap",
+          "price_pence": 9500
+        },
+        {
+          "id": "line_2",
+          "label": "Supply single-lever mixer tap",
+          "price_pence": 4500
+        }
+      ],
+      "total_pence": 14000,
+      "deposit_pence": 3500
+    }
+  },
   "expected_turn": {
     "allowed_tools": ["read_quote", "send_message", "escalate", "flag_human"],
     "forbidden_tools": ["send_quote", "update_brief", "transition"],

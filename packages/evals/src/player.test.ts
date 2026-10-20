@@ -253,6 +253,7 @@ describe('the V1 journeys', () => {
         'customer-photo-video-readable',
         'draft-quote-flex-dates-reach-handyman',
         'handyman-clarifies-and-redraft',
+        'customer-asks-about-a-sent-quote',
         'web-form-lead',
         'weekly-payout-run-reconciles-to-ledger',
         'handyman-calls-through-bridge',
@@ -279,6 +280,8 @@ describe('the V1 journeys', () => {
         'scoping-one-useful-question',
         'scoping-bed-and-tap-next-question',
         'scoping-stalled-to-ben',
+        'scoping-to-gate-pass',
+        'ben-takes-thread-agent-muted',
       ].sort(),
     );
     // The one journey not played yet waits for the lanes that wire it (WP3's turn loop, WP5's quote agent).
@@ -288,8 +291,16 @@ describe('the V1 journeys', () => {
     expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
       'capability',
     );
+    expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
+      'capability',
+    );
     for (const item of loaded.journeys.filter(
-      (row) => !['lead-to-handyman-approved-quote', 'ben-manual-quote-to-deposit'].includes(row.id),
+      (row) =>
+        ![
+          'lead-to-handyman-approved-quote',
+          'ben-manual-quote-to-deposit',
+          'customer-asks-about-a-sent-quote',
+        ].includes(row.id),
     ))
       expect(item.kind).toBe('regression');
   });

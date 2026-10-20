@@ -45,6 +45,7 @@ export type ObjectiveStatus = (typeof OBJECTIVE_STATUSES)[number];
 export const JOB_STAGES = [
   'enquiry',
   'scoping',
+  'chat_scoping',
   'quoted',
   'accepted',
   'scheduled',
@@ -53,6 +54,7 @@ export const JOB_STAGES = [
   'done',
   'closed',
   'cancelled',
+  'not_serviceable',
 ] as const;
 export type JobStage = (typeof JOB_STAGES)[number];
 

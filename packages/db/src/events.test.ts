@@ -61,7 +61,7 @@ describe('the vocabulary', () => {
 
   it('names every event module.what_happened, with a version', () => {
     for (const type of EVENT_TYPES) {
-      expect(type).toMatch(/^[a-z]+\.[a-z_]+$/);
+      expect(type).toMatch(/^[a-z]+(_[a-z]+)*\.[a-z_]+$/);
       expect(EVENT_REGISTRY[type].version).toBeGreaterThanOrEqual(1);
     }
   });

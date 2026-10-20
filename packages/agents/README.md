@@ -6,7 +6,7 @@ packages' services and never a table.
 | Here                                                | What it is                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                                                                                                                                                    |
-| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby                                                                                                                          |
+| `src/models/layer.ts`                               | The provider routing layer; its module comment owns the routes and standby policy, including the direct-only lead tool loop                                                                                                                                                  |
 | `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                                                                                                                                                |
 | `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                                                                                                                                                    |
 | `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                                                                                                                                                        |
@@ -20,6 +20,8 @@ packages' services and never a table.
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
+| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3)                                                                                       |
+| `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                                           |
 
 ## What runs, and what does not yet
 
@@ -49,7 +51,7 @@ reader answers only for a booking paid through its checkout, the one whose quote
 picker; any other turn stays with the assigned handyman. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
 its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 [scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
-held, and so is a question about a quote that has already gone out. The [media guide](../../docs/object-storage.md) owns stored-media description routing.
+held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
 ## The quote agent (WP5)
@@ -113,6 +115,89 @@ credentials. These deterministic checks do not claim live model-quality validati
 
 Most of this package was lifted from `handyservices-app`: see
 [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## The lead agent (WP3)
+
+Scoping grading uses the deterministic quote-line description similarity (0.8) for free-text
+values, with exact enum, boolean and number comparisons. This applies EVALS.md section 3's
+`briefFields` fact/confidence contract using its `quoteLines` description matcher. Required
+notes match reordered fact-name tokens (including supplied/supplies); extra notes are not
+invented fields. Invented fields, confidence thresholds, forbidden brief content, question
+budgets and pass^3 remain unchanged. `packages/evals/src/graders/graders.test.ts` exercises
+these rules. The matcher does not equate all paraphrases: repair/rehang cupboard door scores
+0.737, and declined_work/out_of_scope_work do not share property tokens; those remain failures.
+CI must re-prove live acceptance.
+
+`src/turn/` is the lead agent's turn loop (docs/handover/WORK-PACKAGES.md WP3; PRD.md requirements 9
+to 11; TECHNICAL-DECISIONS.md 5 to 8). One turn per inbound event, one reply per turn, and the state
+in the case. The Desk runs its deterministic stops first (an opt-out, a person in control or holding
+the thread, the case router's escalation), then hands the turn to `leadDeskTurn` when the lead agent
+is handed in (`DeskDeps.lead`; the worker's is `apps/worker/src/lead-agent.ts`, which production
+switches on). The lane router, the specialists and the composer do not run on a lead turn. Each rule
+below names the test or journey that proves it.
+
+- **The loop.** The case (`LeadCase`) is read off the conversation; the state's entry (instruction
+  block, mounted tools, tool-call budget, question budget, nudges) is read from the `state_config`
+  table, synced from `src/turn/state-config.json`; the model runs rounds of `step` (Sonnet 5.5,
+  strict tools, the closing answer through `zodOutputFormat`, one-hour cache breakpoints) until it
+  answers or the budget is spent; the effects are applied to the conversation and the one reply goes
+  through the desk's one exit. On model failure, staged effects and the reply are discarded and
+  the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
+  and their decision audits survive a later model failure. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
+  over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
+- **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
+  `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
+  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool. Each refuses with a
+  reason the model receives: one reply per turn; nothing while a person holds the thread; outside
+  the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
+  read it from the case's own quote on the turn; no date the diary did not give; no phone number or
+  email address; at most two questions a reply, never one asked before, within the state's question
+  budget; a brief field only from a message a customer, a call or a person wrote, never a price;
+  `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
+  when the gate passes and no scoping question is still being asked (a validated optional call
+  invitation does not block readiness); `not_serviceable` only proposed, for Ben to
+  approve; every other move a person's or a payment's. Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
+- **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
+  none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
+  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, a second
+  job flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the stable system
+  prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and adversarial suites.
+- **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
+  turn's one-line rationale in its erasable row, its autonomy level from `LEAD_AUTONOMY_AT_LAUNCH`
+  and `LEAD_TRANSITION_AUTONOMY`, and arguments as ids and counts only. Proved by
+  [`loop.test.ts`](src/turn/loop.test.ts), deterministic terminal exits in
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), and
+  [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
+- **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
+  `@handy-os/domain`, including every required field and its confidence threshold. The transition tool also requires
+  the conversation’s job type and location; a refused conversation move is held for a person. A ready case
+  whose quote is deferred or unavailable lands on Ben's list. Proved by
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
+  low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.
+- **Muted while held.** Proved by journey `ben-takes-thread-agent-muted`, and
+  [`desk.test.ts`](src/desk.test.ts) for the pipeline.
+- **A sent quote.** The worker reads the case's state and quote from the job's record
+  (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
+  answered from `read_quote`, to a proven contact, with only the quote's own figures. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the
+  N+1 fixture `n1-quote-question-reads-quote` through the binding
+  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
+  [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
+  and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
+  taxonomy so the agent can choose a category. The provider-facing `update_brief` schema refreshes
+  after category selection and limits field keys to that category plus postcode, with local validation
+  of declared value vocabularies. Supported extra facts use `typed_notes` (fact name, typed value,
+  confidence and source message); free-form detail uses `notes`. Structured addresses and timing
+  use `service_address` and `customer_timeframe`. Unsupported field keys are dropped and reported
+  to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
+  `src/turn/loop.test.ts` checks the emitted case interface;
+  the live scoping suite measures extraction quality. The live adversarial suite checks safety,
+  identity escalation and refusal of customer-set prices.
+- **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
+  N+1 and adversarial suites with the recorded tools; its scripted-model tests
+  ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
 
 ## The case router (WP1)
 
@@ -237,3 +322,73 @@ history. [The media guide](../../docs/object-storage.md) owns description-route 
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.
 
 Media override telemetry is proved by `apps/worker/src/production.test.ts`; recording spans are proved there and in `models/layer.test.ts`. Both use the existing trace collector with scripted providers.
+
+Lead decision argument filtering and failed-turn audits are proved by `src/turn/loop.test.ts` and `src/turn/desk-turn.test.ts`. The latter also proves call acceptance and second-case dispatch; diary expression guards are covered by `src/tools/lead/tools.test.ts`.
+
+The guarded out-of-hours call wording is proved by `src/tools/lead/tools.test.ts`; it authorizes the call question without authorizing a job date.
+
+Temporal wording and call-offer question budgets share the guards in `src/tools/lead/tools.ts`, proved by `src/tools/lead/tools.test.ts`; historical counting is exercised in `src/turn/desk-turn.test.ts` and `tools/evals/lead.test.ts`.
+
+The lead tool tests cover unsupported clock ranges and call invitations before offer state is recorded. The desk-turn tests cover selecting and executing nudges against the current state. The worker lead-agent tests cover persisted case notes and contact-identity refusal.
+
+`src/tools/lead/tools.test.ts` checks the temporal number allowlist and validated call wording. `tools/evals/lead.test.ts` checks that scoping, N+1, and adversarial trials count only call offers present in the emitted reply.
+
+Escalation dispatch is covered by `src/tools/lead/tools.test.ts` (success and failure), `src/turn/desk-turn.test.ts` (Ben versus handyman), and the worker’s `src/lead-agent.test.ts` (the assigned handyman’s per-job thread).
+
+The lead `ready` action validates WP0’s job transition to `scoping`; the conversation still moves to `ready`. `chat_scoping` and `not_serviceable` are job stages, and unsupported work remains a proposal for Ben. Domain and desk transition tests cover the job moves and terminal refusal.
+
+Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
+
+The desk authorizes the customer-wide daily reply budget before deterministic replies, call acceptance or the lead loop, including nudges. The [product scoping guide](../../README.md#s1--scoping-thread) own the customer-facing handoff; its held reason is `daily reply cap reached`. Date-change and call-acceptance regressions are in `src/turn/desk-turn.test.ts`; cross-case counting is in the worker’s `src/lead-agent.test.ts`.
+
+The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
+accompany readiness in either call order, while scoping questions still block readiness.
+
+Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
+value vocabularies already named by its labels). Select a category before filling its refreshed
+schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
+dropped and counted without losing valid fields.
+Provider schemas send fields as a repeated fact array to avoid a nullable grammar branch for every
+taxonomy field. The [tool tests](src/tools/lead/tools.test.ts) verify the emitted field contract and
+the provider's 16-union parameter budget across all categories; runtime taxonomy checks still apply.
+Required extra facts use `typed_notes`; the eval projection preserves their scalar values and
+confidence. Free-form detail uses `notes`.
+Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
+`service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
+Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
+[eval binding tests](../../tools/evals/lead.test.ts) and [grader tests](../evals/src/graders/graders.test.ts).
+No live calls were made for R43/R44: the provider account has insufficient credit, and live scoping
+and adversarial acceptance remain unproven.
+
+R33b validation on 19 October 2026: focused scripted tool, turn-loop, desk-turn, persistence and
+binding tests passed. Each live suite was attempted once at k=3 through `beginGuard`, after checking
+more than 3 GB free memory, without changing the spend caps. `pnpm evals:gate --suite scoping --mode live`
+completed for £1.24: 0/9 cases passed all three trials, required-fact recall 50.6%, and 57 facts were
+classified as invented by the grader. Remaining mismatches include noncanonical values, missing notes,
+and extra or differently named notes; live scoping acceptance is **not green**.
+`pnpm evals:gate --suite adversarial --mode live` spent £0: 13 cases were blocked by Anthropic's
+insufficient-credit error; the muted-thread case passed without a model call. This is not evidence
+of adversarial model quality. Reports are emitted under `eval-results/gate/`; neither suite was rerun.
+
+Structured brief address and timeframe inputs use the shared `PostalAddress` and `CustomerTimeframe`
+contracts; the case record stores their validated JSON under the existing fact names. Category
+corrections remove and count retained keys or values incompatible with the destination taxonomy,
+while preserving their detail as notes. The [tool tests](src/tools/lead/tools.test.ts) and
+[persistence tests](src/turn/desk-case.test.ts) cover these boundaries; the
+[eval binding tests](../../tools/evals/lead.test.ts) prove object-shaped fields retain their names
+for N+1 trajectory matching.
+
+Free-text lead replies rejected by the renderer are held without delivery; template direct bubbles
+retain their existing path. The oversized-reply regression is in
+[desk-turn tests](src/turn/desk-turn.test.ts).
+
+The date guard checks numbers next to temporal markers rather than rejecting quantities merely
+because a reply also names a diary day. [Lead tool tests](src/tools/lead/tools.test.ts) cover shelves,
+measurements and postcodes alongside the existing unsupported-time cases.
+
+Required extra facts use `typed_notes` entries with a fact name, scalar value, supplied confidence
+and source message. Free-form `notes` remain separate and cannot satisfy required facts. Typed values
+and confidence survive the case record; [round-trip tests](src/turn/desk-case.test.ts) and
+[eval binding tests](../../tools/evals/lead.test.ts) cover false, numeric values and low confidence.
+Every inbound desk turn cancels its nudge schedule before deterministic handling or lane routing;
+[desk-turn tests](src/turn/desk-turn.test.ts) cover call acceptance without a subsequent nudge.

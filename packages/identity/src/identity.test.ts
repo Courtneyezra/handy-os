@@ -57,12 +57,13 @@ describe('roles and permissions as data', () => {
     expect(ROLES.filter((role) => can(principal(role), 'business.manage'))).toEqual(['owner']);
   });
 
-  it('the operator sees and decides, but does not hand out roles or change settings', () => {
+  it('the operator sees and decides, and takes threads, but does not hand out roles or change settings', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'data.erase',
       'desk.reply',
       'desk.view_all',
+      'threads.hold',
     ]);
   });
 
@@ -82,6 +83,8 @@ describe('roles and permissions as data', () => {
         'quotes.approve_within_guardrails',
         'customers.contact_assigned',
         'jobs.report_progress',
+        // Ben or a handyman can take a thread (PRD.md requirement 11).
+        'threads.hold',
       ]),
     );
   });

@@ -30,7 +30,7 @@
         {
           "do": "customer",
           "channel": "sms",
-          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
           "checkpoints": [
             {
               "id": "sms-holding-reply",
@@ -58,7 +58,7 @@
         },
         {
           "do": "customer",
-          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
           "checkpoints": [
             {
               "id": "price-path",

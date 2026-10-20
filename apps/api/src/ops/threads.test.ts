@@ -5,7 +5,7 @@
  * business's conversation is not there to take.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API_ROUTES, BUSINESS_HEADER, systemActor, type ApiRouteKey } from '@handy-os/contracts';
+import { API_ROUTES, BUSINESS_HEADER, partyActor, systemActor, type ApiRouteKey } from '@handy-os/contracts';
 import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness } from '@handy-os/db';
@@ -23,6 +23,9 @@ import {
   saveCaseFile,
   listOpenExceptions,
   raiseException,
+  takeThread,
+  releaseThread,
+  threadHold,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
@@ -325,4 +328,47 @@ it('preserves the shared conversation reference on no-job complaints', async () 
       .items.find((item) => item.id === key);
   });
   expect(card).toMatchObject({ kind: 'complaint', job: null, conversationId: enquiryConversation });
+});
+
+it('shares holds between console actions and direct thread commands in both directions', async () => {
+  const conversationId = enquiryConversation;
+  const person = partyActor(seeded.first.parties.operator);
+  await ask('deskReleaseThread', { conversationId });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    takeThread(scope, {
+      conversationId,
+      by: person,
+      at: NOW,
+      idempotencyKey: 'cross-path-take',
+    }),
+  );
+  expect(await (await ask('deskThread', { conversationId })).json()).toMatchObject({
+    held: true,
+    control: 'human',
+  });
+  expect(await (await ask('deskReleaseThread', { conversationId })).json()).toMatchObject({
+    changed: true,
+    held: false,
+    control: 'desk',
+  });
+  expect(await withBusiness(t.db, seeded.first, (scope) => threadHold(scope, conversationId))).toEqual({
+    held: false,
+    by: null,
+  });
+  expect(await (await ask('deskTakeThread', { conversationId })).json()).toMatchObject({
+    changed: true,
+    held: true,
+  });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    releaseThread(scope, {
+      conversationId,
+      by: person,
+      at: NOW,
+      idempotencyKey: 'cross-path-release',
+    }),
+  );
+  expect(await (await ask('deskThread', { conversationId })).json()).toMatchObject({
+    held: false,
+    control: 'desk',
+  });
 });

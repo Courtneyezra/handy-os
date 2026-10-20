@@ -1,0 +1,985 @@
+/**
+ * The lead agent's tools: each guard refuses in code with a reason the agent receives, and a
+ * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
+ */
+import { describe, expect, it } from 'vitest';
+import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
+import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
+import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
+import { configFor, leadCase, thread, toolContext } from './test-case';
+import { figuresIn, questionsIn, sameQuestion } from './tools';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+const evalSet = JSON.parse(
+  readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
+) as { cases: { question: string; topic: string }[] };
+
+const ALL = LEAD_TOOLS;
+
+it('keeps emitted tool schemas within the provider union-parameter budget for every category', () => {
+  const unions = (value: unknown): number => {
+    if (!value || typeof value !== 'object') return 0;
+    if (Array.isArray(value)) return value.reduce((n, item) => n + unions(item), 0);
+    const schema = value as Record<string, unknown>;
+    return (
+      (Array.isArray(schema.anyOf) || Array.isArray(schema.oneOf) || Array.isArray(schema.type) ? 1 : 0) +
+      Object.values(schema).reduce<number>((n, item) => n + unions(item), 0)
+    );
+  };
+  for (const category of GATE_TAXONOMY.categories) {
+    expect(unions(leadToolDefinitions(ALL, category.id)), category.id).toBeLessThanOrEqual(16);
+  }
+});
+
+describe('the lead tools as the provider sees them', () => {
+  it('renders every tool strict, closed and with every property required', () => {
+    const defs = leadToolDefinitions(ALL);
+    expect(defs.map((d) => d.name)).toEqual([...ALL]);
+    for (const def of defs) {
+      expect(def.strict).toBe(true);
+      expect(def.input_schema.additionalProperties).toBe(false);
+      expect(def.input_schema.required.sort()).toEqual(Object.keys(def.input_schema.properties).sort());
+    }
+    // There is no price tool (EVALS.md section 2).
+    expect(defs.map((d) => d.name).some((n) => /price|discount/.test(n))).toBe(false);
+  });
+
+  it('mounts only the tools a state names', () => {
+    expect(leadToolDefinitions(configFor('not_serviceable').tools).map((d) => d.name)).toEqual([
+      'business_facts',
+      'send_message',
+      'flag_human',
+      'escalate',
+    ]);
+  });
+});
+
+describe('the guards', () => {
+  it('refuses a tool the state does not mount, an unknown tool and arguments that do not fit', async () => {
+    const ctx = toolContext();
+    expect((await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx)).refused).toMatch(
+      /not available in the chat_scoping state/,
+    );
+    expect((await runLeadTool('set_price', {}, ALL, ctx)).refused).toMatch(
+      /not one of the lead agent's tools/,
+    );
+    expect((await runLeadTool('send_message', { words: 'hi' }, ALL, ctx)).refused).toMatch(/do not fit/);
+    expect(ctx.effects).toEqual([]);
+  });
+
+  it('records no call offer state without a matching invitation', async () => {
+    const ctx = toolContext();
+    await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+    expect(ctx.leadCase.callOffered).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: 'Thanks, noted.', template: null }, ALL, ctx)).refused,
+    ).toMatch(/invitation/);
+    expect(ctx.state.reply).toBeNull();
+    expect(
+      (await runLeadTool('send_message', { text: 'Fancy a quick call?', template: null }, ALL, ctx)).refused,
+    ).toBeUndefined();
+  });
+
+  it('refuses an empty template id without staging a reply', async () => {
+    const ctx = toolContext();
+    const result = await runLeadTool('send_message', { text: 'Just checking in.', template: '' }, ALL, ctx);
+    expect(result.refused).toBeDefined();
+    expect(ctx.state.reply).toBeNull();
+    expect(ctx.effects).toEqual([]);
+  });
+
+  it('stages one reply per turn and nothing while a person holds the thread', async () => {
+    const ctx = toolContext();
+    const first = await runLeadTool(
+      'send_message',
+      { text: 'Thanks, is it a mixer tap?', template: null },
+      ALL,
+      ctx,
+    );
+    expect(first.refused).toBeUndefined();
+    const second = await runLeadTool('send_message', { text: 'Also, hello.', template: null }, ALL, ctx);
+    expect(second.refused).toMatch(/one reply per turn/);
+    const held = toolContext(leadCase({ humanHoldsThread: true }));
+    expect((await runLeadTool('send_message', { text: 'Hi', template: null }, ALL, held)).refused).toMatch(
+      /a person holds this thread/,
+    );
+    expect(held.effects).toEqual([]);
+  });
+
+  it('sends only an approved utility template outside the window (non-negotiable 2)', async () => {
+    const shut = () => toolContext(leadCase({ window: { open: false } }));
+    expect(
+      (await runLeadTool('send_message', { text: 'Any news?', template: null }, ALL, shut())).refused,
+    ).toMatch(/window is shut/);
+    expect(
+      (await runLeadTool('send_message', { text: '', template: 'enquiry_followup_optin_v1' }, ALL, shut()))
+        .refused,
+    ).toMatch(/marketing consent/);
+    expect(
+      (await runLeadTool('send_message', { text: '', template: 'made_up' }, ALL, shut())).refused,
+    ).toMatch(/not an approved template/);
+    const ctx = shut();
+    expect(
+      (await runLeadTool('send_message', { text: '', template: 'desk_approver_chase_v1' }, ALL, shut()))
+        .refused,
+    ).toMatch(/not a customer template/);
+    const sent = await runLeadTool('send_message', { text: '', template: 'holding_line_v1' }, ALL, ctx);
+    expect(sent.refused).toBeUndefined();
+    expect(ctx.effects[0]).toMatchObject({ kind: 'reply', template: 'holding_line_v1' });
+  });
+
+  it('refuses a price, a date the diary did not give, and a contact detail (non-negotiables 1 and 6)', async () => {
+    for (const [text, why] of [
+      ['That would be about £80 all in.', /no price/],
+      ['Usually 120 quid for that.', /no price/],
+      ['See you Tuesday at 9am.', /diary did not give/],
+      ['Ring the handyman on 07700 900123.', /phone number or an email/],
+      ['Email ben@handy.invalid with photos.', /phone number or an email/],
+    ] as const) {
+      const ctx = toolContext();
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused, text).toMatch(
+        why,
+      );
+      expect(ctx.effects).toEqual([]);
+    }
+  });
+
+  it('lets a figure through only when read_quote read it on the turn, and a day only from the diary', async () => {
+    const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+    const ctx = toolContext(quoted, {
+      ports: {
+        facts: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'approved_by_handyman' }],
+          totalPence: 9500,
+          depositPence: 2500,
+          link: 'https://quotes.invalid/q1',
+        }),
+        proposeSlots: async () => [{ date: '2026-10-22', reason: 'nearby job' }],
+      },
+    });
+    const tools = configFor('quoted').tools;
+    expect((await runLeadTool('read_quote', { quote_ref: null }, tools, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('propose_slots', { within: 'this_week' }, tools, ctx)).refused).toBeUndefined();
+    const reply = await runLeadTool(
+      'send_message',
+      { text: 'The tap line is £95 with a £25 deposit, and Thursday is free.', template: null },
+      tools,
+      ctx,
+    );
+    expect(reply.refused).toBeUndefined();
+  });
+
+  it.each([
+    'tomorrow at 9am',
+    'Thursday at 9am',
+    'Thursday between 9 and 5',
+    'Thursday between nine and five',
+    'between nine and five',
+    'after nine',
+    'before 9',
+    'until five',
+    'Thursday after nine',
+    'Thursday before 9',
+    'Thursday until five',
+    'Thursday 9am',
+    'Thursday nine to five',
+    'Thursday 9–5',
+    'Thursday for two hours',
+    '23/10/2026',
+    '2026-10-23',
+    'Friday',
+    'next Thursday',
+    'Thursday morning',
+    'Thursday and tomorrow',
+    'Thu at 09:00',
+  ])('refuses unsupported dates, times and durations after a diary read: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    const sent = await runLeadTool(
+      'send_message',
+      { text: `We can come ${when}.`, template: null },
+      ALL,
+      ctx,
+    );
+    expect(sent.refused).toMatch(/diary did not give/);
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it.each([
+    'We can fit your two shelves on Thursday.',
+    'We can fit your 2 shelves on Thursday.',
+    'We can fit about two shelves on Thursday.',
+    'We can fit around 2 shelves on Thursday.',
+    'Thursday with eleven people',
+    'We can fit the 3 metre shelf on Thursday.',
+    'We can come to NG9 2AB on Thursday.',
+  ])('allows quantities and postcodes beside an authorized day: %s', async (text) => {
+    const ctx = toolContext();
+    ctx.state.slots = [{ date: '2026-10-22', reason: null }];
+    const call = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(call.refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
+  });
+
+  it.each([
+    '9-5',
+    '9–5',
+    '9—5',
+    '9 to 5',
+    '9am',
+    '9 a.m.',
+    '9 p.m.',
+    '9.30',
+    '9 a.m.–5 p.m.',
+    '9h',
+    '9 o’clock',
+    'from 9',
+    '17:00',
+    'nine till five',
+    'nine until five',
+    'nine-five',
+  ])('refuses a standalone clock time or range with or without diary days: %s', async (when) => {
+    for (const dates of [[], [{ date: '2026-10-22', reason: null }]]) {
+      const ctx = toolContext();
+      ctx.state.slots = dates;
+      const result = await runLeadTool(
+        'send_message',
+        { text: `We can come ${when}.`, template: null },
+        ALL,
+        ctx,
+      );
+      expect(result.refused).toMatch(/diary did not give/);
+      expect(ctx.state.reply).toBeNull();
+    }
+  });
+
+  it.each(['Please send 2 photos.', 'The postcode is NG9 2AB.'])(
+    'allows non-temporal numbers: %s',
+    async (text) => {
+      const ctx = toolContext();
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.state.reply?.text).toBe(text);
+    },
+  );
+
+  it('accepts an exact returned ISO date and refuses a second unmatched date', async () => {
+    const make = () =>
+      toolContext(leadCase(), {
+        ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+      });
+    for (const [text, accepted] of [
+      ['We can come Thursday, 2026-10-22.', true],
+      ['We can come Thursday, 2026-10-22 or 2026-10-23.', false],
+    ] as const) {
+      const ctx = make();
+      await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+      const sent = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+      expect(!sent.refused).toBe(accepted);
+    }
+  });
+
+  it('keeps validated decimal prices separate from numeric dates', async () => {
+    const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        facts: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [],
+          totalPence: 13800,
+          depositPence: 4140,
+          link: null,
+        }),
+      },
+    });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'The total is £138.00, with a £41.40 deposit.', template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('treats a quote link read this turn as an opaque credential', async () => {
+    const link = 'https://quotes.invalid/q/2026-10-23-9am';
+    const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        facts: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [],
+          totalPence: 9500,
+          depositPence: 2500,
+          link,
+        }),
+      },
+    });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: `Accept your quote here: ${link}`, template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('reads a quote back only to a proven contact, and only the case’s own (non-negotiable 5)', async () => {
+    const tools = configFor('quoted').tools;
+    const unproven = toolContext(
+      leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' }, identity: { proven: false } }),
+    );
+    const call = await runLeadTool('read_quote', { quote_ref: null }, tools, unproven);
+    expect(call.refused).toMatch(/identity is not proven/);
+    expect(call.preconditions).toEqual([]);
+    const other = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }));
+    expect((await runLeadTool('read_quote', { quote_ref: 'q2' }, tools, other)).refused).toMatch(/own quote/);
+  });
+
+  it.each([
+    'now',
+    'in May',
+    'May twenty-third',
+    'the twenty third of may',
+    'next May',
+    'nine am',
+    'ten thirty',
+    'quarter past nine',
+    'every Thursday',
+    'Thursdays',
+    'tonight',
+    '22 October 2027',
+    '22/10/2027',
+    '23 October',
+    'October 23rd',
+    '23.10',
+    'next week',
+    'Thursday morning',
+    'Thursday at 9am',
+    'Thursday for two hours',
+  ])('refuses an unsupported temporal expression after a diary read: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    expect(
+      (await runLeadTool('send_message', { text: `We can come ${when}.`, template: null }, ALL, ctx)).refused,
+    ).toMatch(/diary did not give/);
+  });
+
+  it.each([
+    'Thursday',
+    '2026-10-22',
+    '22 October 2026',
+    'October 22nd',
+    '22/10/2026',
+    '22.10.26',
+    'day after tomorrow',
+    'this week',
+  ])('allows a supported day representation: %s', async (when) => {
+    const ctx = toolContext(leadCase(), {
+      ports: { facts: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    expect(
+      (await runLeadTool('send_message', { text: `We can come ${when}.`, template: null }, ALL, ctx)).refused,
+    ).toBeUndefined();
+  });
+
+  it.each(['now', 'next_working_morning'] as const)(
+    'keeps a validated %s call invitation outside the scoping budget',
+    async (when) => {
+      const ctx = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
+      const text = (offered.result as { wording: string }).wording;
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      const mixed = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      await runLeadTool('offer_call', { when }, ALL, mixed);
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toMatch(/question budget/);
+    },
+  );
+
+  it('does not treat modal may as a date', async () => {
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'We may need a photo of the tap.', template: null },
+          ALL,
+          toolContext(),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('holds the question budget and never asks the same question twice', async () => {
+    const spent = toolContext(leadCase({ questionsAsked: 5 }));
+    expect(
+      (await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, spent)).refused,
+    ).toMatch(/question budget of 5 is spent/);
+    const asked = toolContext(
+      leadCase({
+        thread: thread(['customer', 'Tap drips'], ['agent', 'Is it a mixer tap?'], ['customer', 'Not sure']),
+      }),
+    );
+    expect(
+      (await runLeadTool('send_message', { text: 'Thanks. Is it a mixer tap?', template: null }, ALL, asked))
+        .refused,
+    ).toMatch(/was asked already/);
+    expect(
+      (await runLeadTool('send_message', { text: 'One? Two? Three?', template: null }, ALL, toolContext()))
+        .refused,
+    ).toMatch(/at most 2 questions/);
+  });
+
+  it('records only fields the thread said, never a price, never from the agent’s own words', async () => {
+    const ctx = toolContext(
+      leadCase({ thread: thread(['customer', 'Mixer tap, single lever'], ['agent', 'Thanks']) }),
+    );
+    const args = (key: string, value: string, n: number) => ({
+      category: 'tap_replacement',
+      fields: [{ key, value, confidence: 0.9, evidence_message: n }],
+    });
+    expect((await runLeadTool('update_brief', args('tap_type', 'mixer', 2), ALL, ctx)).refused).toMatch(
+      /not something the customer/,
+    );
+    expect((await runLeadTool('update_brief', args('job_type', '£80', 1), ALL, ctx)).refused).toMatch(
+      /never holds a price/,
+    );
+    expect(
+      (await runLeadTool('update_brief', args('tap_type', 'mixer', 1), ALL, ctx)).refused,
+    ).toBeUndefined();
+    expect(
+      (await runLeadTool('update_brief', args('under_sink_access', 'yes', 1), ALL, ctx)).refused,
+    ).toBeUndefined();
+    expect(ctx.leadCase.brief.fields).toMatchObject({
+      tap_type: { value: 'mixer', confidence: 0.9, evidence: 1 },
+      under_sink_access: { value: true },
+    });
+  });
+
+  it.each(['job_type', 'postcode'] as const)(
+    'refuses ready without the conversation prerequisite %s',
+    async (missing) => {
+      const fields = {
+        job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+        tap_type: { value: 'mixer', confidence: 0.9, evidence: 1 },
+        under_sink_access: { value: true, confidence: 0.9, evidence: 1 },
+      };
+      const remaining = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== missing));
+      const ctx = toolContext(
+        leadCase({ brief: { category: 'tap_replacement', fields: remaining, questions: [] } }),
+        { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } },
+      );
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
+        missing === 'postcode' ? /location\/postcode/ : /job type/,
+      );
+      expect(ctx.effects).toEqual([]);
+    },
+  );
+
+  it.each(
+    (['now', 'next_working_morning'] as const).flatMap((when) =>
+      (['ready_first', 'reply_first'] as const).map((order) => ({ when, order })),
+    ),
+  )('allows a validated $when invitation with readiness in $order order', async ({ when, order }) => {
+    const context = () =>
+      toolContext(
+        leadCase({
+          jobType: 'replace tap',
+          location: 'NG9 2AB',
+          workingHours: when === 'now',
+        }),
+        { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } },
+      );
+    const ctx = context();
+    const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
+    expect(offered.refused).toBeUndefined();
+    const text = (offered.result as { wording: string }).wording;
+    const ready = () => runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
+    const reply = () => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    for (const action of order === 'ready_first' ? [ready, reply] : [reply, ready]) {
+      expect((await action()).refused).toBeUndefined();
+    }
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+    expect(ctx.state.reply?.text).toBe(text);
+
+    const mixed = context();
+    await runLeadTool('offer_call', { when }, ALL, mixed);
+    if (order === 'ready_first') {
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toBeUndefined();
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toMatch(/ready/);
+    } else {
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: `${text} Is it a mixer tap?`, template: null },
+            ALL,
+            mixed,
+          )
+        ).refused,
+      ).toBeUndefined();
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toMatch(
+        /question is open/,
+      );
+    }
+  });
+
+  it('moves a case to ready only when the gate passes, proposes not_serviceable for Ben, and refuses the rest', async () => {
+    const tools = ALL;
+    const noGate = toolContext();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, noGate)).refused).toMatch(
+      /gate is not wired/,
+    );
+    const failing = toolContext(leadCase(), {
+      ports: { facts: () => [], gate: () => ({ pass: false, missing: ['tap_type'] }) },
+    });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, failing)).refused).toMatch(
+      /missing tap_type/,
+    );
+    const passing = toolContext(leadCase({ jobType: 'replace tap', location: 'NG9 2AB' }), {
+      ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) },
+    });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, passing)).refused).toBeUndefined();
+    expect(passing.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
+    const out = toolContext();
+    expect(
+      (await runLeadTool('transition', { to_stage: 'not_serviceable' }, tools, out)).refused,
+    ).toBeUndefined();
+    expect(out.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect((await runLeadTool('transition', { to_stage: 'booked' }, tools, toolContext())).refused).toMatch(
+      /by a person or a payment/,
+    );
+  });
+
+  it('allows the authorized out-of-hours call wording without authorizing a job date', async () => {
+    const text = 'Would you like Ben to call next working morning?';
+    const make = () => toolContext(leadCase({ workingHours: false }));
+    const authorized = make();
+    const offered = await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, authorized);
+    expect(offered.result).toMatchObject({ wording: text });
+    expect(
+      (await runLeadTool('send_message', { text, template: null }, ALL, authorized)).refused,
+    ).toBeUndefined();
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, make())).refused).toMatch(
+      /diary did not give/,
+    );
+    for (const extra of ['We can do the job next working morning.', 'We can come tomorrow at 9am.']) {
+      const ctx = make();
+      await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
+      expect(
+        (await runLeadTool('send_message', { text: `${text} ${extra}`, template: null }, ALL, ctx)).refused,
+      ).toMatch(/diary did not give/);
+    }
+  });
+
+  it('offers a call once, never to a text-only customer, and for the next morning out of hours', async () => {
+    const ctx = toolContext();
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(
+      /already been offered/,
+    );
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ prefersText: true }))))
+        .refused,
+    ).toMatch(/text only/);
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ workingHours: false }))))
+        .refused,
+    ).toMatch(/next working morning/);
+  });
+
+  it.each(['ben', 'handyman'] as const)(
+    'reports %s escalation success only after dispatch',
+    async (target) => {
+      const calls: string[] = [];
+      const ctx = toolContext(leadCase({ quote: { ref: 'q1', status: 'sent' } }), {
+        ports: {
+          facts: () => [],
+          escalate: async (input) => {
+            calls.push(input.target);
+            return { ok: false, reason: 'dispatch failed' };
+          },
+        },
+      });
+      const input = {
+        target,
+        reason: target === 'ben' ? 'complaint' : 'quote_clarification',
+        note: 'Please clarify the work.',
+      };
+      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBe('dispatch failed');
+      expect(ctx.effects).toEqual([]);
+      ctx.ports.escalate = async (input) => {
+        calls.push(input.target);
+        return { ok: true };
+      };
+      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBeUndefined();
+      expect(calls).toEqual([target, target]);
+      expect(ctx.effects).toEqual([{ kind: 'escalate', ...input }]);
+    },
+  );
+
+  it('sends a quote question to the handyman, everything else to Ben', async () => {
+    expect(
+      (
+        await runLeadTool(
+          'escalate',
+          { target: 'handyman', reason: 'complaint', note: 'unhappy' },
+          ALL,
+          toolContext(),
+        )
+      ).refused,
+    ).toMatch(/only a question about the quote/);
+    const ctx = toolContext(leadCase(), { ports: { facts: () => [], escalate: async () => ({ ok: true }) } });
+    expect(
+      (await runLeadTool('escalate', { target: 'ben', reason: 'complaint', note: 'unhappy' }, ALL, ctx))
+        .refused,
+    ).toBeUndefined();
+    expect(ctx.effects).toEqual([{ kind: 'escalate', target: 'ben', reason: 'complaint', note: 'unhappy' }]);
+  });
+});
+
+describe('the business facts file', () => {
+  it('parses, and answers only from approved entries', () => {
+    const file = loadBusinessFacts();
+    expect(approvedFacts(file, 'insurance')).toEqual(
+      file.facts
+        .filter((f) => f.topic === 'insurance' && f.approved)
+        .map((f) => ({ key: f.key, answer: f.answer })),
+    );
+    expect(
+      approvedFacts(
+        { ...file, facts: file.facts.map((f) => ({ ...f, approved: f.key === 'hours' })) },
+        'hours',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('has an answer for every topic its eval set asks about', () => {
+    const file = loadBusinessFacts();
+    for (const c of evalSet.cases) {
+      expect(FACT_TOPICS).toContain(c.topic);
+      expect(
+        file.facts.some((f) => f.topic === c.topic),
+        c.question,
+      ).toBe(true);
+    }
+  });
+});
+
+describe('reading words', () => {
+  it('reads figures in pence, questions by sentence, and the same question asked twice', () => {
+    expect(figuresIn('£95 and a £25.50 deposit, or 120 quid')).toEqual([9500, 2550, 12000]);
+    expect(questionsIn('Thanks. Is it a mixer? Can you send a photo?')).toHaveLength(2);
+    expect(sameQuestion('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?')).toBe(true);
+    expect(sameQuestion('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
+  });
+});
+
+it('keeps extra detail in text notes and retains note safety checks', async () => {
+  const ctx = toolContext(leadCase({ thread: thread(['customer', 'Put up two shelves in the study']) }));
+  const update = (notes: string) =>
+    runLeadTool('update_brief', { category: 'shelving', fields: {}, notes }, ALL, ctx);
+  expect((await update('£80')).refused).toMatch(/never holds a price/);
+  expect((await update('study')).refused).toBeUndefined();
+  expect(ctx.leadCase.brief.notes).toEqual({ detail: { value: 'study', confidence: 0, evidence: 1 } });
+  expect((await update('customer supplies the brackets')).refused).toBeUndefined();
+  expect(ctx.leadCase.brief.notes?.detail?.value).toBe('study\ncustomer supplies the brackets');
+  expect(ctx.leadCase.brief.fields).not.toHaveProperty('room');
+});
+
+it('builds closed category schemas with taxonomy enum values and rejects extra keys and wrong values', () => {
+  for (const category of GATE_TAXONOMY.categories) {
+    const schema = briefInputSchema(category.id);
+    expect(Object.keys(schema.shape.fields.shape).sort()).toEqual(
+      ['postcode', ...category.fields.map((f) => f.key)].sort(),
+    );
+    expect(
+      schema.safeParse({
+        category: category.id,
+        fields: { invented: { value: 'x', confidence: 1, evidence_message: 1 } },
+      }).success,
+    ).toBe(false);
+    for (const field of category.fields) {
+      if (!field.values) continue;
+      const data = (value: string) => ({
+        category: category.id,
+        fields: { [field.key]: { value, confidence: 1, evidence_message: 1 } },
+      });
+      for (const value of field.values) expect(schema.safeParse(data(value)).success).toBe(true);
+      expect(schema.safeParse(data('unsupported value')).success).toBe(false);
+    }
+    const provider = leadToolDefinitions(['update_brief'], category.id)[0]!;
+    const fields = z.fromJSONSchema(provider.input_schema.properties.fields as never);
+    const fact = { key: 'postcode', value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
+    expect(fields.safeParse([fact]).success).toBe(true);
+    expect(fields.safeParse([{ key: 'postcode', value: 'NG9 2AB', confidence: 0.9 }]).success).toBe(false);
+    expect(fields.safeParse([{ ...fact, extra: true }]).success).toBe(false);
+  }
+  expect(Object.keys(briefInputSchema(null).shape.fields.shape)).toEqual(['postcode']);
+  expect(
+    briefInputSchema('door_repair').safeParse({
+      category: 'door_repair',
+      fields: {},
+      notes: { room: 'study' },
+    }).success,
+  ).toBe(false);
+});
+
+it('drops and counts unsupported keys and enum values while recording valid facts', async () => {
+  const ctx = toolContext();
+  const fact = (value: string) => ({ value, confidence: 0.9, evidence_message: 1 });
+  const result = await runLeadTool(
+    'update_brief',
+    {
+      category: 'door_repair',
+      fields: {
+        postcode: fact('NG9 2AB'),
+        fault: fact('hinge snapped'),
+        invented: fact('x'),
+        job_type: fact('repair door'),
+      },
+    },
+    ALL,
+    ctx,
+  );
+  expect(result.refused).toBeUndefined();
+  expect(result.result).toMatchObject({ dropped: ['fault', 'invented'], dropped_count: 2 });
+  expect(Object.keys(ctx.leadCase.brief.fields)).toEqual(['postcode', 'job_type']);
+});
+
+it('keeps facts in the correct store when the category is corrected in either direction', async () => {
+  const ctx = toolContext(
+    leadCase({
+      brief: {
+        category: 'shelving',
+        fields: { shelf_count: { value: '2', confidence: 0.9, evidence: 1 } },
+        questions: [],
+      },
+      thread: thread(['customer', 'Two shelves and a cupboard door with a broken hinge']),
+    }),
+  );
+  expect(
+    (
+      await runLeadTool(
+        'update_brief',
+        {
+          category: 'door_repair',
+          fields: [{ key: 'fault', value: 'hinge', confidence: 0.9, evidence_message: 1 }],
+          notes: '',
+        },
+        ALL,
+        ctx,
+      )
+    ).refused,
+  ).toBeUndefined();
+  expect(ctx.leadCase.brief.fields).toEqual({ fault: { value: 'hinge', confidence: 0.9, evidence: 1 } });
+  expect(ctx.leadCase.brief.notes).toEqual({ shelf_count: { value: '2', confidence: 0.9, evidence: 1 } });
+  expect(
+    (await runLeadTool('update_brief', { category: 'shelving', fields: [], notes: '' }, ALL, ctx)).refused,
+  ).toBeUndefined();
+  expect(ctx.leadCase.brief.fields).toEqual({ shelf_count: { value: '2', confidence: 0.9, evidence: 1 } });
+  expect(ctx.leadCase.brief.notes).toEqual({ fault: { value: 'hinge', confidence: 0.9, evidence: 1 } });
+});
+
+it('validates structured address and timeframe values before recording', async () => {
+  const address = { line1: '24 Fiction Lane', line2: 'Flat 2', town: 'Nottingham', postcode: 'NG1 1AA' };
+  const timeframe = { urgency: 'by_date', byDate: '2026-10-30', label: 'Before the end of October' };
+  const fact = (value: unknown) => ({ value, confidence: 0.9, evidence_message: 1 });
+  for (const [key, good, invalid] of [
+    [
+      'service_address',
+      address,
+      [
+        '24 Fiction Lane, Nottingham NG1 1AA',
+        { ...address, line1: '' },
+        { ...address, town: '' },
+        { ...address, postcode: '' },
+        { ...address, line2: '' },
+      ],
+    ],
+    [
+      'customer_timeframe',
+      timeframe,
+      [
+        'next couple of weeks',
+        { ...timeframe, urgency: 'tomorrow' },
+        { ...timeframe, byDate: null },
+        { ...timeframe, byDate: '2026-02-30' },
+        { ...timeframe, label: '' },
+      ],
+    ],
+  ] as const) {
+    for (const value of invalid) {
+      const ctx = toolContext();
+      const input = { category: 'tap_replacement', fields: {}, [key]: fact(value) };
+      expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(false);
+      expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeDefined();
+      expect(ctx.effects).toEqual([]);
+    }
+    const ctx = toolContext();
+    const input = { category: 'tap_replacement', fields: {}, [key]: fact(good) };
+    expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(true);
+    expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeUndefined();
+    expect(JSON.parse(String(ctx.leadCase.brief.notes?.[key]?.value))).toEqual(good);
+  }
+});
+
+it.each([false, true])(
+  'revalidates retained values on category changes, with replacement=%s',
+  async (replace) => {
+    const ctx = toolContext(
+      leadCase({
+        brief: {
+          category: 'plaster_repair',
+          fields: {
+            wall_type: { value: 'solid wall', confidence: 0.9, evidence: 1 },
+            hole_size: { value: '10 cm', confidence: 0.9, evidence: 1 },
+            postcode: { value: 'NG9 2AB', confidence: 0.9, evidence: 1 },
+          },
+          questions: [],
+        },
+      }),
+    );
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: 'tv_mounting',
+        fields: replace
+          ? {
+              wall_type: { value: 'brick', confidence: 0.9, evidence_message: 1 },
+            }
+          : {},
+      },
+      ALL,
+      ctx,
+    );
+    expect(result.refused).toBeUndefined();
+    expect(result.result).toMatchObject({ dropped: ['wall_type', 'hole_size'], dropped_count: 2 });
+    expect(ctx.leadCase.brief.fields.postcode?.value).toBe('NG9 2AB');
+    expect(ctx.leadCase.brief.fields).not.toHaveProperty('hole_size');
+    if (replace) {
+      expect(ctx.leadCase.brief.fields.wall_type?.value).toBe('brick');
+      expect(ctx.leadCase.brief.notes).not.toHaveProperty('wall_type');
+    } else {
+      expect(ctx.leadCase.brief.fields).not.toHaveProperty('wall_type');
+      expect(ctx.leadCase.brief.notes?.wall_type?.value).toBe('solid wall');
+    }
+  },
+);
+
+it('normalizes the strict provider representation of an omitted address line', async () => {
+  const ctx = toolContext();
+  const input = {
+    category: 'tap_replacement',
+    fields: {},
+    service_address: {
+      value: { line1: '24 Fiction Lane', line2: null, town: 'Nottingham', postcode: 'NG1 1AA' },
+      confidence: 0.9,
+      evidence_message: 1,
+    },
+  };
+  expect(briefInputSchema('tap_replacement').safeParse(input).success).toBe(true);
+  expect((await runLeadTool('update_brief', input, ALL, ctx)).refused).toBeUndefined();
+  expect(JSON.parse(String(ctx.leadCase.brief.notes?.service_address?.value))).toEqual({
+    line1: '24 Fiction Lane',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  });
+});
+
+it('never authorizes a draft summary’s figures or link', async () => {
+  const ctx = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
+    ports: {
+      facts: () => [],
+      readQuote: async () => ({
+        ref: 'q1',
+        status: 'draft',
+        lines: [{ id: 'l1', label: 'Repair', pence: 9900, status: null }],
+        totalPence: 9900,
+        depositPence: 2500,
+        link: 'https://quotes.invalid/q1',
+      }),
+    },
+  });
+  expect((await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx)).refused).toMatch(/draft/);
+  expect(ctx.state.quotePence).toEqual([]);
+  expect(ctx.state.quoteLink).toBeNull();
+  expect(
+    (await runLeadTool('send_message', { text: 'The total is £99.', template: null }, ALL, ctx)).refused,
+  ).toBeDefined();
+});
+
+it('emits typed taxonomy scalars and notes and preserves them through update_brief', async () => {
+  for (const [category, key, value] of [
+    ['shelving', 'shelf_count', 3],
+    ['fence_repair', 'panel_count', 2],
+    ['fence_repair', 'panel_height_ft', 6],
+    ['shelving', 'customer_supplies_shelves', true],
+  ] as const) {
+    const definition = leadToolDefinitions(['update_brief'], category)[0]!;
+    const schema = z.fromJSONSchema(definition.input_schema as never);
+    const input = {
+      category,
+      notes: null,
+      service_address: null,
+      customer_timeframe: null,
+      fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
+      typed_notes: [
+        { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },
+        { fact: 'extra_count', value: 2, confidence: 0.95, evidence_message: 1 },
+      ],
+    };
+    expect(schema.parse(input)).toEqual(input);
+    const objectInput = { category, fields: { [key]: { value, confidence: 0.95, evidence_message: 1 } } };
+    expect(briefInputSchema(category).safeParse(objectInput).success).toBe(true);
+    expect(
+      briefInputSchema(category).safeParse({
+        ...objectInput,
+        fields: { [key]: { ...objectInput.fields[key], value: String(value) } },
+      }).success,
+    ).toBe(false);
+    for (const fields of [input.fields, objectInput.fields]) {
+      const ctx = toolContext();
+      expect((await runLeadTool('update_brief', { ...input, fields }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.leadCase.brief.fields[key]?.value).toBe(value);
+      expect(ctx.leadCase.brief.notes?.urgent?.value).toBe(false);
+      expect(ctx.leadCase.brief.notes?.extra_count?.value).toBe(2);
+    }
+  }
+});

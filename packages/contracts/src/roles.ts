@@ -35,6 +35,8 @@ export const CAPABILITIES = [
   'desk.reply',
   /** Decide what is held for a person: a price outside guardrails, a complaint, a refund. */
   'approvals.decide',
+  /** Take a customer's thread from the lead agent, muting it, and release it again (PRD.md requirement 11). */
+  'threads.hold',
   /** Carry out a verified request to erase a person's personal data. Cannot be undone. */
   'data.erase',
   /** Accept or decline an offer of a job. */
@@ -64,18 +66,20 @@ const STAFF: readonly Capability[] = [
   'desk.view_all',
   'desk.reply',
   'approvals.decide',
+  'threads.hold',
   'data.erase',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
   owner: ['business.manage', ...STAFF],
   admin: STAFF,
-  operator: ['desk.view_all', 'desk.reply', 'approvals.decide', 'data.erase'],
+  operator: ['desk.view_all', 'desk.reply', 'approvals.decide', 'threads.hold', 'data.erase'],
   contractor: [
     'offers.respond',
     'jobs.view_assigned',
     'quotes.approve_within_guardrails',
     'customers.contact_assigned',
+    'threads.hold',
     'jobs.report_progress',
   ],
   customer: ['jobs.view_own', 'quotes.accept', 'issues.report'],

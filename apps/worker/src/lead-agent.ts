@@ -1,0 +1,433 @@
+import { gate } from '@handy-os/domain';
+/**
+ * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
+ * from the `state_config` table, synced once per business from the repository's file; its tools'
+ * reads wired to the real services (the facts file, the case's quote, the diary through the one
+ * availability resolver, the gate); and its decisions written to the decision log.
+ */
+import { createHash } from 'node:crypto';
+import {
+  approvedFacts,
+  loadBusinessFacts,
+  loadStateConfigFile,
+  oneLine,
+  type LeadDeskDeps,
+  type LeadPorts,
+  type QuoteSummary,
+} from '@handy-os/agents';
+import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
+import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  loadCaseFile,
+  messagesOf,
+  OFFICE_HOURS,
+  isWithinClock,
+  open,
+  openEnquiryJob,
+  createCaseFile,
+  recordAgentDecision,
+  saveCaseFile,
+  stateConfigFor,
+  syncStateConfig,
+  transitionJobStage,
+  type CaseFile,
+} from '@handy-os/desk';
+import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
+import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
+import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc } from 'drizzle-orm';
+import {
+  workingHoursDelayMs,
+  type LeadNudgeDue,
+  type LeadNudges,
+  type LeadNudgeResult,
+} from './dbos/lead-nudges';
+import type { Desk } from '@handy-os/agents';
+
+const FACTS = loadBusinessFacts();
+/** The businesses whose `state_config` this process has synced from the repository's file. */
+const synced = new WeakMap<Database, Map<string, Promise<void>>>();
+
+function syncOnce(db: Database, context: BusinessContext): Promise<void> {
+  let byBusiness = synced.get(db);
+  if (!byBusiness) synced.set(db, (byBusiness = new Map()));
+  let done = byBusiness.get(context.businessId);
+  if (!done) {
+    done = withBusiness(db, context, async (scope) => {
+      await syncStateConfig(scope, loadStateConfigFile(), systemActor('state-config'));
+    }).catch((error: unknown) => {
+      byBusiness!.delete(context.businessId);
+      throw error;
+    });
+    byBusiness.set(context.businessId, done);
+  }
+  return done;
+}
+
+async function lastSentQuote(scope: BusinessScope, quoteId: string) {
+  const versions = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.quoteId, quoteId),
+        isNotNull(schema.quoteVersions.approvedAt),
+        isNotNull(schema.quoteVersions.approvedBy),
+        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo));
+  for (const version of versions)
+    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
+  return null;
+}
+
+/** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
+async function readQuote(
+  db: Database,
+  context: BusinessContext,
+  quoteId: string,
+): Promise<QuoteSummary | null> {
+  return withBusiness(db, context, async (scope) => {
+    const [quote] = await scope.tx
+      .select({ jobId: schema.quotes.jobId })
+      .from(schema.quotes)
+      .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
+    if (!quote) return null;
+    const job = await loadQuoteForJob(scope, quote.jobId);
+    const version = job ? await lastSentQuote(scope, job.quoteId) : null;
+    if (!version) return null;
+    const [link] = await scope.tx
+      .select({ token: schema.quoteLinks.token })
+      .from(schema.quoteLinks)
+      .where(and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)));
+    const [origin] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+      );
+    return {
+      ref: quoteId,
+      status: 'sent',
+      lines: version.lines.map((l) => ({
+        id: l.lineKey,
+        label: l.description,
+        pence: l.linePence,
+        status: null,
+      })),
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+      link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
+    };
+  });
+}
+
+/** Days the assigned handyman's diary has room on, through the one resolver. None while nobody is assigned. */
+async function proposeSlots(
+  db: Database,
+  context: BusinessContext,
+  jobId: string | null,
+  within: 'this_week' | 'next_week' | 'two_weeks',
+  now: Date,
+) {
+  if (!jobId) return [];
+  return withBusiness(db, context, async (scope) => {
+    const [assigned] = await scope.tx
+      .select({ contractorPartyId: schema.assignments.contractorPartyId })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, jobId),
+          isNull(schema.assignments.releasedAt),
+        ),
+      );
+    if (!assigned) return [];
+    const today = ukDay(now);
+    const remaining = 7 - ((weekdayOf(today) + 6) % 7);
+    const from = within === 'next_week' ? addDays(today, remaining) : today;
+    const count = within === 'this_week' ? remaining : within === 'next_week' ? 7 : remaining + 7;
+    const days = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: assigned.contractorPartyId,
+        from,
+        days: count,
+      },
+      now,
+    );
+    return days
+      .filter((d) => d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0)
+      .map((d) => ({ date: d.day, reason: null }));
+  });
+}
+
+/** The agent's own messages on a conversation, newest last: what a nudge schedule runs from. */
+const agentTurns = (file: CaseFile) =>
+  file.turns.filter((t) => t.direction === 'outbound' && t.approver?.startsWith('agent:'));
+
+export function leadAgentFor(
+  db: Database,
+  context: BusinessContext,
+  now: () => Date = () => new Date(),
+  nudges?: LeadNudges,
+): LeadDeskDeps {
+  return {
+    ...(nudges
+      ? {
+          nudges: {
+            async sent(file, from) {
+              await nudges.start({
+                businessId: context.businessId,
+                caseFileId: file.id,
+                fromTurnId: from.turnId,
+                sentAt: from.sentAt,
+                nudges: from.nudges,
+              });
+            },
+            async replied(file) {
+              const last = agentTurns(file).at(-1);
+              if (last)
+                await nudges.cancel(context.businessId, file.id, last.nudgeFromTurnId ?? last.id, 'reply');
+            },
+          },
+        }
+      : {}),
+    async config(state: LeadState) {
+      await syncOnce(db, context);
+      return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
+    },
+    async enrich(file, leadCase) {
+      return withBusiness(db, context, async (scope) => {
+        const [owner] = await scope.tx
+          .select({ partyId: schema.caseFiles.partyId })
+          .from(schema.caseFiles)
+          .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
+        if (!owner) throw new Error('the lead case has no customer');
+        const [replies] = await scope.tx
+          .select({ total: count() })
+          .from(schema.turns)
+          .innerJoin(
+            schema.conversations,
+            and(
+              eq(schema.conversations.businessId, schema.turns.businessId),
+              eq(schema.conversations.id, schema.turns.conversationId),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.conversations.partyId, owner.partyId),
+              eq(schema.turns.direction, 'outbound'),
+              eq(schema.turns.approver, 'agent:desk'),
+              inArray(schema.turns.status, ['sent', 'delivered', 'pending', 'unknown']),
+              gte(schema.turns.occurredAt, new Date(now().getTime() - 86_400_000)),
+            ),
+          );
+        leadCase = { ...leadCase, repliesToday: replies?.total ?? 0 };
+        if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
+        const jobId = leadCase.jobId;
+        const [job] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        const quote = await loadQuoteForJob(scope, jobId);
+        const version = quote ? await lastSentQuote(scope, quote.quoteId) : null;
+        const sent = version !== null;
+        const stage = job?.stage;
+        const state =
+          stage === 'not_serviceable'
+            ? 'not_serviceable'
+            : stage === 'accepted' || stage === 'scheduled'
+              ? 'booked'
+              : stage === 'in_progress' || stage === 'verifying' || stage === 'done' || stage === 'closed'
+                ? 'post_job'
+                : sent
+                  ? 'quoted'
+                  : leadCase.state;
+        return {
+          ...leadCase,
+          state,
+          ...(job ? { jobStage: job.stage } : {}),
+          quote: quote
+            ? {
+                ref: quote.quoteId,
+                status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
+              }
+            : leadCase.quote,
+        };
+      });
+    },
+    ports(file, c): LeadPorts {
+      return {
+        transitionStage: async (to) => {
+          if (!c.jobId) throw new Error('the case has no job to transition');
+          await withBusiness(db, context, (scope) =>
+            transitionJobStage(scope, {
+              jobId: c.jobId!,
+              to,
+              by: systemActor('lead'),
+              evidence: `case:${file.id}`,
+              at: now(),
+            }),
+          );
+        },
+        facts: (topic) => approvedFacts(FACTS, topic),
+        readQuote: (ref) => readQuote(db, context, ref),
+        readCaseNotes: async (caseId) => {
+          if (caseId !== file.id) return [];
+          return withBusiness(db, context, async (scope) => {
+            const stored = await loadCaseFile(scope, caseId);
+            return stored?.file.held.flatMap((item) => item.notes) ?? [];
+          });
+        },
+        proposeSlots: ({ jobId, within }) =>
+          proposeSlots(db, context, jobId ?? file.contactJobId ?? null, within, now()),
+        gate: (brief, c) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((field) => field.key) };
+        },
+      };
+    },
+    async escalateHandyman(file, turn, jobId) {
+      if (!jobId) return { ok: false, reason: 'the case has no job' };
+      const ids = messagesOf(turn);
+      const routed = await withBusiness(db, context, async (scope) => {
+        const assignee = await liveAssigneeOf(scope, jobId);
+        if (!assignee) return null;
+        for (const turnId of ids)
+          await attributeTurnToJob(scope, { turnId, jobId, by: systemActor('lead_escalation') });
+        const thread = await readHandymanThread(scope, { jobId, partyId: assignee, desk: false, now: now() });
+        if (!thread || !ids.every((id) => thread.messages.some((message) => message.id === id))) return null;
+        return assignee;
+      });
+      if (!routed)
+        return { ok: false, reason: 'the clarification could not reach the assigned handyman thread' };
+      for (const id of ids) {
+        const message = file.turns.find((t) => t.id === id);
+        if (message) message.handledBy = `routed:${routed}`;
+      }
+      return { ok: true };
+    },
+    async openCase(file, turn, note) {
+      await withBusiness(db, context, async (scope) => {
+        const [source] = await scope.tx
+          .select({ conversationId: schema.caseFiles.conversationId })
+          .from(schema.caseFiles)
+          .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)))
+          .for('update');
+        if (!source) throw new Error('the source case is missing');
+        const hex = createHash('sha256').update(`${file.id}:${turn.id}:new_job`).digest('hex');
+        const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+        if (await loadCaseFile(scope, id)) return;
+        const party = file.parties.find((p) => p.personId === turn.partyId);
+        if (!party) throw new Error('the customer is missing');
+        const by = systemActor('lead-new-case');
+        const opened = open(
+          {
+            identity: {
+              ok: true,
+              personId: party.personId,
+              customerId: null,
+              role: party.role,
+              isNew: false,
+              canonical: party.canonical,
+              propertyId: null,
+              landlordId: null,
+              name: party.name,
+            },
+            channel: turn.channel,
+            address: party.canonical.slice(party.canonical.indexOf(':') + 1),
+            firstTurn: { at: turn.at, channel: turn.channel, kind: 'text', body: turn.body, media: [] },
+          },
+          {
+            now,
+            newId: (prefix) => (prefix === 'case' ? id : prefix === 'turn' ? turn.id : `${prefix}_${id}`),
+          },
+        );
+        if (!opened.ok) throw new Error(opened.reason);
+        const { jobId } = await openEnquiryJob(scope, { customerPartyId: party.personId, by });
+        opened.value.contactJobId = jobId;
+        opened.value.job.type = note;
+        await createCaseFile(scope, {
+          file: opened.value,
+          conversationId: source.conversationId,
+          partyId: party.personId,
+          jobId,
+          by,
+        });
+      });
+    },
+    async recordDecisions(file, turn, decisions) {
+      await withBusiness(db, context, async (scope) => {
+        for (const d of decisions)
+          await recordAgentDecision(scope, {
+            caseFileId: file.id,
+            turnId: turn.turnId,
+            jobId: turn.jobId,
+            runId: turn.runId,
+            agent: 'lead',
+            action: d.action,
+            tool: d.tool,
+            arguments: { ...d.arguments, configVersion: turn.configVersion },
+            rationale: oneLine(d.rationale, d.action),
+            autonomy: d.autonomy,
+            at: now(),
+            idempotencyKey: `${turn.runId}:${d.step}`,
+          });
+      });
+    },
+  };
+}
+
+/**
+ * A nudge falling due (./dbos/lead-nudges.ts): the conversation is read, and if nobody has written
+ * since the agent's message the schedule runs from, the lead agent's nudge turn runs and the
+ * conversation is saved. Anything inbound since, and the nudge is skipped: the schedule ends.
+ */
+export function leadNudgeDue(
+  db: Database,
+  context: BusinessContext,
+  deskOf: () => Desk,
+  now: () => Date = () => new Date(),
+): (due: LeadNudgeDue) => Promise<LeadNudgeResult> {
+  return async ({ caseFileId, fromTurnId, nudge, workingHoursOnly }) => {
+    const defer = () => ({ deferUntil: now().getTime() + workingHoursDelayMs(now(), 0) });
+    if (workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    const held = await withBusiness(db, context, async (scope) => {
+      const stored = await loadCaseFile(scope, caseFileId);
+      if (!stored) return null;
+      // The record of turns, not the conversation's copy: a message still in its quiet window is
+      // on the record before the desk has put it on the conversation.
+      const [sent] = await scope.tx
+        .select({ occurredAt: schema.turns.occurredAt })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, fromTurnId)));
+      if (!sent) return null;
+      const [answered] = await scope.tx
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            eq(schema.turns.conversationId, stored.conversationId),
+            eq(schema.turns.direction, 'inbound'),
+            gt(schema.turns.occurredAt, sent.occurredAt),
+          ),
+        )
+        .limit(1);
+      return answered ? null : stored;
+    });
+    if (!held) return 'skipped';
+    const from = held.file.turns.findIndex((t) => t.id === fromTurnId);
+    if (from < 0 || held.file.turns.slice(from + 1).some((t) => t.direction === 'inbound')) return 'skipped';
+    const result = await deskOf().nudge(held.file, { fromTurnId, nudge, workingHoursOnly });
+    await withBusiness(db, context, (scope) =>
+      saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
+    );
+    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    return result.delivered ? 'sent' : 'skipped';
+  };
+}

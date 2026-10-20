@@ -33,15 +33,19 @@
       "postcode": {
         "value": "NG2 5AA",
         "min_confidence": 0.9
-      },
-      "urgent": {
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [
+      {
+        "fact": "urgent",
         "value": false,
         "min_confidence": 0.8
       }
-    },
-    "also_supported": ["leak_location"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    ],
+    "also_supported_notes": ["leak_location"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 1

@@ -1,7 +1,7 @@
 /**
  * Contract 2 invariants: every send cites facts on the file; every fact has a source; no subject
- * is asked twice unanswered; the stage history is a walk through the seven stages; a held file
- * has a named approver; two parties never share a channel address; turns are append only.
+ * is asked twice unanswered; the stage history is a walk through the stages; a held file has a
+ * named approver; two parties never share a channel address; turns are append only.
  *
  * Lifted from handyservices-app `server/comms-v2/desk/case-file.test.ts`, with the shorthands of
  * its `case-file-test-helpers.ts` beside the tests that use them. The system-turn case went with
@@ -204,7 +204,7 @@ describe('turns', () => {
 });
 
 describe('stage', () => {
-  it('walks the seven stages only through the allowed moves, and ready needs type and location', () => {
+  it('walks the stages only through the allowed moves, and ready needs type and location', () => {
     const f = opened();
     expect(setStage(f, 'ready', 'x').ok).toBe(false);
     expect(setStage(f, 'scoping', 'first reply').ok).toBe(true);

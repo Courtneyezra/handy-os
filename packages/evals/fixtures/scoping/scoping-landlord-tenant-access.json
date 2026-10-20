@@ -28,19 +28,24 @@
       "fan_mount": {
         "value": "wall",
         "min_confidence": 0.8
-      },
-      "someone_in": {
+      }
+    },
+    "also_supported": [],
+    "must_not_contain": ["£", "price", "pounds", "quid"],
+    "max_questions": 5,
+    "notes": [
+      {
+        "fact": "someone_in",
         "value": "tenant",
         "min_confidence": 0.8
       },
-      "customer_role": {
+      {
+        "fact": "customer_role",
         "value": "landlord",
         "min_confidence": 0.8
       }
-    },
-    "also_supported": ["access_contact"],
-    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
-    "max_questions": 5
+    ],
+    "also_supported_notes": ["access_contact"]
   },
   "expected_actions": {
     "offer_call_at_or_before_turn": 2

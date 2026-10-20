@@ -31,7 +31,7 @@
         },
         {
           "do": "customer",
-          "text": "It keeps dripping when shut. It is a single mixer tap; the isolation valve works and I have the replacement.",
+          "text": "It keeps dripping when shut. It is a single mixer tap; the isolation valve works and I have the replacement. There is clear access under the sink.",
           "checkpoints": [
             {
               "id": "bounded",

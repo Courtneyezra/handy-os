@@ -67,6 +67,8 @@ export interface SeededBusiness {
   consentId: string;
   documentId: string;
   settingId: string;
+  /** The lead agent's seeded `chat_scoping` entry of `state_config`, at version 1. */
+  stateConfigId: string;
   /** The business's own number, which it sends WhatsApp and SMS from and is rung on. */
   businessPhone: string;
   /** The business's own mailbox. */
@@ -636,6 +638,23 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       changedBy: SEED,
     });
     await record('setting.changed', settingId, { key: 'matching.offer_timeout_minutes' });
+
+    // The lead agent's entry for scoping in chat, so the table is seeded like every other. The
+    // repository's own entries are synced over it by version (@handy-os/desk, `syncStateConfig`).
+    const stateConfigId = randomUUID();
+    await tx.insert(s.stateConfig).values({
+      id: stateConfigId,
+      businessId,
+      state: 'chat_scoping',
+      version: 1,
+      instructions: 'Scope the job in chat: what needs doing, where, and how soon. Offer a call when stuck.',
+      tools: ['update_brief', 'analyse_media', 'offer_call', 'business_facts', 'send_message', 'transition'],
+      toolBudget: 6,
+      questionBudget: 4,
+      nudges: [{ afterMinutes: 120, workingHoursOnly: true }],
+      changedBy: SEED,
+    });
+    await record('state_config.set', stateConfigId, { state: 'chat_scoping', version: 1 });
 
     // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
     const travelTimeId = randomUUID();
@@ -1485,6 +1504,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       consentId,
       documentId,
       settingId,
+      stateConfigId,
       invoiceId,
       payoutId,
     };

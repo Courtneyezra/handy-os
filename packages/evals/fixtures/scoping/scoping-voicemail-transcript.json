@@ -20,11 +20,7 @@
         "min_confidence": 0.9
       },
       "tap_type": {
-        "value": "separate taps",
-        "min_confidence": 0.8
-      },
-      "room": {
-        "value": "bathroom",
+        "value": "pillar",
         "min_confidence": 0.8
       },
       "postcode": {
@@ -32,8 +28,16 @@
         "min_confidence": 0.9
       }
     },
-    "also_supported": ["location", "which_tap"],
+    "also_supported": [],
     "must_not_contain": ["£", "price", "pounds", "quid"],
-    "max_questions": 5
+    "max_questions": 5,
+    "notes": [
+      {
+        "fact": "room",
+        "value": "bathroom",
+        "min_confidence": 0.8
+      }
+    ],
+    "also_supported_notes": ["location", "which_tap"]
   }
 }
