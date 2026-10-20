@@ -293,7 +293,14 @@ export function reopenAnswers(file: CaseFile): Array<{ question: string; answer:
     );
   });
   return reopen.fields.flatMap((field) => {
-    const fact = since.findLast((f) => f.key === field.key);
+    const fact = since.findLast((f) => {
+      const key = f.key.startsWith('brief_note:')
+        ? f.key.slice('brief_note:'.length)
+        : f.key === 'location' && /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(f.value.trim())
+          ? 'postcode'
+          : f.key;
+      return key === field.key;
+    });
     return fact ? [{ question: field.label, answer: fact.value }] : [];
   });
 }
