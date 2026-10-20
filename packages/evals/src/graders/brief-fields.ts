@@ -21,8 +21,7 @@ export function briefFields(fixture: ScopingFixture, trial: Trial): GradeResult 
   let wrong = 0;
   let underConfident = 0;
   let invented = 0;
-  let expectedCount = 0;
-  expectedCount = Object.keys(expected.fields).length + Object.keys(expected.notes).length;
+  const expectedCount = Object.keys(expected.fields).length + Object.keys(expected.notes).length;
   for (const [key, want] of Object.entries(expected.fields)) {
     const got = brief.fields[key];
     if (!got) {
