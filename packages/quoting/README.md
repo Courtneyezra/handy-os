@@ -164,8 +164,15 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
   with the version, whether he approves it as it stands, edits it, or the operator approves it from
-  his queue. Customer acceptance and decline commands are deferred to WP7. Each approval writes a
-  `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+  his queue. Each approval writes a `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+- **The customer answers each line once (WP7).** `decideQuoteLines` takes the approved version's
+  lines to `accepted`, or `declined` for the lines left out, each with its `quote.line_status_set`
+  event, in the caller's transaction. The same answers again write nothing; different ones, a line
+  the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
+  handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
+  `keptTierPrice`: the tier's stored discount off their total, or the tier's stored price when every
+  line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
+  `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.

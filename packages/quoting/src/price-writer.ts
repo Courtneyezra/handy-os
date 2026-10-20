@@ -2437,6 +2437,75 @@ export async function declineOfferedQuote(
   return withBusiness(db, context, (scope) => declineOfferedWithin(scope, input));
 }
 
+// ---------------------------------------------------------------- the customer's answer to each line
+
+/** The lines cannot take these answers: they are answered already, name no line, or keep none. */
+export class QuoteLinesFixedError extends Error {
+  constructor(
+    readonly versionId: string,
+    reason: string,
+  ) {
+    super(`the lines of quote version ${versionId} cannot be answered so: ${reason}`);
+    this.name = 'QuoteLinesFixedError';
+  }
+}
+
+export interface QuoteLinesDecision {
+  versionId: string;
+  /** The keys of the lines the customer leaves out. Every other line is accepted. */
+  declined: readonly string[];
+  /** The customer, who answers; they do not reprice. */
+  by: Actor;
+}
+
+/**
+ * The customer's answer to each line of the version that stands (WP7, PRD requirement 20): the
+ * `declined` lines declined, every other line accepted, so the lines kept are the job. A line is
+ * answered once; the same answers again write nothing, and different ones are refused. Called
+ * inside the caller's transaction, so the answers land with the hold they were given for.
+ *
+ * Proved by `decide-quote-lines.test.ts` and the journey
+ * `customer-accepts-two-of-three-lines-and-pays-deposit` (packages/evals/v1).
+ */
+export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDecision): Promise<void> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  const keys = new Set(version.lines.map((line) => line.lineKey));
+  if (input.declined.some((key) => !keys.has(key)))
+    throw new QuoteLinesFixedError(version.id, 'the quote has no such line');
+  if (version.lines.every((line) => input.declined.includes(line.lineKey)))
+    throw new QuoteLinesFixedError(version.id, 'no line would be kept');
+
+  // Held until this transaction ends, so two answers given at once cannot both be written.
+  const rows = await scope.tx
+    .select({ id: quoteLines.id, lineKey: quoteLines.lineKey, status: quoteLines.status })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .for('update');
+  const wanted = (lineKey: string) => (input.declined.includes(lineKey) ? 'declined' : 'accepted');
+  if (rows.some((row) => row.status === 'accepted' || row.status === 'declined')) {
+    if (rows.some((row) => row.status !== wanted(row.lineKey)))
+      throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
+    return;
+  }
+  for (const row of rows) {
+    const to = wanted(row.lineKey);
+    await scope.tx
+      .update(quoteLines)
+      .set({ status: to })
+      .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, row.id)));
+    await appendEvent(scope, {
+      type: 'quote.line_status_set',
+      actor: input.by,
+      subjectId: row.id,
+      payload: { quoteVersionId: version.id, from: row.status, to },
+      idempotencyKey: `quote.line_status_set:${row.id}:${to}`,
+      jobId: version.jobId,
+    });
+  }
+}
+
 // ---------------------------------------------------------------- reissuing a lapsed quote
 
 /** The version's price is still held, or nobody has opened it: there is nothing to reissue. */

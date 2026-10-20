@@ -92,3 +92,52 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
   }
   return days;
 }
+
+/**
+ * A stored `flex_options` read back: each tier with its rule, price and days, in config order; null
+ * when the version offered none, or what is stored is not that shape. What the customer's date
+ * choice (WP7) reads.
+ */
+export function flexOptionsOf(stored: unknown): FlexOptions | null {
+  if (!stored || typeof stored !== 'object') return null;
+  const { baseTotalPence, tiers } = stored as { baseTotalPence?: unknown; tiers?: unknown };
+  if (!Number.isInteger(baseTotalPence) || !Array.isArray(tiers)) return null;
+  const days = flexDaysOf(stored) ?? {};
+  const options = tiers.flatMap((option): FlexOption[] => {
+    const o = option as Partial<FlexOption> | null;
+    if (!o || typeof o.tier !== 'string' || !(FLEX_TIERS as readonly string[]).includes(o.tier)) return [];
+    const whole = [
+      o.discountBps,
+      o.windowDays,
+      o.horizonDays,
+      o.maxDates,
+      o.confirmNoticeHours,
+      o.totalPence,
+      o.discountPence,
+      o.depositPence,
+    ];
+    if (!whole.every((n) => Number.isInteger(n))) return [];
+    if (typeof o.label !== 'string' || typeof o.summary !== 'string') return [];
+    if (o.chooser !== 'exact_date' && o.chooser !== 'up_to_dates' && o.chooser !== 'business_picks')
+      return [];
+    return [{ ...(o as FlexOption), popular: o.popular === true, days: days[o.tier as FlexTier] ?? [] }];
+  });
+  return { baseTotalPence: baseTotalPence as number, tiers: options };
+}
+
+/**
+ * What the lines a customer keeps cost at a tier (WP7, PRD requirements 20 and 21): the tier's
+ * discount, as stored on the version, off the kept lines' total, rounded as the config rounds. All
+ * lines kept, it is the tier's own stored price, so the page charges what the quote showed.
+ */
+export function keptTierPrice(
+  options: FlexOptions,
+  option: FlexOption,
+  keptBasePence: number,
+  roundToWholePounds: boolean,
+): { totalPence: number; discountPence: number } {
+  if (keptBasePence === options.baseTotalPence)
+    return { totalPence: option.totalPence, discountPence: option.discountPence };
+  const [price] = flexTierPrices({ roundToWholePounds, tiers: [option] }, keptBasePence);
+  return { totalPence: price!.totalPence, discountPence: price!.discountPence };
+}
