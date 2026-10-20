@@ -327,6 +327,11 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  finishScopeRead?: (
+    file: CaseFile,
+    turn: Turn,
+    route: Route,
+  ) => Promise<{ holdId: string | null; handoff: boolean; pickerOnly?: boolean }>;
   holdScopeAmendment?: (file: CaseFile, turn: Turn) => Promise<string | null>;
   reviewScopeChange?: (
     file: CaseFile,
@@ -352,6 +357,7 @@ export interface DeskDeps extends CaseFileDeps {
     sourceTurnIds: string[];
     threshold: number;
     scopeAmendment?: boolean;
+    scopeReadPending?: boolean;
   } | null>;
   commitCommunication?: (
     file: CaseFile,
@@ -1116,7 +1122,11 @@ export class Desk implements DeskLike {
     const threadHeld = await this.deps.threadHold?.(file, party.personId);
     if (!optOut) {
       try {
-        if (!(controlled || threadHeld?.held) || priorCommunication?.scopeAmendment === undefined)
+        if (
+          !(controlled || threadHeld?.held) ||
+          priorCommunication?.scopeAmendment === undefined ||
+          priorCommunication.scopeReadPending
+        )
           classifiedRoute = await routeTurn(file, turn, client, new Set<string>(), new Set<string>(), {
             quoting: this.deps.quotingRoute,
             communication: priorCommunication?.verdict,
@@ -1180,6 +1190,36 @@ export class Desk implements DeskLike {
         }
       }
       if (verdict.kind === 'all_contact') optOut = { scope: 'all', keyword: turn.body, rule: 'phrase' };
+    }
+    if (classifiedRoute && this.deps.finishScopeRead) {
+      const finished = await this.deps.finishScopeRead(file, turn, classifiedRoute);
+      ctx.pickerOnly ||= finished.pickerOnly ?? false;
+      if (finished.holdId) {
+        file.scopeReviewTurnId = turn.id;
+        supersedePricedScopeRequests(file, turn);
+        for (const request of file.requests?.filter(
+          (request) => request.turnId === turn.id && request.outcome === 'unresolved',
+        ) ?? []) {
+          request.outcome = 'human';
+          request.evidenceId = finished.holdId;
+        }
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'scope reading awaits Ben’s assignment or dismissal',
+          'hold',
+        );
+      }
+      if (finished.handoff)
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'scope reading complete; the job remains with its handyman',
+        );
     }
     const scopeEvidence =
       (await sourceScopeEvidence()) ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);

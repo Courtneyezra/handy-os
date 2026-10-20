@@ -8,6 +8,10 @@ import { Desk, modelLayer, communicationThreshold, type DeskDeps, type ModelLaye
 import {
   reconcilePendingSends,
   holdForWhichJob,
+  liveJobsOf,
+  readHeldTurn,
+  routeHeldTurn,
+  attributeTurnToJob,
   recordClassifiedOptOut,
   sendHoldingReply,
   sendMessage,
@@ -18,6 +22,10 @@ import {
 import {
   loadCaseFile,
   recordScopeAmendment,
+  scopeReadPending,
+  completeScopeRead,
+  requiresScopeReview,
+  approvedScopeJobIds,
   raiseQuoteReview,
   threadHoldOfParty,
   DEFAULT_FIXED_LINES,
@@ -38,7 +46,7 @@ import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
-import { reviewCommunicationScope } from './desk-intake';
+import { reviewCommunicationScope, routeOf } from './desk-intake';
 import { deskInputGuard } from './desk-currentness';
 
 export interface DeskWorkerDeps {
@@ -106,6 +114,56 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           : [];
       }),
     reviewCustomerMedia: true,
+    finishScopeRead: (file, turn, route) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        const ids = turn.burst ?? [turn.id];
+        if (!(await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean))
+          return { holdId: null, handoff: false };
+        if (route.scopeAmendment) await recordScopeAmendment(scope, ids);
+        const material = await requiresScopeReview(scope, ids);
+        if (material || route.fallback) {
+          if (!route.fallback) await completeScopeRead(scope, ids);
+          const jobs = [
+            ...new Set([
+              ...(await liveJobsOf(scope, turn.partyId, true)).map((job) => job.jobId),
+              ...(await approvedScopeJobIds(scope, ids[0]!)),
+            ]),
+          ];
+          await holdForWhichJob(scope, { turnIds: ids, jobIds: jobs, by: systemActor('desk-scope-review') });
+          return { holdId: ids[0]!, handoff: false };
+        }
+        await completeScopeRead(scope, ids);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return { holdId: null, handoff: false };
+        for (const id of ids) {
+          const held = await readHeldTurn(scope, id);
+          if (held && !held.attributedJobId)
+            await routeHeldTurn(scope, {
+              turnId: held.turnId,
+              jobId: stored.jobId,
+              by: systemActor('desk-intake'),
+            });
+          await attributeTurnToJob(scope, {
+            turnId: id,
+            jobId: stored.jobId,
+            by: systemActor('desk-intake'),
+            selected: true,
+          });
+        }
+        const handoff = await routeOf(
+          scope,
+          stored,
+          await liveJobsOf(scope, turn.partyId),
+          ids,
+          deps.leadAgent,
+        );
+        return {
+          holdId: null,
+          handoff: !!handoff && !handoff.pickerFirst,
+          pickerOnly: handoff?.pickerFirst ?? false,
+        };
+      }),
     holdScopeAmendment: (_file, turn) =>
       withBusiness(db, context, async (scope) => {
         await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
@@ -212,6 +270,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           sourceTurnIds: calls,
           threshold: reads.at(-1)!.threshold,
           scopeAmendment: reads.some((read) => read?.scopeAmendment),
+          scopeReadPending: (await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean),
         };
       }),
     commitCommunication: (_file, turn, kind) =>

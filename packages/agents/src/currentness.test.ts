@@ -741,3 +741,33 @@ it.each([true, false])(
     expect(file.held.some((item) => item.reason.startsWith(`scope_changed:${source.id}:`))).toBe(true);
   },
 );
+
+it('keeps the picker-only restriction after deferred scope reading', async () => {
+  const file = quoted('Can we move the booking?');
+  const source = file.turns[0]!;
+  let leadCalls = 0;
+  const result = await new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'changing_booked_date',
+          asks: [{ intent: 'changing_booked_date', words: source.body }],
+        }),
+    }),
+    gate: new RecordingGate(),
+    now: () => at,
+    finishScopeRead: async () => ({ holdId: null, handoff: false, pickerOnly: true }),
+    dateChange: async () => null,
+    lead: {
+      config: () => {
+        leadCalls++;
+        return null;
+      },
+      ports: () => ({ facts: () => [] }),
+      recordDecisions: async () => {},
+    },
+  }).handleTurn(file, source);
+  expect(result.delivered).toBe(false);
+  expect(result.note).toBe('no date picker is available');
+  expect(leadCalls).toBe(0);
+});
