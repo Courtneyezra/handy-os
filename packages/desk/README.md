@@ -141,9 +141,12 @@ agent's turn reads an action's level with `autonomyLevel`, in the segment `caseS
 case's decisions under, through its `autonomy` port on every turn, so a move holds from the next
 turn without a restart (`packages/agents/README.md`, "The autonomy ladder"). A reply held at
 `approve` is a `send_proposed` item carrying the send (`HeldItem.proposal`); its card on Ben's queue
-reads `sendProposed` with the words as `outgoingMessage`. `readProposedSend` and
-`resolveCommunicationRecovery` close it: approved with what the gate sent, which lands on the
-conversation in the approver's name, or declined, and nothing goes.
+reads `sendProposed` with the words as `outgoingMessage`. The
+[comms guide](../comms/README.md#approved-agent-replies) owns approval delivery and claims.
+`resolveCommunicationRecovery` lands the approved send with its human approver; `isAgentTurn`
+still classifies it as an agent message for question history and repeated-question checks. The
+worker also includes it in the customer's daily agent reply count. Proved by
+[`lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts).
 
 | Rule                                                                                                                                                        | Proof                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

@@ -290,7 +290,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Repeated questions are refused. The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
   owns the configuration contract. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
-  where useful and never blocks a draft. Unsupported estimates go to Ben. Postcode placement
+  where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)
+  describes which agent actions require Ben's approval; held replies appear on his exceptions queue
+  for approval or decline. Unsupported estimates go to Ben. Postcode placement
   follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).

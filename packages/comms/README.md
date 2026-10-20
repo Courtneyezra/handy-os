@@ -4,6 +4,21 @@ The channel layer: what arrives (`src/inbound.ts`), what leaves through the one 
 (`src/gate.ts`), the call bridge, and the sender registry. This file records the WP1 and WP2 rules
 it holds (docs/handover/WORK-PACKAGES.md WP1 and WP2), each with the test that proves it.
 
+## Approved agent replies
+
+`sendProposedReply` (`src/proposed-send.ts`) delivers a held `send_proposed` item through
+`sendMessage` as `desk.human_reply`, preserving the human approver. It first locks and rechecks the
+open card and commits an approval claim. A decline committed before the claim prevents delivery;
+a decline during approval is refused. The gate commits its own send intent and outcome independently
+of the claim and recovery transactions, using `approved_send:<itemId>` for retry idempotency.
+Only a successful recovery resolution reports success. Refused or failed sends release the claim;
+pending or unknown sends retain it for retry. An unsent proposal stays open.
+
+A proposed nudge still checks `unansweredSince` at delivery, including after human approval: a
+customer reply since its source turn prevents sending and leaves the card open. Proved by
+[`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the
+[worker guide](../../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3).
+
 ## The router's pre-filters (`src/prefilter.ts`)
 
 Deterministic and pure; nothing a pre-filter stops reaches a model (PRD.md requirement 3).
