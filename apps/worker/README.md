@@ -45,6 +45,13 @@ schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` depende
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
 running the desk turn and checking that the customer is still waiting.
 
+Successful approval of a held agent reply enqueues `lead.nudges.start` in the recovery transaction.
+The worker reads the case's current state configuration and starts its nudges from the approved
+sent turn. For an approved held nudge, `afterNudge` resumes only the remaining configured nudges,
+with the next delay counted from that approved send. Declining starts no schedule. Approved agent
+turns also participate in reply cancellation. Proved by
+[`lead-ladder.test.ts`](src/lead-ladder.test.ts).
+
 Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
 each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
 resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
