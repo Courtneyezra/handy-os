@@ -92,6 +92,19 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     expect(withoutContactDetails(`Email ${address} please`)).toBe('Email [email removed] please');
   });
 
+  it.each([
+    ["(sam.o'hara@example.invalid)", '([email removed])'],
+    ["[sam.o'hara@example.invalid]", '[[email removed]]'],
+    ["<sam.o'hara@example.invalid>", '<[email removed]>'],
+    ['"sam.o\'hara@example.invalid"', '"[email removed]"'],
+    ["'sam.o'hara@example.invalid'", "'[email removed]'"],
+    ["sam.o'hara@example.invalid,", '[email removed],'],
+    ["sam.o'hara@example.invalid.", '[email removed].'],
+    ["'sam@example.invalid", '[email removed]'],
+  ])('preserves surrounding punctuation while redacting %s', (words, redacted) => {
+    expect(withoutContactDetails(words)).toBe(redacted);
+  });
+
   it('redacts an email containing phone-shaped digits as a complete email', () => {
     expect(withoutContactDetails('Email 07700900123@example.invalid')).toBe('Email [email removed]');
   });

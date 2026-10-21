@@ -9,7 +9,7 @@ import {
 } from '@handy-os/db/testing';
 import { openEnquiryJob } from '@handy-os/desk';
 import { createParty } from '@handy-os/identity';
-import { maskedSessionAt, openMaskedSession } from './masked-sessions';
+import { closeMaskedSession, endMaskedSession, maskedSessionAt, openMaskedSession } from './masked-sessions';
 
 const BY = systemActor('test');
 const NOW = new Date('2026-10-06T09:00:00Z');
@@ -105,3 +105,50 @@ it.each(['customer', 'handyman'] as const)(
     }
   },
 );
+
+it('claims an expired session once when two transactions close it', async () => {
+  const customerPartyId = await person();
+  const contractorPartyId = await person();
+  const jobId = await inside(
+    async (scope) => (await openEnquiryJob(scope, { customerPartyId, by: BY })).jobId,
+  );
+  const session = await inside((scope) =>
+    openMaskedSession(scope, { jobId, customerPartyId, contractorPartyId, pool: POOL, by: BY }, NOW),
+  );
+  await inside((scope) => endMaskedSession(scope, { jobId, graceDays: 0, by: BY }, NOW));
+  const closed = latch();
+  const release = latch();
+  const input = { jobId, reason: 'expired' as const, by: BY };
+  const first = inside(async (scope) => {
+    const result = await closeMaskedSession(scope, input, NOW);
+    closed.release();
+    await release.promise;
+    return result;
+  });
+  await closed.promise;
+  const second = inside((scope) => closeMaskedSession(scope, input, NOW));
+  const settled = Promise.allSettled([first, second]);
+  try {
+    await expect
+      .poll(
+        async () => {
+          const rows = await t.admin<{ n: number }>(
+            'select count(*)::integer n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+          );
+          return rows[0]!.n;
+        },
+        { timeout: 5000, interval: 25 },
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    release.release();
+    await settled;
+  }
+  expect(await Promise.all([first, second])).toEqual([true, false]);
+  expect(
+    await t.admin<{ type: string }>(
+      "select type from events where subject_id = $1 and type = 'masking.session_closed'",
+      [session!.id],
+    ),
+  ).toEqual([{ type: 'masking.session_closed' }]);
+});

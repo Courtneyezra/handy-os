@@ -11,7 +11,7 @@
 import { findContactDetails } from '@handy-os/domain';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { parseEmail, parsePhone } from '@handy-os/identity';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 
 const { partyIdentifiers } = schema;
 
@@ -30,17 +30,30 @@ export async function carriesSomeoneElsesContact(
           : null;
     return parsed ? [parsed] : [];
   });
-  if (!values.length) return false;
-  const [held] = await scope.tx
-    .select({ id: partyIdentifiers.id })
+  const emailRuns = [...body.toLowerCase().matchAll(/\S*@\S*/g)].map((match) => match[0]);
+  if (!values.length && !emailRuns.length) return false;
+  const held = await scope.tx
+    .select({ value: partyIdentifiers.value })
     .from(partyIdentifiers)
     .where(
       and(
         eq(partyIdentifiers.businessId, scope.businessId),
-        inArray(partyIdentifiers.value, [...new Set(values)]),
+        or(
+          values.length ? inArray(partyIdentifiers.value, [...new Set(values)]) : undefined,
+          emailRuns.length
+            ? and(
+                eq(partyIdentifiers.kind, 'email'),
+                or(
+                  ...emailRuns.map(
+                    (run) =>
+                      sql`position('@' || split_part(${partyIdentifiers.value}, '@', 2) in ${run}) > 0`,
+                  ),
+                ),
+              )
+            : undefined,
+        ),
         ne(partyIdentifiers.partyId, toPartyId),
       ),
-    )
-    .limit(1);
-  return !!held;
+    );
+  return held.some(({ value }) => values.includes(value) || emailRuns.some((run) => run.includes(value)));
 }

@@ -226,7 +226,16 @@ describe('the offer pack (PRD requirement 16)', () => {
   );
 
   it.each([
-    ...EMAILS.map((email) => [email, email, '[email removed]'] as const),
+    ...EMAILS.flatMap((email) => [
+      [email, email, '[email removed]'] as const,
+      [`(${email})`, email, '([email removed])'] as const,
+      [`[${email}]`, email, '[[email removed]]'] as const,
+      [`<${email}>`, email, '<[email removed]>'] as const,
+      [`"${email}"`, email, '"[email removed]"'] as const,
+      [`'${email}'`, email, "'[email removed]'"] as const,
+      [`${email},`, email, '[email removed],'] as const,
+      [`${email}.`, email, '[email removed].'] as const,
+    ]),
     ['+447700900123', '+447700900123', '[number removed]'],
     ['07700 900123', '+447700900123', '[number removed]'],
     ['07700900123', '+447700900123', '[number removed]'],
@@ -350,6 +359,29 @@ describe('the offer pack (PRD requirement 16)', () => {
       }
     },
   );
+
+  it.each(EMAILS)('refuses known email %s inside an ambiguous local-part run', async (email) => {
+    const providers = createFakeProviders(randomUUID());
+    const words = `Email !${email}.`;
+    expect(findContactDetails(words).filter((detail) => detail.kind === 'email')).toEqual([
+      { kind: 'email', text: `!${email}` },
+    ]);
+    expect(
+      await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'desk.human_reply',
+          approver: partyActor(seeded.first.parties.operator),
+          toPartyId: seeded.first.parties.customer,
+          body: words,
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'refused', reason: 'personal_contact' });
+    expect(providers.messaging.sent).toEqual([]);
+  });
 
   it('gives no pack to anyone but the handyman it is open to, and none once it has closed', async () => {
     const { nearBy, farBy, offerId, expiresAt } = await offeredJob();

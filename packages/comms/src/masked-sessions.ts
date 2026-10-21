@@ -57,11 +57,19 @@ async function close(
   reason: MaskedSessionCloseReason,
   by: Actor,
   now: Date,
-): Promise<void> {
-  await scope.tx
+): Promise<boolean> {
+  const [closed] = await scope.tx
     .update(maskedSessions)
     .set({ state: 'closed', closedAt: now, closedReason: reason })
-    .where(and(eq(maskedSessions.businessId, scope.businessId), eq(maskedSessions.id, row.id)));
+    .where(
+      and(
+        eq(maskedSessions.businessId, scope.businessId),
+        eq(maskedSessions.id, row.id),
+        eq(maskedSessions.state, 'open'),
+      ),
+    )
+    .returning({ id: maskedSessions.id });
+  if (!closed) return false;
   await appendEvent(scope, {
     type: 'masking.session_closed',
     actor: by,
@@ -71,6 +79,7 @@ async function close(
     occurredAt: now,
     jobId: row.jobId,
   });
+  return true;
 }
 
 const openRows = (scope: BusinessScope) =>
@@ -238,8 +247,7 @@ export async function closeMaskedSession(
       ),
     );
   if (!row) return false;
-  await close(scope, row, input.reason, input.by, now);
-  return true;
+  return close(scope, row, input.reason, input.by, now);
 }
 
 /** The job's session, while it relays. */
