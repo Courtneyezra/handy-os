@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { compose, modelLayer, type ModelClient } from '@handy-os/agents';
 import {
   conversationControl,
+  conversationOf,
   sendMessage,
   sendResultOf,
   type GateDeps,
@@ -75,6 +76,7 @@ export async function confirmPreference(
     if (!source) throw new Error('preference confirmation source is missing');
     return {
       ...source,
+      jobId: source.turn.jobId ?? jobId ?? (await conversationOf(scope, source.partyId))?.jobId ?? null,
       prior: await sendResultOf(scope, key),
       contact: await conversationControl(scope, source.turn.conversationId),
     };
@@ -103,7 +105,7 @@ export async function confirmPreference(
       if (outcome !== 'sent')
         await raiseCommunicationRecovery(scope, {
           conversationId: input.turn.conversationId,
-          jobId,
+          jobId: input.jobId,
           sourceId: key,
           turnId,
           failureKind:
@@ -120,7 +122,7 @@ export async function confirmPreference(
       'turnId' in result ? result.turnId : undefined,
     );
   if (input.prior) return receipt(input.prior);
-  const currentJobId = input.turn.jobId ?? jobId;
+  const currentJobId = input.jobId;
   const guard = contactInputGuard(
     claim,
     {
@@ -134,11 +136,11 @@ export async function confirmPreference(
   );
   const assertCurrent = async (scope: BusinessScope) => {
     await guard(scope);
-    if (jobId && scopeVersion !== null) {
+    if (currentJobId && scopeVersion !== null) {
       const [job] = await scope.tx
         .select({ scopeVersion: schema.jobs.scopeVersion })
         .from(schema.jobs)
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, currentJobId)));
       if (job?.scopeVersion !== scopeVersion) throw new StaleDeskInputError();
     }
   };
@@ -233,7 +235,7 @@ export async function confirmPreference(
           idempotencyKey: key,
           runId: key,
           contactRevision,
-          ...(jobId ? { jobId } : {}),
+          ...(currentJobId ? { jobId: currentJobId } : {}),
         },
         { ...deps.gate, now: () => now, assertCurrent },
       ),

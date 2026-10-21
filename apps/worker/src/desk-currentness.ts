@@ -2,7 +2,7 @@
 import { and, eq, inArray, max } from 'drizzle-orm';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { type StoredCaseFile } from '@handy-os/desk';
-import { conversationControl, hasNewerInbound } from '@handy-os/comms';
+import { conversationControl, conversationOf, hasNewerInbound } from '@handy-os/comms';
 
 export class StaleDeskInputError extends Error {
   readonly code = 'stale_desk_input';
@@ -57,8 +57,11 @@ export function contactInputGuard(
   const scopeVersions = new Map<string, number>();
   return async (scope: BusinessScope): Promise<void> => {
     await claim.assertCurrent(scope);
+    const addressedJobId = jobId ?? (await conversationOf(scope, partyId))?.jobId;
     for (const currentJobId of [
-      ...new Set([...(jobId ? [jobId] : []), ...(input.jobIds ?? [])].map((id) => id.toLowerCase())),
+      ...new Set(
+        [...(addressedJobId ? [addressedJobId] : []), ...(input.jobIds ?? [])].map((id) => id.toLowerCase()),
+      ),
     ].sort()) {
       const [job] = await scope.tx
         .select({ scopeVersion: schema.jobs.scopeVersion })
