@@ -122,8 +122,8 @@ describe('approving a send the autonomy ladder held', () => {
       approver: partyActor(business.parties.operator),
     });
     const [turn] = await t.admin<{ approver: string; body: string }>(
-      "select approver, body from turns where conversation_id = $1 and direction = 'outbound' order by occurred_at desc limit 1",
-      [business.conversationId],
+      "select approver, body from turns where business_id = $1 and conversation_id = $2 and id = $3 and direction = 'outbound'",
+      [business.businessId, business.conversationId, stored!.file.turns.at(-1)!.id],
     );
     expect(turn).toEqual({ approver: partyActor(business.parties.operator), body: words });
   });
