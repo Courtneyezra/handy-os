@@ -451,6 +451,22 @@ export async function resolveCommunicationRecovery(
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
     throw new TypeError('communication recovery needs a human disposition');
+  const attributedHold =
+    input.row.context.recovery?.turnId &&
+    input.row.context.recovery?.sourceId === `which-job:${input.row.context.recovery?.turnId}`;
+  if (attributedHold) {
+    const [job] = await scope.tx
+      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
+      .for('no key update');
+    if (!job) throw new TypeError('the attributed job is missing');
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
+      .for('update');
+  }
   if (input.row.context.recovery?.communicationReview && input.row.conversationId) {
     const [contact] = await scope.tx
       .select({ partyId: schema.conversations.partyId })
@@ -571,19 +587,7 @@ export async function resolveCommunicationRecovery(
     )
       restore = { conversationId: contact.id, control: review.previousControl, partyId: contact.partyId };
   }
-  const attributedHold = recovery.turnId && recovery.sourceId === `which-job:${recovery.turnId}`;
   if (attributedHold) {
-    const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId })
-      .from(schema.jobs)
-      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
-      .for('no key update');
-    if (!job) throw new TypeError('the attributed job is missing');
-    await scope.tx
-      .select({ id: schema.parties.id })
-      .from(schema.parties)
-      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
-      .for('update');
     const [source] = await scope.tx
       .select({ jobId: schema.turns.jobId })
       .from(schema.turns)
