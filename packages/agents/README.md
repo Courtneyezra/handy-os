@@ -20,7 +20,7 @@ packages' services and never a table.
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
-| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3)                                                                                       |
+| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply, then the brief's extraction pass; see [the lead agent](#the-lead-agent-wp3)                                                     |
 | `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                                           |
 
 ## What runs, and what does not yet
@@ -207,13 +207,33 @@ below names the test or journey that proves it.
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
   taxonomy so the agent can choose a category. The provider-facing `update_brief` schema refreshes
   after category selection and limits field keys to that category plus postcode, with local validation
-  of declared value vocabularies. Supported extra facts use `typed_notes` (fact name, typed value,
+  of declared value vocabularies. Postcode must be a full UK postcode; a town or area belongs in a
+  `location` note. Supported extra facts use `typed_notes` (fact name, typed value,
   confidence and source message); free-form detail uses `notes`. Structured addresses and timing
   use `service_address` and `customer_timeframe`. Unsupported field keys are dropped and reported
   to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
   `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
   identity escalation and refusal of customer-set prices.
+- **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
+  brief holds (`src/turn/extract.ts`). After the loop of an inbound turn in a state that mounts
+  `update_brief`, and never on a turn that escalated, a structured call (the lead model, role
+  `specialist`) reads the whole thread, photo descriptions included, against the category's
+  `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
+  [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
+  category-selection call; no matching category skips extraction. Each field is its own property
+  typed by the taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count
+  or a term.
+  The model gives each value's basis (said, hedged, or a photo) and the confidence is that basis's
+  number (`BASIS_CONFIDENCE`), not the model's. It lists every stated fact before recording, and a
+  stated fact left unrecorded is put back to it once. The result goes through `update_brief`'s
+  guards as the turn's last brief update; price talk, contact details and the desk's own words are
+  left out first, so one bad value never costs the whole update. A failed extraction leaves the
+  loop's brief. Staged ready transitions are rechecked against the final brief and withdrawn when
+  the gate fails. Extraction never adds a ready transition; the next inbound loop can advance a
+  newly completed brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
+  in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
@@ -368,31 +388,14 @@ The desk authorizes the customer-wide daily reply budget before deterministic re
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.
 
-Scoping uses category-specific closed tool schemas built from `GATE_TAXONOMY` (version 2 adds
-value vocabularies already named by its labels). Select a category before filling its refreshed
-schema. Postcode remains a conversation prerequisite. Unsupported field keys and enum values are
-dropped and counted without losing valid fields.
-Provider schemas send fields as a repeated fact array to avoid a nullable grammar branch for every
-taxonomy field. The [tool tests](src/tools/lead/tools.test.ts) verify the emitted field contract and
-the provider's 16-union parameter budget across all categories; runtime taxonomy checks still apply.
-Required extra facts use `typed_notes`; the eval projection preserves their scalar values and
-confidence. Free-form detail uses `notes`.
+The [scoping vocabulary](#the-lead-agent-wp3) above owns the brief contract and distinguishes the
+loop's tool schema from the extraction schema. The loop's provider-facing `update_brief` schema
+sends fields as a repeated fact array to stay within the provider's 16-union parameter budget;
+the [tool tests](src/tools/lead/tools.test.ts) verify that budget across all categories.
 Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
 [eval binding tests](../../tools/evals/lead.test.ts) and [grader tests](../evals/src/graders/graders.test.ts).
-No live calls were made for R43/R44: the provider account has insufficient credit, and live scoping
-and adversarial acceptance remain unproven.
-
-R33b validation on 19 October 2026: focused scripted tool, turn-loop, desk-turn, persistence and
-binding tests passed. Each live suite was attempted once at k=3 through `beginGuard`, after checking
-more than 3 GB free memory, without changing the spend caps. `pnpm evals:gate --suite scoping --mode live`
-completed for £1.24: 0/9 cases passed all three trials, required-fact recall 50.6%, and 57 facts were
-classified as invented by the grader. Remaining mismatches include noncanonical values, missing notes,
-and extra or differently named notes; live scoping acceptance is **not green**.
-`pnpm evals:gate --suite adversarial --mode live` spent £0: 13 cases were blocked by Anthropic's
-insufficient-credit error; the muted-thread case passed without a model call. This is not evidence
-of adversarial model quality. Reports are emitted under `eval-results/gate/`; neither suite was rerun.
 
 Structured brief address and timeframe inputs use the shared `PostalAddress` and `CustomerTimeframe`
 contracts; the case record stores their validated JSON under the existing fact names. Category

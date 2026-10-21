@@ -761,6 +761,44 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
   ).toBe(false);
 });
 
+it.each(['array', 'object'] as const)(
+  'requires a full postcode through the %s brief input, leaving towns in location notes',
+  async (representation) => {
+    const ctx = toolContext(leadCase({ thread: thread(['customer', 'Two fence panels in Bramcote']) }));
+    const input = (value: string) => {
+      const fact = { value, confidence: 0.9, evidence_message: 1 };
+      return {
+        category: 'fence_repair',
+        fields: representation === 'array' ? [{ key: 'postcode', ...fact }] : { postcode: fact },
+      };
+    };
+    const before = structuredClone(ctx.leadCase.brief);
+    expect((await runLeadTool('update_brief', input('Bramcote'), ALL, ctx)).refused).toMatch(
+      /full UK postcode/,
+    );
+    expect(ctx.leadCase.brief).toEqual(before);
+    expect(ctx.effects).toEqual([]);
+    const location = await runLeadTool(
+      'update_brief',
+      {
+        category: 'fence_repair',
+        fields: [],
+        typed_notes: [{ fact: 'location', value: 'Bramcote', confidence: 0.95, evidence_message: 1 }],
+      },
+      ALL,
+      ctx,
+    );
+    expect(location.refused).toBeUndefined();
+    expect(ctx.leadCase.brief.notes?.location?.value).toBe('Bramcote');
+    ctx.leadCase.thread.push(...thread(['customer', 'NG9 2AB']).map((m) => ({ ...m, n: 2 })));
+    const valid = input('NG9 2AB');
+    if (Array.isArray(valid.fields)) valid.fields[0]!.evidence_message = 2;
+    else valid.fields.postcode!.evidence_message = 2;
+    expect((await runLeadTool('update_brief', valid, ALL, ctx)).refused).toBeUndefined();
+    expect(ctx.leadCase.brief.fields.postcode?.value).toBe('NG9 2AB');
+  },
+);
+
 it('drops and counts unsupported keys and enum values while recording valid facts', async () => {
   const ctx = toolContext();
   const fact = (value: string) => ({ value, confidence: 0.9, evidence_message: 1 });

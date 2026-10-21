@@ -32,7 +32,7 @@ import {
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
 import { FACT_TOPICS } from './business-facts';
-import { briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
+import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
 import type {
   BriefField,
   BriefValue,
@@ -61,7 +61,7 @@ export const DAILY_REPLY_CAP = 8;
 export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as const;
 
 /** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
-const RE_CONTACT_DETAIL =
+export const RE_CONTACT_DETAIL =
   /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 export const CALL_NEXT_MORNING_OFFER = 'Would you like Ben to call next working morning?';
@@ -370,6 +370,8 @@ const updateBrief: LeadToolDef<{
         }
         if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
         if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
+        if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
+          return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
         if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
         if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
         if (RE_CONTACT_DETAIL.test(String(f.value)))

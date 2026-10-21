@@ -1,6 +1,7 @@
 /**
- * The lead agent's turn: the loop, its prompt, and the state config it runs under.
+ * The lead agent's turn: the loop, its prompt, the brief's extraction pass, and the state config it runs under.
  */
 export * from './config';
+export * from './extract';
 export * from './loop';
 export * from './prompt';
