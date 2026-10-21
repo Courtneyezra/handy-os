@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
@@ -13,9 +10,10 @@ import { receiveMessage, setConversationControl, linkConversationJob } from '@ha
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
 import { QUOTE_PAGE_ROUTES, partyActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { withBusiness } from '@handy-os/db';
 import {
-  MIGRATIONS_FOLDER,
+  createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
@@ -40,31 +38,25 @@ import {
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
+let reset: () => Promise<void>;
+let resetQuoted: () => Promise<void>;
+let handyman: string;
+let quoted: Awaited<ReturnType<typeof seedQuoteFixture>>;
+let unrelatedQuote: Awaited<ReturnType<typeof seedQuoteFixture>>;
 const NOW = new Date('2026-10-06T10:00:00Z');
-let baseline: Blob;
 beforeAll(async () => {
-  const client = new PGlite();
-  const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-  seeded = await seedTestBusinesses(db);
-  baseline = await client.dumpDataDir();
-  await client.close();
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  reset = await snapshotTestDatabase(t);
+  handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  quoted = await seedQuoteFixture(t.db, seeded.first, { handyman });
+  unrelatedQuote = await seedQuoteFixture(t.db, seeded.first, { handyman });
+  resetQuoted = await snapshotTestDatabase(t);
 });
-beforeEach(async () => {
-  const client = new PGlite({ loadDataDir: baseline });
-  const db = drizzle(client, { schema });
-  t = {
-    db,
-    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
-      (await client.query<T>(query, params)).rows,
-    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
-    close: () => client.close(),
-  };
-});
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  await t.close();
 });
+afterAll(() => t.close());
 const courtesy = 'Not a problem';
 const question = 'does the quote include materials?';
 const negatedCancellation = "Don't cancel this job";
@@ -434,6 +426,7 @@ const explainedCases = cases.map((entry) => ({
           : 'A work correction, withdrawal or ambiguous job reference requires review before existing work can proceed.',
 }));
 it.each(explainedCases)('restricted processed scope review: $mode $words $variant', async (entry) => {
+  await resetQuoted();
   const { mode, words, followupWords } = entry;
   const automated = 'automated' in entry && entry.automated;
   const mixed = 'mixed' in entry && entry.mixed;
@@ -442,9 +435,6 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   const providers = createFakeProviders();
   const payments = createFakePaymentProvider({ now });
   const refunds = vi.spyOn(payments, 'refundPayment');
-  const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-  const quoted = await seedQuoteFixture(t.db, business, { handyman });
-  const unrelatedQuote = await seedQuoteFixture(t.db, business, { handyman });
   const unrelatedBefore = await t.admin('select * from jobs where id=$1', [unrelatedQuote.jobId]);
   const unrelatedHistory = await withBusiness(t.db, business, (scope) =>
     loadQuoteVersion(scope, unrelatedQuote.versionId),
@@ -770,6 +760,7 @@ it.each([
 ])(
   'booked direct handoff records coverage and preserves material fences: $words fresh=$fresh',
   async (entry) => {
+    await reset();
     const { words, fresh } = entry;
     const combined = words.startsWith('Please change');
     const business = seeded.first;
