@@ -407,7 +407,14 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
-      return finish(exit, res.output.outcome, res.output.rationale, null, res.output.declined, res.output.requestOutcomes);
+      return finish(
+        exit,
+        res.output.outcome,
+        res.output.rationale,
+        null,
+        res.output.declined,
+        res.output.requestOutcomes,
+      );
     }
     const results: AgentToolResult[] = [];
     for (const use of res.toolUses) {
