@@ -35,10 +35,16 @@ response also grants a thumbnail link to the first readable customer photo, by c
 each offered or assigned job; unreadable photos are skipped. Work card display is documented in
 [the web app README](../apps/web/README.md).
 
-V1 media import is limited to WhatsApp. Email attachments remain in the email provider’s inbox;
-intake puts an “attachment received by email, open in the inbox” item on Ben’s desk, including
-unsupported attachments. Email media import is a follow-up. The readable email text continues
-through its existing handling, and the notice does not change customer contact after handover.
+Photos and videos arrive from WhatsApp and from email. An email's image and video attachments are
+copied by the same worker step, through Resend's inbound attachment API
+(`GET /emails/receiving/{email_id}/attachments/{id}`, which answers with a short-lived
+`download_url` that is fetched over https without credentials), under the same type, signature and
+size limits. Inline images smaller than 16 KiB (signature logos) are ignored. Each email keeps up to eight
+photos and videos within the size limits; oversized files do not count towards that limit. Other
+attachment types are named on the turn like unsupported WhatsApp attachments; oversized and excess
+photos or videos are counted without keeping a file pointer. Any of these skipped attachments puts
+an “attachment received by email that was not imported, open in the inbox” item on Ben’s desk. The readable email text continues through its
+existing handling, and the notice does not change customer contact after handover.
 
 The production worker supplies a stored-media description route through the model layer. With
 `COMMS_MODEL_GATEWAY` unset, photos and videos use Gemini directly; set `GEMINI_API_KEY` on the
@@ -82,7 +88,8 @@ A `customer_media_review` exception alone does not establish a copy failure: sto
 still require Ben's review. Worker logs report `about: "customer media import"` with the turn and
 document ids and the failed stage (`storage`, `download`, `validation`, `put`, or `verification`).
 Download HTTP failures also include the status. Logs omit provider URLs, response bodies and
-credentials. For download failures check the worker's `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
+credentials. For WhatsApp download failures check the worker's `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
+for email download failures check its `RESEND_API_KEY` and inbound attachment API access;
 for put or verification failures check its `OBJECT_STORAGE_*` settings in
 [deploy.md](deploy.md#accounts-and-variables) and bucket read/write permissions.
 

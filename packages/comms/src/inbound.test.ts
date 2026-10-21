@@ -17,9 +17,15 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { sendMessage } from './gate';
-import { inboundDocumentIds, inboundUnopened } from './inbound-media';
+import {
+  inboundDocumentIds,
+  inboundUnopened,
+  MAX_CUSTOMER_PHOTO_BYTES,
+  MAX_CUSTOMER_VIDEO_BYTES,
+} from './inbound-media';
 import { parseMailbox } from './prefilter';
 import {
+  MAX_EMAIL_MEDIA,
   readCallRecording,
   receiveEmail,
   receiveForm,
@@ -379,36 +385,67 @@ describe('an inbound email', () => {
   const take = (received: ReceivedEmail, business: SeededBusiness = seeded.first) =>
     receiveEmail(t.db, business, { emailId: received.id }, { email: providers.email, now });
 
-  it.each(['image/jpeg', 'video/mp4', 'application/pdf', 'audio/ogg'])(
-    'puts an email %s attachment on Ben’s desk for inbox review once',
+  const attachment = (contentType: string, size = 10000) => ({
+    id: randomUUID(),
+    filename: 'fixture',
+    contentType,
+    size,
+    inline: false,
+  });
+  const heldFor = async (turnId: string) =>
+    (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+      (item) => item.key === `held:email_attachment_inbox:${turnId}`,
+    );
+
+  it.each([['image/jpeg'], ['video/mp4']])(
+    'keeps an email %s as a document for import, with nothing for Ben to open',
     async (contentType) => {
-      const received = email({
-        attachments: [{ id: randomUUID(), filename: 'fixture', contentType, size: 10000, inline: false }],
-      });
-      const result = await take(received);
+      const result = await take(email({ attachments: [attachment(contentType)] }));
       if (result.outcome !== 'recorded') throw new Error('email was not recorded');
-      const key = `held:email_attachment_inbox:${result.turnId}`;
-      const items = await withBusiness(t.db, seeded.first, listOpenExceptions);
-      expect(items.filter((item) => item.key === key)).toEqual([
+      expect(result.mediaSkipped).toBe(0);
+      expect(await heldFor(result.turnId)).toEqual([]);
+      const rows = await withBusiness(t.db, seeded.first, (scope) =>
+        scope.tx.select().from(schema.documents).where(eq(schema.documents.partyId, result.partyId)),
+      );
+      expect(rows).toEqual([
         expect.objectContaining({
-          kind: 'held',
-          reason: 'email_attachment_inbox',
-          conversationId: result.conversationId,
-          assignee: 'desk',
+          kind: contentType.startsWith('image') ? 'customer_photo' : 'customer_video',
+          durability: 'local_only',
+          storageKey: expect.stringMatching(/^provider\/resend\/emails\/.+\/attachments\/.+$/),
         }),
       ]);
-      expect(
-        (await withBusiness(t.db, seeded.second, listOpenExceptions)).some((item) => item.key === key),
-      ).toBe(false);
-      await withBusiness(t.db, seeded.first, (scope) =>
-        resolveException(scope, { key, resolution: 'checked', by: systemActor('test') }),
-      );
-      expect(await take(received)).toEqual({ outcome: 'duplicate' });
-      expect(
-        (await withBusiness(t.db, seeded.first, listOpenExceptions)).some((item) => item.key === key),
-      ).toBe(false);
     },
   );
+
+  it.each([
+    ['an application/pdf attachment', [attachment('application/pdf')]],
+    ['an audio/ogg attachment', [attachment('audio/ogg')]],
+    ['a photo over the size limit', [attachment('image/jpeg', MAX_CUSTOMER_PHOTO_BYTES + 1)]],
+    ['a video over the size limit', [attachment('video/mp4', MAX_CUSTOMER_VIDEO_BYTES + 1)]],
+    ['a ninth photo', Array.from({ length: MAX_EMAIL_MEDIA + 1 }, () => attachment('image/jpeg'))],
+  ])('puts %s on Ben’s desk for inbox review once', async (_name, attachments) => {
+    const received = email({ attachments });
+    const result = await take(received);
+    if (result.outcome !== 'recorded') throw new Error('email was not recorded');
+    expect(result.mediaSkipped).toBe(1);
+    const key = `held:email_attachment_inbox:${result.turnId}`;
+    expect(await heldFor(result.turnId)).toEqual([
+      expect.objectContaining({
+        kind: 'held',
+        reason: 'email_attachment_inbox',
+        conversationId: result.conversationId,
+        assignee: 'desk',
+      }),
+    ]);
+    expect(
+      (await withBusiness(t.db, seeded.second, listOpenExceptions)).some((item) => item.key === key),
+    ).toBe(false);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, { key, resolution: 'checked', by: systemActor('test') }),
+    );
+    expect(await take(received)).toEqual({ outcome: 'duplicate' });
+    expect(await heldFor(result.turnId)).toEqual([]);
+  });
 
   it('becomes a turn from a lower-cased address, with its thread kept so the reply stays on it', async () => {
     const received = email({
