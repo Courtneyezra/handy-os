@@ -2,7 +2,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { sendBalanceNotices } from '@handy-os/money';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { notifyHandyman, sendMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders, signTwilio } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -10,6 +10,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
+  snapshotTestDatabase,
   realPostgres,
   seedTestBusinesses,
   type TestDatabase,
@@ -21,11 +22,23 @@ import { createChannelRoutes } from './webhooks';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
-beforeEach(async () => {
-  t = await createTestDatabase();
-  seeded = await seedTestBusinesses(t.db);
+let shared: TestDatabase;
+let sharedSeed: SeededBusinesses;
+let reset: () => Promise<void>;
+beforeAll(async () => {
+  shared = await createTestDatabase();
+  sharedSeed = await seedTestBusinesses(shared.db);
+  reset = await snapshotTestDatabase(shared);
 });
-afterEach(() => t.close());
+beforeEach(async () => {
+  t = shared;
+  seeded = sharedSeed;
+  await reset();
+});
+afterEach(async () => {
+  if (t !== shared) await t.close();
+});
+afterAll(() => shared.close());
 const NOW = new Date('2026-10-06T12:00:00Z');
 const BASE = 'https://api.example.invalid';
 const TOKEN = 'synthetic-fallback-token';
@@ -441,7 +454,6 @@ it('released lead ownership bars the old approval notice fallback', async () => 
 });
 
 it('approved invoice fallback holds contact through transport against human takeover', async () => {
-  await t.close();
   t = await realPostgres();
   seeded = await seedTestBusinesses(t.db);
   const { business, providers, outgoing, report, replay } = await fixture('invoice');

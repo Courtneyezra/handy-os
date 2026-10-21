@@ -40,6 +40,7 @@ let t: TestDatabase;
 let seeded: SeededBusinesses;
 let reset: () => Promise<void>;
 let resetQuoted: () => Promise<void>;
+let resetAutomated: () => Promise<void>;
 let handyman: string;
 let quoted: Awaited<ReturnType<typeof seedQuoteFixture>>;
 let unrelatedQuote: Awaited<ReturnType<typeof seedQuoteFixture>>;
@@ -51,6 +52,35 @@ beforeAll(async () => {
   handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   quoted = await seedQuoteFixture(t.db, seeded.first, { handyman });
   unrelatedQuote = await seedQuoteFixture(t.db, seeded.first, { handyman });
+  const business = seeded.first;
+  await withBusiness(t.db, business, async (scope) => {
+    const base = (await loadCaseFile(scope, business.caseFileId))!;
+    const file = structuredClone(base.file);
+    file.id = randomUUID();
+    file.stage = 'quoted';
+    file.job.quoteRef = quoted.quoteId;
+    for (const turn of file.turns) turn.handledBy = 'synthetic-history';
+    await linkConversationJob(scope, {
+      conversationId: business.conversationId,
+      jobId: quoted.jobId,
+      by: partyActor(business.parties.operator),
+    });
+    await createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      jobId: quoted.jobId,
+      partyId: business.parties.customer,
+      by: partyActor(business.parties.operator),
+    });
+  });
+  resetAutomated = await snapshotTestDatabase(t);
+  await withBusiness(t.db, business, (scope) =>
+    setConversationControl(scope, {
+      conversationId: business.conversationId,
+      control: 'human',
+      by: partyActor(business.parties.operator),
+    }),
+  );
   resetQuoted = await snapshotTestDatabase(t);
 });
 afterEach(() => {
@@ -426,9 +456,9 @@ const explainedCases = cases.map((entry) => ({
           : 'A work correction, withdrawal or ambiguous job reference requires review before existing work can proceed.',
 }));
 it.each(explainedCases)('restricted processed scope review: $mode $words $variant', async (entry) => {
-  await resetQuoted();
   const { mode, words, followupWords } = entry;
   const automated = 'automated' in entry && entry.automated;
+  await (automated ? resetAutomated : resetQuoted)();
   const mixed = 'mixed' in entry && entry.mixed;
   const business = seeded.first;
   const now = () => NOW;
@@ -458,32 +488,6 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   expect(response.status).toBe(200);
   const checkout = (await response.json()) as { payUrl: string };
   const reference = checkout.payUrl.split('/').at(-1)!;
-  await withBusiness(t.db, business, async (scope) => {
-    const base = (await loadCaseFile(scope, business.caseFileId))!;
-    const file = structuredClone(base.file);
-    file.id = randomUUID();
-    file.stage = 'quoted';
-    file.job.quoteRef = quoted.quoteId;
-    for (const turn of file.turns) turn.handledBy = 'synthetic-history';
-    await linkConversationJob(scope, {
-      conversationId: business.conversationId,
-      jobId: quoted.jobId,
-      by: partyActor(business.parties.operator),
-    });
-    await createCaseFile(scope, {
-      file,
-      conversationId: business.conversationId,
-      jobId: quoted.jobId,
-      partyId: business.parties.customer,
-      by: partyActor(business.parties.operator),
-    });
-    if (!automated)
-      await setConversationControl(scope, {
-        conversationId: business.conversationId,
-        control: 'human',
-        by: partyActor(business.parties.operator),
-      });
-  });
   const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
   const beforeScope = await t.admin('select scope_version from jobs where business_id=$1 and id=$2', [
     business.businessId,

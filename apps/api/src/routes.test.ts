@@ -28,6 +28,7 @@ import {
 } from '@handy-os/desk';
 import {
   createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -130,21 +131,21 @@ async function initializeRouteFixtures() {
     now: () => NOW,
   };
 }
-beforeAll(initializeRouteFixtures, 180_000);
+let resetRoutes: () => Promise<void>;
+beforeAll(async () => {
+  await initializeRouteFixtures();
+  resetRoutes = await snapshotTestDatabase(t);
+}, 180_000);
 afterAll(() => t.close());
 
-/**
- * Regression fixtures must not change the shared jobs used by the rest of this file.
- * Callers need the same 180-second budget as beforeAll because they boot and seed another database.
- */
+/** Regression fixtures restore the original jobs, then return the shared file's current state. */
 async function isolatedRouteFixtures(run: () => Promise<void>) {
-  const shared = { t, seeded, fixtures, auth };
+  const restoreShared = await snapshotTestDatabase(t);
   try {
-    await initializeRouteFixtures();
+    await resetRoutes();
     await run();
   } finally {
-    if (t !== shared.t) await t.close();
-    ({ t, seeded, fixtures, auth } = shared);
+    await restoreShared();
   }
 }
 

@@ -3,6 +3,7 @@
  * Postgres (PGlite) that lives in memory, and every person in the seed is invented.
  */
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { refuseProductionHost } from '@handy-os/contracts';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -32,10 +33,11 @@ export interface TestDatabase {
 /** A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared. */
 export async function createTestDatabase(): Promise<TestDatabase> {
   refuseProductionHost('the test database');
-  const client = new PGlite();
+  const snapshot = process.env.HANDY_TEST_DATABASE_SNAPSHOT;
+  const client = snapshot ? new PGlite({ loadDataDir: new Blob([await readFile(snapshot)]) }) : new PGlite();
   const pglite = drizzle(client, { schema });
   const run = () => migrate(pglite, { migrationsFolder: MIGRATIONS_FOLDER });
-  await run();
+  if (!snapshot) await run();
   return {
     db: pglite,
     admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
@@ -57,19 +59,24 @@ export async function snapshotTestDatabase(database: TestDatabase): Promise<() =
           t.schemaname || '_' || t.tablename, t.schemaname, t.tablename);
       END LOOP;
     END $$`);
+  // Compare full rows (including duplicates) and reload only changed tables: TRUNCATE rebuilds
+  // every table and index even when a case touched only a handful of rows.
   // Only fixture restoration bypasses append-only/FK guards. SET LOCAL ends with this statement's
   // transaction, including on failure; every test runs with all production triggers enabled.
   return async () => {
     await database.admin(`DO $$
-    DECLARE tables text; t record;
+    DECLARE changed boolean; t record;
     BEGIN
-      SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
-        INTO tables FROM pg_tables WHERE schemaname IN ('public', 'queue');
       SET LOCAL session_replication_role = replica;
-      EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';
       FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('public', 'queue') LOOP
-        EXECUTE format('INSERT INTO %I.%I OVERRIDING SYSTEM VALUE SELECT * FROM ${snapshot}.%I',
-          t.schemaname, t.tablename, t.schemaname || '_' || t.tablename);
+        EXECUTE format('SELECT EXISTS ((TABLE %I.%I EXCEPT ALL TABLE ${snapshot}.%I) UNION ALL (TABLE ${snapshot}.%I EXCEPT ALL TABLE %I.%I))',
+          t.schemaname, t.tablename, t.schemaname || '_' || t.tablename,
+          t.schemaname || '_' || t.tablename, t.schemaname, t.tablename) INTO changed;
+        IF changed THEN
+          EXECUTE format('DELETE FROM %I.%I', t.schemaname, t.tablename);
+          EXECUTE format('INSERT INTO %I.%I OVERRIDING SYSTEM VALUE SELECT * FROM ${snapshot}.%I',
+            t.schemaname, t.tablename, t.schemaname || '_' || t.tablename);
+        END IF;
       END LOOP;
     END $$`);
   };

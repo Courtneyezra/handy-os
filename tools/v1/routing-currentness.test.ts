@@ -1,7 +1,7 @@
 import { deliverApprovedQuote } from '@handy-os/quoting';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -26,7 +26,13 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
 import { partyActor, systemActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { MIGRATIONS_FOLDER, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
+import {
+  MIGRATIONS_FOLDER,
+  snapshotTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
 import {
   createCaseFile,
   openCaseFilesOf,
@@ -38,14 +44,15 @@ import {
   readCommunicationRecovery,
 } from '@handy-os/desk';
 
-// Migrate once per file, then give each case a fresh database and two-business seed.
-// Replaying all migrations inside the test consumed most of its 30-second budget.
-let baseline: Blob;
+// Restore the seeded fixture between cases while keeping production guards active.
+let client: PGlite;
+let seeded: SeededBusinesses;
+let reset: () => Promise<void>;
 it('does not load scope evidence for closed holds or other customers', async () => {
   const queries: unknown[][] = [];
   const t = await createTestDatabase((_query, params) => queries.push(params));
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample');
     const A = await seedQuoteFixture(t.db, business, { handyman });
     const check = async () => {
@@ -132,26 +139,31 @@ it('does not load scope evidence for closed holds or other customers', async () 
   }
 });
 beforeAll(async () => {
-  const client = new PGlite();
-  try {
-    await migrate(drizzle(client, { schema }), { migrationsFolder: MIGRATIONS_FOLDER });
-    baseline = await client.dumpDataDir();
-  } finally {
-    await client.close();
-  }
+  client = new PGlite();
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  seeded = await seedTestBusinesses(db);
+  reset = await snapshotTestDatabase({
+    db,
+    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
+      (await client.query<T>(query, params)).rows,
+    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+    close: () => client.close(),
+  });
 });
+afterAll(() => client.close());
 
 async function createTestDatabase(
   logQuery?: (query: string, params: unknown[]) => void,
 ): Promise<TestDatabase> {
-  const client = new PGlite({ loadDataDir: baseline });
+  await reset();
   const db = drizzle(client, { schema, logger: logQuery ? { logQuery } : undefined });
   return {
     db,
     admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
       (await client.query<T>(query, params)).rows,
     migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
-    close: () => client.close(),
+    close: reset,
   };
 }
 
@@ -160,7 +172,7 @@ it.each(['route', 'close'] as const)(
   async (action) => {
     const t = await createTestDatabase();
     try {
-      const business = (await seedTestBusinesses(t.db)).first;
+      const business = seeded.first;
       const NOW = new Date('2026-10-06T10:00:00Z');
       const now = () => NOW;
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
@@ -356,7 +368,7 @@ it.each(['route', 'close'] as const)(
 it('reports legacy and empty-candidate sources as UNKNOWN without writes or invented attribution', async () => {
   const t = await createTestDatabase();
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const by = partyActor(business.parties.operator);
     const ids: string[] = [randomUUID(), randomUUID()];
     await withBusiness(t.db, business, async (scope) => {
@@ -440,7 +452,7 @@ it.each(
 )('material hold polarity: legacy=$legacy $words', async ({ words, material, legacy }) => {
   const t = await createTestDatabase();
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const now = () => new Date('2026-10-06T10:00:00Z');
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', now());
     const A = await seedQuoteFixture(t.db, business, { handyman });
@@ -528,7 +540,7 @@ it('keeps a selected quoted quantity correction fenced until owner disposition',
   const words = 'Actually four shelves, not three.';
   const t = await createTestDatabase();
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const now = () => new Date('2026-10-06T10:00:00Z');
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', now());
     const A = await seedQuoteFixture(t.db, business, { handyman });
@@ -662,7 +674,7 @@ it.each([
 ] as const)('holds model-read multi-job scope until Ben decides: %s', async (action) => {
   const t = await createTestDatabase();
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const NOW = new Date('2026-10-06T10:00:00Z');
     const now = () => NOW;
     const by = partyActor(business.parties.operator);
@@ -1070,7 +1082,7 @@ it.each([
 it('shows both turns on the recovery card after a hold is expanded and assigned', async () => {
   const t = await createTestDatabase();
   try {
-    const business = (await seedTestBusinesses(t.db)).first;
+    const business = seeded.first;
     const by = partyActor(business.parties.operator);
     const NOW = new Date('2026-10-06T10:00:00Z');
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);

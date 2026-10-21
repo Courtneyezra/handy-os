@@ -5,10 +5,7 @@
  * network.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   receiveMessage,
   linkConversationJob,
@@ -33,7 +30,8 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
-  MIGRATIONS_FOLDER,
+  createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
@@ -81,26 +79,15 @@ let routes: (request: Request) => Promise<Response>;
 /** One fake SMS provider for the file: its message ids count from one. */
 const texting = createFakeProviders();
 
-let baseline: Blob;
+let reset: () => Promise<void>;
 beforeAll(async () => {
-  const client = new PGlite();
-  const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-  seeded = await seedTestBusinesses(db);
-  baseline = await client.dumpDataDir();
-  await client.close();
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  reset = await snapshotTestDatabase(t);
 });
-afterEach(() => t.close());
+afterAll(() => t.close());
 beforeEach(async () => {
-  const client = new PGlite({ loadDataDir: baseline });
-  const db = drizzle(client, { schema });
-  t = {
-    db,
-    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
-      (await client.query<T>(query, params)).rows,
-    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
-    close: () => client.close(),
-  };
+  await reset();
   now = NOW;
   secrets = new Map([[seeded.first.businessId, SECRET]]);
   errors = [];
