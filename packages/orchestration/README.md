@@ -21,9 +21,10 @@ the one gate (the worker's notifier), and runs its clocks on the queue.
 
 ## The seams other work packages fill
 
-- **Route density (WP5).** The drive between jobs is the straight-line estimate unless a self-hosted
-  OSRM is configured (`travel.ts`). WP5's VROOM sidecar answers through the same
-  `TravelTimeProvider`, and `suggest_slots` can stand in for `offerDays` through `OfferPackSources.days`.
+- **Route density (WP5).** The matcher's and the offer pack's drive between jobs is the
+  straight-line estimate unless a self-hosted OSRM is configured (`travel.ts`), as WORK-PACKAGES WP6
+  allows. WP5's `suggestSlots` (below) orders a quote's date-tier days with the VROOM sidecar; the
+  offer pack does not call it yet, and `OfferPackSources.days` is where it plugs in.
 - **Call summary (WP2).** `benCallSummary` reads Ben's confirmed call notes on the case;
   `OfferPackSources.callSummary` takes WP2's transcript summary when it is written there.
 
