@@ -54,7 +54,7 @@ import {
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
+import { draftQuoteFromIntake, quoteLink, setHandymanRateCard } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -1970,7 +1970,30 @@ describe('the handyman’s quote', () => {
     expect(quote.rates.lines.map((line) => line.lineKey).sort()).toEqual(
       quote.lines.map((l) => l.lineKey).sort(),
     );
-    expect(quote.rates.lines.every((line) => line.payPencePerHour > 0)).toBe(true);
+    expect(quote.rates.lines.every((line) => line.payPencePerHour === 1900)).toBe(true);
+  });
+
+  it('shows £25.00 hourly pay for a £42 card with 20% VAT and a 70% labour share', async () => {
+    const setCard = (hourlyPence: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        setHandymanRateCard(scope, {
+          partyId: seeded.first.parties.contractor,
+          hourlyPence,
+          minimumChargePence: 6000,
+          materialsMarkupBps: 1500,
+          by: systemActor('test'),
+        }),
+      );
+    await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 70);
+    await setCard(4200);
+    try {
+      const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
+      expect(quote.rates.lines.every((line) => line.payPencePerHour === 2500)).toBe(true);
+      expect(quote.rates.materialsMarkupPercent).toBe(15);
+    } finally {
+      await setCard(4500);
+      await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 50);
+    }
   });
 
   it('answers 404 when he is not the lead, and when the job is not his to see', async () => {

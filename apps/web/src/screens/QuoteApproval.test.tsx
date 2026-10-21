@@ -222,7 +222,7 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('button', { name: /add (a )?line|add work/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /assumption|not included/i })).not.toBeInTheDocument();
     expect(within(line).getByLabelText('Rates for Replace the tap cartridge')).toHaveTextContent(
-      'Your rate £22.50 an hour · materials markup 27% · set by Handy, not changed here',
+      'Your pay £25.00 an hour · materials markup 15% · set by Handy, not changed here',
     );
     expect(screen.queryByRole('spinbutton', { name: /rate|markup/i })).not.toBeInTheDocument();
   });

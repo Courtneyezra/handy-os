@@ -78,11 +78,7 @@ export async function quoteForHandyman(
     .from(skus)
     .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)))
     .orderBy(asc(skus.name));
-  const rates = await readRates(
-    scope,
-    partyId,
-    current.lines.map((line) => line.category),
-  );
+  const rates = await readRates(scope, partyId, current);
   return {
     jobId,
     quoteId: quote.quoteId,
@@ -129,10 +125,7 @@ export async function quoteForHandyman(
     rates: {
       source: rates.source,
       materialsMarkupPercent: rates.materialsMarkupPercent,
-      lines: current.lines.map((line) => ({
-        lineKey: line.lineKey,
-        payPencePerHour: rates.payPencePerHour[line.category] ?? 0,
-      })),
+      lines: rates.lines,
     },
   };
 }

@@ -438,7 +438,7 @@ function LineEditor({
       </div>
       {rate && (
         <p className="hs-tiny hq-rate" aria-label={`Rates for ${line.description}`}>
-          Your rate {formatPence(rate.payPencePerHour)} an hour · materials markup{' '}
+          Your pay {formatPence(rate.payPencePerHour)} an hour · materials markup{' '}
           {rate.materialsMarkupPercent}% · {rate.fromProfile ? 'from your profile' : 'set by Handy'}, not
           changed here
         </p>

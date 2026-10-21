@@ -207,7 +207,7 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   // not, and his rate and the materials markup are shown read-only.
   const doorsLine = page.getByRole('region', { name: /: Hang three internal doors$/ });
   await expect(doorsLine.getByLabel('Rates for Hang three internal doors')).toContainText(
-    /Your rate £\d+\.\d{2} an hour · materials markup \d+% · .*not changed here/,
+    /Your pay £\d+\.\d{2} an hour · materials markup \d+% · .*not changed here/,
   );
   await expect(page.getByRole('button', { name: /remove .* from the quote/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /add (a )?line|add work/i })).toHaveCount(0);

@@ -163,7 +163,7 @@ export {
   type PriceLock,
   type QuoteLink,
 } from './quote-links';
-export { businessRates, profileRates, type HandymanRates, type HandymanRatesReader } from './rates';
+export { profileRates, type HandymanRates, type HandymanRatesReader } from './rates';
 export {
   handymanEditLimits,
   validateQuoteEdit,

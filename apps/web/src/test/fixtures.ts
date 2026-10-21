@@ -92,8 +92,8 @@ export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = 
   ],
   rates: {
     source: 'business',
-    materialsMarkupPercent: 27,
-    lines: [{ lineKey: 'line_1', payPencePerHour: 2250 }],
+    materialsMarkupPercent: 15,
+    lines: [{ lineKey: 'line_1', payPencePerHour: 2500 }],
   },
   ...over,
 });
