@@ -4,10 +4,16 @@ import { and, eq, sql } from 'drizzle-orm';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
-import { receiveMessage, conversationControl, setConversationControl } from '@handy-os/comms';
+import {
+  receiveMessage,
+  conversationControl,
+  setConversationControl,
+  routeHeldTurn,
+  closeHeldTurn,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import {
   createCaseFile,
@@ -254,3 +260,80 @@ it.each(['classification', 'confirm-unattributed-call'] as const)(
     }
   },
 );
+
+it('concurrent direct and held-turn dispositions acquire job locks before recovery locks', async () => {
+  const { first: business } = await seedTestBusinesses(t.db);
+  const by = partyActor(business.parties.operator);
+  const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+  const job = await seedQuoteFixture(t.db, business, { handyman });
+  const source = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: business.customerPhone,
+      to: business.businessPhone,
+      body: 'Actually, two blinds into tiles.',
+      providerMessageId: randomUUID(),
+    },
+    { now: () => NOW },
+  );
+  if (source.outcome !== 'recorded') throw Error(source.outcome);
+  const row = await withBusiness(t.db, business, async (scope) => {
+    await appendEvent(scope, {
+      type: 'turn.held_for_job',
+      actor: by,
+      subjectId: source.turnId,
+      payload: { jobIds: [job.jobId], turnIds: [source.turnId], materialReviewRequired: true },
+      idempotencyKey: `turn.held_for_job:${source.turnId}`,
+    });
+    expect(await routeHeldTurn(scope, { turnId: source.turnId, jobId: job.jobId, by })).toBe('routed');
+    const recovery = (await listOpenExceptions(scope)).find(
+      (candidate) => candidate.kind === 'held' && candidate.context.recovery?.turnId === source.turnId,
+    );
+    if (!recovery || recovery.kind !== 'held') throw Error('Missing attributed recovery');
+    return recovery;
+  });
+  const held = latch(),
+    resume = latch();
+  const closer = withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)))
+      .for('no key update');
+    held.release();
+    await resume.promise;
+    return closeHeldTurn(scope, { turnId: source.turnId, by, note: 'Reviewed scope.' });
+  });
+  await held.promise;
+  const direct = withBusiness(t.db, business, async (scope) => {
+    await scope.tx.execute(sql`set local application_name='direct-hold-disposition'`);
+    return resolveCommunicationRecovery(scope, { row, by, note: 'Reviewed scope.', at: NOW });
+  });
+  const results = Promise.allSettled([closer, direct]);
+  try {
+    await expect
+      .poll(
+        async () =>
+          (
+            await t.admin<{ n: number }>(
+              "select count(*)::int n from pg_stat_activity where application_name='direct-hold-disposition' and cardinality(pg_blocking_pids(pid))>0",
+            )
+          )[0]!.n,
+        { timeout: 5000, interval: 25 },
+      )
+      .toBe(1);
+  } finally {
+    resume.release();
+  }
+  expect(await results).toEqual([
+    { status: 'fulfilled', value: 'done' },
+    { status: 'fulfilled', value: false },
+  ]);
+  expect(
+    await t.admin("select count(*)::int n from events where subject_id=$1 and type='turn.hold_done'", [
+      source.turnId,
+    ]),
+  ).toEqual([{ n: 1 }]);
+});
