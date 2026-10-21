@@ -317,7 +317,7 @@ async function readInboundTurn(
     if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
     if (routedCall.kind === 'held') {
       if (routedCall.ask && deps.routerReply)
-        await deps.routerReply(routedCall.partyId, turnId, 'question', deps.claim);
+        await deps.routerReply(routedCall.partyId, turnId, 'question', undefined, deps.claim);
       return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };
     }
   }
