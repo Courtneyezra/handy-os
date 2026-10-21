@@ -1,0 +1,71 @@
+import { randomUUID } from 'node:crypto';
+import { expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { withBusiness } from './client';
+import { appendEvent } from './events';
+import { enqueueJob } from './queue';
+import { parties } from './schema';
+import { createTestDatabase, failure, snapshotTestDatabase, seedTestBusinesses } from './testing';
+
+it('restores fixture rows without retaining changes or disabling production guards', async () => {
+  const t = await createTestDatabase();
+  try {
+    const seeded = await seedTestBusinesses(t.db);
+    const events = await t.admin('select * from events order by seq');
+    const reset = await snapshotTestDatabase(t);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const id = randomUUID();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.insert(parties).values({
+          id,
+          businessId: scope.businessId,
+          kind: 'person',
+          displayName: 'Test Person',
+          createdFrom: 'staff',
+        });
+        await appendEvent(scope, {
+          type: 'party.created',
+          subjectId: id,
+          actor: systemActor('fixture-test'),
+          payload: { kind: 'person', createdFrom: 'staff' },
+          idempotencyKey: id,
+        });
+        await enqueueJob(scope, {
+          type: 'offer.notify',
+          payload: { offerId: seeded.first.offerId },
+          dedupeKey: 'reset-fixture',
+        });
+      });
+      expect(await t.admin('select id from queue.jobs')).toHaveLength(1);
+      const resetChanged = await snapshotTestDatabase(t);
+      await reset();
+      expect(await t.admin('select id from parties where id=$1', [id])).toEqual([]);
+      expect(await t.admin('select * from events order by seq')).toEqual(events);
+      expect(await t.admin('select id from queue.jobs')).toEqual([]);
+      expect(await t.admin('select id from businesses')).toHaveLength(2);
+      expect(await t.admin('show session_replication_role')).toEqual([
+        { session_replication_role: 'origin' },
+      ]);
+      expect(await failure(t.admin('truncate events cascade'))).toMatch(/append-only/);
+      expect(
+        await failure(
+          withBusiness(t.db, seeded.first, async (scope) => {
+            await scope.tx.insert(parties).values({
+              id: randomUUID(),
+              businessId: scope.businessId,
+              kind: 'person',
+              displayName: 'Test Person',
+              createdFrom: 'staff',
+            });
+          }),
+        ),
+      ).toMatch(/no event recorded for INSERT of parties/);
+      await resetChanged();
+      expect(await t.admin('select id from parties where id=$1', [id])).toEqual([{ id }]);
+      expect(await t.admin('select id from queue.jobs')).toHaveLength(1);
+      await reset();
+    }
+  } finally {
+    await t.close();
+  }
+});

@@ -1,6 +1,6 @@
 /** Production queue + authoritative scope writer/price writer; synthetic people and captured transport. */
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { DESK_APPROVER, type ModelClient, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   FakeModelClient,
@@ -16,6 +16,7 @@ import { partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
@@ -39,13 +40,18 @@ import { createDeskGate } from './desk-gate';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
+let reset: () => Promise<void>;
 let at = new Date('2026-10-15T10:00:00Z');
 const now = () => at;
-beforeEach(async () => {
+beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  reset = await snapshotTestDatabase(t);
 });
-afterEach(() => t.close());
+beforeEach(async () => {
+  await reset();
+});
+afterAll(() => t.close());
 let serial = 900;
 function fixture() {
   const phone = `+447700900${serial++}`;
