@@ -106,7 +106,7 @@ import {
 import { handymanPayOf } from './pay';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
-import { skuCodeOf, skuRef } from './agent-reads';
+import { openQuestionsOf, skuCodeOf, skuRef } from './agent-reads';
 import { flexDaysOf, flexOptionsFor, type FlexDays } from './flex-options';
 import { loadFlexConfig } from './quote-agent-settings';
 import { priceLinesAtRateCard } from './rate-card-pricing';
@@ -1710,6 +1710,17 @@ async function priceEdit(
     !(heldApproval && base.status === 'held' && editor === 'operator')
   )
     throw new StaleQuoteVersionError(base.id, base.status, 'the version that stands');
+  // A draft that still asks a high-impact question is not his to send: the question is answered
+  // (recordQuoteClarification) and the redraft is what he approves. The operator may still decide it,
+  // as he may decide anything from his queue. Enforced here, not in the editor: a device-local flag
+  // is not a rule.
+  if (editor === 'handyman' && base.status === 'draft' && !base.clarification) {
+    const unanswered = openQuestionsOf(base.openQuestions).filter((q) => q.impact === 'high');
+    if (unanswered.length)
+      throw new QuoteEditRejectedError([
+        `This draft has ${unanswered.length === 1 ? 'a question' : `${unanswered.length} questions`} the customer needs to answer before it can be sent. Answer the draft and it will be redrafted.`,
+      ]);
+  }
   const by = partyActor(input.byPartyId);
   const { settings } = await loadPricingSettings(scope);
 

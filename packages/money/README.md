@@ -206,22 +206,34 @@ but not yet done are the accountant's.
 
 ## The bank
 
-The bank provider (Revolut Business, Wise or Modulr: an open question in the PRD) sits behind the
-`sendPayout` seam as `PayoutProvider` (`bank/provider.ts`), configured by `BANK_PAYOUT_PROVIDER` and
-`BANK_PAYOUT_API_KEY` ([docs/deploy.md](../../docs/deploy.md#weekly-handyman-payouts)). The live
-client for each bank is not built in this release (production payouts and the bank's onboarding are
-outside it): a named provider refuses every transfer rather than pretend, and the run puts each
-refused payout on Ben's queue. Tests and the V1 journeys run against the recorded fake
-(`bank/recorded.ts`), which plays a recording of what a bank answered
+The bank is Revolut Business (chosen 21 Oct 2026, closing the PRD's open question). It sits behind
+the `sendPayout` seam as `PayoutProvider` (`bank/provider.ts`), configured by `BANK_PAYOUT_PROVIDER`
+and `BANK_PAYOUT_API_KEY` plus the `REVOLUT_*` variables
+([docs/deploy.md](../../docs/deploy.md#weekly-handyman-payouts)).
+
+**The Revolut client** (`bank/revolut.ts`) refreshes an access token with the API certificate's signed
+assertion, sends each payout as one `POST /pay` from the business account to the handyman's
+counterparty under the run's idempotency key as Revolut's `request_id`, waits a few seconds for the
+transfer to complete, and reports what Revolut says: completed is paid, declined or failed is a
+failure with Revolut's reason code as the word on Ben's queue, still pending is in flight. A key
+sent again, after an answer that never came, is found by `request_id` rather than sent twice. The
+sandbox base URL is refused on the production host. The handyman is a Revolut counterparty id in
+`payout_recipients`, never an account number. Proved by `bank/revolut.test.ts` against a fake of
+the API; nothing in the tests reaches the network.
+
+Wise and Modulr are named in the vocabulary and not built: a configured one refuses every transfer
+rather than pretend, and the run puts each refused payout on Ben's queue. Tests and the V1 journeys
+run against the recorded fake (`bank/recorded.ts`), which plays a recording of what a bank answered
 (`bank/recordings/weekly-run.json`: invented counterparties and references, no account numbers) and
 keeps every request it was asked. It refuses to exist on the production host.
 
 ## Not built
 
-- **No live bank client.** The seam, its configuration and the recorded fake are built; the HTTP
-  client for the chosen bank is not, and the bank is not chosen. `stripe.ts` takes customer card
-  payments and refunds; V1's manual bank-transfer recording is described under
-  [the balance invoice](#the-balance-invoice) and remains Ben's way to pay while no bank is configured.
+- **Revolut's onboarding is a person's job.** The API certificate, the consent flow that yields the
+  refresh token, the source account and each handyman's counterparty are created in Revolut's web
+  app and put in the environment; nothing here creates them. V1's manual bank-transfer recording is
+  described under [the balance invoice](#the-balance-invoice) and remains Ben's way to pay while no
+  bank is configured.
 - **The run is a queue job, not yet a durable scheduled workflow.** WP0's workflow engine is not on
   main; `payout.weekly_run` enqueues the following week's run itself. The schedule moves onto the
   engine when it lands and calls the same `runWeeklyPayouts`.

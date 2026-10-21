@@ -133,8 +133,9 @@ function draftInput(jobId: string, overrides: Partial<AgentDraftInput> = {}): Ag
         assumptions: ['The isolation valve works'],
       },
     ],
+    // A medium question: the draft is his to approve. A high one is not (see 'refuses to let him send').
     openQuestions: [
-      { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
+      { question: 'Is the tap a mixer or two separate taps?', impact: 'medium', field: 'tap_kind' },
     ],
     explanation: 'We will replace the worn cartridge in your kitchen tap.',
     flexDays: DAYS,
@@ -142,6 +143,12 @@ function draftInput(jobId: string, overrides: Partial<AgentDraftInput> = {}): Ag
     ...overrides,
   };
 }
+
+const HIGH_QUESTION = {
+  question: 'Is there an isolation valve under the sink?',
+  impact: 'high' as const,
+  field: 'isolation_valve',
+};
 
 async function lineEvents(versionId: string) {
   return withBusiness(t.db, seeded.first, (scope) =>
@@ -159,7 +166,11 @@ async function lineEvents(versionId: string) {
 describe('the quote agent’s draft', () => {
   it('is priced at his rate card, carries its open questions and each tier’s price and days, and waits for him', async () => {
     const jobId = await newJob(seeded.first);
-    const drafted = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    const drafted = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { openQuestions: [HIGH_QUESTION] }),
+    );
     expect(drafted).toMatchObject({ versionNo: 1, created: true });
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.versionId),
@@ -175,9 +186,7 @@ describe('the quote agent’s draft', () => {
       explanation: 'We will replace the worn cartridge in your kitchen tap.',
       diff: null,
     });
-    expect(version.openQuestions).toEqual([
-      { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
-    ]);
+    expect(version.openQuestions).toEqual([HIGH_QUESTION]);
     expect(version.lines.map((l) => [l.lineKey, l.status, l.priceBasis, l.minutes, l.aiMinutes])).toEqual([
       ['line-1', 'proposed', 'rate_card', 90, 90],
     ]);
@@ -237,9 +246,88 @@ describe('the quote agent’s draft', () => {
     expect(version.lines[0]!.adjustmentPence).toBe(3750);
   });
 
+  it('refuses to let him send a draft with an unanswered high-impact question; the operator may, and so may he after the redraft', async () => {
+    const jobId = await newJob(seeded.first);
+    const v1 = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { openQuestions: [HIGH_QUESTION] }),
+    );
+    // Approving as it stands, and approving an edit, are both refused on the server, whatever the editor shows.
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: v1.versionId,
+        byPartyId: seeded.first.parties.contractor,
+      }),
+    ).rejects.toThrow(/a question the customer needs to answer/);
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: v1.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+      }),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    const still = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, v1.versionId)))!;
+    expect(still.status).toBe('draft');
+    // A medium question does not hold him.
+    const easy = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(await newJob(seeded.first), { attemptKey: `test:${randomUUID()}:medium` }),
+    );
+    expect(
+      (
+        await approveOrEditQuote(t.db, seeded.first, {
+          versionId: easy.versionId,
+          byPartyId: seeded.first.parties.contractor,
+        })
+      ).status,
+    ).toBe('approved');
+    // He answers it; the redraft that follows carries no high question, and that one is his to approve.
+    await recordQuoteClarification(t.db, seeded.first, {
+      versionId: v1.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      text: 'No valve under the sink.',
+    });
+    const v2 = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { sourceVersionId: v1.versionId, attemptKey: `test:${jobId}:2`, openQuestions: [] }),
+    );
+    expect(
+      (
+        await approveOrEditQuote(t.db, seeded.first, {
+          versionId: v2.versionId,
+          byPartyId: seeded.first.parties.contractor,
+        })
+      ).status,
+    ).toBe('approved');
+    // The operator decides any draft from his queue, questions or not.
+    const other = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(await newJob(seeded.first), {
+        openQuestions: [HIGH_QUESTION],
+        attemptKey: `test:${randomUUID()}:op`,
+      }),
+    );
+    expect(
+      (
+        await approveOrEditQuote(t.db, seeded.first, {
+          versionId: other.versionId,
+          byPartyId: seeded.first.parties.operator,
+        })
+      ).status,
+    ).toBe('approved');
+  });
+
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
     const jobId = await newJob(seeded.first);
-    const v1 = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    const v1 = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, { openQuestions: [HIGH_QUESTION] }),
+    );
     // He answers the draft's question: the answer is kept on the draft and a redraft is queued.
     const other = randomUUID();
     await expect(

@@ -231,14 +231,19 @@ Production injects the validated `OBJECT_STORAGE_*` configuration into the share
 
 ## Weekly handyman payouts
 
-Handymen are paid once a week out of the business's own bank account, through a bank API behind the money package's one `sendPayout` seam (PRD requirement 25, technical decision 17). Which bank is an open question (Revolut Business, Wise or Modulr), so it is configuration:
+Handymen are paid once a week out of the business's own bank account, through a bank API behind the money package's one `sendPayout` seam (PRD requirement 25, technical decision 17). The bank is Revolut Business (chosen 21 Oct 2026); its client is the only one built.
 
-| Variable               | What it is                                                                                                                          |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `BANK_PAYOUT_PROVIDER` | `revolut`, `wise` or `modulr`. Unset, no run pays anything: the worker still runs the clock and Ben records bank transfers by hand. |
-| `BANK_PAYOUT_API_KEY`  | The bank's API key. Required when a provider is named; never in a file committed to this repository.                                |
+| Variable               | What it is                                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BANK_PAYOUT_PROVIDER` | `revolut`. (`wise` and `modulr` are named but not built and refuse every transfer.) Unset, no run pays anything: the worker still runs the clock and Ben records bank transfers by hand. |
+| `BANK_PAYOUT_API_KEY`  | For Revolut, the refresh token the consent flow returned. Required when a provider is named; never in a file committed to this repository.                                               |
+| `REVOLUT_CLIENT_ID`    | The `ClientID` of the Business API certificate (Revolut web app: Settings, APIs, Business API).                                                                                          |
+| `REVOLUT_PRIVATE_KEY`  | That certificate's private key, PEM. In a one-line secret store, `\n` stands for a newline.                                                                                              |
+| `REVOLUT_ISSUER`       | The OAuth redirect URI's domain, without `https://`: the `iss` of the signed client assertion.                                                                                           |
+| `REVOLUT_ACCOUNT_ID`   | The business GBP account the payouts leave from (`GET /accounts`).                                                                                                                       |
+| `REVOLUT_API_BASE`     | Optional. `https://sandbox-b2b.revolut.com/api/1.0` for a rehearsal; refused on the production host. Unset is production.                                                                |
 
-For the current bank-client limitation and the recorded test provider, see
+Founder setup in Revolut: create the API certificate and complete the consent flow once to obtain the refresh token (it does not expire; refreshing invalidates the previous access token), note the source account id, and create one counterparty per handyman. The counterparty id is what `/v1/desk/handymen/:partyId/payout-recipient` records; no sort code or account number is held here. For the client's behaviour and the recorded test provider, see
 [the money guide](../packages/money/README.md#the-bank).
 
 The worker enqueues `payout.weekly_run` at startup and each run schedules the next. The fixed

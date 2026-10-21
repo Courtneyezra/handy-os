@@ -162,6 +162,12 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
     `tools/evals/agents.test.ts`.
 - **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
+- **A draft with an unanswered high-impact question is not his to send.** `approveOrEditQuote`
+  refuses the handyman's approval, as it stands or with an edit, while the draft carries a
+  high-impact open question and no clarification; the question is answered
+  (`recordQuoteClarification`) and the redraft is what he approves. Medium and low questions do not
+  hold him; the operator may decide any draft. Enforced on the server, not in the editor. Proved by
+  `src/agent-quote.test.ts` ("refuses to let him send a draft with an unanswered high-impact question").
 - **A draft awaiting customer answers stays with the desk.** With `awaitingAnswers`,
   `draftAgentQuote` stores the version without queuing an offer or a handyman approval notice.
   The replacement draft after the answers can proceed through the usual notification path.
