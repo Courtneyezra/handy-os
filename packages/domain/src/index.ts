@@ -93,7 +93,6 @@ export {
 } from './guardrails';
 export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
 export {
-  DEFAULT_OFFER_RANK_WEIGHTS,
   FAIRNESS_HORIZON_DAYS,
   MAX_RATING,
   MIN_RATING,
@@ -103,7 +102,6 @@ export {
   routeFit,
   type OfferRankInput,
   type OfferRankScore,
-  type OfferRankWeights,
 } from './offer-rank';
 export { formatPence, roundToWholePounds } from './money';
 export { handymanPayPence } from './pay';

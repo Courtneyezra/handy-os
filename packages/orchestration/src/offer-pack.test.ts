@@ -5,7 +5,7 @@
  * refused with a reason. Fakes only.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { ensureConversation } from '@handy-os/comms';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
@@ -18,6 +18,7 @@ import {
 import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { loadPrincipal, type Principal } from '@handy-os/identity';
+import * as quoting from '@handy-os/quoting';
 import { offerPack, offerRefusalReason } from './offer-pack';
 import { expireOffer, respondToOffer, startOfferChain, OfferClosedError, OfferNotFoundError } from './offers';
 import { addTestHandyman, addTestJob, milesNorth } from './testing';
@@ -110,6 +111,33 @@ describe('the offer pack (PRD requirement 16)', () => {
       day: '2026-10-06',
       reason: 'A clear day: this would be your first job',
     });
+  });
+
+  it('removes contact details from quote descriptions and material names', async () => {
+    const { nearBy, jobId, offerId } = await offeredJob();
+    const quotes = await inFirst((scope) => quoting.loadCurrentQuoteVersions(scope, [jobId]));
+    const quote = quotes.get(jobId)!;
+    quote.lines[0]!.description = 'Repair gate; call (07700) 900123 or robin@example.invalid';
+    quote.lines[0]!.materials = [
+      {
+        skuId: null,
+        skuCode: null,
+        name: 'Panel; call 07700.900.123 or robin@example.invalid',
+        quantity: 2,
+        unitCostPence: 100,
+      },
+    ];
+    const reader = vi.spyOn(quoting, 'loadCurrentQuoteVersions').mockResolvedValueOnce(quotes);
+    try {
+      const pack = await inFirst((scope) => offerPack(scope, { offerId, by: nearBy }, NOW));
+      expect(pack.draftQuote[0]).toEqual({
+        description: 'Repair gate; call [number removed] or [email removed]',
+        minutes: quote.lines[0]!.minutes,
+        materials: [{ name: 'Panel; call [number removed] or [email removed]', quantity: 2 }],
+      });
+    } finally {
+      reader.mockRestore();
+    }
   });
 
   it('gives no pack to anyone but the handyman it is open to, and none once it has closed', async () => {

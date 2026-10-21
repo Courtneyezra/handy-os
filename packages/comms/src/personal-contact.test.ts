@@ -56,7 +56,13 @@ const send = (message: OutboundMessage) =>
 describe('personal numbers never cross (PRD non-negotiable 6)', () => {
   it('refuses a reply to the customer that carries the handyman’s own number, however it is written, and sends nothing', async () => {
     const before = providers.messaging.sent.length;
-    for (const number of [seeded.first.contractorPhone, spoken(seeded.first.contractorPhone)]) {
+    const national = `0${seeded.first.contractorPhone.slice(3)}`;
+    for (const number of [
+      seeded.first.contractorPhone,
+      spoken(seeded.first.contractorPhone),
+      `(${national.slice(0, 5)}) ${national.slice(5)}`,
+      `${national.slice(0, 5)}.${national.slice(5, 8)}.${national.slice(8)}`,
+    ]) {
       const result = await send(reply(`You can text him direct on ${number}.`));
       expect(result).toMatchObject({ outcome: 'refused', reason: 'personal_contact' });
     }

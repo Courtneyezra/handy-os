@@ -4,8 +4,7 @@ import { offerRankScore, rankForOffer, routeFit, type OfferRankInput } from './o
 interface Handyman extends OfferRankInput {
   name: string;
 }
-const order = (handymen: Handyman[], weights?: Parameters<typeof rankForOffer>[2]) =>
-  rankForOffer(handymen, (h) => h, weights).map(({ item }) => item.name);
+const order = (handymen: Handyman[]) => rankForOffer(handymen, (h) => h).map(({ item }) => item.name);
 const h = (
   name: string,
   routeFit: number,
@@ -54,9 +53,11 @@ describe('who is asked first (PRD requirement 15)', () => {
     });
   });
 
-  it('the weights are the business’s: all on fairness rotates strictly', () => {
-    expect(
-      order([h('a', 1, 5, 0), h('b', 0.5, 1, 3), h('c', 0, 3, 10)], { route: 0, rating: 0, fairness: 1 }),
-    ).toEqual(['c', 'b', 'a']);
+  it('weighs route, rating and fairness at 0.6, 0.25 and 0.15', () => {
+    const handymen = [h('a', 1, 5, 0), h('b', 0.5, 1, 3), h('c', 0, 3, 10)];
+    expect(order(handymen)).toEqual(['a', 'b', 'c']);
+    expect(offerRankScore(handymen[0]!)).toMatchObject({ total: 0.85 });
+    expect(offerRankScore(handymen[1]!)).toMatchObject({ total: 0.332143 });
+    expect(offerRankScore(handymen[2]!)).toMatchObject({ total: 0.232143 });
   });
 });

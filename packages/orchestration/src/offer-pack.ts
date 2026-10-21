@@ -129,9 +129,12 @@ export async function offerPack(
     },
     callSummary: note === null ? null : withoutContactDetails(note, names),
     draftQuote: (quote?.lines ?? []).map((line) => ({
-      description: line.description,
+      description: withoutContactDetails(line.description, names),
       minutes: line.minutes,
-      materials: line.materials.map((material) => ({ name: material.name, quantity: material.quantity })),
+      materials: line.materials.map((material) => ({
+        name: withoutContactDetails(material.name, names),
+        quantity: material.quantity,
+      })),
     })),
     suggestedDays: days,
   };

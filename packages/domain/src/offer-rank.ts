@@ -9,20 +9,14 @@
  *
  * Each is scored from 0 to 1 and weighed. With the default weights route fit leads: rating and
  * fairness separate handymen whose days take the job about as well, and never overturn a day the job
- * clearly fits better. A tie keeps the routed-day order. The weights are the business's settings.
+ * clearly fits better. A tie keeps the routed-day order.
  * Fairness reads jobs he was given, never offers he answered: declining, or letting an offer lapse,
  * costs nothing.
  *
  * Proved by packages/domain/src/offer-rank.test.ts and orchestration's matcher and day tests.
  */
 
-export interface OfferRankWeights {
-  route: number;
-  rating: number;
-  fairness: number;
-}
-
-export const DEFAULT_OFFER_RANK_WEIGHTS: OfferRankWeights = { route: 0.6, rating: 0.25, fairness: 0.15 };
+const OFFER_RANK_WEIGHTS = { route: 0.6, rating: 0.25, fairness: 0.15 } as const;
 
 /** Past this many days since his last job, fairness is full. */
 export const FAIRNESS_HORIZON_DAYS = 14;
@@ -67,16 +61,16 @@ export function routeFit(
 }
 
 /** The three scores and their weighed total, for one handyman. */
-export function offerRankScore(
-  input: OfferRankInput,
-  weights: OfferRankWeights = DEFAULT_OFFER_RANK_WEIGHTS,
-): OfferRankScore {
+export function offerRankScore(input: OfferRankInput): OfferRankScore {
   const route = clamp01(input.routeFit);
   const rating =
     input.rating === null ? 0.5 : clamp01((input.rating - MIN_RATING) / (MAX_RATING - MIN_RATING));
   const fairness =
     input.daysSinceLastJob === null ? 1 : clamp01(input.daysSinceLastJob / FAIRNESS_HORIZON_DAYS);
-  const total = weights.route * route + weights.rating * rating + weights.fairness * fairness;
+  const total =
+    OFFER_RANK_WEIGHTS.route * route +
+    OFFER_RANK_WEIGHTS.rating * rating +
+    OFFER_RANK_WEIGHTS.fairness * fairness;
   return { route, rating, fairness, total: Math.round(total * 1e6) / 1e6 };
 }
 
@@ -87,10 +81,9 @@ export function offerRankScore(
 export function rankForOffer<T>(
   items: readonly T[],
   read: (item: T) => OfferRankInput,
-  weights: OfferRankWeights = DEFAULT_OFFER_RANK_WEIGHTS,
 ): Array<{ item: T; score: OfferRankScore }> {
   return items
-    .map((item, place) => ({ item, place, score: offerRankScore(read(item), weights) }))
+    .map((item, place) => ({ item, place, score: offerRankScore(read(item)) }))
     .sort((a, b) => b.score.total - a.score.total || a.place - b.place)
     .map(({ item, score }) => ({ item, score }));
 }

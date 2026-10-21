@@ -14,8 +14,6 @@
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
-  DEFAULT_OFFER_RANK_WEIGHTS,
-  type OfferRankWeights,
   DEFAULT_DAY_AIM_PENCE,
   DEFAULT_GROUPED_DAYS_FIRST,
   DEFAULT_MAX_DRIVE_MINUTES,
@@ -33,17 +31,6 @@ export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
  * hours: every day, 08:00 to 20:00.
  */
 export const DEFAULT_OFFER_CLOCK: WorkingClock = CONTACT_HOURS;
-
-/**
- * How the eligible are ordered (PRD requirement 15): the weights of route fit, rating and fairness,
- * each a non-negative number under `matching.weight_route`, `matching.weight_rating` and
- * `matching.weight_fairness`. A missing or unreadable row is the default (@handy-os/domain).
- */
-export const MATCHING_SETTING_KEYS = {
-  route: 'matching.weight_route',
-  rating: 'matching.weight_rating',
-  fairness: 'matching.weight_fairness',
-} as const;
 
 export const ROUTING_SETTING_KEYS = {
   dayAimPence: 'routing.day_aim_pence',
@@ -75,27 +62,5 @@ export async function readDayPlanSettings(scope: BusinessScope): Promise<Routing
     maxDriveMinutes: positiveInt(byKey.get(ROUTING_SETTING_KEYS.maxDriveMinutes), DEFAULT_MAX_DRIVE_MINUTES),
     groupedDaysFirst: flag(byKey.get(ROUTING_SETTING_KEYS.groupedDaysFirst), DEFAULT_GROUPED_DAYS_FIRST),
     outsideProvider: OUTSIDE_ROUTING_PROVIDER,
-  };
-}
-
-const weight = (value: unknown, fallback: number): number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
-
-/** The matcher's weights for this business. */
-export async function readOfferRankWeights(scope: BusinessScope): Promise<OfferRankWeights> {
-  const rows = await scope.tx
-    .select({ key: schema.settings.key, value: schema.settings.value })
-    .from(schema.settings)
-    .where(
-      and(
-        eq(schema.settings.businessId, scope.businessId),
-        inArray(schema.settings.key, Object.values(MATCHING_SETTING_KEYS)),
-      ),
-    );
-  const byKey = new Map(rows.map((row) => [row.key, row.value]));
-  return {
-    route: weight(byKey.get(MATCHING_SETTING_KEYS.route), DEFAULT_OFFER_RANK_WEIGHTS.route),
-    rating: weight(byKey.get(MATCHING_SETTING_KEYS.rating), DEFAULT_OFFER_RANK_WEIGHTS.rating),
-    fairness: weight(byKey.get(MATCHING_SETTING_KEYS.fairness), DEFAULT_OFFER_RANK_WEIGHTS.fairness),
   };
 }

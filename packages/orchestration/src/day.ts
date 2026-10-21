@@ -44,7 +44,7 @@ import {
   type MatchCandidate,
   type MatchQuery,
 } from './matcher';
-import { readDayPlanSettings, readOfferRankWeights, type RoutingSettings } from './settings';
+import { readDayPlanSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, jobs, objectives, offers, payouts, properties } = schema;
@@ -521,16 +521,11 @@ export async function routedDayMatch(
     fits.push({ ...fit, matcherRank: index, candidate });
   }
   // The routed-day order, then rating and fairness weighed against route fit (PRD requirement 15).
-  const weights = await readOfferRankWeights(scope);
-  const result = rankForOffer(
-    rankByAim(fits),
-    (fit) => ({
-      routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
-      rating: fit.candidate.rating ?? null,
-      daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
-    }),
-    weights,
-  ).map(({ item }) => item.candidate);
+  const result = rankForOffer(rankByAim(fits), (fit) => ({
+    routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
+    rating: fit.candidate.rating ?? null,
+    daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
+  })).map(({ item }) => item.candidate);
   return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 
