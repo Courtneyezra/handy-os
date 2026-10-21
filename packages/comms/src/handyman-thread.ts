@@ -44,7 +44,7 @@ import {
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
-import { poolLineFor } from './pool-lines';
+import { assignedPoolLine } from './pool-lines';
 import { inboundUnopened } from './inbound-media';
 import type { Providers } from './providers/types';
 
@@ -493,7 +493,7 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     openFile,
     figures: await quoteFigures(scope, job.id),
     reach: await reachOf(scope, job.customerPartyId, now),
-    maskedLine: await poolLineFor(scope, job.id),
+    maskedLine: await assignedPoolLine(scope, job.id, assignee, now),
   };
 }
 

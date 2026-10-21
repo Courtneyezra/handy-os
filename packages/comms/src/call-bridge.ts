@@ -84,7 +84,7 @@ import { conversationOf, ensureConversation, linkConversationJob } from './conve
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { beginMaskedCall } from './masked-relay';
-import { poolLineFor, poolLineOf } from './pool-lines';
+import { assignedPoolLine, poolLineOf } from './pool-lines';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
@@ -738,7 +738,7 @@ export async function placeAssignedCall(
       if (!staff && principal.partyId !== lead) return { ok: false, reason: 'forbidden' };
       const line = await businessLine(scope);
       if (!line) return { ok: false, reason: 'no_business_number' };
-      const poolNumber = await poolLineFor(scope, job.id);
+      const poolNumber = await assignedPoolLine(scope, job.id, lead, now);
       if (!poolNumber) return { ok: false, reason: 'no_pool_number' };
       const settings = await loadCallSettings(scope);
       if (!settings.enabled) return { ok: false, reason: 'switched_off' };
@@ -1056,7 +1056,7 @@ async function connectCustomer(
   const callerId = isBen(row)
     ? benLine(settings, row)
     : row.jobId
-      ? await poolLineFor(scope, row.jobId)
+      ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
       : null;
   if (!callerId) {
     await raiseException(scope, {
@@ -1122,7 +1122,7 @@ export async function onAssigneeAnswered(
       const callerId = isBen(row)
         ? benLine(settings, row)
         : row.jobId
-          ? await poolLineFor(scope, row.jobId)
+          ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
           : null;
       if (!callerId) {
         await raiseException(scope, {
@@ -1848,7 +1848,7 @@ export async function beginInboundCall(
     // or their only open one. Otherwise the case router puts the call on a job from its transcript
     // (PRD requirement 1; the worker's call-case-routing.ts).
     const job = unambiguous ? acceptedJobs[0] : customerJobs.length === 1 ? customerJobs[0] : undefined;
-    const priorLead = unambiguous && job ? job.acceptedContractorPartyId : null;
+    const priorLead = !pool.includes(to!) && unambiguous && job ? job.acceptedContractorPartyId : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;
     await lockBridgeContact(scope, {
@@ -1886,7 +1886,8 @@ export async function beginInboundCall(
       }
     }
 
-    let contractorPartyId = unambiguous && job ? await acceptedLead(scope, job.id) : null;
+    let contractorPartyId =
+      !pool.includes(to!) && unambiguous && job ? await acceptedLead(scope, job.id) : null;
     if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
       contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;

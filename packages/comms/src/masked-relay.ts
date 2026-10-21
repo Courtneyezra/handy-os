@@ -206,8 +206,15 @@ export async function beginMaskedCall(
   if (!from || !to || !input.callSid) return null;
   const caller = await findPartyByAddress(scope, { kind: 'phone_e164', value: from });
   if (!caller) return null;
+  const initial = await maskedSessionAt(scope, { poolNumber: to, fromPartyId: caller.partyId }, deps.now);
+  if (!initial) return null;
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, initial.jobId)))
+    .for('no key update');
   const session = await maskedSessionAt(scope, { poolNumber: to, fromPartyId: caller.partyId }, deps.now);
-  if (!session) return null;
+  if (!session || session.id !== initial.id) return null;
   const settings = await loadCallSettings(scope);
   const otherPartyId = session.from === 'customer' ? session.contractorPartyId : session.customerPartyId;
   const other = (await addressesOfParty(scope, otherPartyId)).find((a) => a.kind === 'phone_e164')?.value;

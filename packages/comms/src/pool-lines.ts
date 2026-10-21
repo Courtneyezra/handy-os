@@ -27,6 +27,16 @@ export async function poolLineFor(scope: BusinessScope, key: string): Promise<st
   return poolLineOf((await loadCallSettings(scope)).poolNumbers, key);
 }
 
+export async function assignedPoolLine(
+  scope: BusinessScope,
+  jobId: string,
+  contractorPartyId: string | null,
+  now: Date,
+): Promise<string | null> {
+  const session = await maskedSessionForJob(scope, jobId, now);
+  return session && session.contractorPartyId === contractorPartyId ? session.poolNumber : null;
+}
+
 /** Whether a number is one of the business's pool numbers. */
 export async function isPoolLine(scope: BusinessScope, phone: string): Promise<boolean> {
   const number = parsePhone(phone);

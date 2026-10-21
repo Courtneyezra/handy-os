@@ -793,6 +793,8 @@ describe('V1: pending voice bridges retain current contact authorization', () =>
     for (const retry of [false, true]) {
       const f = await fixture();
       const turn = await f.writes('Please call about the job.');
+      await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+      onTestFinished(() => setTestSetting(t.db, business, 'call.pool_numbers', []));
       await f.answer('accepted');
       const deps = {
         publicBaseUrl: 'https://api.example.invalid',

@@ -44,7 +44,7 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
+import { beginInboundCall, onAssigneeStatus, openJobMaskedSession } from '@handy-os/comms';
 import {
   setTestSetting,
   createFakeProviders,
@@ -1570,6 +1570,17 @@ describe('POST /v1/jobs/:jobId/calls', () => {
   });
 
   it('lets the assigned handyman place the call, and the desk rings that handyman too', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: seeded.first.jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          by: systemActor('test'),
+        },
+        NOW,
+      ),
+    );
     expect((await post(seeded.first.jobId, { as: 'customer' })).status).toBe(403);
     expect((await post(seeded.first.jobId, { as: 'operator', configured: false })).status).toBe(503);
     expect(await (await post(seeded.first.jobId, { as: 'operator', configured: false })).json()).toEqual({
@@ -1583,7 +1594,7 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect(body.status).toBe('ringing_assignee');
     expect(voice.placed.at(-1)).toMatchObject({
       to: seeded.first.contractorPhone,
-      from: seeded.first.businessPhone,
+      from: '+447700900996',
     });
     await release(body.bridgeId);
 

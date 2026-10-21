@@ -292,7 +292,13 @@ export async function sendMessage(
   const now = (deps.now ?? (() => new Date()))();
   const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
   if (!decision.go) return decision.result;
-  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers);
+  const delivery = await guardedDelivery(
+    db,
+    context,
+    decision.plan,
+    deps.providers,
+    deps.now ?? (() => new Date()),
+  );
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
 }
 
@@ -494,7 +500,10 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       purpose,
     });
   // A relayed text goes by SMS from the job's own masked number, or not at all.
-  if (message.sender === 'system.masked_relay' && (requested !== 'sms' || !message.jobId || !masked))
+  if (
+    message.sender === 'system.masked_relay' &&
+    (requested !== 'sms' || !(await maskedRelayAllowed(scope, message.jobId, message.toPartyId, masked, now)))
+  )
     return refuse('not_permitted', 'a relayed text goes only by SMS from the job’s masked number', {
       channel,
       purpose,
@@ -846,20 +855,51 @@ async function remainsUnanswered(scope: BusinessScope, plan: Plan): Promise<bool
   return !inbound;
 }
 
+async function maskedRelayAllowed(
+  scope: BusinessScope,
+  jobId: string | null | undefined,
+  toPartyId: string,
+  from: string | null | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (!jobId || !from) return false;
+  const session = await maskedSessionForJob(scope, jobId, now);
+  if (!session || session.contractorPartyId !== toPartyId || session.poolNumber !== from) return false;
+  const [lead] = await scope.tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.contractorPartyId, toPartyId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .limit(1);
+  return !!lead;
+}
+
 async function guardedDelivery(
   db: Database,
   context: BusinessContext,
   plan: Plan,
   providers: Providers,
+  now: () => Date,
 ): Promise<Delivery> {
-  if (plan.entry.kind === 'agent' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
+  if (
+    plan.sender === 'system.masked_relay' ||
+    plan.entry.kind === 'agent' ||
+    (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
+  )
     return withBusiness(db, context, (scope) =>
-      deliver(plan, providers, () => contactMayDeliver(scope, plan)),
+      deliver(plan, providers, () => contactMayDeliver(scope, plan, now())),
     );
-  return deliver(plan, providers, () => mayDeliver(db, context, plan));
+  return deliver(plan, providers, () => mayDeliver(db, context, plan, now()));
 }
 
-async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
+async function mayDeliver(db: Database, context: BusinessContext, plan: Plan, now: Date): Promise<boolean> {
   if (!plan.postCallFollowup) {
     const authorized = await withBusiness(db, context, async (scope) => {
       await scope.tx
@@ -880,11 +920,16 @@ async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): P
     });
     return authorized;
   }
-  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan));
+  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now));
 }
 
-async function contactMayDeliver(scope: BusinessScope, plan: Plan): Promise<boolean> {
+async function contactMayDeliver(scope: BusinessScope, plan: Plan, now: Date): Promise<boolean> {
   await lockContact(scope, plan.partyId, plan.jobId);
+  if (
+    plan.sender === 'system.masked_relay' &&
+    !(await maskedRelayAllowed(scope, plan.jobId, plan.partyId, plan.from.sms, now))
+  )
+    return false;
   await scope.tx
     .select({ id: schema.conversations.id })
     .from(schema.conversations)
@@ -1340,7 +1385,7 @@ export async function deliveryReported(
   );
   if (!('plan' in step)) return step;
   const { plan, whatsappFailure, recorded } = step;
-  const delivery = await guardedDelivery(db, context, plan, deps.providers);
+  const delivery = await guardedDelivery(db, context, plan, deps.providers, deps.now ?? (() => new Date()));
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, (scope) =>
     settle(

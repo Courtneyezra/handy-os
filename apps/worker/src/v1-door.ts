@@ -23,6 +23,7 @@ import {
   createDeepgramCallTranscriber,
   maskedCallNotice,
   maskedSessionForJob,
+  openJobMaskedSession,
   recordCallStatus,
   onInboundDialEnded,
   placeAssignedCall,
@@ -123,6 +124,8 @@ const TUESDAY = Date.parse('2026-10-06T09:00:00Z');
 const MASKED_POOL = '+447700900996';
 /** The masked journey's own pool number: a drama-range mobile, never a person's. */
 const MASKED_JOURNEY_POOL = '+447700900995';
+const HANDYMAN_CALL_POOL = '+447700900994';
+const HANDYMAN_MESSAGE_POOL = '+447700900993';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
@@ -1231,6 +1234,15 @@ export function createV1Door(
         idempotencyKey: `v1:assignment:${assignmentId}`,
         jobId,
       });
+      if (
+        journey.id === 'handyman-calls-through-bridge' ||
+        journey.id === 'handyman-messages-through-business-number'
+      )
+        await openJobMaskedSession(
+          scope,
+          { jobId, contractorPartyId: business.parties.contractor, by: FIXTURE },
+          now(),
+        );
       return { partyId, jobId };
     });
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text')
@@ -1742,7 +1754,11 @@ export function createV1Door(
           [business.businessId, call.bridgeId],
         );
         if (!bridge) throw new Error('the bridge was not stored');
-        if (legs.length !== 1 || legs[0]?.from !== MASKED_POOL || legs[0]?.to !== business.contractorPhone)
+        if (
+          legs.length !== 1 ||
+          legs[0]?.from !== HANDYMAN_CALL_POOL ||
+          legs[0]?.to !== business.contractorPhone
+        )
           throw new Error('the assignee leg did not leave through the job masked number');
         const dial = await onAssigneeAnswered(
           db,
@@ -1751,7 +1767,7 @@ export function createV1Door(
           { answeredBy: 'human', callSid: bridge.parent_call_sid },
           deps,
         );
-        if (!dial.includes(play.phone) || !dial.includes(`callerId="${MASKED_POOL}"`))
+        if (!dial.includes(play.phone) || !dial.includes(`callerId="${HANDYMAN_CALL_POOL}"`))
           throw new Error('the customer leg did not leave through the job masked number');
         await onCustomerDialEnded(
           db,
@@ -2369,7 +2385,15 @@ export function createV1Door(
         db,
         business,
         'call.pool_numbers',
-        [journey.id === 'masked-call-and-message-land-on-the-case' ? MASKED_JOURNEY_POOL : MASKED_POOL],
+        [
+          journey.id === 'masked-call-and-message-land-on-the-case'
+            ? MASKED_JOURNEY_POOL
+            : journey.id === 'handyman-calls-through-bridge'
+              ? HANDYMAN_CALL_POOL
+              : journey.id === 'handyman-messages-through-business-number'
+                ? HANDYMAN_MESSAGE_POOL
+                : MASKED_POOL,
+        ],
         now(),
       );
       clock.ms = TUESDAY;

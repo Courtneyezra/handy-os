@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type Database, type Transaction } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -15,8 +15,9 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { openEnquiryJob } from '@handy-os/desk';
-import { addIdentifier, createParty } from '@handy-os/identity';
-import { beginInboundCall } from './call-bridge';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
+import { beginInboundCall, placeAssignedCall, onAssigneeAnswered, onAssigneeStatus } from './call-bridge';
 import { sendMessage, deliveryReported } from './gate';
 import { closeMaskedSession } from './masked-sessions';
 import { receiveMessage } from './inbound';
@@ -27,7 +28,10 @@ import {
   openJobMaskedSession,
   relayMaskedTurn,
 } from './masked-relay';
-import { maskedSessionForJob } from './masked-sessions';
+import { maskedSessionForJob, openMaskedSession } from './masked-sessions';
+import { sendHandymanMessage } from './handyman-thread';
+import { createFakeVoiceProvider } from './providers/voice-fakes';
+import { and, eq, isNull } from 'drizzle-orm';
 import { poolLineFor, poolLineOf } from './pool-lines';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
@@ -36,6 +40,7 @@ const TEST = systemActor('test');
 /** Drama-range mobiles, more than the live jobs the seeded handyman holds here. */
 const POOL = Array.from({ length: 20 }, (_, i) => `+4477009009${String(50 + i)}`);
 const BASE = 'https://api.handy.invalid';
+const assignedVoice = createFakeVoiceProvider();
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -227,6 +232,231 @@ describe('masked SMS needs a live session', () => {
             );
         await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
       }
+    },
+  );
+});
+
+describe('assigned calls require their live session', () => {
+  it('refuses an app call and thread SMS when the pool is full, and routes an unmatched callback to Ben', async () => {
+    const pool = '+447700900991';
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [pool], now);
+    const first = await placedJob();
+    const second = await placedJob();
+    const voice = createFakeVoiceProvider();
+    const principal = (await inFirst((scope) => loadPrincipal(scope, handyman())))!;
+    const deps = { voice, publicBaseUrl: BASE, now: () => now };
+    try {
+      await setTestSetting(t.db, business(), 'call.ben_e164', '+447700900992', now);
+      await inFirst(async (scope) => {
+        await priceTestJob(scope, second.jobId);
+        const id = randomUUID();
+        await scope.tx.insert(schema.offers).values({
+          id,
+          businessId: scope.businessId,
+          jobId: second.jobId,
+          contractorPartyId: handyman(),
+          rank: 1,
+          response: 'accepted',
+          respondedAt: now,
+          expiresAt: new Date(now.getTime() + 1800000),
+        });
+        await appendEvent(scope, {
+          type: 'offer.made',
+          actor: TEST,
+          subjectId: id,
+          payload: { jobId: second.jobId, contractorPartyId: handyman(), rank: 1 },
+          idempotencyKey: randomUUID(),
+          jobId: second.jobId,
+        });
+        const [assignment] = await scope.tx
+          .update(schema.assignments)
+          .set({ offerId: id })
+          .where(
+            and(
+              eq(schema.assignments.businessId, scope.businessId),
+              eq(schema.assignments.jobId, second.jobId),
+            ),
+          )
+          .returning({ id: schema.assignments.id });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: TEST,
+          subjectId: assignment!.id,
+          payload: { jobId: second.jobId, contractorPartyId: handyman(), role: 'lead' },
+          idempotencyKey: randomUUID(),
+          jobId: second.jobId,
+        });
+      });
+      expect(await placeAssignedCall(t.db, principal, { jobId: second.jobId }, deps)).toMatchObject({
+        ok: false,
+        reason: 'no_pool_number',
+      });
+      expect(voice.placed).toEqual([]);
+      expect(
+        await sendHandymanMessage(
+          t.db,
+          business(),
+          {
+            jobId: second.jobId,
+            contractorPartyId: handyman(),
+            text: 'On my way.',
+            idempotencyKey: randomUUID(),
+          },
+          { providers, now: () => now },
+        ),
+      ).toMatchObject({ outcome: 'blocked' });
+      const callback = await beginInboundCall(
+        t.db,
+        business(),
+        { callSid: randomUUID(), from: second.phone, to: pool },
+        deps,
+      );
+      expect(callback).not.toContain(business().contractorPhone);
+      expect(callback).toContain('+447700900992');
+      const matched = await beginInboundCall(
+        t.db,
+        business(),
+        { callSid: randomUUID(), from: first.phone, to: pool },
+        deps,
+      );
+      expect(matched).toContain(business().contractorPhone);
+      expect(matched).toContain(`callerId="${pool}"`);
+    } finally {
+      for (const job of [first, second])
+        await inFirst((scope) =>
+          closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now),
+        );
+      await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
+      await setTestSetting(t.db, business(), 'call.ben_e164', '', now);
+    }
+  });
+
+  it.each([false, true])(
+    'refuses the customer dial after the session ends, repeated callback: %s',
+    async (retry) => {
+      const job = await placedJob();
+      const principal = (await inFirst((scope) => loadPrincipal(scope, handyman())))!;
+      const deps = { voice: assignedVoice, publicBaseUrl: BASE, now: () => now };
+      const call = await placeAssignedCall(t.db, principal, { jobId: job.jobId }, deps);
+      if (!call.ok) throw new Error(`call refused: ${call.reason}`);
+      const answer = { answeredBy: 'human', callSid: null };
+      if (retry)
+        expect(await onAssigneeAnswered(t.db, business(), call.bridgeId, answer, deps)).toContain('<Dial');
+      await inFirst((scope) =>
+        closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now),
+      );
+      expect(await onAssigneeAnswered(t.db, business(), call.bridgeId, answer, deps)).toContain('<Hangup/>');
+      await onAssigneeStatus(
+        t.db,
+        business(),
+        call.bridgeId,
+        { callStatus: 'completed', callSid: null, durationSeconds: null },
+        deps,
+      );
+    },
+  );
+});
+
+const afterTransaction = (number: number, change: () => Promise<void>): Database => {
+  let count = 0;
+  return new Proxy(t.db, {
+    get(db, key) {
+      if (key !== 'transaction') {
+        const value: unknown = Reflect.get(db, key);
+        return typeof value === 'function' ? value.bind(db) : value;
+      }
+      return async (work: (tx: Transaction) => Promise<unknown>) => {
+        const current = ++count;
+        const result = await db.transaction(work);
+        if (current === number) await change();
+        return result;
+      };
+    },
+  });
+};
+
+describe('relay authority follows the live session', () => {
+  it.each([1, 2])(
+    'does not send to the former handyman when reassigned after transaction %s',
+    async (boundary) => {
+      const job = await placedJob();
+      const incoming = await text(job.phone, job.session.poolNumber, 'Please use the side entrance.');
+      if (incoming.outcome !== 'recorded') throw new Error('expected inbound');
+      const before = providers.messaging.sent.length;
+      const db = afterTransaction(boundary, async () => {
+        await inFirst(async (scope) => {
+          await scope.tx
+            .select({ id: schema.jobs.id })
+            .from(schema.jobs)
+            .where(eq(schema.jobs.id, job.jobId))
+            .for('no key update');
+          const [old] = await scope.tx
+            .update(schema.assignments)
+            .set({ releasedAt: now, releasedReason: 'reassigned' })
+            .where(
+              and(
+                eq(schema.assignments.businessId, scope.businessId),
+                eq(schema.assignments.jobId, job.jobId),
+                isNull(schema.assignments.releasedAt),
+              ),
+            )
+            .returning({ id: schema.assignments.id });
+          await appendEvent(scope, {
+            type: 'assignment.released',
+            actor: TEST,
+            subjectId: old!.id,
+            payload: {},
+            idempotencyKey: randomUUID(),
+            jobId: job.jobId,
+          });
+          await closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now);
+          const next = await createParty(scope, {
+            displayName: 'Invented Replacement',
+            createdFrom: 'staff',
+            by: TEST,
+          });
+          await addIdentifier(scope, {
+            partyId: next,
+            address: { kind: 'phone_e164', value: mobile() },
+            source: 'staff',
+            by: TEST,
+          });
+          const id = randomUUID();
+          await scope.tx.insert(schema.assignments).values({
+            id,
+            businessId: scope.businessId,
+            jobId: job.jobId,
+            contractorPartyId: next,
+            role: 'lead',
+          });
+          await appendEvent(scope, {
+            type: 'assignment.made',
+            actor: TEST,
+            subjectId: id,
+            payload: { jobId: job.jobId, contractorPartyId: next, role: 'lead' },
+            idempotencyKey: randomUUID(),
+            jobId: job.jobId,
+          });
+          await openMaskedSession(
+            scope,
+            {
+              jobId: job.jobId,
+              customerPartyId: job.partyId,
+              contractorPartyId: next,
+              pool: POOL,
+              preferred: job.session.poolNumber,
+              by: TEST,
+            },
+            now,
+          );
+        });
+      });
+      const result = await relayMaskedTurn(db, business(), incoming.turnId, { providers, now: () => now });
+      expect(result).toMatchObject({
+        outcome: 'relayed',
+        send: { outcome: boundary === 1 ? 'refused' : 'failed' },
+      });
+      expect(providers.messaging.sent.length).toBe(before);
     },
   );
 });
