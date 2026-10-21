@@ -1,0 +1,47 @@
+{
+  "id": "customer-accepts-two-of-three-lines-and-pays-deposit",
+  "title": "The customer keeps two of the three jobs on her quote, pays the deposit for those two and books a day",
+  "kind": "regression",
+  "persona": {
+    "name": "Dana Wells",
+    "about": "A homeowner with an approved quote for three small jobs. She wants two of them done now and leaves the third for another visit.",
+    "style": "She uses the quote link on her phone."
+  },
+  "stages": [
+    {
+      "id": "answers",
+      "title": "She answers each line, then picks a day and pays",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-sent",
+              "title": "The approved quote's link reaches her",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "declineLines": ["back door"],
+          "checkpoints": [
+            {
+              "id": "two-lines-booked",
+              "title": "She keeps two jobs: the deposit is for those two at their full price, the day is booked, and the job is the two lines she kept",
+              "booked": true,
+              "quote": "accepted",
+              "jobLines": 2,
+              "tierDiscount": false,
+              "held": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-choice"
+}

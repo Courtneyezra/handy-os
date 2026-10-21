@@ -429,6 +429,105 @@
   color: var(--white);
 }
 
+/* Quote lines the customer approves or declines (PRD requirement 20) */
+.hs-line {
+  display: grid;
+  gap: 4px;
+}
+.hs-line-off .hs-line-text {
+  text-decoration: line-through;
+  color: var(--slate-400);
+}
+.hs-seg {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 0;
+  justify-self: start;
+  border: 2px solid var(--slot-line);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.hs-seg > button {
+  min-height: var(--touch-target);
+  padding: 0 16px;
+  border: 0;
+  background: var(--white);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-700);
+  cursor: pointer;
+}
+.hs-seg > button[aria-pressed='true'] {
+  background: var(--navy);
+  color: var(--white);
+}
+.hs-seg > button:disabled {
+  color: var(--slate-300);
+  cursor: not-allowed;
+}
+
+/* Date tiers: Pick a Day, Flex, Relax (PRD requirement 21) */
+.hs-tiers {
+  display: grid;
+  gap: 10px;
+}
+.hs-tier {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-height: var(--touch-target);
+  border: 2px solid var(--slot-line);
+  border-radius: var(--radius-inset);
+  padding: 12px 14px;
+  background: var(--white);
+  text-align: left;
+  font: inherit;
+  color: var(--slate-900);
+  cursor: pointer;
+}
+.hs-tier-popular {
+  border-color: var(--amber-100);
+}
+.hs-tier[aria-checked='true'] {
+  border-color: var(--navy);
+  background: var(--page-customer);
+}
+.hs-tier-popular[aria-checked='true'] {
+  border-color: var(--amber);
+  background: var(--cream);
+}
+.hs-tier-badge {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+  background: var(--amber);
+  color: var(--navy);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.hs-pill {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+  background: var(--slate-100);
+  color: var(--slate-600);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hs-pill-save {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+.hs-tier:focus-visible,
+.hs-seg > button:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+
 /* Offer clock */
 .hs-clock {
   display: flex;

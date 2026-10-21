@@ -4,14 +4,23 @@
  *
  * For tests only. Everyone and everything here is invented, like the seed it builds on. The quote
  * is made the way a real one is: drafted by the engine from a scripted estimate (a fake model, no
- * network), then approved by the job's handyman through the one price writer.
+ * network), or by the quote agent's path with its explanation and date tiers (WP5), then approved
+ * by the job's handyman through the one price writer.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { assignRole } from '@handy-os/identity';
-import { approveOrEditQuote, createQuoteLink, draftQuoteFromIntake } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  createQuoteLink,
+  draftAgentQuote,
+  draftQuoteFromIntake,
+  loadQuoteVersion,
+  setQuoteFlexDays,
+  type FlexDays,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
 
@@ -75,6 +84,14 @@ export async function seedQuoteFixture(
     approve?: boolean;
     assumptions?: string[];
     notIncluded?: string[];
+    /** A third line, so the customer has lines to choose between: a sticking door eased (WP7). */
+    threeLines?: boolean;
+    /**
+     * The three lines drafted as the quote agent drafts them (WP5), with the plain-English
+     * explanation the page leads with and the date tiers from config, priced at the rate card. The
+     * tiers offer no suggested day until `offerFlexDays` gives them some (WP7).
+     */
+    choice?: { explanation: string; now?: Date };
   },
 ): Promise<QuoteFixture> {
   const jobId = await withBusiness(db, seeded, async (scope) => {
@@ -128,39 +145,68 @@ export async function seedQuoteFixture(
     return id;
   });
 
-  const drafted = await draftQuoteFromIntake(
-    db,
-    seeded,
-    {
-      jobId,
-      intakeLines: [
+  const drafted = options.choice
+    ? await draftAgentQuote(
+        db,
+        seeded,
         {
-          lineId: 'line_1',
-          title: 'Fix the dripping kitchen tap',
-          category: 'plumbing_minor',
-          assumptions: options.assumptions,
-          notIncluded: options.notIncluded,
+          jobId,
+          pricedForPartyId: options.handyman,
+          lines: CHOICE_LINES,
+          openQuestions: [],
+          explanation: options.choice.explanation,
+          flexDays: {},
+          attemptKey: `fixtures:${jobId}`,
         },
-        { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
-      ],
-    },
-    {
-      llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
-      runner: createFakeRunner(async (call) => {
-        await call('submit_build', {
-          lines: [
+        options.choice.now,
+      )
+    : await draftQuoteFromIntake(
+        db,
+        seeded,
+        {
+          jobId,
+          intakeLines: [
             {
-              lineIndex: 0,
-              time: { minutes: 60, confidence: 'high' },
-              materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+              lineId: 'line_1',
+              title: 'Fix the dripping kitchen tap',
+              category: 'plumbing_minor',
+              assumptions: options.assumptions,
+              notIncluded: options.notIncluded,
             },
-            { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+            { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+            ...(options.threeLines
+              ? [
+                  {
+                    lineId: 'line_3',
+                    title: 'Ease the sticking back door',
+                    category: 'door_fitting' as const,
+                  },
+                ]
+              : []),
           ],
-        });
-      }),
-      retryDelayMs: 0,
-    },
-  );
+        },
+        {
+          llm: createFakeModel({
+            priceFor: (id) => (id === 'line_1' ? 9_000 : id === 'line_3' ? 6_000 : 12_000),
+          }),
+          runner: createFakeRunner(async (call) => {
+            await call('submit_build', {
+              lines: [
+                {
+                  lineIndex: 0,
+                  time: { minutes: 60, confidence: 'high' },
+                  materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+                },
+                { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+                ...(options.threeLines
+                  ? [{ lineIndex: 2, time: { minutes: 45, confidence: 'medium' } }]
+                  : []),
+              ],
+            });
+          }),
+          retryDelayMs: 0,
+        },
+      );
   const versionId =
     options.approve === false
       ? drafted.versionId
@@ -170,4 +216,59 @@ export async function seedQuoteFixture(
     createQuoteLink(scope, { quoteId: drafted.quoteId, by: FIXTURES }),
   );
   return { jobId, quoteId: drafted.quoteId, versionId, token: link.token };
+}
+
+/** The choice fixture's lines: the tap, the shelves and the back door, as the quote agent drafts them. */
+const CHOICE_LINES = [
+  {
+    lineKey: 'line_1',
+    description: 'Fix the dripping kitchen tap',
+    category: 'plumbing_minor' as const,
+    minutes: 60,
+    materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+    confidence: 0.9,
+    assumptions: [],
+  },
+  {
+    lineKey: 'line_2',
+    description: 'Put up three shelves',
+    category: 'shelving' as const,
+    minutes: 90,
+    materials: [],
+    confidence: 0.8,
+    assumptions: [],
+  },
+  {
+    lineKey: 'line_3',
+    description: 'Ease the sticking back door',
+    category: 'door_fitting' as const,
+    minutes: 45,
+    materials: [],
+    confidence: 0.8,
+    assumptions: [],
+  },
+];
+
+/**
+ * The days the route suggests for a choice fixture's tiers, best first, each with its reason, as
+ * `suggest_slots` gives them (WP5). Kept on the version through the one price writer, once; a day
+ * the handyman's diary cannot take is left out.
+ */
+export async function offerFlexDays(
+  db: Database,
+  seeded: SeededBusiness,
+  fixture: QuoteFixture,
+  days: FlexDays,
+  now: Date,
+): Promise<void> {
+  const version = await withBusiness(db, seeded, (scope) => loadQuoteVersion(scope, fixture.versionId));
+  if (!version?.pricedFor) throw new Error('the fixture quote is not priced for a handyman');
+  const minutes = version.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+  const set = await setQuoteFlexDays(
+    db,
+    seeded,
+    { versionId: version.id, pricedFor: version.pricedFor, minutes, days },
+    now,
+  );
+  if (!set) throw new Error('the fixture quote took no flex days');
 }

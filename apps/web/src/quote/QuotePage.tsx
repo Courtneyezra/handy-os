@@ -11,6 +11,7 @@
  */
 import type {
   DiarySlot,
+  FlexTier,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -32,6 +33,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { FlexDays, PickADay, TierCards, tierHelp } from './DateChoice';
+import { QuoteLines } from './QuoteLines';
 import {
   bookingLabel,
   clockLabel,
@@ -39,15 +42,12 @@ import {
   dayLabel,
   durationLabel,
   pounds,
-  SLOT_LABELS,
   ukDayOf,
   whatsappLink,
 } from './format';
 
 type Quote = NonNullable<QuotePageView['quote']>;
 
-/** How many dates are shown before the customer asks for more. The rest of the diary is one tap away. */
-const DATES_SHOWN = 3;
 /** How often the page asks whether a payment has landed, and for how long after coming back from paying. */
 const PAYMENT_POLL_MS = 3_000;
 const PAYMENT_POLL_FOR_MS = 2 * 60_000;
@@ -56,7 +56,10 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   service_address_required: 'Please message us with the full service address before booking and paying.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
+  tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
+  lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
 };
+const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
@@ -126,6 +129,9 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
     <Frame business={view.business}>
       <Hero view={view} />
       <main className="hs-stack">
+        {view.quote?.explanation && view.state !== 'unavailable' && (
+          <Explanation text={view.quote.explanation} />
+        )}
         {view.state === 'unavailable' || !view.quote ? (
           <Panel>
             <Quiet title="Your quote is being updated">
@@ -194,6 +200,20 @@ function Hero({ view }: { view: QuotePageView }) {
   );
 }
 
+/** The plain-English explanation the page leads with: what the work is, and why it costs what it does. */
+function Explanation({ text }: { text: string }) {
+  return (
+    <section aria-labelledby="explanation-heading">
+      <Card className="hs-stack">
+        <h2 id="explanation-heading">What we will do</h2>
+        {text.split(/\n{2,}/).map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+      </Card>
+    </section>
+  );
+}
+
 /** The card everything to do with the price sits in. */
 function Panel({ children }: { children: ReactNode }) {
   return <Card className="hs-stack">{children}</Card>;
@@ -219,30 +239,47 @@ function Step({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Price({ view, quote, held }: { view: QuotePageView; quote: Quote; held?: ReactNode }) {
+function Price({
+  view,
+  quote,
+  held,
+  lines,
+  amountPence,
+  discount,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  held?: ReactNode;
+  /** The lines as the page lists them, when they are the customer's to answer. */
+  lines?: ReactNode;
+  /** What the choice comes to, when it is not the quote's own total; null while it is being worked out. */
+  amountPence?: number | null;
+  discount?: string | null;
+}) {
+  const amount = amountPence === undefined ? quote.totalPence : amountPence;
+  const own = amount === quote.totalPence;
   return (
     <section aria-label="Your price" className="hs-stack">
       <QuotePrice
-        amount={pounds(quote.totalPence)}
+        amount={amount === null ? '…' : pounds(amount)}
         eyebrow="Fixed price"
-        note={quote.vatPence > 0 ? `Includes ${pounds(quote.vatPence)} VAT` : 'No VAT to add'}
+        // The VAT figure is the quote's own; a choice of fewer lines or a tier says only that VAT is in it.
+        note={
+          quote.vatPence > 0
+            ? own
+              ? `Includes ${pounds(quote.vatPence)} VAT`
+              : 'Includes VAT'
+            : 'No VAT to add'
+        }
       />
+      {discount && (
+        <p className="hs-tiny" style={{ color: 'var(--good)' }}>
+          {discount}
+        </p>
+      )}
       {held}
       <ProtectionSummary businessName={view.business.name} />
-      <ul className="hs-stack">
-        {quote.lines.map((line, index) => (
-          <li key={index}>
-            <div className="hs-row hs-sp">
-              <span>{line.description}</span>
-              <span>{pounds(line.pricePence)}</span>
-            </div>
-            {line.includesMaterials && <span className="hs-tiny hs-mut">Materials included</span>}
-            {line.notIncluded.length > 0 && (
-              <span className="hs-tiny hs-mut">Not included: {line.notIncluded.join(', ')}</span>
-            )}
-          </li>
-        ))}
-      </ul>
+      {lines ?? <QuoteLines lines={quote.lines} declined={[]} answerable={false} />}
       {view.handymanName && (
         <p>
           <span style={{ fontWeight: 700 }}>{view.handymanName}</span> will do the work,{' '}
@@ -274,17 +311,71 @@ function BookAndPay({
   onPay: (payUrl: string) => void;
   onChanged: () => void;
 }) {
+  const tiers = quote.dateTiers;
+  // The tier the old app opened on: the one most customers choose, else the first.
+  const [tierId, setTierId] = useState<FlexTier | null>(
+    () => (tiers.find((tier) => tier.popular) ?? tiers[0])?.tier ?? null,
+  );
+  const tier = tiers.find((option) => option.tier === tierId) ?? null;
+  const [chosenDeclines, setDeclined] = useState<string[]>(() =>
+    quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key),
+  );
+  const declined = quote.lines
+    .filter(
+      (line) =>
+        line.answer === 'declined' ||
+        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
+    )
+    .map((line) => line.key);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const [flexDays, setFlexDays] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const chosen = view.dates.find((d) => d.day === day) ?? null;
+  // Every line kept is the price the page already has; a line left out is the API's to price.
+  const choicePrice = useQuery({
+    queryKey: ['quote-price', quote.versionId ?? quote, tierId, [...declined].sort().join(',')],
+    queryFn: () => client.price!({ declined, ...(tierId ? { tier: tierId } : {}) }),
+    enabled: Boolean(client.price) && quote.answerable && declined.length > 0,
+    retry: false,
+  });
+  const chooser = tier?.chooser ?? 'exact_date';
+  const partial = quote.answerable && declined.length > 0;
+  const availableTier = partial
+    ? choicePrice.data
+      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
+      : null
+    : tier;
+  const days = partial
+    ? availableTier
+      ? availableTier.days
+      : (choicePrice.data?.dates ?? [])
+    : tier
+      ? tier.days
+      : view.dates;
+  const chosen = days.find((d) => d.day === day) ?? null;
   // A choice the diary no longer offers is no choice.
   useEffect(() => {
     if (day && !chosen) setDay(null);
     if (chosen && slot && !chosen.slots.includes(slot)) setSlot(null);
   }, [day, slot, chosen]);
+  useEffect(() => {
+    const offered = new Set(availableTier?.days.map((d) => d.day) ?? []);
+    setFlexDays((picked) =>
+      picked.every((d) => offered.has(d)) ? picked : picked.filter((d) => offered.has(d)),
+    );
+  }, [availableTier]);
+
+  const exact = !quote.answerable || declined.length === 0;
+  const due = exact
+    ? {
+        totalPence: tier?.totalPence ?? quote.totalPence,
+        depositPence: tier?.depositPence ?? quote.deposit.duePence,
+      }
+    : choicePrice.data
+      ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
+      : null;
+  const discount = exact ? (tier?.discountPence ?? 0) : (choicePrice.data?.discountPence ?? 0);
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -297,25 +388,47 @@ function BookAndPay({
             ? null
             : COULD_NOT_START),
       );
+      if (partial && client.price) void choicePrice.refetch();
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
     },
   });
 
-  const pick = (next: string) => {
-    const offered = view.dates.find((d) => d.day === next);
-    setDay(next);
-    // A day with one part on offer needs no second tap.
-    setSlot(offered?.slots.length === 1 ? offered.slots[0]! : null);
-    setProblem(null);
-  };
-  const shown = showAll ? view.dates : view.dates.slice(0, DATES_SHOWN);
-  const deposit = quote.deposit.duePence;
-  const booked = day && slot ? `Book ${dayLabel(day)} · pay ${pounds(deposit)} deposit` : null;
+  const ready =
+    due !== null &&
+    (chooser === 'exact_date'
+      ? Boolean(day && slot)
+      : chooser === 'up_to_dates'
+        ? flexDays.length > 0
+        : true);
+  const deposit = due ? pounds(due.depositPence) : '';
+  const action = !ready
+    ? chooser === 'up_to_dates'
+      ? 'Pick your dates to hold and pay'
+      : 'Book and pay the deposit'
+    : chooser === 'exact_date'
+      ? `Book ${dayLabel(day!)} · pay ${deposit} deposit`
+      : chooser === 'up_to_dates'
+        ? `Hold my dates · pay ${deposit} deposit`
+        : `Hold my place · pay ${deposit} deposit`;
+  const lines = (
+    <QuoteLines
+      lines={quote.lines}
+      declined={declined}
+      answerable={quote.answerable}
+      onChange={(next) => {
+        setDeclined(next);
+        setProblem(null);
+      }}
+    />
+  );
   const price = (
     <Price
       view={view}
       quote={quote}
+      lines={lines}
+      amountPence={due ? due.totalPence : null}
+      discount={discount > 0 && tier ? `${tier.label} saves you ${pounds(discount)}` : null}
       held={view.priceLockedUntil && <PriceHeld until={view.priceLockedUntil} />}
     />
   );
@@ -338,12 +451,29 @@ function BookAndPay({
       {price}
       {checking}
 
-      <Step title="When suits you?">
+      {tiers.length > 0 && (
+        <TierCards
+          tiers={tiers}
+          chosen={tierId}
+          pricesExact={exact}
+          onChoose={(next) => {
+            setTierId(next);
+            setProblem(null);
+          }}
+        />
+      )}
+
+      <Step title={chooser === 'business_picks' ? 'We pick the day' : 'When suits you?'}>
+        {tier && <p className="hs-tiny">{tierHelp(tier, view.handymanName)}</p>}
         {view.handymanName && (
           <section aria-label="Your handyman" className="hs-row">
             <Avatar initials={view.handymanName.charAt(0).toUpperCase()} size={34} />
             <div>
-              <b>Pick a time with {view.handymanName}</b>
+              <b>
+                {chooser === 'business_picks'
+                  ? `${view.handymanName} fits you in`
+                  : `Pick a time with ${view.handymanName}`}
+              </b>
               {trustWords(view.trust) && <div className="hs-tiny hs-mut">{trustWords(view.trust)}</div>}
               <div className="hs-tiny hs-mut">
                 Looked over your job: {durationLabel(quote.estimatedMinutes)} on site.
@@ -351,53 +481,31 @@ function BookAndPay({
             </div>
           </section>
         )}
-        {view.dates.length === 0 ? (
+        {chooser === 'business_picks' ? null : days.length === 0 ? (
           <p>
             We have no dates to show online just now.
             {view.business.whatsapp ? ' Message us and we will find you one.' : ''}
           </p>
+        ) : chooser === 'up_to_dates' && tier ? (
+          <FlexDays
+            tier={availableTier ?? tier}
+            picked={flexDays}
+            onPick={(next) => {
+              setFlexDays(next);
+              setProblem(null);
+            }}
+          />
         ) : (
-          <>
-            <ul className="hs-slots">
-              {shown.map((date) => (
-                <li key={date.day}>
-                  <button
-                    type="button"
-                    aria-pressed={date.day === day}
-                    onClick={() => pick(date.day)}
-                    className="hs-slot"
-                    style={{ width: '100%' }}
-                  >
-                    <b>{dayLabel(date.day)}</b>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {!showAll && view.dates.length > DATES_SHOWN && (
-              <Button variant="ghost" block={false} onClick={() => setShowAll(true)}>
-                More dates
-              </Button>
-            )}
-            {chosen && (
-              <div role="group" aria-label={`Time on ${dayLabel(chosen.day)}`} className="hs-slots">
-                {chosen.slots.map((part) => (
-                  <button
-                    key={part}
-                    type="button"
-                    aria-pressed={part === slot}
-                    onClick={() => {
-                      setSlot(part);
-                      setProblem(null);
-                    }}
-                    className="hs-slot"
-                  >
-                    <b>{SLOT_LABELS[part].name}</b>
-                    <div className="hs-tiny">{SLOT_LABELS[part].hours}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
+          <PickADay
+            days={days}
+            day={day}
+            slot={slot}
+            onPick={(nextDay, nextSlot) => {
+              setDay(nextDay);
+              setSlot(nextSlot);
+              setProblem(null);
+            }}
+          />
         )}
       </Step>
 
@@ -407,24 +515,39 @@ function BookAndPay({
             {problem}
           </p>
         )}
+        {choicePrice.isError && (
+          <p role="alert" className="hs-alert">
+            {COULD_NOT_PRICE}
+          </p>
+        )}
         <Button
           variant="hy"
-          disabled={!booked || pay.isPending}
+          disabled={!ready || pay.isPending}
           onClick={() => {
-            if (!day || !slot) return;
+            if (!ready) return;
             setProblem(null);
-            pay.mutate({ day, slot, paymentOption: 'deposit_then_balance' });
+            pay.mutate({
+              paymentOption: 'deposit_then_balance',
+              ...(tierId ? { tier: tierId } : {}),
+              ...(declined.length ? { declined } : {}),
+              ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
+              ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
+            });
           }}
         >
-          {booked ?? 'Book and pay the deposit'}
+          {action}
         </Button>
-        <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
-          Balance {pounds(quote.deposit.balancePence)} when the work is done.
-        </p>
+        {due && (
+          <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
+            Balance {pounds(due.totalPence - due.depositPence)} when the work is done.
+          </p>
+        )}
         <p style={{ textAlign: 'center' }}>
-          {day && slot
-            ? `Books ${bookingLabel([day], slot)}. We keep it for you while you pay.`
-            : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
+          {!ready
+            ? 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'
+            : chooser === 'exact_date'
+              ? `Books ${bookingLabel([day!], slot!)}. We keep it for you while you pay.`
+              : 'We hold your place while you pay. Paying the deposit confirms it.'}
         </p>
         {view.business.whatsapp && (
           <div className="hs-row">
@@ -592,7 +715,7 @@ function Accepted({
       {view.dateChangeFeePence !== undefined && (
         <ChangeDate view={view} client={client} onChanged={onChanged} />
       )}
-      <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} />
+      <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
       <Price view={view} quote={quote} />
     </Panel>
   );
@@ -715,15 +838,20 @@ function ChangeDate({
   );
 }
 
-/** The booked job on the same link: who is coming, when, and how far the visit has got. */
+/**
+ * The job's status on the same link (PRD requirement 22): approved, booked, on the way, complete;
+ * who is coming and when; and a way to message the business.
+ */
 function Tracker({
   view,
   quote,
   booking,
+  client,
 }: {
   view: QuotePageView;
   quote: Quote;
   booking: NonNullable<QuotePageView['booking']> & { slot: DiarySlot };
+  client: QuoteClient;
 }) {
   const now = useNow(60_000);
   const visit = view.visit ?? 'booked';
@@ -732,10 +860,11 @@ function Tracker({
   const lastDay = booking.days.at(-1);
   const datePassed = lastDay !== undefined && lastDay < ukDayOf(now) && visit === 'booked';
   const when = `${bookingLabel(booking.days, booking.slot)}${name ? `, with ${name}` : ''}.`;
+  const approved = quote.lines.filter((line) => line.answer !== 'declined').length;
   const steps: { title: string; note?: string; done: boolean }[] = [
     {
-      title: 'Quote accepted',
-      note: `${pounds(booking.paidPence)} paid`,
+      title: 'Approved',
+      note: `${approved === 1 ? 'One job' : `${approved} jobs`} approved · ${pounds(booking.paidPence)} paid`,
       done: true,
     },
     {
@@ -747,14 +876,15 @@ function Tracker({
       title: 'On the way',
       note: datePassed
         ? 'This date has passed and the job has not started.'
-        : rank >= 2
-          ? `${name ?? 'Your handyman'} has set off`
-          : `We'll message you when ${name ?? 'your handyman'} sets off`,
+        : rank >= 3
+          ? 'At yours'
+          : rank >= 2
+            ? `${name ?? 'Your handyman'} has set off`
+            : `We'll message you when ${name ?? 'your handyman'} sets off`,
       done: rank >= 2,
     },
-    { title: 'Arrived', note: rank >= 3 ? 'At yours' : undefined, done: rank >= 3 },
     {
-      title: 'Done',
+      title: 'Complete',
       note:
         booking.balancePence > 0
           ? `Photos of the finished work, then the ${pounds(booking.balancePence)} balance`
@@ -812,12 +942,53 @@ function Tracker({
           >
             Change the date
           </a>
-          <a href={whatsappLink(view.business.whatsapp)} className="hs-btn hs-btn-navy hs-grow">
-            Message us
-          </a>
+          <MessageUs whatsapp={view.business.whatsapp} businessName={view.business.name} client={client} />
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * "Message us": the business messages the customer on WhatsApp from its own number, through the
+ * same gate as everything it sends, so their reply lands in its thread for the job. Never a
+ * handyman's number or a masked one. Where that cannot be asked for, the business's WhatsApp opens.
+ */
+function MessageUs({
+  whatsapp,
+  businessName,
+  client,
+}: {
+  whatsapp: string;
+  businessName: string;
+  client: QuoteClient;
+}) {
+  const ask = useMutation({ mutationFn: () => client.messageUs!() });
+  if (!client.messageUs || ask.isError || (ask.data && !ask.data.sent))
+    return (
+      <a href={whatsappLink(whatsapp)} className="hs-btn hs-btn-navy hs-grow">
+        Message us
+      </a>
+    );
+  if (ask.data?.sent)
+    return (
+      <div className="hs-stack hs-grow">
+        <p role="status">We have sent you a WhatsApp from {businessName}. Reply to it and we will help.</p>
+        <a href={whatsappLink(whatsapp)} className="hs-btn hs-btn-line">
+          Open WhatsApp
+        </a>
+      </div>
+    );
+  return (
+    <Button
+      variant="navy"
+      block={false}
+      className="hs-grow"
+      disabled={ask.isPending}
+      onClick={() => ask.mutate()}
+    >
+      Message us
+    </Button>
   );
 }
 
@@ -864,9 +1035,11 @@ function JobDone({
         <Photos items={photos.map((photo) => ({ label: photo.label }))} />
       )}
       <div className="hs-stack" aria-label="What was done">
-        {quote.lines.map((line) => (
-          <CheckItem key={line.description} done title={line.description} />
-        ))}
+        {quote.lines
+          .filter((line) => line.answer !== 'declined')
+          .map((line) => (
+            <CheckItem key={line.description} done title={line.description} />
+          ))}
       </div>
       <KeyValue
         rows={[
@@ -1010,15 +1183,17 @@ function ExtraWork({
           <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
         </p>
         <ul aria-label="The job with the extra work" className="hs-stack">
-          {extra.lines.map((line, index) => (
-            <li key={index} className="hs-row hs-sp">
-              <span>
-                {line.description === extra.title ? <b>New · </b> : null}
-                {line.description}
-              </span>
-              <span>{pounds(line.pricePence)}</span>
-            </li>
-          ))}
+          {extra.lines
+            .filter((line) => line.answer !== 'declined')
+            .map((line, index) => (
+              <li key={index} className="hs-row hs-sp">
+                <span>
+                  {line.description === extra.title ? <b>New · </b> : null}
+                  {line.description}
+                </span>
+                <span>{pounds(line.pricePence)}</span>
+              </li>
+            ))}
         </ul>
         <p style={{ fontWeight: 700 }}>New job total {pounds(extra.totalPence)}</p>
         <p className="hs-tiny hs-mut">

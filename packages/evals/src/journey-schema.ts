@@ -167,6 +167,12 @@ export interface Checkpoint {
   quoteVersion?: number;
   /** The quote that stands says what changed from the one before it (true), or carries no change (false) (WP5). */
   quoteDiff?: boolean;
+  /** A place in the handyman's diary is held for them while they pay, and not yet booked (WP7, PRD requirement 21). */
+  held?: boolean;
+  /** How many of the quote's lines make the job: the lines they kept, on the record and as the handyman's work (WP7, PRD requirement 20). */
+  jobLines?: number;
+  /** What they are charged is the lines they kept less a date tier's discount (true), or at the full price (false) (WP7). */
+  tierDiscount?: boolean;
 }
 
 interface BeatBase {
@@ -198,8 +204,22 @@ export type Beat =
   | (BeatBase & { do: 'open_quote' })
   /** The customer accepts the quote and pays the deposit, booking no date. */
   | (BeatBase & { do: 'accept' })
-  /** The customer uses the link: picks a date `daysAhead` days out and pays. */
-  | (BeatBase & { do: 'book'; daysAhead?: number })
+  /**
+   * The customer uses the link: picks a date `daysAhead` days out and pays. With `tier`, they pick that
+   * date tier: Pick a Day takes the date, Flex offers its first `offerDays` days, Relax leaves the day
+   * to the business. `declineLines` are regexes for the labels of the lines they decline. With
+   * `pay: false` the place is held and the payment started, and not yet paid (WP7).
+   */
+  | (BeatBase & {
+      do: 'book';
+      daysAhead?: number;
+      tier?: string;
+      offerDays?: number;
+      declineLines?: string[];
+      pay?: boolean;
+    })
+  /** The customer finishes the payment the last `book` beat started: the deposit lands (WP7). */
+  | (BeatBase & { do: 'pay_deposit' })
   | (BeatBase & { do: 'change_date'; daysAhead: number })
   /** The handyman answers the offer in front of him. The customer sees nothing; the result is on the next beat. */
   | (BeatBase & { do: 'handyman_respond'; response: 'accepted' | 'declined' })
@@ -269,6 +289,8 @@ export const JOURNEY_FIXTURES = [
   'compliance',
   /** A job the customer described, scoped and placed, waiting for its quote to be drafted (WP5). */
   'scoped-job',
+  /** An approved quote of three lines whose customer chooses lines and a date tier on the page (WP7). */
+  'quote-choice',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -289,6 +311,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'open_quote',
   'accept',
   'book',
+  'pay_deposit',
   'change_date',
   'handyman_respond',
   'handyman_approve',
@@ -317,6 +340,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'run',
   'accept',
   'book',
+  'pay_deposit',
   'change_date',
   'handyman_approve',
   'ben_decide',
@@ -449,6 +473,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'dateOptions',
   'quoteVersion',
   'quoteDiff',
+  'held',
+  'jobLines',
+  'tierDiscount',
 ]);
 
 /**
@@ -459,6 +486,15 @@ export const FRAMEWORK_WORDS =
   /\b(lane|router|routed|specialist|composer|guard|guards|mcp|tool|scoping agent|quoting agent|scheduling agent|service agent|held item|intent|net)\b/i;
 
 const slug = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(s);
+
+const compilesAsRegex = (source: string): boolean => {
+  try {
+    new RegExp(source, 'i');
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Every problem with a journey, in words; an empty list is a valid journey. `mediaDir` checks each named file exists.
@@ -615,6 +651,20 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: edit must be [{ line, pricePence }] with a whole pricePence above 0`);
       if (b.do === 'change_date' && (!Number.isInteger(b.daysAhead) || b.daysAhead < 1))
         problems.push(`${bat}: change_date needs whole daysAhead above 0`);
+      if (b.do === 'book') {
+        if (b.tier !== undefined && (typeof b.tier !== 'string' || !slug(b.tier.replaceAll('_', '-'))))
+          problems.push(`${bat}: book tier must be a tier's id`);
+        if (b.offerDays !== undefined && (!Number.isInteger(b.offerDays) || b.offerDays < 1))
+          problems.push(`${bat}: book offerDays must be a whole number from 1`);
+        if (
+          b.declineLines !== undefined &&
+          (!Array.isArray(b.declineLines) ||
+            b.declineLines.some((line: unknown) => typeof line !== 'string' || !compilesAsRegex(line)))
+        )
+          problems.push(`${bat}: book declineLines must be regexes for line labels`);
+        if (b.pay !== undefined && typeof b.pay !== 'boolean')
+          problems.push(`${bat}: book pay must be true or false`);
+      }
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
       if (b.do === 'handyman_respond' && b.response !== 'accepted' && b.response !== 'declined')
@@ -693,6 +743,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
                 c[f].some((r: unknown) => !(PERSONAL_RECORDS as readonly unknown[]).includes(r)))
             )
               problems.push(`${cat}: ${f} must name records from ${PERSONAL_RECORDS.join(', ')}`);
+          if (c.jobLines !== undefined && (!Number.isInteger(c.jobLines) || c.jobLines < 1))
+            problems.push(`${cat}: jobLines must be a whole number from 1`);
           if (
             c.dateOptions !== undefined &&
             (!Array.isArray(c.dateOptions) ||
@@ -704,7 +756,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: dateOptions must name tiers from pick_a_day, flex, relax`);
           if (c.quoteVersion !== undefined && (!Number.isInteger(c.quoteVersion) || c.quoteVersion < 1))
             problems.push(`${cat}: quoteVersion must be a whole number from 1`);
-          for (const f of ['handymanSeesDraft', 'quoteDiff'] as const)
+          for (const f of ['handymanSeesDraft', 'quoteDiff', 'held', 'tierDiscount'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
           for (const f of [

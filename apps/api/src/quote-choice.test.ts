@@ -1,0 +1,571 @@
+/**
+ * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
+ * tier, the place held while they pay, and "message us" through the gate. Driven through the real
+ * quote routes over WP5's records: a quote drafted as the quote agent drafts it, with its explanation
+ * and tiers, and an engine draft, which offers no tiers.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import {
+  QUOTE_PAGE_ROUTES,
+  QuoteChoicePrice,
+  QuoteCheckoutStarted,
+  QuoteMessageUsSent,
+  QuotePageView,
+} from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import {
+  approveOrEditQuote,
+  draftAgentQuote,
+  loadQuoteForJob,
+  payOf,
+  handymanPayOf,
+  previewQuoteEdit,
+} from '@handy-os/quoting';
+import { loadJobBooking } from '@handy-os/scheduling';
+import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { jobPay } from './job-money';
+import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+
+const API = 'https://api.handy.example.invalid';
+/** Tuesday 6 October 2026, 11:00 in the UK. */
+const NOW = new Date('2026-10-06T10:00:00Z');
+const SECRET = 'wp7_choice_test_only_secret';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+const providers = createFakeProviders();
+const payments = createFakePaymentProvider({ now: () => NOW });
+const deps = {
+  payments,
+  documents: createFakeDocumentStore(),
+  notices: { providers, now: () => NOW },
+  paymentWebhookSecretFor: () => SECRET,
+  publicBaseUrl: API,
+  webBaseUrl: 'https://app.handy.example.invalid',
+  now: () => NOW,
+};
+let routes: (request: Request) => Promise<Response>;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  routes = createQuotePageRoutes({ db: t.db, ...deps });
+}, 120_000);
+afterAll(() => t.close());
+
+/**
+ * A fresh handyman with a clear diary, and an approved three-line quote of his with its link: drafted
+ * as the quote agent drafts it, with its explanation and tiers, or by the engine, with neither.
+ */
+async function quoted(drafter: 'agent' | 'engine' = 'agent'): Promise<QuoteFixture> {
+  const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+  return seedQuoteFixture(t.db, business, {
+    handyman,
+    threeLines: true,
+    ...(drafter === 'agent'
+      ? {
+          choice: {
+            explanation: 'A dripping tap, three shelves and a sticking door, all in one visit.',
+            now: NOW,
+          },
+        }
+      : {}),
+  });
+}
+
+/** The diary days the route suggests for Flex and Relax, best first, as suggest_slots gives them. */
+const suggest = (fixture: QuoteFixture, days: string[]) =>
+  offerFlexDays(
+    t.db,
+    business,
+    fixture,
+    {
+      flex: days.map((date) => ({ date, routeReason: 'Already nearby that morning' })),
+      relax: days.map((date) => ({ date, routeReason: 'On his round that day' })),
+    },
+    NOW,
+  );
+
+const path = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
+  QUOTE_PAGE_ROUTES[route].replace(':token', token);
+const post = (to: typeof routes, address: string, body?: unknown) =>
+  to(
+    new Request(`${API}${address}`, {
+      method: 'POST',
+      ...(body === undefined
+        ? {}
+        : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+    }),
+  );
+async function page(token: string): Promise<QuotePageView> {
+  const response = await routes(new Request(`${API}${path('view', token)}`));
+  expect(response.status).toBe(200);
+  return QuotePageView.parse(await response.json());
+}
+async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
+  const response = await post(routes, path('price', token), body);
+  expect(response.status).toBe(200);
+  return QuoteChoicePrice.parse(await response.json());
+}
+const keyOf = (view: QuotePageView, label: RegExp) =>
+  view.quote!.lines.find((l) => label.test(l.description))!.key;
+const bookingOf = (jobId: string) => withBusiness(t.db, business, (scope) => loadJobBooking(scope, jobId));
+async function pay(payUrl: string) {
+  const reference = payUrl.split('/').at(-1)!;
+  payments.settlePayment(reference, NOW);
+  const delivery = payments.webhookFor(reference, SECRET, NOW);
+  const response = await routes(
+    new Request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    }),
+  );
+  expect(response.status).toBe(200);
+}
+
+describe('the quote page with line answers and date tiers', () => {
+  it('leads with the explanation, offers each line to decline, and prices the three tiers', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    await suggest(fixture, [first.dates[2]!.day, first.dates[0]!.day, '2026-12-25']);
+    const view = await page(fixture.token);
+    const quote = view.quote!;
+    expect(quote.explanation).toBe('A dripping tap, three shelves and a sticking door, all in one visit.');
+    expect(quote.answerable).toBe(true);
+    expect(quote.lines.map((line) => [line.key, line.answer])).toEqual([
+      ['line_1', null],
+      ['line_2', null],
+      ['line_3', null],
+    ]);
+    expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
+    const [pickADay, flex, relax] = quote.dateTiers;
+    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off, to the pound.
+    expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
+    expect(flex!.totalPence).toBe(Math.round((quote.totalPence * 0.9) / 100) * 100);
+    expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
+    expect(flex!.popular).toBe(true);
+    expect(relax!.totalPence).toBe(Math.round((quote.totalPence * 0.85) / 100) * 100);
+    expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
+    // Pick a Day offers every diary day within its 14; Flex only the route's days the diary has, in the route's order.
+    expect(pickADay!.days.every((day) => day.day <= '2026-10-20')).toBe(true);
+    expect(flex!.days.map((day) => [day.day, day.reason])).toEqual([
+      [first.dates[2]!.day, 'Already nearby that morning'],
+      [first.dates[0]!.day, 'Already nearby that morning'],
+    ]);
+  });
+
+  it('prices the lines kept at a tier, and refuses a tier not on offer or a choice that keeps nothing', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const door = keyOf(view, /back door/);
+    const doorPence = view.quote!.lines.find((l) => l.key === door)!.pricePence;
+    const kept = await price(fixture.token, { declined: [door] });
+    expect(kept).toMatchObject({ totalPence: view.quote!.totalPence - doorPence, discountPence: 0 });
+    expect(kept.deposit.duePence + kept.deposit.balancePence).toBe(kept.totalPence);
+    const flex = await price(fixture.token, { declined: [door], tier: 'flex' });
+    expect(flex.discountPence).toBeGreaterThan(0);
+    expect(flex.totalPence).toBe(kept.totalPence - flex.discountPence);
+
+    const unknown = await post(routes, path('price', fixture.token), { tier: 'tomorrow' });
+    expect(unknown.status).toBe(422);
+    const nothing = await post(routes, path('price', fixture.token), {
+      declined: view.quote!.lines.map((line) => line.key),
+    });
+    expect([nothing.status, await nothing.json()]).toEqual([409, { error: 'lines_fixed' }]);
+  });
+
+  it('sizes preview dates, checkout holds and retry dates for the kept work', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, { handyman, threeLines: true, approve: false });
+    const drafted = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId: fixture.jobId,
+        pricedForPartyId: handyman,
+        lines: ['tap', 'shelves'].map((name, i) => ({
+          lineKey: `work_${i}`,
+          description: name,
+          category: 'shelving',
+          minutes: 180,
+          materials: [],
+          confidence: 0.9,
+          assumptions: [],
+        })),
+        openQuestions: [],
+        explanation: 'Two shelving jobs',
+        flexDays: {},
+        attemptKey: fixture.jobId,
+      },
+      NOW,
+    );
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: drafted.versionId,
+        byPartyId: handyman,
+      },
+      NOW,
+    );
+    const full = await page(fixture.token);
+    expect(full.dates[0]!.slots).toEqual(['full_day']);
+    const declined = [full.quote!.lines[1]!.key];
+    const preview = await price(fixture.token, { declined });
+    expect(preview.dates![0]!.slots).toEqual(['am', 'pm']);
+    expect(preview.dateTiers![0]!.days[0]!.slots).toEqual(['am', 'pm']);
+    const day = preview.dates![0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: 'am',
+      declined,
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const held = await bookingOf(fixture.jobId);
+    expect(held).toMatchObject({ status: 'held', slot: 'am' });
+    expect(held!.minutes).toBeGreaterThanOrEqual(180);
+    expect(held!.minutes).toBeLessThanOrEqual(240);
+    await post(routes, path('cancel', fixture.token));
+    const retry = await page(fixture.token);
+    expect(retry.dates[0]!.slots).toEqual(['am', 'pm']);
+    expect(retry.quote!.dateTiers[0]!.days[0]!.slots).toEqual(['am', 'pm']);
+  });
+
+  it.each([false, true])(
+    'answers a revision’s new line after cancelling checkout (declined: %s)',
+    async (declineNew) => {
+      const fixture = await quoted();
+      const first = await page(fixture.token);
+      const door = keyOf(first, /back door/);
+      const started = await post(routes, path('checkout', fixture.token), {
+        day: first.dates[0]!.day,
+        slot: first.dates[0]!.slots[0],
+        declined: [door],
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(started.status).toBe(200);
+      expect((await post(routes, path('cancel', fixture.token))).status).toBe(200);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: fixture.versionId,
+          byPartyId: business.parties.operator,
+          edit: {
+            lines: [{ lineKey: 'patch', add: { title: 'Paint a patch', category: 'painting', minutes: 20 } }],
+          },
+        },
+        NOW,
+      );
+      const revised = await page(fixture.token);
+      expect(revised.quote!.answerable).toBe(true);
+      expect(revised.quote!.lines.map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        null,
+      ]);
+      const changedAnswer = await post(routes, path('price', fixture.token), { declined: [] });
+      expect(changedAnswer.status).toBe(409);
+      const declined = declineNew ? [door, 'patch'] : [door];
+      const expected = await price(fixture.token, { declined });
+      const day = expected.dates![0]!;
+      const checkout = await post(routes, path('checkout', fixture.token), {
+        day: day.day,
+        slot: day.slots[0],
+        declined,
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(checkout.status).toBe(200);
+      expect(QuoteCheckoutStarted.parse(await checkout.json()).amountPence).toBe(expected.deposit.duePence);
+      const holding = await page(fixture.token);
+      expect(holding.quote!.answerable).toBe(false);
+      expect(holding.quote!.lines.map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        declineNew ? 'declined' : 'accepted',
+      ]);
+    },
+  );
+
+  it('holds a day for the lines kept, charges their deposit, and records the answers once', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const door = keyOf(view, /back door/);
+    const expected = await price(fixture.token, { declined: [door] });
+    const day = view.dates[0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [door],
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(expected.deposit.duePence);
+    // The day is held, not booked, while they pay: the soft hold.
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'held', firstDay: day.day });
+
+    const holding = await page(fixture.token);
+    expect(holding.quote!.answerable).toBe(false);
+    expect(holding.quote!.lines.map((line) => line.answer)).toEqual(['accepted', 'accepted', 'declined']);
+    expect(holding.quote!.totalPence).toBe(expected.totalPence);
+
+    // Cancelled, the answers stand: choosing again with the door back in is refused.
+    await post(routes, path('cancel', fixture.token));
+    const again = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([again.status, await again.json()]).toEqual([409, { error: 'lines_fixed' }]);
+
+    // The deposit confirms the hold: the job is booked, and the page's price is what they kept.
+    const retry = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [door],
+    });
+    expect(retry.status).toBe(200);
+    await pay(QuoteCheckoutStarted.parse(await retry.json()).payUrl);
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: day.day });
+    const booked = await page(fixture.token);
+    expect(booked.state).toBe('accepted');
+    expect(booked.quote!.totalPence).toBe(expected.totalPence);
+    expect(booked.booking!.paidPence).toBe(expected.deposit.duePence);
+  });
+
+  it.each(['deposit_then_balance', 'pay_in_full'] as const)(
+    'keeps answered work and its Flex charge with %s when extra work is accepted',
+    async (paymentOption) => {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const first = await page(fixture.token);
+      await suggest(fixture, [first.dates[0]!.day]);
+      const declined = [keyOf(first, /back door/)];
+      const expected = await price(fixture.token, { declined, tier: 'flex' });
+      const started = await post(routes, path('checkout', fixture.token), {
+        tier: 'flex',
+        days: [first.dates[0]!.day],
+        declined,
+        paymentOption,
+      });
+      expect(started.status).toBe(200);
+      await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+      const [originalInvoice] = await t.admin(
+        'select lines, total_gross_pence from invoices where job_id = $1',
+        [fixture.jobId],
+      );
+      const agreedTotal = originalInvoice!.total_gross_pence as number;
+      if (paymentOption === 'deposit_then_balance') expect(agreedTotal).toBe(expected.totalPence);
+      else expect(agreedTotal).toBeLessThan(expected.totalPence);
+      const original = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      const notices = { providers, now: () => NOW };
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(t.db, business, { jobId: fixture.jobId, byPartyId: handyman, step }, notices);
+      const proposed = await proposeExtraWork(
+        t.db,
+        business,
+        {
+          jobId: fixture.jobId,
+          byPartyId: handyman,
+          line: { title: 'Paint the patch', category: 'painting', minutes: 20 },
+        },
+        { ...notices, quoteLinkUrl: () => 'https://app.handy.example.invalid/quote' },
+      );
+      expect(proposed.status).toBe('proposed');
+      const offered = (await page(fixture.token)).extraWork!;
+      expect(offered.lines.slice(0, 3).map((line) => line.answer)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+      ]);
+      expect(offered.totalPence).toBe(agreedTotal + offered.pricePence);
+      const response = await post(routes, path('acceptExtraWork', fixture.token), {
+        extraWorkId: proposed.extraWorkId,
+      });
+      expect(response.status).toBe(200);
+      const current = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      expect(current.lines.map((line) => line.status)).toEqual([
+        'accepted',
+        'accepted',
+        'declined',
+        'accepted',
+      ]);
+      expect(current.totalPence).toBe(agreedTotal + offered.pricePence);
+      const [invoice] = await t.admin('select lines, total_gross_pence from invoices where job_id = $1', [
+        fixture.jobId,
+      ]);
+      expect(invoice!.total_gross_pence).toBe(current.totalPence);
+      expect(invoice!.lines).toEqual(expect.arrayContaining(originalInvoice!.lines as unknown[]));
+      expect(
+        (invoice!.lines as Array<{ category: string }>).some((line) => line.category === 'door_fitting'),
+      ).toBe(false);
+      const tasks = await t.admin('select title from tasks where job_id = $1', [fixture.jobId]);
+      expect(tasks.map((task) => task.title).sort()).toEqual(
+        ['Fix the dripping kitchen tap', 'Put up three shelves', 'Paint the patch'].sort(),
+      );
+      const share = (original.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+      const added = current.lines.slice(3);
+      expect(payOf(current, share)).toBe(payOf(original, share) + handymanPayOf(added, share));
+      const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      expect(paid!.approvedPayPence).toBe(payOf(current, share));
+      const preview = await previewQuoteEdit(t.db, business, {
+        versionId: current.id,
+        byPartyId: handyman,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            {
+              lineKey: 'extra-next',
+              add: { title: 'Paint another patch', category: 'painting', minutes: 20 },
+            },
+          ],
+        },
+      });
+      expect(preview.payPence).toBeGreaterThan(payOf(current, share));
+    },
+  );
+
+  it('holds the route’s first of the days offered for Flex, and refuses days that are not its own', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    await suggest(fixture, [first.dates[3]!.day, first.dates[1]!.day, first.dates[0]!.day]);
+    const flexDays = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'flex')!.days;
+
+    const tooMany = await post(routes, path('checkout', fixture.token), {
+      tier: 'flex',
+      days: flexDays.map((day) => day.day).concat(first.dates[5]!.day),
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([tooMany.status, await tooMany.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+    const notOffered = await post(routes, path('checkout', fixture.token), {
+      tier: 'flex',
+      days: [first.dates[2]!.day],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([notOffered.status, await notOffered.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+
+    // She offers the soonest and the third: the route ranks the third first, so it is held.
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'flex',
+      days: [first.dates[0]!.day, first.dates[3]!.day],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const flex = (await page(fixture.token)).quote!;
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'held', firstDay: first.dates[3]!.day });
+    expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBeLessThan(
+      first.quote!.deposit.duePence,
+    );
+    // The page's price while she pays is the Flex price of the whole quote.
+    expect(flex.totalPence).toBe(first.quote!.dateTiers.find((tier) => tier.tier === 'flex')!.totalPence);
+  });
+
+  it('leaves the day to the business for Relax: the route’s best day in the window is held', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    await suggest(fixture, [first.dates[4]!.day]);
+    const withDay = await post(routes, path('checkout', fixture.token), {
+      tier: 'relax',
+      day: first.dates[0]!.day,
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([withDay.status, await withDay.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'relax',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'held', firstDay: first.dates[4]!.day });
+  });
+});
+
+describe('message us', () => {
+  it('sends the business’s WhatsApp through the gate once a paid customer asks, once a day', async () => {
+    const fixture = await quoted();
+    const before = await post(routes, path('messageUs', fixture.token));
+    expect([before.status, await before.json()]).toEqual([409, { error: 'not_ready' }]);
+
+    const day = (await page(fixture.token)).dates[0]!;
+    const started = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+
+    const sentAt = providers.messaging.sent.length;
+    const asked = await post(routes, path('messageUs', fixture.token));
+    expect(asked.status).toBe(200);
+    expect(QuoteMessageUsSent.parse(await asked.json())).toEqual({
+      sent: true,
+      whatsapp: business.businessPhone,
+    });
+    const sent = providers.messaging.sent.slice(sentAt);
+    expect(sent).toHaveLength(1);
+    // From the business's own number, to the customer, as the approved template: never a masked or a personal number.
+    expect(sent[0]).toMatchObject({ channel: 'whatsapp', from: business.businessPhone });
+    expect(sent[0]!.to.replace('whatsapp:', '')).toBe(business.customerPhone);
+    expect(sent[0]!.body).toContain(
+      'If there is anything you want to ask or add, just reply to this message.',
+    );
+
+    await post(routes, path('messageUs', fixture.token));
+    expect(providers.messaging.sent.slice(sentAt)).toHaveLength(1);
+  });
+});
+
+describe('a quote with no date tiers', () => {
+  it('an engine draft: its lines can be answered, a tier is refused, and a day books the lines kept', async () => {
+    const fixture = await quoted('engine');
+    const view = await page(fixture.token);
+    expect(view.quote).toMatchObject({ explanation: null, answerable: true, dateTiers: [] });
+    const day = view.dates[0]!;
+    const tier = await post(routes, path('checkout', fixture.token), {
+      tier: 'flex',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([tier.status, await tier.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+    const door = keyOf(view, /back door/);
+    const expected = await price(fixture.token, { declined: [door] });
+    const response = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [door],
+    });
+    expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBe(expected.deposit.duePence);
+    expect((await page(fixture.token)).quote!.lines.map((line) => line.answer)).toEqual([
+      'accepted',
+      'accepted',
+      'declined',
+    ]);
+  });
+});

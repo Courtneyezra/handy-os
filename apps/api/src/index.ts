@@ -34,6 +34,15 @@ export {
   type QuotePageDeps,
 } from './quote-page';
 export {
+  recordedQuoteChoices,
+  LinesFixedError,
+  TierUnavailableError,
+  type ChargedChoice,
+  type DateTierRule,
+  type LineAnswers,
+  type QuoteChoices,
+} from './quote-choices';
+export {
   PREVIEW_HEIGHT,
   PREVIEW_WIDTH,
   previewText,

@@ -56,23 +56,22 @@ function payAmounts(
 ) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
+  // The lines the customer kept are the job, and his pay (WP7, PRD requirement 20).
+  const kept = version?.lines.filter((line) => line.status !== 'declined') ?? [];
   const split = version
-    ? payoutLines(pricedLinesOfQuote(version.lines.map((line) => ({ ...line, adjustmentPence: 0 }))))
+    ? payoutLines(pricedLinesOfQuote(kept.map((line) => ({ ...line, adjustmentPence: 0 }))))
     : null;
   const approvedLabour =
     version?.status === 'approved' && typeof share === 'number' && split
       ? handymanPayPence({
           labourPence: split.labourPence,
-          vatPence: version.lines.reduce(
-            (sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps),
-            0,
-          ),
+          vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
           sharePercent: share,
           receiptCostPence: 0,
         })
       : null;
   const receiptCosts = new Map<string, number>();
-  for (const line of version?.lines ?? [])
+  for (const line of kept)
     for (const material of line.materials) {
       if (material.receiptDocumentId)
         receiptCosts.set(

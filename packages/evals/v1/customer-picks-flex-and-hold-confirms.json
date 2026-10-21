@@ -1,0 +1,60 @@
+{
+  "id": "customer-picks-flex-and-hold-confirms",
+  "title": "The customer picks Flex, her chosen day is held while she pays, and the deposit confirms it",
+  "kind": "regression",
+  "persona": {
+    "name": "Dana Wells",
+    "about": "A homeowner with an approved quote who does not mind which of a few days the handyman comes, for the Flex discount.",
+    "style": "She uses the quote link on her phone."
+  },
+  "stages": [
+    {
+      "id": "flex",
+      "title": "She picks Flex, offers two days, and pays the deposit",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-sent",
+              "title": "The approved quote's link reaches her",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "tier": "flex",
+          "offerDays": 2,
+          "pay": false,
+          "checkpoints": [
+            {
+              "id": "flex-held",
+              "title": "One of the days she offered is held for her while she pays, at the Flex price, and nothing is booked yet",
+              "held": true,
+              "booked": false,
+              "quote": "sent",
+              "tierDiscount": true
+            }
+          ]
+        },
+        {
+          "do": "pay_deposit",
+          "checkpoints": [
+            {
+              "id": "flex-booked",
+              "title": "The deposit lands: the held day is booked and the job is every line of the quote",
+              "held": false,
+              "booked": true,
+              "quote": "accepted",
+              "jobLines": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-choice"
+}

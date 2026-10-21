@@ -831,7 +831,10 @@ export async function acceptExtraWork(
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
     const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
     // The booking grows by everything the offer changes: the new line and any line he re-timed.
-    const minutes = open.bookedMinutes + onSiteMinutes(offered.lines) - onSiteMinutes(standing.lines);
+    const minutes =
+      open.bookedMinutes +
+      onSiteMinutes(offered.lines.filter((line) => line.status !== 'declined')) -
+      onSiteMinutes(standing.lines.filter((line) => line.status !== 'declined'));
     const actor = partyActor(input.byPartyId);
     const moved = await rewalkBooking(
       scope,
@@ -884,13 +887,15 @@ export async function acceptExtraWork(
     });
     await extendInvoice(scope, {
       jobId: input.jobId,
-      lines: offered.lines.map((line) => ({
-        category: line.category,
-        labourPence: line.labourPence,
-        materialsPence: line.materialsPence,
-        adjustmentPence: line.adjustmentPence,
-        vatRateBps: line.vatRateBps,
-      })),
+      lines: offered.lines
+        .filter((line) => line.status !== 'declined')
+        .map((line) => ({
+          category: line.category,
+          labourPence: line.labourPence,
+          materialsPence: line.materialsPence,
+          adjustmentPence: line.adjustmentPence,
+          vatRateBps: line.vatRateBps,
+        })),
       totalPence: offered.totalPence,
       by: actor,
       extraWorkId: open.id,

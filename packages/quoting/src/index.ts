@@ -218,6 +218,9 @@ export {
 export { payOf } from './pay';
 export {
   draftAgentQuote,
+  decideQuoteLines,
+  QuoteLinesFixedError,
+  type QuoteLinesDecision,
   setQuoteFlexDays,
   retainQuoteFlexDays,
   QUOTE_AGENT,
@@ -240,6 +243,8 @@ export {
 export {
   flexDaysOf,
   flexOptionsFor,
+  flexOptionsOf,
+  keptTierPrice,
   type FlexDay,
   type FlexDays,
   type FlexOption,

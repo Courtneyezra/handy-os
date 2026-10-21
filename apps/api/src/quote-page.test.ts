@@ -227,13 +227,24 @@ describe('the quote behind a link', () => {
     });
     expect(view.quote?.lines).toEqual([
       {
+        key: 'line_1',
+        answer: null,
         description: 'Fix the dripping kitchen tap',
         pricePence: 9_300,
         includesMaterials: true,
         notIncluded: [],
       },
-      { description: 'Put up three shelves', pricePence: 11_100, includesMaterials: false, notIncluded: [] },
+      {
+        key: 'line_2',
+        answer: null,
+        description: 'Put up three shelves',
+        pricePence: 11_100,
+        includesMaterials: false,
+        notIncluded: [],
+      },
     ]);
+    // An engine draft has no explanation and offers no date tiers; its lines wait for the customer's answers.
+    expect(view.quote).toMatchObject({ explanation: null, answerable: true, dateTiers: [] });
     // His working days from tomorrow for four weeks: a three-hour job takes a morning or an afternoon.
     expect(view.dates).toHaveLength(20);
     expect(view.dates[0]).toEqual({ day: WED, slots: ['am', 'pm'] });
@@ -1588,6 +1599,7 @@ describe('extra work found on site, answered on the quote page', () => {
       edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 15 }] },
     });
     expect(edited.status).toBe('approved');
+    expect(edited.totalPence).toBe(after.quote!.totalPence);
     const later = QuotePageView.parse(
       await (await telling(new Request(`${API}${path('view', token)}`))).json(),
     );
@@ -1602,8 +1614,6 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     expect(stranger.status).toBe(404);
 
-    // A later edit is not on the invoice. The balance shown is that edited quote, which is more than
-    // the invoice charges, so the pay link stays hidden.
     await withBusiness(t.db, seeded.first, async (scope) => {
       await addCompletionPhoto(scope, jobId);
       await addValidatedCompletion(scope, jobId);
@@ -1621,7 +1631,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(done.visit).toBe('done');
     expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
     expect(done.booking?.balancePence).not.toBe(13_500);
-    expect(done.booking?.balancePayUrl).toBeNull();
+    expect(done.booking?.balancePayUrl).toBe(presented.payUrl);
     expect(
       await one<{ total: number }>(
         `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
@@ -1691,7 +1701,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(errors).toEqual([]);
   });
 
-  it('refuses at 409 extra work that would take the job below what was paid in full, and changes nothing', async () => {
+  it('keeps the paid price when extra work re-times an answered line', async () => {
     const { token, jobId, handyman } = await quoted();
     const notices = { providers: texting, now: () => now };
     const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
@@ -1702,7 +1712,6 @@ describe('extra work found on site, answered on the quote page', () => {
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
-    // A small extra, and the first line re-timed down: the new total is less than the customer paid.
     const held = await proposeExtraWork(
       t.db,
       seeded.first,
@@ -1725,60 +1734,32 @@ describe('extra work found on site, answered on the quote page', () => {
       roles: ['operator' as const],
     };
     await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
-    const invoice = `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`;
-    const before = await one<{ total: number }>(invoice, [jobId]);
-    const shown = await page(token);
-    expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
-    expect(shown.extraWork!.totalPence).toBeLessThan(shown.booking!.paidPence);
-
+    const before = await page(token);
+    expect(before.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(before.extraWork!.totalPence).toBe(before.booking!.paidPence + before.extraWork!.pricePence);
     const telling = createQuotePageRoutes({
       db: t.db,
       payments,
-      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
-      publicBaseUrl: `${API}/`,
-      webBaseUrl: WEB,
-      now: () => now,
-      onError: (error) => errors.push(error),
-      documents,
       notices,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      documents,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      now: () => now,
     });
-    const accept = () =>
-      telling(
-        new Request(`${API}${path('acceptExtraWork', token)}`, {
-          method: 'POST',
-          body: JSON.stringify({ extraWorkId: held.extraWorkId }),
-          headers: { 'content-type': 'application/json' },
-        }),
-      );
-    const refused = await accept();
-    expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
-    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
-      status: 'proposed',
-    });
-    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
-    // Ben is told: one card for the job, with the total the customer was asked to accept and what they paid.
-    const belowPaid = async () => (await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid');
-    const cards = await belowPaid();
-    expect(cards).toMatchObject([
-      {
-        kind: 'below_paid',
-        assignee: 'desk',
-        proposedTotalPence: shown.extraWork!.totalPence,
-        paidPence: shown.booking!.paidPence,
-      },
-    ]);
-    // Tapping accept again is refused the same way, and leaves that one open card.
-    const again = await accept();
-    expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
-    expect(await belowPaid()).toEqual(cards);
-    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
-      status: 'proposed',
-    });
-    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
+    const accepted = await telling(
+      new Request(`${API}${path('acceptExtraWork', token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ extraWorkId: held.extraWorkId }),
+      }),
+    );
+    expect(accepted.status).toBe(200);
     const after = await page(token);
-    expect(after.extraWork?.extraWorkId).toBe(held.extraWorkId);
-    expect(after.quote?.totalPence).toBe(shown.quote?.totalPence);
-    expect(errors).toEqual([]);
+    expect(after.extraWork).toBeNull();
+    expect(after.quote!.totalPence).toBe(before.extraWork!.totalPence);
+    expect(after.booking!.balancePence).toBe(before.extraWork!.pricePence);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid')).toEqual([]);
   });
 });
 

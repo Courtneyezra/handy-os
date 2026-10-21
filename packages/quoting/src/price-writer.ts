@@ -69,7 +69,7 @@ import {
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { closeCheckoutsOfVersion, noteReplacedPaidVersion } from '@handy-os/money';
+import { closeCheckoutsOfVersion, noteReplacedPaidVersion, pricedLinesOfQuote } from '@handy-os/money';
 import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
@@ -114,11 +114,13 @@ import { rateCardFor } from './rate-cards';
 
 const {
   assignments,
+  checkouts,
   businesses,
   documents,
   events,
   estimateAdjustments,
   extraWork,
+  invoices,
   jobs,
   quotes,
   quoteVersions,
@@ -202,6 +204,7 @@ interface LineToWrite {
 }
 
 interface VersionToWrite {
+  preservedLines?: QuoteLineView[];
   at?: Date;
   id: string;
   quoteId: string;
@@ -421,10 +424,21 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       )
     : null;
   const pricedFor = v.pricedFor !== undefined ? v.pricedFor : (base?.pricedFor ?? null);
-  const minutes = v.lines.reduce((sum, line) => sum + line.facts.minutes + line.facts.allowanceMinutes, 0);
+  const minutes = v.lines
+    .filter(
+      (line) =>
+        !(v.preservedLines ?? base?.lines)?.some(
+          (old) => old.lineKey === line.facts.lineKey && old.status === 'declined',
+        ),
+    )
+    .reduce((sum, line) => sum + line.facts.minutes + line.facts.allowanceMinutes, 0);
   const reassigned = base && pricedFor !== base.pricedFor;
   const changedDuration =
-    base && minutes !== base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+    base &&
+    minutes !==
+      base.lines
+        .filter((line) => line.status !== 'declined')
+        .reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
   const inherited = flexDaysOf(base?.flexOptions);
   const flexDays =
     v.flexDays !== undefined
@@ -531,6 +545,9 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   }
 
   for (const [position, { priced, facts }] of v.lines.entries()) {
+    const preserved = (v.preservedLines ?? base?.lines)?.find(
+      (line) => line.lineKey === facts.lineKey && (line.status === 'accepted' || line.status === 'declined'),
+    );
     const lineId = randomUUID();
     await tx.insert(quoteLines).values({
       id: lineId,
@@ -570,7 +587,8 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       materialsCostPence: priced.materialsCostPence,
       materialsPence: priced.materialsWithMarginPence,
       adjustmentPence: priced.adjustmentPence,
-      vatRateBps: v.vatRateBps,
+      vatRateBps: preserved?.vatRateBps ?? v.vatRateBps,
+      ...(preserved ? { status: preserved.status, vatRateBps: preserved.vatRateBps } : {}),
     });
     await appendEvent(scope, {
       type: 'quote.line_priced',
@@ -585,7 +603,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         materialsPence: priced.materialsWithMarginPence,
         floorPence: priced.floorPence,
         ceilingPence: priced.ceilingPence,
-        vatRateBps: v.vatRateBps,
+        vatRateBps: preserved?.vatRateBps ?? v.vatRateBps,
       },
       idempotencyKey: `quote.line_priced:${lineId}`,
       ...about,
@@ -1670,6 +1688,7 @@ interface PricedEdit {
   totals: PricedTotals;
   envelope: EnvelopeResult;
   pricedFor: Actor | null;
+  preservedLines: QuoteLineView[];
 }
 
 /**
@@ -1700,6 +1719,47 @@ async function priceEdit(
     baseLines.map((l) => l.lineKey),
   );
   if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+  const preservedLines = base.lines.filter(
+    (line) => line.status === 'accepted' || line.status === 'declined',
+  );
+  if (
+    checked.edit.lines.some(
+      (edit) =>
+        (edit.remove || edit.materials) && preservedLines.some((line) => line.lineKey === edit.lineKey),
+    )
+  )
+    throw new QuoteEditRejectedError([
+      'Answered lines cannot be removed or have their materials changed. Add the extra work as a new line.',
+    ]);
+  const [paid] = await scope.tx
+    .select({ lines: invoices.lines })
+    .from(checkouts)
+    .innerJoin(
+      invoices,
+      and(eq(invoices.businessId, checkouts.businessId), eq(invoices.id, checkouts.invoiceId)),
+    )
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.quoteVersionId, base.id),
+        eq(checkouts.status, 'paid'),
+      ),
+    );
+  if (paid) {
+    let position = 0;
+    for (const line of preservedLines) {
+      if (line.status === 'declined') continue;
+      const count = pricedLinesOfQuote([line]).length;
+      const charged = paid.lines.slice(position, position + count);
+      const gross = charged.reduce((sum, part) => sum + part.grossPence, 0);
+      line.materialsPence = charged
+        .filter((part) => part.kind === 'materials')
+        .reduce((sum, part) => sum + part.grossPence, 0);
+      line.adjustmentPence = gross - line.labourPence - line.materialsPence;
+      line.linePence = gross;
+      position += count;
+    }
+  }
   const record = PricingRecord.parse(base.pricing);
   const lead = await liveLeadPartyId(scope, base.jobId);
   const pricedFor = lead ? partyActor(lead) : null;
@@ -1744,10 +1804,14 @@ async function priceEdit(
   }
 
   // A rate-card version uses its assignee’s card; anything else uses the engine.
+  const toPrice = preservedLines.length
+    ? plan.lines.filter((line) => !preservedLines.some((old) => old.lineKey === line.facts.lineKey))
+    : plan.lines;
+  const pricingLines = toPrice.length ? toPrice : plan.lines;
   const totals =
     record.engine === 'rate_card' && record.rateCard
       ? priceLinesAtRateCard(
-          plan.lines.map((l) => ({
+          pricingLines.map((l) => ({
             lineId: l.reprice.lineId,
             description: l.reprice.description,
             category: l.reprice.category,
@@ -1758,7 +1822,7 @@ async function priceEdit(
         )
       : reprice(
           {
-            lines: plan.lines.map((l) => l.reprice),
+            lines: pricingLines.map((l) => l.reprice),
             signals: record.signals,
             batchDiscountPercent,
             ...(record.batchDiscountReasoning
@@ -1771,6 +1835,43 @@ async function priceEdit(
           },
           settings,
         );
+  if (preservedLines.length) {
+    const originals = new Map(preservedLines.map((line) => [line.lineKey, line]));
+    const priced = new Map(totals.lineItems.map((line) => [line.lineId, line]));
+    const extraTotal = toPrice.length ? totals.finalPricePence : 0;
+    totals.lineItems = plan.lines.map((line) => {
+      const old = originals.get(line.facts.lineKey);
+      if (!old) return priced.get(line.facts.lineKey)!;
+      return {
+        lineId: old.lineKey,
+        description: old.description,
+        category: old.category,
+        pricingModel: 'time' as const,
+        priceBasis: old.priceBasis,
+        timeEstimateMinutes: old.minutes,
+        referencePricePence: old.referencePence,
+        suggestedPricePence: old.suggestedPence,
+        guardedPricePence: old.labourPence,
+        floorPence: old.floorPence,
+        ceilingPence: old.ceilingPence,
+        adjustmentFactors: [],
+        materials: old.materials,
+        materialsCostPence: old.materialsCostPence,
+        materialsWithMarginPence: old.materialsPence,
+        requiresMaterialCollection: old.requiresMaterialCollection,
+        fixedTier: old.fixedTier,
+        sku: null,
+        adjustmentPence: old.adjustmentPence,
+      };
+    });
+    const kept = preservedLines.filter((line) => line.status !== 'declined');
+    totals.finalPricePence = extraTotal + kept.reduce((sum, line) => sum + line.linePence, 0);
+    totals.subtotalPence =
+      (toPrice.length ? totals.subtotalPence : 0) + kept.reduce((sum, line) => sum + line.labourPence, 0);
+    totals.totalMaterialsWithMarginPence =
+      (toPrice.length ? totals.totalMaterialsWithMarginPence : 0) +
+      kept.reduce((sum, line) => sum + line.materialsPence, 0);
+  }
   const envelope = checkEnvelope({
     timeSteps: settings.timeSteps,
     maxSteps: settings.handymanMaxSteps,
@@ -1791,6 +1892,7 @@ async function priceEdit(
     plan,
     totals,
     envelope,
+    preservedLines,
     pricedFor: record.engine === 'rate_card' ? pricedFor : (base.pricedFor as Actor | null),
   };
 }
@@ -1828,17 +1930,30 @@ export async function previewQuoteEdit(
   input: ApproveOrEditInput,
 ): Promise<QuoteEditPreview> {
   return withBusiness(db, context, async (scope) => {
-    const { base, editor, settings, plan, totals, envelope } = await priceEdit(scope, input);
+    const { base, editor, settings, plan, totals, envelope, preservedLines } = await priceEdit(scope, input);
     const { approves, written } = decisionOf(input, editor, envelope);
-    const share = settings.handymanLabourSharePercent;
-    if (!plan.changed && approves) return { status: written, payPence: handymanPayOf(base.lines, share) };
+    const share = preservedLines.length
+      ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+      : settings.handymanLabourSharePercent;
+    if (!plan.changed && approves)
+      return {
+        status: written,
+        payPence: handymanPayOf(
+          base.lines.filter((line) => line.status !== 'declined'),
+          share,
+        ),
+      };
     const vatRateBps = await vatRateFor(scope, settings);
     const payPence = handymanPayOf(
-      totals.lineItems.map((line) => ({
-        labourPence: line.guardedPricePence,
-        vatRateBps,
-        materials: line.materials,
-      })),
+      totals.lineItems
+        .filter(
+          (line) => !preservedLines.some((old) => old.lineKey === line.lineId && old.status === 'declined'),
+        )
+        .map((line) => ({
+          labourPence: line.guardedPricePence,
+          vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? vatRateBps,
+          materials: line.materials,
+        })),
       share,
     );
     return { status: written, payPence };
@@ -1884,6 +1999,7 @@ async function approveOrEditInScope(
     totals,
     envelope,
     pricedFor,
+    preservedLines,
   } = await priceEdit(scope, input, heldApproval);
   const { extra, approves, written } = heldApproval
     ? {
@@ -1967,6 +2083,10 @@ async function approveOrEditInScope(
   const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
   await writeVersion(scope, {
     id: versionId,
+    preservedLines,
+    handymanLabourSharePercent: preservedLines.length
+      ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+      : undefined,
     quoteId: base.quoteId,
     jobId: base.jobId,
     versionNo,
@@ -2142,7 +2262,11 @@ export async function decideHeldQuote(
     const { settings } = await loadPricingSettings(scope);
     const pricing = {
       ...(held.pricing as Record<string, unknown>),
-      handymanLabourSharePercent: settings.handymanLabourSharePercent,
+      handymanLabourSharePercent: held.lines.some(
+        (line) => line.status === 'accepted' || line.status === 'declined',
+      )
+        ? (held.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+        : settings.handymanLabourSharePercent,
     };
     if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
       await scope.tx
@@ -2334,6 +2458,22 @@ export async function acceptOfferedWithin(
     idempotencyKey: `quote.version_accepted:${version.id}`,
     jobId: version.jobId,
   });
+  if (version.lines.some((line) => line.status === 'accepted' || line.status === 'declined')) {
+    for (const line of version.lines.filter((line) => line.status === 'approved_by_handyman')) {
+      await scope.tx
+        .update(quoteLines)
+        .set({ status: 'accepted' })
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, line.id)));
+      await appendEvent(scope, {
+        type: 'quote.line_status_set',
+        actor: by,
+        subjectId: line.id,
+        payload: { quoteVersionId: version.id, from: line.status, to: 'accepted' },
+        idempotencyKey: `quote.line_status_set:${line.id}:accepted`,
+        jobId: version.jobId,
+      });
+    }
+  }
   return offeredDecision(version, 'approved');
 }
 
@@ -2435,6 +2575,77 @@ export async function declineOfferedQuote(
   input: OfferedDecisionInput,
 ): Promise<OfferedDecision> {
   return withBusiness(db, context, (scope) => declineOfferedWithin(scope, input));
+}
+
+// ---------------------------------------------------------------- the customer's answer to each line
+
+/** The lines cannot take these answers: they are answered already, name no line, or keep none. */
+export class QuoteLinesFixedError extends Error {
+  constructor(
+    readonly versionId: string,
+    reason: string,
+  ) {
+    super(`the lines of quote version ${versionId} cannot be answered so: ${reason}`);
+    this.name = 'QuoteLinesFixedError';
+  }
+}
+
+export interface QuoteLinesDecision {
+  versionId: string;
+  /** The keys of the lines the customer leaves out. Every other line is accepted. */
+  declined: readonly string[];
+  /** The customer, who answers; they do not reprice. */
+  by: Actor;
+}
+
+/**
+ * The customer's answer to each line of the version that stands (WP7, PRD requirement 20): the
+ * `declined` lines declined, every other line accepted, so the lines kept are the job. A line is
+ * answered once; the same answers again write nothing, and different ones are refused. Called
+ * inside the caller's transaction, so the answers land with the hold they were given for.
+ *
+ * Proved by `decide-quote-lines.test.ts` and the journey
+ * `customer-accepts-two-of-three-lines-and-pays-deposit` (packages/evals/v1).
+ */
+export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDecision): Promise<void> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  const keys = new Set(version.lines.map((line) => line.lineKey));
+  if (input.declined.some((key) => !keys.has(key)))
+    throw new QuoteLinesFixedError(version.id, 'the quote has no such line');
+  if (version.lines.every((line) => input.declined.includes(line.lineKey)))
+    throw new QuoteLinesFixedError(version.id, 'no line would be kept');
+
+  // Held until this transaction ends, so two answers given at once cannot both be written.
+  const rows = await scope.tx
+    .select({ id: quoteLines.id, lineKey: quoteLines.lineKey, status: quoteLines.status })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .for('update');
+  const wanted = (lineKey: string) => (input.declined.includes(lineKey) ? 'declined' : 'accepted');
+  if (
+    rows.some(
+      (row) => (row.status === 'accepted' || row.status === 'declined') && row.status !== wanted(row.lineKey),
+    )
+  )
+    throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
+  for (const row of rows) {
+    if (row.status === 'accepted' || row.status === 'declined') continue;
+    const to = wanted(row.lineKey);
+    await scope.tx
+      .update(quoteLines)
+      .set({ status: to })
+      .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, row.id)));
+    await appendEvent(scope, {
+      type: 'quote.line_status_set',
+      actor: input.by,
+      subjectId: row.id,
+      payload: { quoteVersionId: version.id, from: row.status, to },
+      idempotencyKey: `quote.line_status_set:${row.id}:${to}`,
+      jobId: version.jobId,
+    });
+  }
 }
 
 // ---------------------------------------------------------------- reissuing a lapsed quote
