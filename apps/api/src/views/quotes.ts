@@ -10,7 +10,7 @@ import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts'
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
-  businessRates,
+  profileRates,
   payOf,
   quoteLinkWasSent,
   type HandymanRatesReader,
@@ -66,7 +66,7 @@ export async function quoteForHandyman(
   scope: BusinessScope,
   partyId: string,
   jobId: string,
-  readRates: HandymanRatesReader = businessRates,
+  readRates: HandymanRatesReader = profileRates,
 ): Promise<HandymanQuoteView | null> {
   if (!(await isLead(scope, jobId, partyId))) return null;
   const quote = await loadQuoteForJob(scope, jobId);
