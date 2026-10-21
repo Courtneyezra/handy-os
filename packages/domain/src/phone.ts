@@ -14,7 +14,7 @@ export function isDramaNumber(e164: string): boolean {
 }
 
 const PHONE_FORMATTING =
-  /[\s\p{White_Space}\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+  /\s|\p{White_Space}|\u{00ad}|\u{034f}|\u{061c}|\u{180e}|\u{200b}|\u{200c}|\u{200d}|\u{200e}|\u{200f}|\u{202a}|\u{202b}|\u{202c}|\u{202d}|\u{202e}|\u{2060}|\u{2061}|\u{2062}|\u{2063}|\u{2064}|\u{2065}|\u{2066}|\u{2067}|\u{2068}|\u{2069}|\u{206a}|\u{206b}|\u{206c}|\u{206d}|\u{206e}|\u{206f}|\u{feff}/u;
 
 export function normalisePhoneText(raw: string): { value: string; offsets: number[] } {
   let value = '';

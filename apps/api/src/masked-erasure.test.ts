@@ -45,15 +45,13 @@ it('erases relayed customer words and handyman-placed recordings while preservin
       });
       const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by });
       const assignmentId = randomUUID();
-      await scope.tx
-        .insert(schema.assignments)
-        .values({
-          id: assignmentId,
-          businessId: scope.businessId,
-          jobId,
-          contractorPartyId: business.parties.contractor,
-          role: 'lead',
-        });
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
       await appendEvent(scope, {
         type: 'assignment.made',
         actor: by,
