@@ -1158,8 +1158,7 @@ export async function draftAgentQuote(
       // The current input may be the answer this redraft incorporates, so it need not already
       // be handled. The caller's currentness guard protects drafting; approval and checkout
       // still require all pending input to be resolved through assertQuoteScopeCurrent.
-      if (source.scopeVersion !== job.scopeVersion)
-        throw new StaleQuoteScopeError(input.sourceVersionId);
+      if (source.scopeVersion !== job.scopeVersion) throw new StaleQuoteScopeError(input.sourceVersionId);
     }
     if (!quote) {
       quote = { id: randomUUID() };
