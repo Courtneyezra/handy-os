@@ -64,3 +64,5 @@ the handyman on a draft quote, with the invented vroom-express-shaped answer. Th
 config are in `deploy/vroom` and `deploy/railway/vroom.json`.
 
 Capturing a real VROOM response from invented inputs remains a follow-up.
+
+The offer pack removes street addresses regardless of casing from its title, scope summary, call summary, quote descriptions and material names, retaining the postcode area. Proved by `src/offer-pack.test.ts` and `domain/src/contact-details.test.ts` (PRD 16).

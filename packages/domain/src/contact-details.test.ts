@@ -35,6 +35,19 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     );
   });
 
+  it.each(['12 elm grove', '12 Elm Grove', '12 ELM GROVE', '12 eLm GrOvE'])(
+    'finds and removes street addresses in ordinary casing: %s',
+    (address) => {
+      expect(findContactDetails(`repair gate at ${address}`)).toEqual([
+        { kind: 'street_address', text: address },
+      ]);
+      expect(withoutContactDetails(`repair gate at ${address}, ng5 1ab`)).toBe(
+        'repair gate at [address removed], NG5',
+      );
+      expect(withoutContactDetails('repair 12 fence panels in ng5')).toBe('repair 12 fence panels in ng5');
+    },
+  );
+
   it('reports each kind it found', () => {
     expect(findContactDetails('Robin on 07700 900123, NG5 1AB', ['Robin']).map((d) => d.kind)).toEqual([
       'phone',

@@ -205,3 +205,5 @@ Each nudge turn retains the original schedule's `fromTurnId` on the case record.
 cancels that schedule rather than one keyed by the nudge's own outbound turn. The persistence,
 cancellation-target and later-delivery regression is in [lead-agent tests](src/lead-agent.test.ts);
 [durable workflow tests](src/dbos/lead-nudges.test.ts) prove a stop after the first nudge ends the rest.
+
+Masked participant SMS stays on the case and runs only through its relay; desk intake and unread bursts exclude turns with a job and `masked.relay` work, so they create no SMS holding card or reply. Proved by `src/masked-intake.test.ts` (PRD 18).

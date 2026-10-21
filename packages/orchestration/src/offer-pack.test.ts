@@ -4,11 +4,12 @@
  * only for the handyman the offer is open to, and only while it is open. A late or second accept is
  * refused with a reason. Fakes only.
  */
+import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { ensureConversation } from '@handy-os/comms';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -139,6 +140,62 @@ describe('the offer pack (PRD requirement 16)', () => {
       reader.mockRestore();
     }
   });
+
+  it.each(['12 elm grove', '12 ELM GROVE', '12 eLm GrOvE'])(
+    'removes %s from every offer-pack text field',
+    async (address) => {
+      const { nearBy, jobId, offerId } = await offeredJob();
+      const words = `repair gate at ${address}, ng5 1ab`;
+      await inFirst(async (scope) => {
+        const [job] = await scope.tx
+          .update(schema.jobs)
+          .set({ scope: { summary: words } })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+          .returning({ objectiveId: schema.jobs.objectiveId, scopeVersion: schema.jobs.scopeVersion });
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: DESK,
+          subjectId: jobId,
+          payload: { scopeVersion: job!.scopeVersion },
+          idempotencyKey: randomUUID(),
+        });
+        await scope.tx
+          .update(schema.objectives)
+          .set({ title: words })
+          .where(
+            and(
+              eq(schema.objectives.businessId, scope.businessId),
+              eq(schema.objectives.id, job!.objectiveId),
+            ),
+          );
+        await appendEvent(scope, {
+          type: 'objective.enquiry_projected',
+          actor: DESK,
+          subjectId: job!.objectiveId,
+          payload: {},
+          idempotencyKey: randomUUID(),
+        });
+      });
+      await benNoted(jobId, words);
+      const quotes = await inFirst((scope) => quoting.loadCurrentQuoteVersions(scope, [jobId]));
+      const line = quotes.get(jobId)!.lines[0]!;
+      line.description = words;
+      line.materials = [{ skuId: null, skuCode: null, name: words, quantity: 1, unitCostPence: 100 }];
+      const reader = vi.spyOn(quoting, 'loadCurrentQuoteVersions').mockResolvedValueOnce(quotes);
+      try {
+        const pack = await inFirst((scope) => offerPack(scope, { offerId, by: nearBy }, NOW));
+        expect([
+          pack.brief.title,
+          pack.brief.summary,
+          pack.callSummary,
+          pack.draftQuote[0]!.description,
+          pack.draftQuote[0]!.materials[0]!.name,
+        ]).toEqual(Array(5).fill('repair gate at [address removed], NG5'));
+      } finally {
+        reader.mockRestore();
+      }
+    },
+  );
 
   it('gives no pack to anyone but the handyman it is open to, and none once it has closed', async () => {
     const { nearBy, farBy, offerId, expiresAt } = await offeredJob();

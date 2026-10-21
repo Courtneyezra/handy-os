@@ -57,7 +57,14 @@ import {
   unendedJob,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  queueSchema,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
@@ -88,7 +95,7 @@ import {
   type TurnWait,
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import { safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
@@ -130,6 +137,7 @@ export type IntakeSkip =
   | 'already_handled'
   /** A known supplier's number or a system SMS: the router's pre-filter stopped it (./case-routing.ts). */
   | 'prefiltered'
+  | 'masked_relay'
   /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
   | 'not_conversational';
 
@@ -248,9 +256,15 @@ export async function handleInboundTurn(
   // The router's pre-filter: a known supplier's number or a system SMS reaches nothing (PRD.md requirement 3).
   const stopped = await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
-    return prefilterTurn(scope, turnId);
+    const [relayed] = await scope.tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId), maskedRelayTurn(scope)))
+      .limit(1);
+    if (relayed) return 'masked_relay' as const;
+    return (await prefilterTurn(scope, turnId)) ? ('prefiltered' as const) : null;
   });
-  if (stopped) return { outcome: 'skipped', reason: 'prefiltered' };
+  if (stopped) return { outcome: 'skipped', reason: stopped };
   await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
     await resetEndedContact(scope, turnId, now());
@@ -1024,6 +1038,23 @@ async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
   return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
 }
 
+const maskedRelayTurn = (scope: BusinessScope) =>
+  and(
+    isNotNull(turns.jobId),
+    exists(
+      scope.tx
+        .select({ id: queueSchema.queueJobs.id })
+        .from(queueSchema.queueJobs)
+        .where(
+          and(
+            eq(queueSchema.queueJobs.businessId, scope.businessId),
+            eq(queueSchema.queueJobs.type, 'masked.relay'),
+            sql`${queueSchema.queueJobs.payload}->>'turnId' = ${turns.id}::text`,
+          ),
+        ),
+    ),
+  )!;
+
 /** The inbound turns on a channel of a conversation that the desk has not been through yet: the ones still on its queue. */
 async function unreadOn(scope: BusinessScope, conversationId: string, channel: Channel): Promise<TurnRow[]> {
   const rows = await scope.tx
@@ -1040,6 +1071,7 @@ async function unreadOn(scope: BusinessScope, conversationId: string, channel: C
         eq(turns.conversationId, conversationId),
         eq(turns.channel, channel),
         eq(turns.direction, 'inbound'),
+        not(maskedRelayTurn(scope)),
       ),
     )
     .orderBy(asc(turns.occurredAt), asc(events.seq));
