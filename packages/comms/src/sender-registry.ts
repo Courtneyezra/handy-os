@@ -103,8 +103,8 @@ export const SENDER_REGISTRY = {
     passesDoNotContact: true,
   },
   /**
-   * One of the three balance reminders. A do-not-contact bars it (ruling 214(b)); a plain STOP does
-   * not (ruling 213). The delivery plan still sends it on one channel after that STOP.
+   * One of the three balance reminders. All-contact withdrawal bars it (ruling 214(b)); stored
+   * marketing-only withdrawal does not (ruling 213). The money package owns the channel plan.
    */
   'system.invoice_reminder': {
     what: 'a reminder that the balance of an invoice is still outstanding',

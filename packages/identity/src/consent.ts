@@ -265,8 +265,9 @@ export async function optOutsOfParty(scope: BusinessScope, partyId: string): Pro
 /**
  * Whether a live opt-out of this scope bars a send of this purpose: the one place scope is read
  * against purpose and sender policy. A sender registered to respect every opt-out cannot bypass
- * a stop by using a service-reply purpose or the do-not-contact exception. Otherwise a plain STOP
- * bars marketing only, and a do-not-contact bars service replies unless the sender may pass it.
+ * a withdrawal by using a service-reply purpose or the do-not-contact exception. Call-only scope
+ * applies only to calls; marketing scope bars marketing, and all-contact scope bars service replies
+ * unless the sender may pass it. Incoming-message interpretation is owned by README.md's message rules.
  */
 export function optOutCovers(
   scope: ConsentScope,

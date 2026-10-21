@@ -183,10 +183,11 @@ may run it; Stripe and outbound providers must be configured.
 
 Review that list, then repeat with `{"dryRun":false}` for the one-off cutover pass. For a single
 invoice, include `"invoiceId":"<destination invoice uuid>"` in either request. Ben's desk uses these
-same preview and single-invoice actions. Customers with **any live opt-out**, including plain STOP,
+same preview and single-invoice actions. Customers with a **live marketing or all-contact withdrawal**
 are listed as `opted_out`; no payment request or customer notice is made for them. Handle collection
 with the operator. This stricter cutover suppression also applies to their later reminders; ordinary
-job-completion invoices retain their existing delivery rules.
+job-completion invoices retain their existing delivery rules. Call-only preferences do not suppress
+these payment links or text/email notices.
 
 The step recognises opening invoices by their importer event, uses the money package's existing
 balance payment request and stable provider key, and stores the provider reference and
@@ -197,7 +198,7 @@ normal days 7, 14, 21 and 30 from that instant. Day 30 sends nothing. An overdue
 therefore stays overdue in reminder wording. `no_payment_link` clears immediately. If no contact
 channel is available, notice planning raises `undelivered` immediately, including on later reminders;
 failed delivery can also raise it through the normal outbound path. An unpaid linked opening invoice
-whose reminders are suppressed by a live opt-out is on the operator's list from day 7 as
+whose reminders are suppressed by one of these withdrawals is on the operator's list from day 7 as
 `do_not_contact`.
 
 A partial pass is safe to retry. Existing links are never requested again and reminder dedupe keys

@@ -268,10 +268,13 @@ invoice collection and its stricter opt-out rules are owned by
   on (`reminderLead`): before the due date it is friendly, on it the balance is due today, and only
   after it is the balance overdue. Day 30 tells the operator and sends the customer nothing
   (`INVOICE_REMINDER_STEPS`).
-- After a plain STOP the invoice and its three reminders go on one channel: email where there is
-  one, otherwise WhatsApp (rulings 213 and 227). A do-not-contact still gets the invoice once, on
-  that one channel, and gets no reminder; the unpaid invoice is on the operator's list from day 7
-  (ruling 214).
+- With a stored marketing-only withdrawal the invoice and its three reminders go on one channel:
+  email where there is one, otherwise WhatsApp (rulings 213 and 227). An all-contact withdrawal still
+  gets the invoice once, on that one channel, and gets no reminder; the unpaid invoice is on the
+  operator's list from day 7
+  (ruling 214). Call-only preferences do not change this text/email plan. The
+  [communication preference policy](../../README.md#notification-and-message-tone) owns how incoming
+  messages map to these scopes, including bare STOP and UNSUBSCRIBE.
 - Inside the 24-hour WhatsApp window the full notice goes as free text. Outside it the invoice and
   each reminder go as an approved template, configured by `invoice.whatsapp_template` and
   `invoice.reminder_whatsapp_template`, each with a real Twilio ContentSid (`HX` plus 32 hex digits)
