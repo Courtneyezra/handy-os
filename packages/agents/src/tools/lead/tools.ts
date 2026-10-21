@@ -17,6 +17,9 @@ import {
   ESCALATION_TARGETS,
   LEAD_STATES,
   LEAD_TRANSITION_AUTONOMY,
+  launchAutonomy,
+  type AutonomyLevel,
+  type LadderAction,
   type LeadTool,
 } from '@handy-os/contracts';
 import {
@@ -45,6 +48,26 @@ import type {
 
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
+
+/**
+ * The action's level on the autonomy ladder, read through the port when a tool decides it and kept
+ * for the rest of the turn; never cached past it, so a level a person moved holds from the next turn.
+ */
+export async function ladderLevel(ctx: LeadToolContext, action: LadderAction): Promise<AutonomyLevel> {
+  const levels = (ctx.state.levels ??= {});
+  const seen = levels[action];
+  if (seen) return seen;
+  const level = ctx.ports.autonomy ? await ctx.ports.autonomy(action) : launchAutonomy(action);
+  levels[action] = level;
+  return level;
+}
+
+/** The ladder action a reply is: a nudge's reply is a nudge, any other a message. */
+export const replyAction = (ctx: Pick<LeadToolContext, 'trigger'>): 'nudge' | 'send_message' =>
+  ctx.trigger === 'nudge' ? 'nudge' : 'send_message';
+
+const atNever = (action: LadderAction, instead: string) =>
+  refuse(`the autonomy ladder has ${action} at never, so it is a person's: ${instead}`);
 
 /** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
 export const MAX_QUESTIONS_PER_REPLY = 2;
@@ -466,9 +489,11 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   description:
     'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per case.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
-  run(args, ctx) {
+  async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
+    if ((await ladderLevel(ctx, 'offer_call')) === 'never')
+      return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
       return refuse('a call has already been offered on this case');
     if (args.when === 'now' && !c.workingHours)
@@ -490,6 +515,11 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
     'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
   input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
   async run(args, ctx) {
+    if ((await ladderLevel(ctx, 'business_facts')) === 'never')
+      return atNever(
+        'business_facts',
+        'tell the customer Ben will confirm, and flag_human with fact_not_approved',
+      );
     const answers = await ctx.ports.facts(args.topic);
     if (!answers.length)
       return ok({
@@ -506,11 +536,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   description:
     "Stage this turn's one reply to the customer. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
-  run(args, ctx) {
+  async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.humanHoldsThread)
       return refuse('a person holds this thread: the agent sends nothing until released');
     if (ctx.state.reply) return refuse('one reply per turn: this turn has already staged its reply');
+    if ((await ladderLevel(ctx, replyAction(ctx))) === 'never')
+      return atNever(replyAction(ctx), 'flag_human so a person writes this reply');
     if (c.repliesToday >= ctx.dailyReplyCap)
       return refuse(
         `the daily cap of ${ctx.dailyReplyCap} replies to this customer is reached: flag_human instead`,
@@ -591,11 +623,17 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
   description:
     'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do, which Ben approves. Every other move is a person’s or a payment’s.',
   input: z.strictObject({ to_stage: z.enum(LEAD_STATES) }),
-  run(args, ctx) {
+  async run(args, ctx) {
     const c = ctx.leadCase;
-    const autonomy = LEAD_TRANSITION_AUTONOMY[args.to_stage];
-    if (autonomy === 'never')
+    if (LEAD_TRANSITION_AUTONOMY[args.to_stage] === 'never')
       return refuse(`a case moves to ${args.to_stage} by a person or a payment, never by the agent`);
+    // Closing as not serviceable is on the ladder; moving a scoped case to ready is not.
+    const autonomy =
+      args.to_stage === 'not_serviceable'
+        ? await ladderLevel(ctx, 'transition.not_serviceable')
+        : LEAD_TRANSITION_AUTONOMY[args.to_stage];
+    if (autonomy === 'never')
+      return atNever('transition.not_serviceable', 'flag_human so a person decides whether we do this work');
     if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
     const from =
       c.jobStage ??

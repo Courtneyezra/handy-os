@@ -740,6 +740,53 @@ describe('the lead agent on the desk', () => {
     expect(file.stage).not.toBe('not_serviceable');
     expect(file.held.some((h) => /proposes closing this case as not_serviceable/.test(h.reason))).toBe(true);
   });
+
+  it('holds a reply the ladder has at approve for Ben, with the send it would have made, and sends nothing', async () => {
+    const text = 'Thanks. Is it a mixer tap with one lever?';
+    const { door, decisions } = leadDoor(
+      [{ tools: [{ name: 'send_message', input: { text, template: null } }] }, final()],
+      {
+        ports: () => ({
+          facts: () => [],
+          autonomy: (action) => (action === 'send_message' ? 'approve' : 'auto'),
+        }),
+      },
+    );
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips. NG9 2AB' });
+    expect(result.delivered).toBe(false);
+    expect(result.decision).toBe('hold');
+    expect(door.gate.sent).toHaveLength(0);
+    const held = file.held.filter((h) => h.proposal);
+    expect(held).toHaveLength(1);
+    expect(held[0]!.reason).toMatch(/^send_proposed: the autonomy ladder has this reply at approve/);
+    expect(held[0]!.missing.name).toMatch(/autonomy ladder has this send at approve level/);
+    expect(held[0]!.proposal).toEqual({
+      channel: 'whatsapp',
+      body: text,
+      template: null,
+      runId: expect.any(String),
+      key: expect.stringMatching(/:lead$/),
+    });
+    expect(decisions.flat().map((d) => [d.action, d.autonomy])).toContainEqual(['send_message', 'approve']);
+  });
+
+  it('closes a case as not serviceable without Ben when the ladder has it at auto', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(
+      [{ tools: [{ name: 'transition', input: { to_stage: 'not_serviceable' } }] }, final('silent')],
+      {
+        ports: () => ({
+          facts: () => [],
+          transitionStage,
+          autonomy: () => 'auto',
+        }),
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler?' });
+    expect(transitionStage).toHaveBeenCalledWith('not_serviceable');
+    expect(file.stage).toBe('done');
+    expect(file.held.some((h) => /not_serviceable/.test(h.reason))).toBe(false);
+  });
 });
 
 it('holds oversized free text instead of sending a renderer-rejected bubble', async () => {

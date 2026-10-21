@@ -30,6 +30,8 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
+import { startApprovedReplyNudges } from './lead-agent';
+import type { LeadNudges } from './dbos/lead-nudges';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
@@ -39,6 +41,7 @@ import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
   db: Database;
+  leadNudges?: () => LeadNudges | undefined;
   recordings?: Parameters<typeof storeCallRecording>[3];
   /** What tells people. The outbound gate's adapter, when there is one; a fake in tests. */
   notifier: MatchingNotifier;
@@ -76,9 +79,15 @@ export function queueHandlers({
   invoicePdf,
   completionEvidence,
   quoteAgent,
+  leadNudges,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
+    'lead.nudges.start': async (work, now) => {
+      const scheduler = leadNudges?.();
+      if (!scheduler) throw new Error('lead nudges are not configured');
+      await startApprovedReplyNudges(db, { businessId: work.businessId }, work.payload, scheduler, now);
+    },
     'media.review_due': (work, now) => mediaReviewDue(db, { businessId: work.businessId }, work.payload, now),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');

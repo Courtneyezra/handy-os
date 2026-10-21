@@ -331,6 +331,11 @@ export const HELD_ITEM: Census<HeldItem> = {
     why: 'the approver slot that marked it to keep, and a time',
     read: (k) => slotIds(k.approver),
   },
+  proposal: {
+    kind: 'minted',
+    why: 'the run and send key of a reply held for approval, and its template; its words are a value',
+    read: (p) => [p.runId, p.key, p.unansweredSince, p.template?.id],
+  },
 };
 
 export const FLAG: Census<Flag> = {

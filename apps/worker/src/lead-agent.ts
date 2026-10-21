@@ -2,14 +2,16 @@
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
- * availability resolver, the gate); and its decisions written to the decision log, the gate's
- * pass and the quoter's reopen among them.
+ * availability resolver, the gate, the autonomy ladder's level of an action in the case's segment,
+ * read afresh on every turn); and its decisions written to the decision log, the gate's pass and
+ * the quoter's reopen among them.
  */
 import { createHash } from 'node:crypto';
 import { gate } from '@handy-os/domain';
 import {
   approvedFacts,
   gateBriefOf,
+  leadCaseOf,
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
@@ -21,6 +23,9 @@ import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts'
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  autonomyLevel,
+  isAgentTurn,
+  caseSegment,
   loadCaseFile,
   messagesOf,
   OFFICE_HOURS,
@@ -34,11 +39,10 @@ import {
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
-  type CaseFile,
 } from '@handy-os/desk';
 import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -167,10 +171,6 @@ async function proposeSlots(
   });
 }
 
-/** The agent's own messages on a conversation, newest last: what a nudge schedule runs from. */
-const agentTurns = (file: CaseFile) =>
-  file.turns.filter((t) => t.direction === 'outbound' && t.approver?.startsWith('agent:'));
-
 export function leadAgentFor(
   db: Database,
   context: BusinessContext,
@@ -188,10 +188,11 @@ export function leadAgentFor(
                 fromTurnId: from.turnId,
                 sentAt: from.sentAt,
                 nudges: from.nudges,
+                ...(from.afterNudge ? { afterNudge: from.afterNudge } : {}),
               });
             },
             async replied(file) {
-              const last = agentTurns(file).at(-1);
+              const last = file.turns.filter(isAgentTurn).at(-1);
               if (last)
                 await nudges.cancel(context.businessId, file.id, last.nudgeFromTurnId ?? last.id, 'reply');
             },
@@ -224,7 +225,16 @@ export function leadAgentFor(
               eq(schema.turns.businessId, scope.businessId),
               eq(schema.conversations.partyId, owner.partyId),
               eq(schema.turns.direction, 'outbound'),
-              eq(schema.turns.approver, 'agent:desk'),
+              or(
+                eq(schema.turns.approver, 'agent:desk'),
+                sql`exists (
+                  select 1 from ${schema.events}
+                  where ${schema.events.businessId} = ${schema.turns.businessId}
+                    and ${schema.events.subjectId} = ${schema.turns.id}
+                    and ${schema.events.type} = 'turn.recorded'
+                    and starts_with(${schema.events.idempotencyKey}, 'turn.recorded:send:approved_send:')
+                )`,
+              ),
               inArray(schema.turns.status, ['sent', 'delivered', 'pending', 'unknown']),
               gte(schema.turns.occurredAt, new Date(now().getTime() - 86_400_000)),
             ),
@@ -274,9 +284,14 @@ export function leadAgentFor(
               by: systemActor('lead'),
               evidence: `case:${file.id}`,
               at: now(),
+              ...(to === 'not_serviceable' ? { columns: { closedAt: now() } } : {}),
             }),
           );
         },
+        autonomy: (action) =>
+          withBusiness(db, context, async (scope) =>
+            autonomyLevel(scope, action, await caseSegment(scope, file.id)),
+          ),
         facts: (topic) => approvedFacts(FACTS, topic),
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {
@@ -451,4 +466,30 @@ export function leadNudgeDue(
     if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
   };
+}
+
+export async function startApprovedReplyNudges(
+  db: Database,
+  context: BusinessContext,
+  input: { caseFileId: string; fromTurnId: string; afterNudge?: number },
+  nudges: LeadNudges,
+  now: Date,
+): Promise<void> {
+  const stored = await withBusiness(db, context, (scope) => loadCaseFile(scope, input.caseFileId));
+  const turn = stored?.file.turns.find((t) => t.id === input.fromTurnId);
+  const party = stored?.file.parties.find((p) => p.personId === turn?.partyId);
+  if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
+  const lead = leadAgentFor(db, context, () => now, nudges);
+  const current = leadCaseOf(stored.file, turn, party, {
+    now,
+    jobId: stored.file.contactJobId ?? stored.jobId,
+  });
+  const config = await lead.config((await lead.enrich!(stored.file, current)).state);
+  if (config && config.nudges.length > (input.afterNudge ?? 0))
+    await lead.nudges!.sent(stored.file, {
+      turnId: turn.id,
+      sentAt: turn.at,
+      nudges: config.nudges,
+      ...(input.afterNudge ? { afterNudge: input.afterNudge } : {}),
+    });
 }

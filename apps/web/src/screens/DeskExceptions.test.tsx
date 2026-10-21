@@ -1197,9 +1197,11 @@ it.each([
   { closureProposed: true, label: 'Approve closure', resolution: 'approved' },
   { closureProposed: true, label: 'Decline', resolution: 'declined' },
   { closureProposed: false, label: 'Done', resolution: 'cleared' },
+  { closureProposed: false, sendProposed: true, label: 'Approve and send', resolution: 'approved' },
+  { closureProposed: false, sendProposed: true, label: 'Decline', resolution: 'declined' },
 ])(
-  'submits $resolution for a recovery card with closureProposed=$closureProposed',
-  async ({ closureProposed, label, resolution }) => {
+  'submits $resolution for a recovery card with closureProposed=$closureProposed sendProposed=$sendProposed',
+  async ({ closureProposed, sendProposed = false, label, resolution }) => {
     const item: ExceptionItem = {
       ...held,
       reason: 'communication_unresolved_hold',
@@ -1218,6 +1220,8 @@ it.each([
         control: 'desk',
         contactStopped: false,
         closureProposed,
+        sendProposed,
+        ...(sendProposed ? { outgoingMessage: 'Thanks. Is it a mixer tap with one lever?' } : {}),
         notification: 'not_recorded',
         acknowledgement: 'not_recorded',
       },
@@ -1231,10 +1235,14 @@ it.each([
     });
     const button = await screen.findByRole('button', { name: label });
     expect(button).toBeDisabled();
-    if (!closureProposed) {
+    if (!closureProposed)
       expect(screen.queryByRole('button', { name: 'Approve closure' })).not.toBeInTheDocument();
+    if (!closureProposed && !sendProposed)
       expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
-    }
+    if (sendProposed)
+      expect(
+        screen.getByText('Outgoing message: Thanks. Is it a mixer tap with one lever?'),
+      ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('How you settled it'), 'Reviewed the proposal');
     await userEvent.click(button);
     expect(calls).toContainEqual(

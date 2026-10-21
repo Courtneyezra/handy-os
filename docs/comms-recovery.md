@@ -36,13 +36,17 @@ are explicitly `not_recorded`. The review deadline is 30 minutes from the origin
 remains stable across retries, and is visible on the card. This change does not add a notification
 sink, an acknowledgement action or a timed escalation job.
 
-An operator closes a recovery through the existing resolve route using `cleared` and a nonempty
-actual disposition note. Other result words such as `sent` are refused for recovery cards. The note
+An operator closes a general recovery through the existing resolve route using `cleared` and a
+nonempty actual disposition note. Closure and send proposals instead accept `approved` or
+`declined`; see the [desk guide](../packages/desk/README.md#the-lead-agents-state-config-wp3)
+for closure and the [comms guide](../packages/comms/README.md#approved-agent-replies) for send
+approval. Other result words such as `sent` are refused for recovery cards. The note
 and deciding party are recorded on the exception, and the underlying held item is released in the
 same transaction. A named human approver or landlord rule is preserved: a desk role alone cannot
 release that authority. A held item released through another existing case operation also closes its
 projection on the durable save. Closing a recovery does not certify a provider delivery or that a
-customer received an answer; those require their own evidence. It never resumes automation. STOP
+customer received an answer; those require their own evidence. General recovery disposition does not resume automation; approved agent replies use the
+[worker’s follow-up schedule](../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3). STOP
 holds remain intentionally silent and are not projected as generic failures. A human-controlled
 conversation remains under human control throughout recovery.
 

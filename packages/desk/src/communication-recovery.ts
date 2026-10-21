@@ -1,13 +1,24 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
-import { holdItem, optOutItem, releaseItem } from './case-file';
+import { recordOffer } from './call-offer';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import {
+  holdItem,
+  optOutItem,
+  partyOf,
+  releaseItem,
+  type HeldItem,
+  type ReplyChannel,
+  type SendProposal,
+} from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
+import { landPersonMessage } from './person-reply';
 import {
   INBOUND_EXHAUSTED_HOLD,
   raiseCommunicationRecovery,
   resolveException,
+  openException,
   type CommunicationRecoveryRecord,
   type OpenException,
 } from './exceptions';
@@ -235,7 +246,7 @@ export async function readCommunicationRecovery(
     customerPartyId: conversation.partyId,
     request: item?.asked ?? released?.asked ?? incoming?.body ?? '',
     originalMessage: incoming?.body ?? null,
-    outgoingMessage: source?.direction === 'outbound' ? source.body : null,
+    outgoingMessage: source?.direction === 'outbound' ? source.body : (item?.proposal?.body ?? null),
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
     reason:
       recovery.failureKind === 'inbound_exhausted'
@@ -252,13 +263,135 @@ export async function readCommunicationRecovery(
     contactStopped: file ? Boolean(optOutItem(file.file)) : false,
     closureProposed:
       item?.missing.kind === 'rule' && item.missing.name === missingFor('not_serviceable_proposed').name,
+    sendProposed: item ? isSendProposal(item) : false,
     // Assignment and reading this card establish neither notification nor human acknowledgement.
     notification: 'not_recorded',
     acknowledgement: 'not_recorded',
   };
 }
 
-/** Record a person's actual disposition. No reply is invented, and contact control never changes. */
+const isSendProposal = (item: HeldItem): item is HeldItem & { proposal: SendProposal } =>
+  !!item.proposal && item.missing.kind === 'rule' && item.missing.name === missingFor('send_proposed').name;
+
+/** A reply the ladder holds for a person, as its card's approval sends it (`sendProposedReply`, @handy-os/comms). */
+export interface ProposedSend {
+  caseFileId: string;
+  itemId: string;
+  /** The customer it is for. */
+  partyId: string;
+  jobId: string | null;
+  proposal: SendProposal;
+}
+
+async function lockRecovery(scope: BusinessScope, row: OpenException<'held'>): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: schema.exceptions.id })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        eq(schema.exceptions.id, row.id),
+        isNull(schema.exceptions.resolvedAt),
+      ),
+    )
+    .for('update');
+  return !!open;
+}
+
+/** The send a card holds for approval, while its item is open; null for any other card. */
+export async function readProposedSend(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+): Promise<ProposedSend | null> {
+  if (!(await lockRecovery(scope, row))) return null;
+  const recovery = row.context.recovery;
+  if (!recovery?.caseFileId || !recovery.itemId) return null;
+  const stored = await loadCaseFile(scope, recovery.caseFileId);
+  const item = stored?.file.held.find((held) => held.id === recovery.itemId);
+  if (!stored || !item || !isSendProposal(item)) return null;
+  return {
+    caseFileId: stored.file.id,
+    itemId: item.id,
+    partyId: stored.partyId,
+    jobId: stored.file.contactJobId ?? stored.jobId,
+    proposal: item.proposal,
+  };
+}
+
+async function setProposedSendClaim(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  itemId: string,
+  active: boolean,
+  by: Actor,
+  at: Date,
+): Promise<boolean> {
+  if (!(await lockRecovery(scope, row))) return false;
+  const current = await openException(scope, row.key);
+  if (current?.kind !== 'held' || current.id !== row.id || current.context.recovery?.itemId !== itemId)
+    return false;
+  const recovery = { ...current.context.recovery };
+  if (active ? recovery.approvalInProgress === itemId : !recovery.approvalInProgress) return true;
+  if (active) recovery.approvalInProgress = itemId;
+  else delete recovery.approvalInProgress;
+  const [changes] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, row.id),
+        eq(schema.events.type, 'exception.context_changed'),
+      ),
+    );
+  await scope.tx
+    .update(schema.exceptions)
+    .set({ context: { ...current.context, recovery } })
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, row.id)));
+  await appendEvent(scope, {
+    type: 'exception.context_changed',
+    actor: by,
+    subjectId: row.id,
+    payload: {},
+    idempotencyKey: `exception.context_changed:${row.id}:${changes?.n ?? 0}`,
+    occurredAt: at,
+  });
+  return true;
+}
+
+export async function claimProposedSend(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  by: Actor,
+  at: Date,
+): Promise<ProposedSend | null> {
+  const proposed = await readProposedSend(scope, row);
+  if (!proposed || !(await setProposedSendClaim(scope, row, proposed.itemId, true, by, at))) return null;
+  return proposed;
+}
+
+export async function releaseProposedSendClaim(
+  scope: BusinessScope,
+  row: OpenException<'held'>,
+  itemId: string,
+  by: Actor,
+  at: Date,
+): Promise<boolean> {
+  return setProposedSendClaim(scope, row, itemId, false, by, at);
+}
+
+/** What the gate sent for an approved proposal: landed on the conversation as the approver's. */
+export interface ApprovedSend {
+  turnId: string;
+  channel: ReplyChannel;
+  body: string;
+}
+
+/**
+ * Record a person's actual disposition. No reply is invented, and contact control never changes.
+ * A closure or a send the ladder proposed may be approved or declined; an approved send is closed
+ * with what the gate sent (`sent`), which lands on the conversation in the approver's name.
+ */
 export async function resolveCommunicationRecovery(
   scope: BusinessScope,
   input: {
@@ -267,23 +400,30 @@ export async function resolveCommunicationRecovery(
     note: string;
     at: Date;
     resolution?: 'cleared' | 'approved' | 'declined';
+    sent?: ApprovedSend;
   },
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
     throw new TypeError('communication recovery needs a human disposition');
+  if (!(await lockRecovery(scope, input.row))) return false;
   const recovery = input.row.context.recovery;
   if (!recovery) throw new TypeError('not a communication recovery');
   const resolution = input.resolution ?? 'cleared';
   if (resolution !== 'cleared') {
     const view = await readCommunicationRecovery(scope, input.row);
-    if (!view?.closureProposed) throw new TypeError('only a closure proposal accepts approval or decline');
+    if (!view?.closureProposed && !view?.sendProposed)
+      throw new TypeError('only a closure or a send proposal accepts approval or decline');
+    if (view.sendProposed && resolution === 'approved' && !input.sent)
+      throw new TypeError('an approved send is closed with what the gate sent');
   }
+  if (input.sent && resolution !== 'approved') throw new TypeError('only an approved send carries a send');
   const closed = await resolveException(scope, {
     key: input.row.key,
     resolution,
     by: input.by,
     at: input.at,
     note: input.note.trim(),
+    ...(input.sent ? { approvalItemId: recovery.itemId } : {}),
   });
   if (!closed) return false;
   if (recovery.caseFileId && recovery.itemId) {
@@ -295,11 +435,53 @@ export async function resolveCommunicationRecovery(
         (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
+      if (input.sent && item.proposal && !stored.file.turns.some((t) => t.id === input.sent!.turnId)) {
+        const landed = landPersonMessage(
+          {
+            file: stored.file,
+            partyId: stored.partyId,
+            approver: input.by,
+            channel: input.sent.channel,
+            window: { state: 'open', reason: 'a send the autonomy ladder held, approved', opensUntil: null },
+            bubbles: input.sent.body.split(/\n{2,}/).map((text) => ({ text, gapMs: 0 })),
+            turnId: input.sent.turnId,
+            sendId: `approved:${item.id}`,
+          },
+          { now: () => input.at },
+        );
+        if (!landed.ok) throw new TypeError(landed.reason);
+        const send = stored.file.sends.find((s) => s.turnId === input.sent!.turnId);
+        if (send && item.proposal.template) send.templateId = item.proposal.template.id;
+        if (item.proposal.offer) {
+          recordOffer(stored.file, {
+            at: input.at,
+            turnId: input.sent.turnId,
+            nowOffered: item.proposal.offer === 'now',
+            slots: [],
+          });
+          const party = partyOf(stored.file, stored.partyId);
+          if (party) party.callOffered = true;
+        }
+      }
       // The route's permission check authorizes the operator; preserve the held item's approver
       // slot in its release, and the actual deciding party on exception.resolved.
       const release = releaseItem(stored.file, item.id, item.approver, input.note, { now: () => input.at });
       if (!release.ok) throw new TypeError(release.reason);
       await saveCaseFile(scope, stored, { by: input.by, now: input.at });
+      if (input.sent && item.proposal)
+        await enqueueJob(
+          scope,
+          {
+            type: 'lead.nudges.start',
+            payload: {
+              caseFileId: stored.file.id,
+              fromTurnId: input.sent.turnId,
+              ...(item.proposal.nudge ? { afterNudge: item.proposal.nudge } : {}),
+            },
+            dedupeKey: `lead.nudges.start:${input.sent.turnId}`,
+          },
+          input.at,
+        );
     }
   }
   return true;

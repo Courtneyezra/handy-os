@@ -49,6 +49,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     return Promise.resolve();
   };
   const handlers: QueueHandlers = {
+    'lead.nudges.start': note,
     'media.review_due': note,
     'assignment.review': note,
     'call.remind': note,

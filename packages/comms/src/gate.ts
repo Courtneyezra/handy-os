@@ -859,8 +859,8 @@ async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): P
         .for('update');
       const contact = await conversationControl(scope, plan.conversationId);
       return (
-        plan.entry.kind === 'person' ||
-        (contact.control !== 'human' && !contact.humanHoldsThread && (await remainsUnanswered(scope, plan)))
+        (await remainsUnanswered(scope, plan)) &&
+        (plan.entry.kind === 'person' || (contact.control !== 'human' && !contact.humanHoldsThread))
       );
     });
     return authorized;

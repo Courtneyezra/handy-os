@@ -110,6 +110,14 @@ export async function readLadderDecisions(
   });
 }
 
+/**
+ * The segment a decision on this case is filed under now, the same reading as `readLadderDecisions`:
+ * what the lead agent's turn reads an action's level in (`autonomyLevel`) at decision time.
+ */
+export async function caseSegment(scope: BusinessScope, caseFileId: string): Promise<string | null> {
+  return (await caseSegments(scope, [caseFileId])).get(caseFileId) ?? null;
+}
+
 /** Each case's segment: the category of the first line on its job's latest quote version. */
 async function caseSegments(scope: BusinessScope, caseFileIds: string[]): Promise<Map<string, string>> {
   if (!caseFileIds.length) return new Map();

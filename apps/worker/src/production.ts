@@ -38,7 +38,7 @@ import {
   documentStoreFromObjectStore,
 } from '@handy-os/money';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
-import { registerLeadNudges } from './dbos/lead-nudges';
+import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue } from './lead-agent';
 import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { createHandymanNotifier } from './handyman-notifier';
@@ -58,6 +58,7 @@ export function workerComposition(
   config: ProductionConfig,
   fetchImpl?: typeof fetch,
   env: NodeJS.ProcessEnv = process.env,
+  leadNudges?: () => LeadNudges | undefined,
 ) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const payouts = bankPayoutProviderFromEnv(env);
@@ -137,6 +138,7 @@ export function workerComposition(
     },
     handlers: queueHandlers({
       db,
+      leadNudges,
       recordings: {
         store: documents,
         provider: createTwilioRecordingProvider(twilio),
@@ -165,6 +167,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     config,
     undefined,
     env,
+    () => deskDeps.leadNudges,
   );
   let started = false;
   const server = startHealthServer({
