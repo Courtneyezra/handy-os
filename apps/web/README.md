@@ -23,7 +23,9 @@ tracker and the web form:
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.
   The offer uses variant C: full-width media, guide pay and a compact summary of two task sizes,
-  with further tasks behind a count disclosure and no proposed booking date. Accept plays the
+  with further tasks behind a count disclosure. Ben’s call summary, draft time and materials,
+  and suggested days with route reasons follow when available; these days do not book the job.
+  A refused answer explains whether the job was taken, the offer expired or it closed. Accept plays the
   2.6-second confirmation before the existing quote check on the same job route.
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
@@ -31,13 +33,14 @@ tracker and the web form:
   buttons or swipes, adjusts time, changes materials in a sheet, and reviews the finished quote
   with live pay before sending. Job photos retain whole-photo framing over blurred fill; media
   navigation, native video controls and scope controls occupy separate areas. Photos and videos
-  open full screen. They are job media, with no line or assumption association. Removal and undo
-  preserve the edited line and its position. Stored assumptions appear on each line; stored exclusions from
-  the remaining lines appear under **Not included** on the review document. Empty notes are hidden.
+  open full screen. They are job media, with no line or assumption association.
+  Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
+  review document. Empty notes are hidden. The edit limits and read-only rates are owned by
+  [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
-  pay is shown as unavailable and not final. Unfinished edits, removed lines, verdicts, concerns and
+  pay is shown as unavailable and not final. Unfinished edits, verdicts, concerns and
   review position persist in local storage on this device, scoped to business, authenticated contractor,
   job and quote version. They restore only while the quote is editable; confirmed decisions clear
   the saved review, and becoming noneditable clears rendered edits even without a version change.
@@ -85,7 +88,8 @@ tracker and the web form:
   deduction statements and per-job statements or self-billed invoices. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
-  pay against the aim. It expands the job under way from returned job-sheet progress, including
+  pay against the aim, with stops labelled Held while the customer pays and Booked once confirmed.
+  It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
   Each accepted stop opens its job sheet with a progress bar and next-step action: I'm on my way,
   then I'm here. Progress updates show the returned customer wording after the action; there is
