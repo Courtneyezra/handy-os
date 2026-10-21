@@ -15,27 +15,48 @@ import { normalisePhoneCandidate, normalisePhoneText } from './phone';
 const PHONE_RUN = /\+?[\d\s().-]+/g;
 
 function phoneSpans(text: string): Array<{ start: number; end: number }> {
-  const candidates: Array<{ start: number; end: number }> = [];
+  const candidates: Array<{ start: number; end: number; digits: number[] }> = [];
   const normalised = normalisePhoneText(text);
   for (const run of normalised.value.matchAll(PHONE_RUN)) {
     const value = run[0];
-    for (let start = 0; start < value.length; start++) {
-      if (!/[\d+(]/.test(value[start]!) || (start > 0 && /\d/.test(value[start - 1]!))) continue;
-      for (let end = value.length; end > start; end--) {
-        if (!/[\d)]/.test(value[end - 1]!) || (end < value.length && /\d/.test(value[end]!))) continue;
-        const candidate = value.slice(start, end);
+    const digits = [...value.matchAll(/\d/g)].map((match) => match.index);
+    const starts = new Map<number, number>();
+    const ends = new Map<number, number>();
+    let digitCount = 0;
+    for (let index = 0; index < value.length; index++) {
+      const char = value[index]!;
+      if (/[\d+(]/.test(char) && (index === 0 || !/\d/.test(value[index - 1]!)))
+        if (!starts.has(digitCount)) starts.set(digitCount, index);
+      if (/\d/.test(char)) digitCount++;
+      if (/[\d)]/.test(char) && (index + 1 === value.length || !/\d/.test(value[index + 1]!)))
+        ends.set(digitCount, index + 1);
+    }
+    const numberDigits = digits.map((index) => value[index]!).join('');
+    for (const [firstDigit, start] of starts) {
+      const prefixDigits = value[start] !== '+' && numberDigits.startsWith('00', firstDigit) ? 2 : 0;
+      for (let count = 10 + prefixDigits; count <= 13 + prefixDigits; count++) {
+        const end = ends.get(firstDigit + count);
+        if (end === undefined || firstDigit + count > digits.length) continue;
+        const candidate =
+          (value[start] === '+' ? '+' : '') + numberDigits.slice(firstDigit, firstDigit + count);
         if (!normalisePhoneCandidate(candidate)) continue;
         candidates.push({
           start: normalised.offsets[run.index + start]!,
           end: normalised.offsets[run.index + end - 1]! + 1,
+          digits: digits.slice(firstDigit, firstDigit + count).map((index) => run.index + index),
         });
       }
     }
   }
   const spans: Array<{ start: number; end: number }> = [];
-  for (const candidate of candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start))
-    if (!spans.some((span) => candidate.start < span.end && candidate.end > span.start))
-      spans.push(candidate);
+  const occupied = new Set<number>();
+  for (const candidate of candidates.sort(
+    (a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start,
+  )) {
+    if (candidate.digits.some((digit) => occupied.has(digit))) continue;
+    spans.push({ start: candidate.start, end: candidate.end });
+    for (const digit of candidate.digits) occupied.add(digit);
+  }
   return spans.sort((a, b) => a.start - b.start);
 }
 

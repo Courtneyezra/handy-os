@@ -1,5 +1,5 @@
 import type { BusinessScope } from '@handy-os/db';
-import { handymanPayOf } from './pay';
+import { handymanPayOf, labourShareOf } from './pay';
 import { RateCardSchema } from './quote-agent-settings';
 import { reprice } from './engine';
 import { STANDARD_SIGNALS, type ContextualSignals } from './engine-types';
@@ -15,7 +15,7 @@ export interface HandymanRates {
 
 export type HandymanRatesReader = (
   scope: BusinessScope,
-  version: Pick<QuoteVersionView, 'pricing' | 'pricedFor' | 'lines'>,
+  version: Pick<QuoteVersionView, 'pricing' | 'pricedFor' | 'lines' | 'approvedBy'>,
 ) => Promise<HandymanRates>;
 
 export const profileRates: HandymanRatesReader = async (scope, version) => {
@@ -23,10 +23,12 @@ export const profileRates: HandymanRatesReader = async (scope, version) => {
   const { settings } = await loadPricingSettings(scope);
   const card = pricing.engine === 'rate_card' ? RateCardSchema.parse(pricing.rateCard) : null;
   const share = pricing.handymanLabourSharePercent;
-  const sharePercent =
+  const sharePercent = labourShareOf(
+    version,
     card && typeof share === 'number' && Number.isInteger(share) && share >= 0 && share <= 100
       ? share
-      : settings.handymanLabourSharePercent;
+      : settings.handymanLabourSharePercent,
+  );
   return {
     source: card && version.pricedFor ? 'profile' : 'business',
     materialsMarkupPercent: card ? card.materialsMarkupBps / 100 : settings.materialsMarginPercent,

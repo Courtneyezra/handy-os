@@ -1,7 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as phone from './phone';
 import { carriesDirectContact, findContactDetails, withoutContactDetails } from './contact-details';
 
 describe('contact details in words (PRD non-negotiable 6, requirement 16)', () => {
+  it.each(['1 '.repeat(800), '1'.repeat(1600)])(
+    'bounds phone parsing work for long numeric input',
+    (text) => {
+      const normalise = vi.spyOn(phone, 'normalisePhoneCandidate');
+      try {
+        expect(findContactDetails(text)).toEqual([]);
+        expect(withoutContactDetails(text)).toBe(text);
+        expect(normalise.mock.calls.length).toBeLessThanOrEqual(text.length * 8);
+        expect(
+          normalise.mock.calls.every(([candidate]) => (candidate?.replace(/\D/g, '').length ?? 0) <= 13),
+        ).toBe(true);
+      } finally {
+        normalise.mockRestore();
+      }
+    },
+  );
+
   it('finds a phone number however it is written, drama ranges included, and an email address', () => {
     for (const text of [
       'ring me on 07700 900123',

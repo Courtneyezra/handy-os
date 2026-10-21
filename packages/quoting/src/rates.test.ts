@@ -80,6 +80,33 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
     },
   );
 
+  it.each(['catalogue', 'fixed_tier', 'model'] as const)(
+    'uses the approved legacy %s share snapshot',
+    async (priceBasis) => {
+      await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 50);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const version = (await loadQuoteVersion(scope, seeded.first.quoteVersionId))!;
+        version.approvedBy = BY;
+        version.pricing = { handymanLabourSharePercent: 70 };
+        version.lines = [
+          {
+            ...version.lines[0]!,
+            priceBasis,
+            labourPence: 12000,
+            aiLabourPence: 12000,
+            aiMinutes: 120,
+            minutes: 120,
+            allowanceMinutes: 0,
+            vatRateBps: 2000,
+          },
+        ];
+        expect((await profileRates(scope, version)).lines[0]!.payPencePerHour).toBe(3500);
+        version.approvedBy = null;
+        expect((await profileRates(scope, version)).lines[0]!.payPencePerHour).toBe(2500);
+      });
+    },
+  );
+
   it('uses the quote card and share snapshots, with each line’s VAT, after profile settings change', async () => {
     await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 50);
     await withBusiness(t.db, seeded.first, async (scope) => {
