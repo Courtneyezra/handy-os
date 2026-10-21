@@ -167,6 +167,16 @@ export interface Checkpoint {
   approvedByHandyman?: boolean;
   /** What the handyman asked for on this beat was refused, and he was told why (true); or nothing was refused (false). */
   refusedWithReason?: boolean;
+  /**
+   * Who the beat's text to the job's masked number reached, by SMS from that same number with nobody's
+   * own number on the wire: the other side of the job, or nobody (PRD requirement 18, non-negotiable 6).
+   */
+  relayedTo?: 'customer' | 'handyman' | 'nobody';
+  /**
+   * The beat's call to the job's masked number rang the other side showing that number, both sides were
+   * told it is recorded, and the call with its recording is on the job (PRD requirement 18).
+   */
+  maskedCall?: boolean;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
   /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
@@ -258,6 +268,10 @@ export type Beat =
   | (BeatBase & { do: 'handyman_progress'; step: ProgressStep })
   /** The handyman rings the customer through the business number. */
   | (BeatBase & { do: 'handyman_call' })
+  /** The customer or the handyman texts the job's masked number from their own phone (PRD requirement 18). */
+  | (BeatBase & { do: 'masked_text'; from: 'customer' | 'handyman'; text: string })
+  /** The customer or the handyman rings the job's masked number from their own phone (PRD requirement 18). */
+  | (BeatBase & { do: 'masked_call'; from: 'customer' | 'handyman' })
   /** The customer rings the business number. */
   | (BeatBase & { do: 'inbound_call'; transcript?: string | null })
   /**
@@ -345,6 +359,8 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_message',
   'handyman_progress',
   'handyman_call',
+  'masked_text',
+  'masked_call',
   'inbound_call',
   'ben_call',
   'handyman_extra',
@@ -372,6 +388,8 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_message',
   'handyman_progress',
   'handyman_call',
+  'masked_text',
+  'masked_call',
   'inbound_call',
   'ben_call',
   'handyman_extra',
@@ -497,6 +515,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'handymanHolds',
   'approvedByHandyman',
   'refusedWithReason',
+  'relayedTo',
+  'maskedCall',
   'judge',
   'rulings',
   'handymanSeesDraft',
@@ -732,6 +752,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_message needs text`);
+      if (b.do === 'masked_text' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: masked_text needs text`);
+      if ((b.do === 'masked_text' || b.do === 'masked_call') && !['customer', 'handyman'].includes(b.from))
+        problems.push(`${bat}: ${b.do} from must be customer or handyman`);
       if (b.do === 'handyman_clarify' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_clarify needs his answer as text`);
       if (
@@ -824,7 +848,15 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: openCases must be a whole number from 0`);
           if (c.offersMade !== undefined && (!Number.isInteger(c.offersMade) || c.offersMade < 0))
             problems.push(`${cat}: offersMade must be a whole number from 0`);
-          for (const f of ['offerOpen', 'handymanHolds', 'approvedByHandyman', 'refusedWithReason'] as const)
+          if (c.relayedTo !== undefined && !['customer', 'handyman', 'nobody'].includes(c.relayedTo))
+            problems.push(`${cat}: relayedTo must be customer, handyman or nobody`);
+          for (const f of [
+            'offerOpen',
+            'handymanHolds',
+            'approvedByHandyman',
+            'refusedWithReason',
+            'maskedCall',
+          ] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))

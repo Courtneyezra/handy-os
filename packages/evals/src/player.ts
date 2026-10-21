@@ -99,6 +99,10 @@ export interface BeatObservation {
   approvedByHandyman?: boolean;
   /** The handyman's request on this beat was refused with a reason he was given, when the door looks. */
   refusedWithReason?: boolean;
+  /** Who the beat's text to the job's masked number reached from that number, when the door looks. */
+  relayedTo?: 'customer' | 'handyman' | 'nobody';
+  /** The beat's call to the job's masked number rang the other side from it, recorded and on the job. */
+  maskedCall?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -445,6 +449,16 @@ export function scoreCheckpoint(
       checkpoint.refusedWithReason
         ? 'the handyman’s request was not refused with a reason'
         : 'the handyman’s request was refused',
+    );
+  if (checkpoint.relayedTo !== undefined && observed.relayedTo !== checkpoint.relayedTo)
+    fail(
+      `the text to the job’s masked number reached ${observed.relayedTo ?? 'an unknown side'}, wanted ${checkpoint.relayedTo}`,
+    );
+  if (checkpoint.maskedCall !== undefined && observed.maskedCall !== checkpoint.maskedCall)
+    fail(
+      checkpoint.maskedCall
+        ? 'the call to the job’s masked number did not reach the other side from it, recorded and on the job'
+        : 'the call to the job’s masked number was bridged',
     );
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');
