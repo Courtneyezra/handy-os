@@ -146,7 +146,9 @@ words on the failed outbound turn and one desk-owned `message_unsent` exception,
 including after duplicate callbacks and caller replay. Policy refusal alone does
 not prove that a currentness check ran.
 
-Eligible delayed SMS fallback rechecks the original send's event sequence, job scope version,
+Eligible delayed SMS fallback applies the
+[automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)
+and rechecks job scope version,
 quote version (for quote links and approval notices), ownership and consent before
 reserving the attempt and again under the transport locks. A newer relevant input
 or an unprovable quote commitment leaves the failed receipt and existing recovery
@@ -302,7 +304,9 @@ A fresh case without `quoteRef` and an omitted model amendment hint do not bypas
 this check. The review retains source/job/version references and the current
 approver; ambiguous multi-job withdrawal retains the instruction to clarify which
 job or work was meant. `scopeReviewTurnId` prevents Desk from recording the same
-review again. The direct, fresh-case and combined date/substrate regressions in
+review again for that source turn. The
+[quote writer contract](../packages/quoting/README.md#the-rules) owns review-release semantics.
+The direct, fresh-case and combined date/substrate regressions in
 `tools/v1/scope-review-currentness.test.ts` cover this boundary.
 
 The existing named-owner `resolveCommunicationRecovery` path releases that exact
