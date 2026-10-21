@@ -22,6 +22,11 @@ describe('restrictedScopeReview with contact details', () => {
     'Instead, please update the quote for the blind fitting with my new phone number.',
     'Actually: the phone number on the quote is wrong, it is +447700900123.',
     'Please update the quote with my new name, Sam Rivers.',
+    "Please update the quote with my new name: Sam O'Connor.",
+    'Please update the quote with my new name: élise martin-durand.',
+    'The name on the quote is incorrect: sam o’connor.',
+    "Please update the quote with my new name, sam o'connor.",
+    'The name on the quote is wrong, it is élise martin-durand.',
   ])('leaves the quoted work unchanged: %s', (text) => {
     expect(restrictedScopeReview(text)).toBeNull();
   });
@@ -36,6 +41,9 @@ describe('restrictedScopeReview with contact details', () => {
     ['Please update the quote with my new phone number, and add a second blind.', 'explicit'],
     ['Instead, please update the quote with my new phone number, add a second door.', 'explicit'],
     ['The phone number on the quote is wrong, and the wall is tiled, not plaster.', 'uncertain'],
+    ["Please update the quote with my new name: sam o'connor and add a door.", 'explicit'],
+    ["Please update the quote with my new name, sam o'connor, and add a door.", 'explicit'],
+    ['Please update the quote with my new name: add a door.', 'explicit'],
     ['Please update the quote.', 'explicit'],
     ['Please update the quote with two blinds instead of one.', 'explicit'],
     ['Please update the quote with my new phone number and add a second blind.', 'explicit'],
