@@ -58,6 +58,7 @@ const {
   exceptions,
   invoices,
   jobs,
+  maskedSessions,
   parties,
   partyIdentifiers,
   properties,
@@ -264,7 +265,32 @@ async function filesOf(
     .where(
       and(
         eq(calls.businessId, businessId),
-        inArray(calls.partyId, partyIds),
+        or(
+          inArray(calls.partyId, partyIds),
+          inArray(
+            calls.turnId,
+            tx
+              .select({ id: turns.id })
+              .from(turns)
+              .where(
+                and(
+                  eq(turns.businessId, businessId),
+                  inArray(
+                    turns.jobId,
+                    tx
+                      .select({ id: maskedSessions.jobId })
+                      .from(maskedSessions)
+                      .where(
+                        and(
+                          eq(maskedSessions.businessId, businessId),
+                          inArray(maskedSessions.customerPartyId, partyIds),
+                        ),
+                      ),
+                  ),
+                ),
+              ),
+          ),
+        ),
         isNotNull(calls.recordingDocumentId),
       ),
     );
@@ -328,6 +354,15 @@ async function completeRequest(
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
   const turnsOf = or(
+    inArray(
+      turns.jobId,
+      tx
+        .select({ id: maskedSessions.jobId })
+        .from(maskedSessions)
+        .where(
+          and(eq(maskedSessions.businessId, businessId), inArray(maskedSessions.customerPartyId, partyIds)),
+        ),
+    ),
     theirConversations.length ? inArray(turns.conversationId, theirConversations) : undefined,
     identifierIds.length ? inArray(turns.partyIdentifierId, identifierIds) : undefined,
   );

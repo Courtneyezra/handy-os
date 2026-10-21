@@ -20,11 +20,17 @@ import {
 } from '@handy-os/db/testing';
 import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { addIdentifier, parsePhone, loadPrincipal, type Principal } from '@handy-os/identity';
+import { addIdentifier, parseEmail, parsePhone, loadPrincipal, type Principal } from '@handy-os/identity';
 import * as quoting from '@handy-os/quoting';
 import { offerPack, offerRefusalReason } from './offer-pack';
 import { expireOffer, respondToOffer, startOfferChain, OfferClosedError, OfferNotFoundError } from './offers';
 import { addTestHandyman, addTestJob, milesNorth } from './testing';
+
+const EMAILS = [
+  "sam.o'hara@example.invalid",
+  "sam!#$%&'*+-/=?^_`{|}~@example.invalid",
+  'sam:tag@example.invalid',
+];
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -32,6 +38,13 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   await withBusiness(t.db, seeded.first, async (scope) => {
+    for (const value of EMAILS)
+      await addIdentifier(scope, {
+        partyId: seeded.first.parties.contractor,
+        address: { kind: 'email', value },
+        source: 'staff',
+        by: systemActor('test'),
+      });
     for (const value of ['+447700900123', '+441159960123', '+441632960123'])
       await addIdentifier(scope, {
         partyId: seeded.first.parties.contractor,
@@ -152,7 +165,7 @@ describe('the offer pack (PRD requirement 16)', () => {
     }
   });
 
-  it.each(['12 elm grove', '12 ELM GROVE', '12 eLm GrOvE', '00447700900123', '0044 7700 900123'])(
+  it.each(['12 elm grove', '12 ELM GROVE', '12 eLm GrOvE', '00447700900123', '0044 7700 900123', ...EMAILS])(
     'removes %s from every offer-pack text field',
     async (address) => {
       const { nearBy, jobId, offerId } = await offeredJob();
@@ -203,7 +216,7 @@ describe('the offer pack (PRD requirement 16)', () => {
           pack.draftQuote[0]!.materials[0]!.name,
         ]).toEqual(
           Array(5).fill(
-            `repair gate at ${address.startsWith('00') ? '[number removed]' : '[address removed]'}, NG5`,
+            `repair gate at ${address.includes('@') ? '[email removed]' : address.startsWith('00') ? '[number removed]' : '[address removed]'}, NG5`,
           ),
         );
       } finally {
@@ -213,6 +226,7 @@ describe('the offer pack (PRD requirement 16)', () => {
   );
 
   it.each([
+    ...EMAILS.map((email) => [email, email, '[email removed]'] as const),
     ['+447700900123', '+447700900123', '[number removed]'],
     ['07700 900123', '+447700900123', '[number removed]'],
     ['07700900123', '+447700900123', '[number removed]'],
@@ -293,10 +307,13 @@ describe('the offer pack (PRD requirement 16)', () => {
     ['NG5 1AB', null, 'NG5'],
     ['10 minutes', null, '10 minutes'],
   ] as const)(
-    'detects, blocks and redacts phone spellings consistently: %s',
+    'detects, blocks and redacts contact spellings consistently: %s',
     async (words, canonical, redacted) => {
-      const detected = findContactDetails(words).filter((detail) => detail.kind === 'phone');
-      expect(detected.map((detail) => parsePhone(detail.text))).toEqual(canonical ? [canonical] : []);
+      const kind = canonical?.includes('@') ? 'email' : 'phone';
+      const detected = findContactDetails(words).filter((detail) => detail.kind === kind);
+      expect(
+        detected.map((detail) => (kind === 'email' ? parseEmail(detail.text) : parsePhone(detail.text))),
+      ).toEqual(canonical ? [canonical] : []);
       const providers = createFakeProviders(randomUUID());
       const sent = await sendMessage(
         t.db,

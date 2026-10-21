@@ -60,7 +60,7 @@ function phoneSpans(text: string): Array<{ start: number; end: number }> {
   return spans.sort((a, b) => a.start - b.start);
 }
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const EMAIL = /[^\s@]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 /** A full UK postcode: outward code, then the inward code. The outward code alone is an area. */
 const POSTCODE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/gi;
 const STREET =

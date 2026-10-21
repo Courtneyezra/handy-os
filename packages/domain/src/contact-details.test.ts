@@ -83,6 +83,15 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     },
   );
 
+  it.each([
+    "sam.o'hara@example.invalid",
+    "sam!#$%&'*+-/=?^_`{|}~@example.invalid",
+    'sam:tag@example.invalid',
+  ])('detects and redacts complete supported email %s', (address) => {
+    expect(findContactDetails(`Email ${address} please`)).toEqual([{ kind: 'email', text: address }]);
+    expect(withoutContactDetails(`Email ${address} please`)).toBe('Email [email removed] please');
+  });
+
   it('redacts an email containing phone-shaped digits as a complete email', () => {
     expect(withoutContactDetails('Email 07700900123@example.invalid')).toBe('Email [email removed]');
   });
