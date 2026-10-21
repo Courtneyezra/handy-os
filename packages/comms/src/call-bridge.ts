@@ -57,7 +57,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
-import { and, asc, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -329,18 +329,32 @@ export async function benCallSuperseded(
 ): Promise<boolean> {
   if (!row.conversationId || !systemBenCall(row)) return false;
   if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
+  const callbackId = row.runId?.startsWith('ben:callback:') ? row.runId.slice('ben:callback:'.length) : null;
   const [opened] = await scope.tx
     .select({ seq: events.seq })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.subjectId, row.id),
-        eq(events.type, 'bridge.opened'),
+        eq(events.subjectId, callbackId ?? row.id),
+        eq(events.type, callbackId ? 'exception.raised' : 'bridge.opened'),
       ),
     )
     .limit(1);
-  return !opened || (await hasNewerInbound(scope, row.conversationId, opened.seq));
+  if (!opened || (await hasNewerInbound(scope, row.conversationId, opened.seq))) return true;
+  const [changed] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.conversationId),
+        eq(events.type, 'conversation.control_changed'),
+        gt(events.seq, opened.seq),
+      ),
+    )
+    .limit(1);
+  return !!changed;
 }
 
 function priorCallResult(

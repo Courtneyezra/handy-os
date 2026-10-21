@@ -723,6 +723,9 @@ describe('input and ownership that land during the post-call read', () => {
     }
     resume();
     expect(await read).toEqual({ outcome: 'waiting', until: at });
+    expect(await handleCallTurn(t.db, seeded.first, row!.turn_id, { client: model, providers, now })).toEqual(
+      { outcome: 'waiting', until: at },
+    );
     const held = await file(call);
     expect(factFor(held!.file, 'customer_name')).toBeNull();
     expect(held?.file.stage).not.toBe('scoping');

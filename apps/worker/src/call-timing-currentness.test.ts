@@ -76,6 +76,14 @@ type Interruption = keyof typeof interruptions;
 const each = Object.keys(interruptions) as Interruption[];
 
 async function ringBen(runId: string) {
+  if (runId.startsWith('callback:')) {
+    const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));
+    const booked = await withBusiness(t.db, business, (scope) =>
+      bookCallback(scope, business.conversationId, slot!, at, null),
+    );
+    if (!booked.ok) throw new Error(booked.reason);
+    runId = `callback:${booked.exceptionId}`;
+  }
   const placed = await placeBenCall(
     t.db,
     business,
@@ -162,22 +170,19 @@ describe('before Ben is rung again', () => {
     expect(voice.placed.at(-1)).toMatchObject({ to: BEN });
   });
 
-  it.each([true, false])(
-    'a takeover=%s before a booked callback is due decides whether Ben is rung',
-    async (taken) => {
-      const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));
-      const booked = await withBusiness(t.db, business, (scope) =>
-        bookCallback(scope, business.conversationId, slot!, at, null),
-      );
-      if (!booked.ok) throw new Error(booked.reason);
-      if (taken) await interruptions['a takeover']();
-      const due = () => new Date(slot!.startsAt);
-      await ringCallback(t.db, business, booked.exceptionId, deps(), due);
-      expect(voice.placed).toHaveLength(taken ? 0 : 1);
-      const reminders = (await withBusiness(t.db, business, listOpenExceptions)).filter(
-        (row) => row.key === `call.remind:${booked.exceptionId}`,
-      );
-      expect(reminders).toHaveLength(taken ? 1 : 0);
-    },
-  );
+  it.each([null, ...each])('%s before a booked callback is due decides whether Ben is rung', async (what) => {
+    const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));
+    const booked = await withBusiness(t.db, business, (scope) =>
+      bookCallback(scope, business.conversationId, slot!, at, null),
+    );
+    if (!booked.ok) throw new Error(booked.reason);
+    if (what) await interruptions[what]();
+    const due = () => new Date(slot!.startsAt);
+    await ringCallback(t.db, business, booked.exceptionId, deps(), due);
+    expect(voice.placed).toHaveLength(what ? 0 : 1);
+    const reminders = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (row) => row.key === `call.remind:${booked.exceptionId}`,
+    );
+    expect(reminders).toHaveLength(what ? 1 : 0);
+  });
 });

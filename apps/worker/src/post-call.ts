@@ -31,7 +31,7 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
@@ -129,31 +129,42 @@ export async function handleCallTurn(
       handedAt: deps.now().toISOString(),
     });
     const saved = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
-    // The input and ownership the read starts from: the desk turn's guard holds the commits to them.
-    const [latest] = await scope.tx
-      .select({ id: schema.turns.id })
-      .from(schema.turns)
-      .innerJoin(
-        schema.events,
-        and(
-          eq(schema.events.businessId, schema.turns.businessId),
-          eq(schema.events.subjectId, schema.turns.id),
-          eq(schema.events.type, 'turn.recorded'),
-        ),
-      )
+    const [input] = await scope.tx
+      .select({ seq: schema.events.seq })
+      .from(schema.events)
       .where(
         and(
-          eq(schema.turns.businessId, scope.businessId),
-          eq(schema.turns.conversationId, saved.conversationId),
-          eq(schema.turns.direction, 'inbound'),
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, turnId),
+          eq(schema.events.type, 'turn.recorded'),
         ),
-      )
-      .orderBy(desc(schema.events.seq))
-      .limit(1);
+      );
+    const [control] = input
+      ? await scope.tx
+          .select({ id: schema.events.id })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.subjectId, saved.conversationId),
+              eq(schema.events.type, 'conversation.control_changed'),
+              or(
+                lte(schema.events.seq, input.seq),
+                and(
+                  eq(schema.events.actor, systemActor('desk_intake')),
+                  sql`${schema.events.payload}->>'from' = 'handyman'`,
+                  sql`${schema.events.payload}->>'to' = 'desk'`,
+                ),
+              ),
+            ),
+          )
+          .orderBy(desc(schema.events.seq))
+          .limit(1)
+      : [];
     return {
       held: saved,
-      seen: latest?.id ?? turnId,
-      contactRevision: (await conversationControl(scope, saved.conversationId)).revision,
+      seen: turnId,
+      contactRevision: control?.id ?? 'contact.initial',
       bridge,
       holder,
       transcript: turn.body,
@@ -432,7 +443,6 @@ export async function handleCallTurn(
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {
-    // Newer input or a takeover superseded the read: let go, and the call is read again after it.
     if (error instanceof StaleDeskInputError) {
       await withBusiness(db, context, async (scope) => {
         await deps.claim?.assertCurrent(scope);

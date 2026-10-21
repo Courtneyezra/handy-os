@@ -5,7 +5,6 @@ import {
   benBusy,
   benCallSuperseded,
   benRetryRun,
-  conversationControl,
   loadCallSettings,
   placeBenCall,
   sendMessage,
@@ -256,7 +255,13 @@ export async function ringCallback(
   if (bridge?.voice) {
     // Ben took the conversation over: the callback is his to make, so it stays on his desk.
     const assertCurrent = async (scope: BusinessScope) => {
-      if ((await conversationControl(scope, due.conversationId)).control === 'human')
+      if (
+        await benCallSuperseded(scope, {
+          id: due.id,
+          runId: `ben:callback:${exceptionId}`,
+          conversationId: due.conversationId,
+        })
+      )
         throw new StaleDeskInputError();
     };
     try {
