@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type MaskedSessionCloseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
-import { and, eq, isNotNull, lte, or } from 'drizzle-orm';
+import { and, eq, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { DEFAULT_MASKED_GRACE_DAYS } from './call-settings';
 
 const { maskedSessions } = schema;
@@ -133,6 +133,10 @@ export async function openMaskedSession(
     ),
   ];
   if (!pool.length) return null;
+  for (const participant of [...new Set([input.customerPartyId, input.contractorPartyId])].sort())
+    await scope.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`masking:${scope.businessId}`}), hashtext(${participant}))`,
+    );
   await closeExpired(scope, input.by, now);
   const open = await openRows(scope);
   const current = open.find((row) => row.jobId === input.jobId);

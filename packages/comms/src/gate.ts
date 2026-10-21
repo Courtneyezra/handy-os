@@ -74,7 +74,7 @@ import { conversationOf, conversationControl, ensureConversation, type EmailThre
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { carriesSomeoneElsesContact } from './personal-contact';
-import { poolLineFor } from './pool-lines';
+import { maskedSessionForJob } from './masked-sessions';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
@@ -486,7 +486,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   const masked =
     (message.sender === 'contractor.message' || message.sender === 'system.masked_relay') &&
     requested !== 'email'
-      ? await poolLineFor(scope, message.jobId ?? message.toPartyId)
+      ? ((await maskedSessionForJob(scope, message.jobId ?? '', now))?.poolNumber ?? null)
       : null;
   if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
     return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
@@ -653,7 +653,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       postCallFollowup,
       smsFallbackAllowed:
         !!masked ||
-        (smsApproved && (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
+        (message.sender !== 'contractor.message' &&
+          smsApproved &&
+          (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
       from,
@@ -1536,7 +1538,7 @@ async function noteReport(
   // settled as evidence and owned for review; it never initiates a new external attempt.
   const plan =
     whatsappFailure && turn.status === 'sent' && turn.deliveryId === report.deliveryId
-      ? await fallbackPlan(scope, turn, whatsappFailure, recorded)
+      ? await fallbackPlan(scope, turn, whatsappFailure, recorded, now)
       : null;
   await scope.tx
     .update(turns)
@@ -1583,6 +1585,7 @@ async function fallbackPlan(
   turn: typeof turns.$inferSelect,
   whatsappFailure: WhatsAppFailure,
   recorded: RecordedSend,
+  now: Date,
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
@@ -1600,7 +1603,9 @@ async function fallbackPlan(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
     );
   const masked =
-    sender === 'contractor.message' && to ? await poolLineFor(scope, turn.jobId ?? to.partyId) : null;
+    sender === 'contractor.message' && turn.jobId
+      ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)
+      : null;
   const sms = await senderIdentityFor(scope, 'sms');
   if (
     !to ||

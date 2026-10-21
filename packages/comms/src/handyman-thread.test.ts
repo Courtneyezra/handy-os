@@ -26,6 +26,8 @@ import {
   sendHandymanMessage,
 } from './handyman-thread';
 import { sendMessage } from './gate';
+import { openJobMaskedSession } from './masked-relay';
+import { closeMaskedSession } from './masked-sessions';
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
@@ -480,6 +482,17 @@ describe("the assigned handyman's message", () => {
     expect(wiresTo(phone)).toEqual([]);
 
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    await withBusiness(t.db, business(), (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: sms.jobId,
+          contractorPartyId: contractor(),
+          by: TEST,
+        },
+        openedAt,
+      ),
+    );
     try {
       for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
         expect(await send({ jobId: sms.jobId, preset })).toMatchObject({ outcome: 'sent', channel: 'sms' });
@@ -496,6 +509,9 @@ describe("the assigned handyman's message", () => {
         }),
       );
     } finally {
+      await withBusiness(t.db, business(), (scope) =>
+        closeMaskedSession(scope, { jobId: sms.jobId, reason: 'released', by: TEST }, openedAt),
+      );
       await setTestSetting(t.db, business(), 'call.pool_numbers', []);
     }
 
@@ -504,6 +520,17 @@ describe("the assigned handyman's message", () => {
     const fixed = await assignedCustomer([{ kind: 'phone_e164', value: line }]);
     providers.messaging.lineTypes.set(line, 'landline');
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    await withBusiness(t.db, business(), (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: fixed.jobId,
+          contractorPartyId: contractor(),
+          by: TEST,
+        },
+        openedAt,
+      ),
+    );
     const bySms = await send({ jobId: fixed.jobId, preset: 'running_late' });
     expect(bySms).toEqual({
       outcome: 'failed',
@@ -511,6 +538,9 @@ describe("the assigned handyman's message", () => {
     });
     expect(providers.messaging.lookedUp).toContain(line);
     expect(wiresTo(line)).toEqual([]);
+    await withBusiness(t.db, business(), (scope) =>
+      closeMaskedSession(scope, { jobId: fixed.jobId, reason: 'released', by: TEST }, openedAt),
+    );
     await setTestSetting(t.db, business(), 'call.pool_numbers', []);
   });
 
@@ -624,6 +654,17 @@ describe("the assigned handyman's message", () => {
     expect(wiresTo(unreachable.phone)).toEqual([]);
 
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    await withBusiness(t.db, business(), (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: unreachable.jobId,
+          contractorPartyId: contractor(),
+          by: TEST,
+        },
+        openedAt,
+      ),
+    );
     try {
       providers.messaging.failNext('whatsapp', unreachable.phone, 63003);
       const fell = await send({

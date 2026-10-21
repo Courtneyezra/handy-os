@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,6 +17,8 @@ import {
 import { openEnquiryJob } from '@handy-os/desk';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import { beginInboundCall } from './call-bridge';
+import { sendMessage, deliveryReported } from './gate';
+import { closeMaskedSession } from './masked-sessions';
 import { receiveMessage } from './inbound';
 import {
   beginMaskedCall,
@@ -127,6 +129,106 @@ describe('a job placed with a handyman gets its masked number', () => {
     );
     expect(session).toBeNull();
   });
+});
+
+describe('masked SMS needs a live session', () => {
+  it.each(['full', 'empty', 'closed'] as const)(
+    'refuses both senders and WhatsApp fallbacks when the session is %s',
+    async (state) => {
+      const pool = ['+447700900990'];
+      await setTestSetting(t.db, business(), 'call.pool_numbers', state === 'empty' ? [] : pool, now);
+      let holder: Awaited<ReturnType<typeof placedJob>> | undefined;
+      let job: Awaited<ReturnType<typeof placedJob>> | undefined;
+      try {
+        if (state === 'full') holder = await placedJob();
+        job = await placedJob();
+        if (state === 'closed')
+          await inFirst((scope) =>
+            closeMaskedSession(scope, { jobId: job!.jobId, reason: 'released', by: TEST }, now),
+          );
+        expect(await inFirst((scope) => maskedSessionForJob(scope, job!.jobId, now))).toBeNull();
+        if (state === 'full')
+          expect(
+            await t.admin('select reason from exceptions where job_id = $1', [job.jobId]),
+          ).toContainEqual({ reason: 'masked_pool_full' });
+        const before = providers.messaging.sent.length;
+        for (const sender of ['contractor.message', 'system.masked_relay'] as const) {
+          const result = await sendMessage(
+            t.db,
+            business(),
+            {
+              sender,
+              approver:
+                sender === 'contractor.message' ? partyActor(handyman()) : systemActor('masked_relay'),
+              toPartyId: sender === 'contractor.message' ? job.partyId : handyman(),
+              channel: 'sms',
+              body: 'Running ten minutes late.',
+              jobId: job.jobId,
+              idempotencyKey: randomUUID(),
+            },
+            { providers, now: () => now },
+          );
+          expect(result).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+        }
+        expect(providers.messaging.sent.length).toBe(before);
+        await receiveMessage(
+          t.db,
+          business(),
+          {
+            channel: 'whatsapp',
+            from: `whatsapp:${job.phone}`,
+            to: `whatsapp:${business().businessPhone}`,
+            body: 'Hello',
+            providerMessageId: randomUUID(),
+          },
+          { now: () => now },
+        );
+        const message = {
+          sender: 'contractor.message' as const,
+          approver: partyActor(handyman()),
+          toPartyId: job.partyId,
+          channel: 'whatsapp' as const,
+          body: 'Running ten minutes late.',
+          jobId: job.jobId,
+        };
+        const sent = await sendMessage(
+          t.db,
+          business(),
+          { ...message, idempotencyKey: randomUUID() },
+          { providers, now: () => now },
+        );
+        expect(sent.outcome).toBe('sent');
+        if (sent.outcome !== 'sent') throw new Error('expected WhatsApp');
+        expect(
+          await deliveryReported(
+            t.db,
+            business(),
+            { deliveryId: sent.deliveryId!, status: 'failed', code: 63003 },
+            { providers, now: () => now },
+          ),
+        ).toMatchObject({ outcome: 'failed' });
+        providers.messaging.failNext('whatsapp', job.phone, 63003);
+        expect(
+          await sendMessage(
+            t.db,
+            business(),
+            { ...message, idempotencyKey: randomUUID() },
+            { providers, now: () => now },
+          ),
+        ).toMatchObject({ outcome: 'failed' });
+        expect(providers.messaging.sent.slice(before).every((wire) => wire.channel === 'whatsapp')).toBe(
+          true,
+        );
+      } finally {
+        for (const placed of [holder, job])
+          if (placed)
+            await inFirst((scope) =>
+              closeMaskedSession(scope, { jobId: placed.jobId, reason: 'released', by: TEST }, now),
+            );
+        await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
+      }
+    },
+  );
 });
 
 describe('a text to the masked number (PRD requirement 18)', () => {

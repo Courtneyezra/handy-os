@@ -5,6 +5,7 @@
  * No keys and no network.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openJobMaskedSession } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, HandymanMessageResult, systemActor } from '@handy-os/contracts';
 import { appendEvent, withBusiness } from '@handy-os/db';
@@ -350,6 +351,17 @@ describe('POST /v1/jobs/:jobId/messages', () => {
 
     const pool = '+447700900998';
     await setTestSetting(t.db, seeded.first, 'call.pool_numbers', [pool]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: seeded.first.jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          by: systemActor('test'),
+        },
+        new Date(),
+      ),
+    );
     try {
       providers.messaging.failNext('whatsapp', seeded.first.customerPhone, 63003);
       const response = await post(

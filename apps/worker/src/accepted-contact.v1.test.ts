@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import {
+  openJobMaskedSession,
   conversationControl,
   conversationOf,
   deliveryReported,
@@ -424,6 +425,17 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       await f.answer('accepted');
       // His own words fall back to SMS only from the job's masked pool number (PRD requirement 18).
       await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+      await withBusiness(t.db, business, (scope) =>
+        openJobMaskedSession(
+          scope,
+          {
+            jobId: f.jobId,
+            contractorPartyId: f.handyman,
+            by: systemActor('test'),
+          },
+          NOW,
+        ),
+      );
       onTestFinished(() => setTestSetting(t.db, business, 'call.pool_numbers', []));
       const providers = createFakeProviders(randomUUID());
       const sent = await sendMessage(
