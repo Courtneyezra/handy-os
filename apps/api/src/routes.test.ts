@@ -1954,8 +1954,8 @@ describe('the handyman’s quote', () => {
     expect(codes).toContain('MAT-PTFE');
     expect(codes).not.toContain('MAT-DISCONTINUED');
     expect(JSON.stringify(quote)).not.toMatch(PRICE_LEAK);
-    // His rate an hour and the materials markup, read-only, from the business until his profile has them (PRD 17).
-    expect(quote.rates).toMatchObject({ source: 'business', materialsMarkupPercent: 27 });
+    // His rate an hour and the materials markup, read-only, from his rate card (PRD 17).
+    expect(quote.rates).toMatchObject({ source: 'profile', materialsMarkupPercent: 15 });
     expect(quote.rates.lines.map((line) => line.lineKey).sort()).toEqual(
       quote.lines.map((l) => l.lineKey).sort(),
     );

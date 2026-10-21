@@ -1647,14 +1647,19 @@ describe('answered pay snapshots', () => {
           versionId: approved.versionId,
           byPartyId: business.parties.contractor,
           kind,
+          // A quote edit by him changes times only (PRD requirement 17): a time past his steps holds it.
+          // Adding work is extra work.
           edit: {
-            lines: [
-              { lineKey: 'line_1', minutes: 90 },
-              {
-                lineKey: 'patch',
-                add: { title: 'Paint a patch', category: 'painting' as const, minutes: 20 },
-              },
-            ],
+            lines:
+              kind === 'extra_work'
+                ? [
+                    { lineKey: 'line_1', minutes: 90 },
+                    {
+                      lineKey: 'patch',
+                      add: { title: 'Paint a patch', category: 'painting' as const, minutes: 20 },
+                    },
+                  ]
+                : [{ lineKey: 'line_1', minutes: 240 }],
           },
         };
         const preview = await previewQuoteEdit(t.db, business, input);
@@ -1663,7 +1668,8 @@ describe('answered pay snapshots', () => {
         const before = await version(business, held.versionId);
         expect(before.pricing).toMatchObject({ handymanLabourSharePercent: 70 });
         expect(before.lines.find((line) => line.lineKey === 'line_1')!.vatRateBps).toBe(2000);
-        expect(before.lines.find((line) => line.lineKey === 'patch')!.vatRateBps).toBe(0);
+        if (kind === 'extra_work')
+          expect(before.lines.find((line) => line.lineKey === 'patch')!.vatRateBps).toBe(0);
         expect(preview.payPence).toBe(
           handymanPayOf(
             before.lines.filter((line) => line.status !== 'declined'),
