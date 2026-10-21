@@ -217,13 +217,9 @@ full-suite/static validation or the separate combined journey acceptance.
 
 For the shared preparation boundary, superseded outcomes and sender exemptions, see
 [automated send currentness](../packages/comms/README.md#automated-send-currentness-srcgatets).
-A transport currentness guard rejection settles the already prepared message
-through the gate's existing failed transition before propagating the original
-obsolete-work error. This branch records zero provider attempts and keeps the
-captured words and business key. It does not surround provider entry or final
-settlement: attempted uncertainty and accepted-but-unsettled sends retain their
-existing receipts and recovery. Prior receipts still return before currentness
-checks. There is no migration or configuration addition; rollback must retain
+Transport-guard settlement and retry receipts follow that same channel-layer contract.
+Attempted uncertainty and accepted-but-unsettled sends retain their existing recovery;
+do not replay them. There is no migration or configuration addition; rollback must retain
 this settlement boundary until prepared work drains.
 
 R10 focused verification passed 12 cases across claim fencing, delivery
