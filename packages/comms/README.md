@@ -21,7 +21,10 @@ customer reply since its source turn prevents sending and leaves the card open. 
 
 ## The router's pre-filters (`src/prefilter.ts`)
 
-Deterministic and pure; nothing a pre-filter stops reaches a model (PRD.md requirement 3).
+The pre-filters are deterministic and pure. Worker intake runs
+[communication classification](../agents/README.md#the-lead-agent-wp3) before its
+known-contact and system-SMS filters, so those messages can reach the communication model even
+when they never reach a specialist. Ingest filters reject messages before a turn is recorded.
 
 | Pre-filter     | Where it runs                                                                                   | Proved by                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

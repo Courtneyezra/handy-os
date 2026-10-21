@@ -305,7 +305,7 @@ async function readInboundTurn(
       throw error;
     }
   }
-  // The router's pre-filter: a known supplier's number or a system SMS reaches nothing (PRD.md requirement 3).
+  // Communication preferences are classified before filtering out specialist work.
   const stopped = await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
     const [relayed] = await scope.tx

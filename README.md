@@ -157,7 +157,7 @@ Along the way, other journeys shape the same thread:
 - `call-first` and `emergency-any-hour`: see the [call and emergency behavior](#notification-and-message-tone).
 - `goes-quiet-then-returns`: if she says she will come back later, one acknowledgement and no chase.
   When she returns, nothing is asked twice.
-- `stop-and-opt-out`: if she says stop, nothing more is sent, Ben is told, and a later message still gets nothing.
+- `stop-and-opt-out`: see the [communication preference policy](#notification-and-message-tone).
 - `old-stop-new-enquiry`: someone who once texted stop to a campaign, and now writes for a quote, is answered.
 - `returning-customer`: she is recognised and asked whether it is the same address, without the address being said back.
 - `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
@@ -296,15 +296,15 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
-- **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that
-  did not arrive is asked for once, in plain words.
+- **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
+  She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
   owns durable scheduling and recovery.
-- **Further states.** Stop: silence, including if she writes again (`stop-and-opt-out`). Emergency:
+- **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   safety advice and a call now, at any hour, with no arrival promise (`emergency-any-hour`, ruling 256).
   Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
   answered (`complaint`, ruling 247).
