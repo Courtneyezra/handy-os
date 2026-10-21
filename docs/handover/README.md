@@ -9,6 +9,7 @@ repository. Read it in this order, then start on the work packages.
 | `EVALS.md` | The agent requirements as executable tests: suites, fixture and assertion schemas, graders, thresholds, CI gates, the autonomy ladder at launch, data rules | Agents working on `packages/agents`, `packages/evals`, `packages/desk` and anything that calls a model |
 | `TECHNICAL-DECISIONS.md` | The stack decisions and why, each with its research source | Every agent; a decision here is changed by editing the file in a reviewed pull request, not by building around it |
 | `WORK-PACKAGES.md` | Twelve work packages (WP0 to WP11) mapped onto the existing packages, with dependencies and a definition of done that cites evals or journeys | The orchestrator assigning work; each agent reads its own package in full before starting |
+| `SYSTEM-DESIGN.md` | The target operating model (central brain, three lanes, the protocol, the exception budget), the decisions of 21 Oct 2026, the gap analysis of the repository against it, and the build order that follows the work packages | Every agent, for what comes after the first release; the PRD wins where they disagree, and items that need a ruling say so |
 
 ## Rules of engagement
 
