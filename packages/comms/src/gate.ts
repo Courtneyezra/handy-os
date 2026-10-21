@@ -303,8 +303,9 @@ const refusedKey = (key: string) => `send.refused:${key}`;
 /**
  * Send a message to a party, or refuse it with the reason. Never throws for a refusal or a failed
  * delivery: the outcome is the return value, and it is already on the event record. It throws only
- * for a caller's mistake (no idempotency key, a party the business does not hold) or a database
- * that could not be reached. An error after provider IO does not establish whether it was accepted.
+ * for a caller's mistake (no idempotency key, a party the business does not hold), a database
+ * that could not be reached, or a supplied currentness guard rejection not settled as superseded.
+ * An error after provider IO does not establish whether it was accepted.
  */
 export async function sendMessage(
   db: Database,
@@ -794,7 +795,6 @@ async function decide(
   };
 }
 
-/** What the record already says about a send with this key, or null when it is new. */
 function supersededAttempts(
   turnId: string,
   failure: {
@@ -812,6 +812,7 @@ function supersededAttempts(
     : {};
 }
 
+/** What the record already says about a send with this key, or null when it is new. */
 export async function sendResultOf(scope: BusinessScope, key: string): Promise<SendResult | null> {
   const [prior] = await scope.tx
     .select({ type: events.type, subjectId: events.subjectId, payload: events.payload })

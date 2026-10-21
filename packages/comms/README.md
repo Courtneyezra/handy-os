@@ -89,6 +89,13 @@ and again before transport. Channel fallback keeps the original boundary, and `s
 terminal rather than permission to try another channel. Prior send receipts return before these
 checks, preserving accepted, pending and unknown outcomes without another provider attempt.
 
+If newer input stops SMS fallback after a rejected WhatsApp attempt, the superseded receipt retains
+the outbound turn id, completed attempt and provider code. `sendResultOf` reconstructs that receipt
+from the recorded-send and failure events on a same-key retry, including after a worker restart;
+preference confirmation retains its `receiptTurnId`. A rejection before any transport has no provider
+attempts. The [operational currentness tests](src/operational-currentness.test.ts) cover first-send
+and retry receipts for WhatsApp rejection 63024 followed by newer input during SMS lookup.
+
 Human replies, contractor messages and `system.handyman_notice` are exempt from this customer-input
 sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
 require a preparation field. Ownership, consent and channel rules continue to apply.
