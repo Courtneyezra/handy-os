@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { leadCaseOf, leadThreadOf, runLeadTool } from '@handy-os/agents';
-import { FakeModelClient } from '@handy-os/agents/testing';
+import { classifiedSource, FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
@@ -74,6 +74,8 @@ const QUESTIONS = [
 function scriptedLead() {
   let turn = 0;
   return new FakeModelClient({
+    router: (call) =>
+      classifiedSource(call) !== null ? { communication: { kind: 'none', confidence: 1 } } : routerReading(),
     lead: ({ messages }) =>
       messages?.at(-1)?.role === 'tool_results'
         ? { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } }
@@ -314,6 +316,10 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
         'Let us know if you still need help.',
       ];
       const client = new FakeModelClient({
+        router: (call) =>
+          classifiedSource(call) !== null
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading(),
         lead: ({ messages }) =>
           messages?.at(-1)?.role === 'tool_results'
             ? { final: { rationale: 'Reply prepared.', outcome: 'replied', declined: false } }

@@ -1066,3 +1066,75 @@ it.each([
     await t.close();
   }
 });
+
+it('shows both turns on the recovery card after a hold is expanded and assigned', async () => {
+  const t = await createTestDatabase();
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const by = partyActor(business.parties.operator);
+    const NOW = new Date('2026-10-06T10:00:00Z');
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const A = await seedQuoteFixture(t.db, business, { handyman });
+    const B = await seedQuoteFixture(t.db, business, { handyman });
+    await withBusiness(t.db, business, async (scope) => {
+      for (const job of [A, B])
+        await setConversationControl(scope, {
+          conversationId: business.conversationId,
+          control: 'handyman',
+          jobId: job.jobId,
+          by,
+          at: NOW,
+        });
+    });
+    const arrive = async (body: string, offset: number) => {
+      const turn = await receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: business.customerPhone,
+          to: business.businessPhone,
+          body,
+          providerMessageId: randomUUID(),
+        },
+        { now: () => new Date(NOW.getTime() + offset) },
+      );
+      if (turn.outcome !== 'recorded') throw Error(turn.outcome);
+      return turn;
+    };
+    const first = await arrive('Not a problem.', 0);
+    await withBusiness(t.db, business, async (scope) => {
+      expect(
+        await holdForWhichJob(scope, {
+          turnIds: [first.turnId],
+          jobIds: [A.jobId, B.jobId],
+          by,
+        }),
+      ).toBe(true);
+      expect((await readHeldTurn(scope, first.turnId))?.materialReviewRequired).toBe(false);
+    });
+    const clarification = await arrive('Cancel both jobs.', 1000);
+    await withBusiness(t.db, business, async (scope) => {
+      expect(
+        await holdForWhichJob(scope, {
+          turnIds: [first.turnId, clarification.turnId],
+          jobIds: [A.jobId, B.jobId],
+          by,
+        }),
+      ).toBe(true);
+      const expanded = await readHeldTurn(scope, first.turnId);
+      expect(expanded?.materialReviewRequired).toBe(true);
+      expect(expanded?.messages.map((message) => message.id)).toEqual([first.turnId, clarification.turnId]);
+      expect(await routeHeldTurn(scope, { turnId: first.turnId, jobId: B.jobId, by })).toBe('routed');
+      const recovery = (await listOpenExceptions(scope)).find(
+        (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${first.turnId}`,
+      );
+      if (!recovery || recovery.kind !== 'held') throw Error('Missing assigned recovery card');
+      expect(recovery.jobId).toBe(B.jobId);
+      const card = await readCommunicationRecovery(scope, recovery);
+      expect(card?.request).toBe('Not a problem.\nCancel both jobs.');
+    });
+  } finally {
+    await t.close();
+  }
+}, 30000);
