@@ -463,9 +463,10 @@ PR retains the previously authorized additive CALL-scope migration 0064.
 
 Decision 064 intake coverage and unused regex removal are implemented. Opt-out
 reviews offer scoped Confirm and Decline actions through the exceptions API.
-Only a model-proposed call-only or all-contact scope can be confirmed. Missing
-scope permits decline, never an inferred withdrawal. Decline restores prior
-eligible control only while the review still owns it and no unrelated holds
+Only a model-proposed call withdrawal, permission to call again, or all-contact
+withdrawal can be confirmed. Missing scope permits decline, never an inferred
+preference change. Decline restores prior eligible control only while the review
+still owns it and no unrelated holds
 remain. Confirm and Decline decide their source message despite later input or
 control changes; newer ownership is preserved. Later turns wait in the existing
 queue until the review is decided. The resolution event records the decision.
