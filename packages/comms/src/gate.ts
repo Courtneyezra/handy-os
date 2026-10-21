@@ -167,11 +167,14 @@ export type PreparedThrough = number | string | readonly string[];
 export type OutboundMessage = MessageContent &
   (
     | {
-        sender: Exclude<SenderKey, 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice'>;
+        sender: Exclude<
+          SenderKey,
+          'desk.human_reply' | 'contractor.message' | 'system.handyman_notice' | 'system.masked_relay'
+        >;
         preparedThrough: PreparedThrough;
       }
     | {
-        sender: 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice';
+        sender: 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice' | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
   );
@@ -444,7 +447,10 @@ async function decide(
         (line.kind === 'gas' || line.kind === 'asbestos') && line.text === DEFAULT_FIXED_LINES[line.kind],
     ) &&
     smsBody(message.body) === smsBody(message.lines!.map((line) => line.text).join('\n\n'));
-  const customerAutomated = entry.kind !== 'person' && message.sender !== 'system.handyman_notice';
+  const customerAutomated =
+    entry.kind !== 'person' &&
+    message.sender !== 'system.handyman_notice' &&
+    message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
   let inboundSequence: number | undefined;
@@ -1163,7 +1169,12 @@ async function contactMayDeliver(
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
         .for('no key update')
     : [];
-  const people = [...new Set([plan.partyId, ...(plan.fallback && work ? [work.customerPartyId] : [])])];
+  const people = [
+    ...new Set([
+      plan.partyId,
+      ...((plan.fallback || plan.sender === 'system.masked_relay') && work ? [work.customerPartyId] : []),
+    ]),
+  ];
   await scope.tx
     .select({ id: parties.id })
     .from(parties)
@@ -1322,28 +1333,30 @@ async function deliver(
         notMobile: reach.line,
         error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
       };
-    return authorized(() =>
-      attempt('sms', () =>
-        providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
-      ),
+    return authorized(
+      () =>
+        attempt('sms', () =>
+          providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
+        ),
       'sms',
     );
   };
 
   if (plan.channel === 'email') {
-    const tried = await authorized(() =>
-      attempt('email', () =>
-        providers.email.sendEmail({
-          turnId: plan.turnId,
-          idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
-          from: plan.from.email!,
-          to: plan.to,
-          subject: plan.subject ?? '',
-          text: plan.body,
-          inReplyTo: plan.emailThread?.messageId ?? null,
-          references: plan.emailThread?.references ?? [],
-        }),
-      ),
+    const tried = await authorized(
+      () =>
+        attempt('email', () =>
+          providers.email.sendEmail({
+            turnId: plan.turnId,
+            idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
+            from: plan.from.email!,
+            to: plan.to,
+            subject: plan.subject ?? '',
+            text: plan.body,
+            inReplyTo: plan.emailThread?.messageId ?? null,
+            references: plan.emailThread?.references ?? [],
+          }),
+        ),
       'email',
     );
     if (!tried) return { attempts: [], sent: null };
@@ -1356,16 +1369,17 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
-  const whatsapp = await authorized(() =>
-    attempt('whatsapp', () =>
-      providers.messaging.sendWhatsApp({
-        turnId: plan.turnId,
-        from: plan.from.whatsapp!,
-        to: plan.to,
-        body: plan.body,
-        ...(plan.template ? { template: plan.template } : {}),
-      }),
-    ),
+  const whatsapp = await authorized(
+    () =>
+      attempt('whatsapp', () =>
+        providers.messaging.sendWhatsApp({
+          turnId: plan.turnId,
+          from: plan.from.whatsapp!,
+          to: plan.to,
+          body: plan.body,
+          ...(plan.template ? { template: plan.template } : {}),
+        }),
+      ),
     'whatsapp',
   );
   if (!whatsapp) return { attempts: [], sent: null };

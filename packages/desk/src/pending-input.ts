@@ -113,31 +113,6 @@ export async function recordScopeAmendment(scope: BusinessScope, turnIds: readon
   }
 }
 
-export async function recordScopeAmendment(scope: BusinessScope, turnIds: readonly string[]): Promise<void> {
-  for (const turnId of turnIds) {
-    const key = `scope-amendment:${turnId}`;
-    const [existing] = await scope.tx
-      .select({ id: schema.events.id })
-      .from(schema.events)
-      .where(
-        and(
-          eq(schema.events.businessId, scope.businessId),
-          eq(schema.events.idempotencyKey, `agent.decided:${key}`),
-        ),
-      );
-    if (existing) continue;
-    await recordAgentDecision(scope, {
-      turnId,
-      agent: 'router',
-      action: 'scope.amendment',
-      autonomy: 'auto',
-      arguments: { scopeAmendment: true },
-      rationale: 'a reader identified changed or withdrawn work requiring scope review',
-      idempotencyKey: key,
-    });
-  }
-}
-
 export async function requiresScopeReview(
   scope: BusinessScope,
   turnIds: readonly string[],
