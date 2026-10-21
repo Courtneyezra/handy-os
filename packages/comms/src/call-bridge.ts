@@ -1,4 +1,4 @@
-import { customerInputSequence } from './inbound-currentness';
+import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
@@ -57,7 +57,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
-import { and, asc, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -81,7 +81,12 @@ import {
   screenTwiml,
   voicemailTwiml,
 } from './call-twiml';
-import { conversationOf, ensureConversation, linkConversationJob } from './conversations';
+import {
+  conversationControl,
+  conversationOf,
+  ensureConversation,
+  linkConversationJob,
+} from './conversations';
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { beginMaskedCall } from './masked-relay';
@@ -98,6 +103,7 @@ const {
   conversations,
   calls,
   documents,
+  events,
   jobs,
   objectives,
   offers,
@@ -306,6 +312,52 @@ async function bridgeByParent(scope: BusinessScope, sid: string): Promise<Bridge
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.parentCallSid, sid)))
     .limit(1);
   return row ?? null;
+}
+
+/** A Ben call the system placed: the desk's call-now with its retry, and a booked callback. Ben's own call is his. */
+function systemBenCall(row: Pick<Bridge, 'runId'>): boolean {
+  return !!row.runId && (row.runId.startsWith('ben:desk:') || row.runId.startsWith('ben:callback:'));
+}
+
+/**
+ * The desk's currentness rule for a call the system placed for Ben: a takeover, or customer input
+ * recorded after authorization, supersedes it, so the customer is not dialled on it. Callbacks
+ * retain the booking exception's boundary through retries; call-now uses the bridge opening.
+ */
+export async function benCallSuperseded(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'id' | 'runId' | 'conversationId'>,
+): Promise<boolean> {
+  if (!row.conversationId || !systemBenCall(row)) return false;
+  if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
+  const callbackId = row.runId?.startsWith('ben:callback:')
+    ? row.runId.slice('ben:callback:'.length).replace(/:retry$/, '')
+    : null;
+  const [opened] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, callbackId ?? row.id),
+        eq(events.type, callbackId ? 'exception.raised' : 'bridge.opened'),
+      ),
+    )
+    .limit(1);
+  if (!opened || (await hasNewerInbound(scope, row.conversationId, opened.seq))) return true;
+  const [changed] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.conversationId),
+        eq(events.type, 'conversation.control_changed'),
+        gt(events.seq, opened.seq),
+      ),
+    )
+    .limit(1);
+  return !!changed;
 }
 
 function priorCallResult(
@@ -1109,6 +1161,7 @@ async function connectCustomer(
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }
   const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
+  const superseded = isBen(row) && (await benCallSuperseded(scope, row));
   if (
     !settings.enabled ||
     !line ||
@@ -1116,15 +1169,18 @@ async function connectCustomer(
     customerPhone === line.number ||
     customerPhone === callerId ||
     barred ||
+    superseded ||
     refusedDial
   ) {
     const error = !settings.enabled
       ? 'switched_off'
       : barred
         ? 'do_not_contact'
-        : refusedDial
-          ? 'not_allowed'
-          : 'no_customer_phone';
+        : superseded
+          ? 'superseded'
+          : refusedDial
+            ? 'not_allowed'
+            : 'no_customer_phone';
     await advance(scope, row, ['ringing_assignee'], 'refused', { error }, now);
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }

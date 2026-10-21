@@ -31,10 +31,11 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
+import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
 import type { IntakeOutcome } from './desk-intake';
 
 const ACTOR = systemActor('call_bridge');
@@ -128,8 +129,42 @@ export async function handleCallTurn(
       handedAt: deps.now().toISOString(),
     });
     const saved = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+    const [input] = await scope.tx
+      .select({ seq: schema.events.seq })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, turnId),
+          eq(schema.events.type, 'turn.recorded'),
+        ),
+      );
+    const [control] = input
+      ? await scope.tx
+          .select({ id: schema.events.id })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.subjectId, saved.conversationId),
+              eq(schema.events.type, 'conversation.control_changed'),
+              or(
+                lte(schema.events.seq, input.seq),
+                and(
+                  eq(schema.events.actor, systemActor('desk_intake')),
+                  sql`${schema.events.payload}->>'from' = 'handyman'`,
+                  sql`${schema.events.payload}->>'to' = 'desk'`,
+                ),
+              ),
+            ),
+          )
+          .orderBy(desc(schema.events.seq))
+          .limit(1)
+      : [];
     return {
       held: saved,
+      seen: turnId,
+      contactRevision: control?.id ?? 'contact.initial',
       bridge,
       holder,
       transcript: turn.body,
@@ -142,7 +177,20 @@ export async function handleCallTurn(
   let { held } = prepared;
   const { bridge, holder } = prepared;
   const runId = `post-call:${bridge.id}`;
+  // Ben may already own the conversation; a takeover during the read changes its revision.
+  const assertCurrent = contactInputGuard(
+    deps.claim ?? { assertCurrent: async () => {} },
+    {
+      partyId: held.partyId,
+      conversationId: held.conversationId,
+      jobId: held.jobId,
+      seen: [prepared.seen],
+      contactRevision: prepared.contactRevision,
+    },
+    true,
+  );
   try {
+    await withBusiness(db, context, assertCurrent);
     const cached = factFor(held.file, keyFor(bridge.id));
     let facts: BenCallFacts | null =
       prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
@@ -215,7 +263,7 @@ export async function handleCallTurn(
         failures: [],
       });
     held = await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
+      await assertCurrent(scope);
       if (clear && facts)
         await confirmPartyName(scope, {
           partyId: held.partyId,
@@ -227,7 +275,7 @@ export async function handleCallTurn(
     });
     if ((!clear && !prepared.voicemail) || !facts) {
       await withBusiness(db, context, async (scope) => {
-        await deps.claim?.assertCurrent(scope);
+        await assertCurrent(scope);
         await raiseException(scope, {
           kind: 'held',
           reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
@@ -297,7 +345,7 @@ export async function handleCallTurn(
     if (sent && (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed'))
       throw new Error('post-call acknowledgement not confirmed');
     await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
+      await assertCurrent(scope);
       if (held.jobId)
         await scope.tx
           .select({ id: schema.jobs.id })
@@ -396,6 +444,17 @@ export async function handleCallTurn(
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {
+    if (error instanceof StaleDeskInputError) {
+      await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        const current = await loadCaseFile(scope, held.file.id);
+        if (current?.file.waits?.some((w) => w.holder === holder)) {
+          current.file.waits = current.file.waits.filter((w) => w.holder !== holder);
+          await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });
+        }
+      });
+      return { outcome: 'skipped', reason: 'call' };
+    }
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
       await raiseException(scope, {

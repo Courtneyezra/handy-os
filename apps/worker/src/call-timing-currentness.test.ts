@@ -1,0 +1,231 @@
+/**
+ * A system-placed Ben call is the desk's work: customer input or a takeover that lands while Ben's
+ * leg rings, or before his retry or callback, stops the customer dial. Fake voice only.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  onBridgeAccepted,
+  placeBenCall,
+  receiveMessage,
+} from '@handy-os/comms';
+import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions, takeThread } from '@handy-os/desk';
+import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
+import { benMissed, ringCallback } from './call-first';
+
+const BEN = '+441632960811';
+let t: TestDatabase;
+let business: SeededBusiness;
+let voice: ReturnType<typeof createFakeVoiceProvider>;
+const at = new Date('2026-10-06T10:00:00Z');
+const now = () => at;
+const deps = () => ({
+  providers: createFakeProviders(),
+  voice,
+  now,
+  publicBaseUrl: 'https://api.handy.example.invalid',
+});
+
+beforeEach(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  voice = createFakeVoiceProvider();
+  await setTestSetting(t.db, business, 'call.pool_numbers', ['+447700900996'], at);
+  await setTestSetting(t.db, business, 'call.ben_e164', BEN, at);
+});
+afterEach(() => t.close());
+
+const interruptions = {
+  'a do-not-call message': async () => {
+    const received = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: 'Please do not call me.',
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    expect(received.outcome).toBe('recorded');
+  },
+  'a takeover': () =>
+    withBusiness(t.db, business, (scope) =>
+      takeThread(scope, {
+        conversationId: business.conversationId,
+        by: partyActor(business.parties.operator),
+        idempotencyKey: randomUUID(),
+        at,
+      }),
+    ),
+};
+type Interruption = keyof typeof interruptions;
+const each = Object.keys(interruptions) as Interruption[];
+
+async function ringBen(runId: string) {
+  if (runId.startsWith('callback:')) {
+    const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));
+    const booked = await withBusiness(t.db, business, (scope) =>
+      bookCallback(scope, business.conversationId, slot!, at, null),
+    );
+    if (!booked.ok) throw new Error(booked.reason);
+    runId = `callback:${booked.exceptionId}`;
+  }
+  const placed = await placeBenCall(
+    t.db,
+    business,
+    { conversationId: business.conversationId, runId },
+    deps(),
+  );
+  if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
+  const [row] = await t.admin<{ parent_call_sid: string }>(
+    'select parent_call_sid from bridge_calls where id = $1',
+    [placed.bridgeId],
+  );
+  return { bridgeId: placed.bridgeId, callSid: row!.parent_call_sid };
+}
+const status = async (bridgeId: string) =>
+  (
+    await t.admin<{ status: string; error: string | null }>(
+      'select status, error from bridge_calls where id = $1',
+      [bridgeId],
+    )
+  )[0];
+
+describe('while Ben’s leg rings', () => {
+  it.each(
+    each.flatMap((what) => [
+      [what, 'the desk’s call-now', `desk:${randomUUID()}:call_now`],
+      [what, 'a booked callback', `callback:${randomUUID()}`],
+    ]),
+  )('%s stops the customer dial on %s', async (what, _kind, runId) => {
+    const ben = await ringBen(runId);
+    expect(
+      await onAssigneeAnswered(
+        t.db,
+        business,
+        ben.bridgeId,
+        { answeredBy: 'human', callSid: ben.callSid },
+        deps(),
+      ),
+    ).toContain('Press 1 to connect.');
+    await interruptions[what]();
+    const answer = await onBridgeAccepted(t.db, business, ben.bridgeId, '1', deps());
+    expect(answer).toContain('<Hangup/>');
+    expect(answer).not.toContain(business.customerPhone);
+    expect(await status(ben.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+  });
+
+  it('a message does not stop the customer dial on Ben’s own call', async () => {
+    const ben = await ringBen(randomUUID());
+    await onAssigneeAnswered(
+      t.db,
+      business,
+      ben.bridgeId,
+      { answeredBy: 'human', callSid: ben.callSid },
+      deps(),
+    );
+    await interruptions['a do-not-call message']();
+    expect(await onBridgeAccepted(t.db, business, ben.bridgeId, '1', deps())).toContain(
+      business.customerPhone,
+    );
+  });
+});
+
+describe('before Ben is rung again', () => {
+  it.each(each.flatMap((what) => ['desk', 'callback'].map((kind) => [what, kind] as const)))(
+    '%s after a missed %s call stops the retry',
+    async (what, kind) => {
+      const ben = await ringBen(
+        kind === 'desk' ? `desk:${randomUUID()}:call_now` : `callback:${randomUUID()}`,
+      );
+      const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
+      await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
+      await interruptions[what]();
+      await benMissed(t.db, business, ben.bridgeId, deps(), now);
+      expect(voice.placed).toHaveLength(1);
+      expect(
+        await t.admin('select id from bridge_calls where business_id = $1 and run_id like $2', [
+          business.businessId,
+          '%:retry',
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  it('a missed call-now with nothing new is retried', async () => {
+    const ben = await ringBen(`desk:${randomUUID()}:call_now`);
+    const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
+    await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
+    await benMissed(t.db, business, ben.bridgeId, deps(), now);
+    expect(voice.placed).toHaveLength(2);
+    expect(voice.placed.at(-1)).toMatchObject({ to: BEN });
+  });
+
+  it.each([null, ...each])(
+    '%s on a booked callback retry decides whether the customer connects',
+    async (what) => {
+      const ben = await ringBen(`callback:${randomUUID()}`);
+      await onAssigneeStatus(
+        t.db,
+        business,
+        ben.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        deps(),
+      );
+      await benMissed(t.db, business, ben.bridgeId, deps(), now);
+      expect(voice.placed).toHaveLength(2);
+      const [retry] = await t.admin<{ id: string; parent_call_sid: string }>(
+        'select id, parent_call_sid from bridge_calls where business_id = $1 and run_id like $2',
+        [business.businessId, '%:retry'],
+      );
+      expect(
+        await onAssigneeAnswered(
+          t.db,
+          business,
+          retry!.id,
+          { answeredBy: 'human', callSid: retry!.parent_call_sid },
+          deps(),
+        ),
+      ).toContain('Press 1 to connect.');
+      if (what) await interruptions[what]();
+      const answer = await onBridgeAccepted(t.db, business, retry!.id, '1', deps());
+      if (what) {
+        expect(answer).toContain('<Hangup/>');
+        expect(answer).not.toContain(business.customerPhone);
+        expect(await status(retry!.id)).toEqual({ status: 'refused', error: 'superseded' });
+      } else {
+        expect(answer).toContain(business.customerPhone);
+      }
+    },
+  );
+
+  it.each([null, ...each])('%s before a booked callback is due decides whether Ben is rung', async (what) => {
+    const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));
+    const booked = await withBusiness(t.db, business, (scope) =>
+      bookCallback(scope, business.conversationId, slot!, at, null),
+    );
+    if (!booked.ok) throw new Error(booked.reason);
+    if (what) await interruptions[what]();
+    const due = () => new Date(slot!.startsAt);
+    await ringCallback(t.db, business, booked.exceptionId, deps(), due);
+    expect(voice.placed).toHaveLength(what ? 0 : 1);
+    const reminders = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (row) => row.key === `call.remind:${booked.exceptionId}`,
+    );
+    expect(reminders).toHaveLength(what ? 1 : 0);
+  });
+});

@@ -3,6 +3,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import type { DeskDeps } from '@handy-os/agents';
 import {
   benBusy,
+  benCallSuperseded,
   benRetryRun,
   loadCallSettings,
   placeBenCall,
@@ -31,6 +32,7 @@ import {
   remindCallback,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { StaleDeskInputError } from './desk-currentness';
 
 const BRIDGE = systemActor('call_bridge');
 
@@ -128,13 +130,22 @@ export async function benMissed(
   if (row.status !== 'assignee_missed' && row.status !== 'failed') return;
   const retry = benRetryRun(row.runId);
   if (retry && bridge?.voice) {
-    const rung = await placeBenCall(
-      db,
-      context,
-      { conversationId: row.conversationId, runId: retry, jobId: row.jobId },
-      { ...bridge, now },
-    );
-    if (rung.ok) return;
+    // A takeover or newer input since Ben was first rung supersedes the retry, as it does the desk's turn.
+    const assertCurrent = async (scope: BusinessScope) => {
+      if (await benCallSuperseded(scope, row)) throw new StaleDeskInputError();
+    };
+    try {
+      const rung = await placeBenCall(
+        db,
+        context,
+        { conversationId: row.conversationId, runId: retry, jobId: row.jobId },
+        { ...bridge, now, assertCurrent },
+      );
+      if (rung.ok) return;
+    } catch (error) {
+      if (error instanceof StaleDeskInputError) return;
+      throw error;
+    }
   }
   const key = retry ?? row.runId.slice('ben:'.length);
   const conversationId = row.conversationId;
@@ -242,13 +253,28 @@ export async function ringCallback(
   const due = await withBusiness(db, context, (scope) => dueCallback(scope, exceptionId, now()));
   if (!due) return;
   if (bridge?.voice) {
-    const rung = await placeBenCall(
-      db,
-      context,
-      { conversationId: due.conversationId, jobId: due.jobId, runId: `callback:${exceptionId}` },
-      { ...bridge, now },
-    );
-    if (rung.ok) return;
+    // New input or an ownership change since booking leaves the callback on Ben's desk.
+    const assertCurrent = async (scope: BusinessScope) => {
+      if (
+        await benCallSuperseded(scope, {
+          id: due.id,
+          runId: `ben:callback:${exceptionId}`,
+          conversationId: due.conversationId,
+        })
+      )
+        throw new StaleDeskInputError();
+    };
+    try {
+      const rung = await placeBenCall(
+        db,
+        context,
+        { conversationId: due.conversationId, jobId: due.jobId, runId: `callback:${exceptionId}` },
+        { ...bridge, now, assertCurrent },
+      );
+      if (rung.ok) return;
+    } catch (error) {
+      if (!(error instanceof StaleDeskInputError)) throw error;
+    }
   }
   await withBusiness(db, context, (scope) => remindCallback(scope, exceptionId, now()));
 }

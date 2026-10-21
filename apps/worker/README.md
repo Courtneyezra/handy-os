@@ -168,6 +168,13 @@ Post-call processing uses the shared call-file eligibility check: a handyman on 
 not block the selected enquiry’s transcript from seeding scoping. Proved by
 `src/call-first.test.ts` (tap callback beside a scheduled fence job).
 
+Post-call reads keep the call transcript's input boundary and ownership revision through re-entry.
+The existing contact-input guard runs before the read and before committing name, facts, hold or
+handoff writes. Newer customer input or a subsequent takeover makes the read terminally skipped,
+releases its wait and leaves the newer input to its desk turn. Re-entry skips before another model
+read. Ben already owning the conversation at the call's boundary remains allowed. Proved by
+`src/post-call.test.ts` (clear and uncertain reads interrupted by corrections or takeover).
+
 Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
 customer’s open window, and record the delivered channel on the case. Proved by
 `src/call-first.test.ts` (retry and emergency missed-call advice cases).

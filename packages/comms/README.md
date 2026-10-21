@@ -126,6 +126,15 @@ The [operational currentness tests](src/operational-currentness.test.ts),
 
 ## The call-first flow (WP2)
 
+System-placed calls for Ben recheck customer input and conversation ownership before connecting
+the customer, including after Ben's leg has started ringing. New input or an ownership change
+supersedes the call. Call-now retries check against the original bridge opening; booked callbacks
+and their retries keep the booking exception's authorization boundary, rather than the later bridge
+opening. The worker checks the same boundary before ringing Ben for a retry or due callback;
+a superseded due callback leaves a reminder. Ben's own manually placed calls are exempt from this
+system-call check; consent and other dial restrictions still apply. Proved by
+[`call-timing-currentness.test.ts`](../../apps/worker/src/call-timing-currentness.test.ts).
+
 | Rule                                                                                                                                                                                                                                                                                                                                                                                                              | Where                                                                                                                   | Proved by                                                                                                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | The line type is read before any SMS, first or as the fallback, at the one delivery boundary (`deliver`). Only a mobile gets an SMS. A Lookup outage remains unknown and never authorizes SMS (PRD.md requirement 4).                                                                                                                                                                                             | `src/gate.ts`, `lineType` on the Twilio client (`src/providers/twilio.ts`)                                              | `src/gate.test.ts` (line type), `src/providers/providers.test.ts` (Lookup v2)                                                             |
