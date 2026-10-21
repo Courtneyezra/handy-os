@@ -71,6 +71,25 @@ describe('personal numbers never cross (PRD non-negotiable 6)', () => {
     expect(providers.messaging.sent.length).toBe(before);
   });
 
+  it('refuses personal numbers followed by numeric arrival instructions', async () => {
+    const before = providers.messaging.sent.length;
+    const national = `0${seeded.first.contractorPhone.slice(3)}`;
+    for (const number of [
+      seeded.first.contractorPhone,
+      spoken(seeded.first.contractorPhone),
+      `00${seeded.first.contractorPhone.slice(1)}`,
+      `0044 ${national.slice(1, 5)} ${national.slice(5)}`,
+      national,
+      `${national.slice(0, 5)} ${national.slice(5)}`,
+    ]) {
+      expect(await send(reply(`Call ${number} 10 minutes before arrival`))).toMatchObject({
+        outcome: 'refused',
+        reason: 'personal_contact',
+      });
+    }
+    expect(providers.messaging.sent.length).toBe(before);
+  });
+
   it('lets the business’s own number and her own number through', async () => {
     expect(await send(reply(`Call us on ${spoken(seeded.first.businessPhone)} any time.`))).toMatchObject({
       outcome: 'sent',

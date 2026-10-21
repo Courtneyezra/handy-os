@@ -31,6 +31,7 @@ export const profileRates: HandymanRatesReader = async (scope, version) => {
     source: card && version.pricedFor ? 'profile' : 'business',
     materialsMarkupPercent: card ? card.materialsMarkupBps / 100 : settings.materialsMarginPercent,
     lines: version.lines.map((line) => {
+      const basis = labourBasisOf(line);
       const labourPence = card
         ? card.hourlyPence
         : reprice(
@@ -41,7 +42,7 @@ export const profileRates: HandymanRatesReader = async (scope, version) => {
                   description: line.description,
                   category: line.category,
                   timeEstimateMinutes: 60,
-                  labour: labourBasisOf(line),
+                  labour: basis,
                   materials: [],
                   fixedTier: line.fixedTier,
                 },
@@ -51,12 +52,13 @@ export const profileRates: HandymanRatesReader = async (scope, version) => {
             },
             settings,
           ).lineItems[0]!.guardedPricePence;
+      const pay = handymanPayOf([{ labourPence, vatRateBps: line.vatRateBps, materials: [] }], sharePercent);
       return {
         lineKey: line.lineKey,
-        payPencePerHour: handymanPayOf(
-          [{ labourPence, vatRateBps: line.vatRateBps, materials: [] }],
-          sharePercent,
-        ),
+        payPencePerHour:
+          !card && basis.kind === 'held'
+            ? Math.round((pay * 60) / (line.minutes + line.allowanceMinutes))
+            : pay,
       };
     }),
   };

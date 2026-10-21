@@ -11,7 +11,8 @@
  */
 
 /** A UK number in national or +44 form, or any other international number, spaced or not. */
-const PHONE = /(?:(?:\+|\b00)\d[\d\s().-]{7,17}\d|\(?\b0\d(?:[\s().-]*\d){8,9}\b\)?)/g;
+const PHONE =
+  /(?:(?:\+44|\b0044)[\s().-]*[1-9](?:[\s().-]*\d){9}(?!\d)|\(?\b0[1-9](?:[\s().-]*\d){9}(?!\d)\)?|(?:\+|\b00)(?!44)\d[\d\s().-]{7,17}\d)/g;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 /** A full UK postcode: outward code, then the inward code. The outward code alone is an area. */
 const POSTCODE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/gi;

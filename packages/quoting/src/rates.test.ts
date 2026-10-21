@@ -45,6 +45,41 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
     });
   });
 
+  it.each(['catalogue', 'fixed_tier'] as const)(
+    'converts %s line pay to pay per hour using its full duration',
+    async (priceBasis) => {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const version = (await loadQuoteVersion(scope, seeded.first.quoteVersionId))!;
+        version.pricing = {};
+        const base = version.lines[0]!;
+        version.lines = [
+          { ...base, priceBasis, labourPence: 12000, vatRateBps: 2000, minutes: 120, allowanceMinutes: 0 },
+          {
+            ...base,
+            lineKey: 'with-allowance',
+            priceBasis,
+            labourPence: 12000,
+            vatRateBps: 2000,
+            minutes: 90,
+            allowanceMinutes: 30,
+          },
+          {
+            ...base,
+            lineKey: 'one-hour',
+            priceBasis,
+            labourPence: 12000,
+            vatRateBps: 2000,
+            minutes: 60,
+            allowanceMinutes: 0,
+          },
+        ];
+        const rates = await profileRates(scope, version);
+        expect(rates.lines.map((line) => line.payPencePerHour)).toEqual([2500, 2500, 5000]);
+        expect(rates.materialsMarkupPercent).toBe(27);
+      });
+    },
+  );
+
   it('uses the quote card and share snapshots, with each line’s VAT, after profile settings change', async () => {
     await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 50);
     await withBusiness(t.db, seeded.first, async (scope) => {

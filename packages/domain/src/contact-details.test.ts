@@ -28,6 +28,19 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     expect(withoutContactDetails(`Call ${number} please`)).toBe('Call [number removed] please');
   });
 
+  it.each([
+    '+447700900123',
+    '+44 7700 900123',
+    '00447700900123',
+    '0044 7700 900123',
+    '07700900123',
+    '07700 900123',
+  ])('keeps numeric prose after %s outside the phone number', (number) => {
+    const words = `Call ${number} 10 minutes before arrival`;
+    expect(findContactDetails(words)).toEqual([{ kind: 'phone', text: number }]);
+    expect(withoutContactDetails(words)).toBe('Call [number removed] 10 minutes before arrival');
+  });
+
   it('takes the details out: numbers and addresses marked, a full postcode cut to its area, names to the customer', () => {
     expect(
       withoutContactDetails(

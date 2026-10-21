@@ -1969,7 +1969,7 @@ describe('the handyman’s quote', () => {
     expect(quote.rates.lines.map((line) => line.lineKey).sort()).toEqual(
       quote.lines.map((l) => l.lineKey).sort(),
     );
-    expect(quote.rates.lines.map((line) => line.payPencePerHour)).toEqual([3500, 3600]);
+    expect(quote.rates.lines.map((line) => line.payPencePerHour)).toEqual([4667, 3600]);
   });
 
   it('shows legacy hourly pay and markup consistently with its pricing engine', async () => {
