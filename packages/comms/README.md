@@ -55,7 +55,7 @@ A form lead without a proven WhatsApp address is held when its reply cannot pass
 the desk's free text never goes by SMS.
 
 A handyman's own words (`contractor.message`) no longer bypass the approved-copy rule. By SMS they
-go only from the job's masked pool number (`src/pool-lines.ts`, PRD.md requirement 18). His four
+go only from the job's masked pool number (`src/pool-lines.ts`, PRD.md requirement 18). The app's Call action uses that number for both legs and repeated answer callbacks, proved by `src/call-bridge.test.ts` and the `handyman-calls-through-bridge` journey. His four
 quick replies use the same masked SMS path. With no pool number, neither presets nor free text go
 by SMS. Proved by `src/handyman-thread.test.ts`,
 `apps/api/src/handyman-messages.test.ts`, `apps/worker/src/accepted-contact.v1.test.ts` and the V1

@@ -1742,12 +1742,8 @@ export function createV1Door(
           [business.businessId, call.bridgeId],
         );
         if (!bridge) throw new Error('the bridge was not stored');
-        if (
-          legs.length !== 1 ||
-          legs[0]?.from !== business.businessPhone ||
-          legs[0]?.to !== business.contractorPhone
-        )
-          throw new Error('the assignee leg did not leave through the business number');
+        if (legs.length !== 1 || legs[0]?.from !== MASKED_POOL || legs[0]?.to !== business.contractorPhone)
+          throw new Error('the assignee leg did not leave through the job masked number');
         const dial = await onAssigneeAnswered(
           db,
           business,
@@ -1755,8 +1751,8 @@ export function createV1Door(
           { answeredBy: 'human', callSid: bridge.parent_call_sid },
           deps,
         );
-        if (!dial.includes(play.phone) || !dial.includes(`callerId="${business.businessPhone}"`))
-          throw new Error('the customer leg did not leave through the business number');
+        if (!dial.includes(play.phone) || !dial.includes(`callerId="${MASKED_POOL}"`))
+          throw new Error('the customer leg did not leave through the job masked number');
         await onCustomerDialEnded(
           db,
           business,

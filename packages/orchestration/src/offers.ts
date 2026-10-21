@@ -1,7 +1,7 @@
 /**
  * The offer chain: a job is put to one handyman at a time, best match first. He accepts, declines,
  * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left, or
- * the third offer has run out of time unanswered (`offers.max_expiries`, PRD requirement 15), it goes
+ * the third offer has run out of time unanswered (PRD requirement 15), it goes
  * to the operator.
  *
  *   startOfferChain   match the job and make the first offer (or go straight to the operator)
@@ -54,7 +54,7 @@ import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
 import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
-import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readOfferSettings } from './settings';
+import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -291,8 +291,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   const expiries = made.filter(
     (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
   ).length;
-  if (expiries >= (await readOfferSettings(scope)).maxExpiries)
-    return escalate(scope, job, step, 'expiries_exhausted', made);
+  if (expiries >= 3) return escalate(scope, job, step, 'expiries_exhausted', made);
   const candidates = await step.match(
     scope,
     { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },

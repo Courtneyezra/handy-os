@@ -84,7 +84,7 @@ import { conversationOf, ensureConversation, linkConversationJob } from './conve
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { beginMaskedCall } from './masked-relay';
-import { poolLineOf } from './pool-lines';
+import { poolLineFor, poolLineOf } from './pool-lines';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
@@ -738,6 +738,8 @@ export async function placeAssignedCall(
       if (!staff && principal.partyId !== lead) return { ok: false, reason: 'forbidden' };
       const line = await businessLine(scope);
       if (!line) return { ok: false, reason: 'no_business_number' };
+      const poolNumber = await poolLineFor(scope, job.id);
+      if (!poolNumber) return { ok: false, reason: 'no_pool_number' };
       const settings = await loadCallSettings(scope);
       if (!settings.enabled) return { ok: false, reason: 'switched_off' };
       const customerPhone = await phoneOf(scope, job.customerPartyId);
@@ -745,7 +747,8 @@ export async function placeAssignedCall(
       if (await optOutBarring(scope, job.customerPartyId, 'service_reply'))
         return { ok: false, reason: 'do_not_contact' };
       const assigneePhone = await phoneOf(scope, lead);
-      if (!assigneePhone || assigneePhone === line.number) return { ok: false, reason: 'no_assignee_phone' };
+      if (!assigneePhone || assigneePhone === line.number || assigneePhone === poolNumber)
+        return { ok: false, reason: 'no_assignee_phone' };
 
       await closeStale(scope, lead, now, job.id);
       const prior = await bridgeByRun(scope, runId);
@@ -795,7 +798,7 @@ export async function placeAssignedCall(
         jobId: job.id,
         partyId: job.customerPartyId,
       });
-      return { ok: true, duplicate: false, bridgeId, to: assigneePhone, from: line.number };
+      return { ok: true, duplicate: false, bridgeId, to: assigneePhone, from: poolNumber };
     });
   } catch (error) {
     const constraint = constraintText(error);
@@ -1050,8 +1053,12 @@ async function connectCustomer(
   const barred = row.customerPartyId
     ? await optOutBarring(scope, row.customerPartyId, 'service_reply')
     : null;
-  const callerId = isBen(row) ? benLine(settings, row) : line?.number;
-  if (isBen(row) && !callerId) {
+  const callerId = isBen(row)
+    ? benLine(settings, row)
+    : row.jobId
+      ? await poolLineFor(scope, row.jobId)
+      : null;
+  if (!callerId) {
     await raiseException(scope, {
       kind: 'held',
       reason: 'call_pool_unconfigured',
@@ -1071,6 +1078,7 @@ async function connectCustomer(
     !line ||
     !customerPhone ||
     customerPhone === line.number ||
+    customerPhone === callerId ||
     barred ||
     refusedDial
   ) {
@@ -1111,8 +1119,12 @@ export async function onAssigneeAnswered(
       const settings = await loadCallSettings(scope);
       const line = await businessLine(scope);
       const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
-      const callerId = isBen(row) ? benLine(settings, row) : line?.number;
-      if (isBen(row) && !callerId) {
+      const callerId = isBen(row)
+        ? benLine(settings, row)
+        : row.jobId
+          ? await poolLineFor(scope, row.jobId)
+          : null;
+      if (!callerId) {
         await raiseException(scope, {
           kind: 'held',
           reason: 'call_pool_unconfigured',
@@ -1126,10 +1138,10 @@ export async function onAssigneeAnswered(
         return HANGUP_TWIML;
       }
       if (
-        !callerId ||
         !line ||
         !customerPhone ||
         customerPhone === line.number ||
+        customerPhone === callerId ||
         !dialAllowed(deps, customerPhone)
       )
         return HANGUP_TWIML;

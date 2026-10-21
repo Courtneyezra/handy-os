@@ -42,6 +42,7 @@ import {
 } from './providers/voice-fakes';
 import { stagingPhoneAllowed } from './providers/staging';
 import type * as CallTwiml from './call-twiml';
+import { openMaskedSession } from './masked-sessions';
 import { missingNotice } from './notice-check';
 
 // WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
@@ -90,6 +91,21 @@ beforeAll(async () => {
       },
       'value',
     );
+  for (const business of [seeded.first, seeded.second]) {
+    await withBusiness(t.db, business, (scope) =>
+      openMaskedSession(
+        scope,
+        {
+          jobId: business.jobId,
+          customerPartyId: business.parties.customer,
+          contractorPartyId: business.parties.contractor,
+          pool: ['+447700900941'],
+          by: TEST,
+        },
+        now,
+      ),
+    );
+  }
   providers = createFakeProviders();
   voice = createFakeVoiceProvider();
   transcriber = createFakeTranscriber('[Handyman]: On my way.');
@@ -246,7 +262,7 @@ function contactOrderedDatabase(): Database {
 }
 
 describe('a handyman calling the customer', () => {
-  it('rings him from the business number at any hour, and a person answering reaches the customer', async () => {
+  it('rings him from the job masked number at any hour, and a person answering reaches the customer', async () => {
     now = new Date('2026-10-06T02:30:00Z');
     transcriber.text = '[Handyman]: On my way.';
     const before = voice.placed.length;
@@ -254,7 +270,7 @@ describe('a handyman calling the customer', () => {
     expect(call.status).toBe('ringing_assignee');
     expect(voice.placed[before]).toMatchObject({
       to: seeded.first.contractorPhone,
-      from: seeded.first.businessPhone,
+      from: '+447700900941',
       machineDetection: true,
     });
     expect(voice.placed[before]?.answerUrl).toContain(`/bridge/${call.bridgeId}/answer`);
@@ -266,7 +282,16 @@ describe('a handyman calling the customer', () => {
       { answeredBy: 'human', callSid: await parentSid(call.bridgeId) },
       deps(),
     );
-    expect(twiml).toContain(`callerId="${seeded.first.businessPhone}"`);
+    expect(twiml).toContain(`callerId="+447700900941"`);
+    expect(
+      await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: await parentSid(call.bridgeId) },
+        deps(),
+      ),
+    ).toContain('callerId="+447700900941"');
     expect(twiml).toContain(seeded.first.customerPhone);
     expect(twiml).toContain('record="record-from-answer-dual"');
     expect(said(twiml)).toContain(DEFAULT_RECORDING_NOTICE);

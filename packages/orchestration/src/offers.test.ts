@@ -394,7 +394,7 @@ describe('three offers that run out of time go to Ben (PRD requirement 15)', () 
     });
   });
 
-  it('Ben offering it round again starts the count again, and the number is a setting', async () => {
+  it('Ben offering it round again starts the count again at three', async () => {
     const { handymen, jobId } = await handymenInARow(4);
     let step = offeredTo(await start(jobId));
     for (let i = 0; i < 2; i++) step = offeredTo((await expire(step.offerId, step.expiresAt)).next);
@@ -403,18 +403,13 @@ describe('three offers that run out of time go to Ben (PRD requirement 15)', () 
     const again = offeredTo(await start(jobId, minutesAfter(step.expiresAt, 60)));
     expect(again).toMatchObject({ contractorPartyId: handymen[3], rank: 4 });
 
-    // Another job, with the business allowing a single expiry.
-    await setSetting('offers.max_expiries', 1);
-    try {
-      const other = await handymenInARow(2);
-      const only = offeredTo(await start(other.jobId));
-      expect((await expire(only.offerId, only.expiresAt)).next).toEqual({
-        outcome: 'escalated',
-        reason: 'expiries_exhausted',
-      });
-    } finally {
-      await setSetting('offers.max_expiries', 3);
-    }
+    const other = await handymenInARow(4);
+    let next = offeredTo(await start(other.jobId));
+    for (let i = 0; i < 2; i++) next = offeredTo((await expire(next.offerId, next.expiresAt)).next);
+    expect((await expire(next.offerId, next.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'expiries_exhausted',
+    });
   });
 });
 
