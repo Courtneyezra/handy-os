@@ -148,7 +148,7 @@ it('D2: acceptance plus lost settlement becomes one owned unknown, and stable re
     assertCurrent: async () => {},
   });
   expect(pending).toMatchObject({ outcome: 'pending', duplicate: true });
-  if (!('turnId' in pending)) throw new Error('missing intent');
+  if (!('turnId' in pending) || pending.turnId === undefined) throw new Error('missing intent');
   expect(await reconcilePendingSends(t.db, businesses.first, T0)).toBe(0);
   const aged = new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS);
   expect(await reconcilePendingSends(t.db, businesses.second, aged)).toBe(0);
@@ -365,7 +365,7 @@ it('a delivery callback before local settlement cannot be downgraded to accepted
   });
   const sent = await sendMessage(db, businesses.first, message, { providers, now: () => T0 });
   expect(sent.outcome).toBe('sent');
-  if (!('turnId' in sent)) throw new Error('missing intent');
+  if (!('turnId' in sent) || sent.turnId === undefined) throw new Error('missing intent');
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
   expect(providers.messaging.sent).toHaveLength(1);
 });
