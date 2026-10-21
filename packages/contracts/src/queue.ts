@@ -76,6 +76,11 @@ export const QUEUE_REGISTRY = {
   'offer.expire': { payload: z.strictObject({ offerId: id }) },
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
+  /**
+   * A text to a job's masked number from its customer or its handyman: relay it to the other side
+   * from the same number, through the outbound gate (PRD requirement 18).
+   */
+  'masked.relay': { payload: z.strictObject({ turnId: id }) },
   /** Tell the operator a job has nobody to do it. */
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),

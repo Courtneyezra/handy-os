@@ -8,11 +8,15 @@
  * transaction it was asked in rolls back.
  */
 import { JOB_STAGES, type Actor, type JobStage, type ProgressStep } from '@handy-os/contracts';
+import { endJobMaskedSession } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { transition, type TransitionRefusal } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 
 const { jobs } = schema;
+
+/** The stages a job does not come back from: its masked number starts its grace. */
+const ENDED_STAGES: readonly JobStage[] = ['done', 'closed', 'cancelled', 'not_serviceable'];
 
 export class JobStageRefusedError extends Error {
   constructor(
@@ -88,5 +92,8 @@ export async function transitionJobStage(
     jobId: input.jobId,
     partyId: job.customerPartyId,
   });
+  // A job that is over keeps its masked number relaying for the grace, then it stops (PRD 18).
+  if (ENDED_STAGES.includes(input.to))
+    await endJobMaskedSession(scope, { jobId: input.jobId, by: input.by }, input.at ?? new Date());
   return { moved: true, from: job.stage, to: input.to };
 }

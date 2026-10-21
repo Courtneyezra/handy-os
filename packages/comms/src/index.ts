@@ -38,6 +38,7 @@ export {
   DEFAULT_RECORDING_NOTICE,
   DEFAULT_CALLBACK_TARGET_MINUTES,
   DEFAULT_CALL_KEYTERMS,
+  DEFAULT_MASKED_GRACE_DAYS,
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
@@ -222,7 +223,6 @@ export { lockContact } from './contact-lock';
 export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './proposed-send';
 export {
   closeMaskedSession,
-  DEFAULT_MASKED_GRACE_DAYS,
   endMaskedSession,
   maskedSessionAt,
   maskedSessionForJob,
@@ -230,3 +230,12 @@ export {
   openMaskedSession,
   type MaskedSession,
 } from './masked-sessions';
+export {
+  beginMaskedCall,
+  endJobMaskedSession,
+  MASKED_RING_SECONDS,
+  maskedCallNotice,
+  openJobMaskedSession,
+  relayMaskedTurn,
+  type RelayOutcome,
+} from './masked-relay';

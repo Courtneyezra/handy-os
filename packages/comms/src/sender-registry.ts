@@ -53,6 +53,13 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'person',
   },
+  /** A customer's own words, passed to her handyman's phone from the job's masked number. */
+  'system.masked_relay': {
+    what: "a customer's text to a job's masked number, relayed to the handyman from that number",
+    actor: { is: 'system', name: 'masked_relay' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   'agent.desk': {
     what: 'the comms desk releasing its own words',
     actor: { is: 'agent', name: 'desk' },

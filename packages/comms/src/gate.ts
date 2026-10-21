@@ -484,11 +484,18 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   // A handyman's own words never go by SMS from the business number: only from the job's masked
   // pool number (PRD requirement 18), and with no pool number not by SMS at all.
   const masked =
-    message.sender === 'contractor.message' && requested !== 'email'
+    (message.sender === 'contractor.message' || message.sender === 'system.masked_relay') &&
+    requested !== 'email'
       ? await poolLineFor(scope, message.jobId ?? message.toPartyId)
       : null;
   if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
     return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
+      channel,
+      purpose,
+    });
+  // A relayed text goes by SMS from the job's own masked number, or not at all.
+  if (message.sender === 'system.masked_relay' && (requested !== 'sms' || !message.jobId || !masked))
+    return refuse('not_permitted', 'a relayed text goes only by SMS from the job’s masked number', {
       channel,
       purpose,
     });

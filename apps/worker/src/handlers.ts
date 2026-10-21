@@ -6,6 +6,7 @@ import {
   escalateCallRecordingInScope,
   storeCallRecording,
   notifyHandyman,
+  relayMaskedTurn,
   type BridgeDeps,
   type GateDeps,
   type Providers,
@@ -130,6 +131,13 @@ export function queueHandlers({
         reviewAcceptedAssignment(scope, work.payload.assignmentId, now),
       ),
     'escalation.notify': (work) => offers['escalation.notify'](work),
+    'masked.relay': async (work, now) => {
+      if (!comms) throw new Error('masked.relay has no channel providers');
+      return relayMaskedTurn(db, { businessId: work.businessId }, work.payload.turnId, {
+        ...comms,
+        now: () => now,
+      });
+    },
     'handyman.notify': async (work, now) => {
       const { jobId, contractorPartyId, kind, subjectId } = work.payload;
       return notifyHandyman(

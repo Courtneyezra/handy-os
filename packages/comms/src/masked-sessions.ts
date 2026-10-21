@@ -23,11 +23,9 @@ import { isUuid, type Actor, type MaskedSessionCloseReason } from '@handy-os/con
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull, lte, or } from 'drizzle-orm';
+import { DEFAULT_MASKED_GRACE_DAYS } from './call-settings';
 
 const { maskedSessions } = schema;
-
-/** How long a pool number keeps relaying after the job ends, unless the business says otherwise. */
-export const DEFAULT_MASKED_GRACE_DAYS = 14;
 
 export interface MaskedSession {
   id: string;

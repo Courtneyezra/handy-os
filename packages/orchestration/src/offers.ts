@@ -35,7 +35,13 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseUnassigned, resolveException } from '@handy-os/desk';
-import { ensureConversation, setConversationControl, liveJobsOf } from '@handy-os/comms';
+import {
+  closeMaskedSession,
+  ensureConversation,
+  liveJobsOf,
+  openJobMaskedSession,
+  setConversationControl,
+} from '@handy-os/comms';
 import {
   can,
   loadPrincipal,
@@ -525,6 +531,12 @@ async function assign(
       at: now,
       jobId: input.jobId,
     });
+  // From now the customer and he reach each other through the job's masked number (PRD requirement 18).
+  await openJobMaskedSession(
+    scope,
+    { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by: input.by },
+    now,
+  );
   await enqueueJob(scope, {
     type: 'assignment.review',
     payload: { assignmentId },
@@ -770,6 +782,8 @@ async function releaseLead(
       at: now,
     });
   }
+  // His masked number for the job stops relaying now.
+  if (released.length) await closeMaskedSession(scope, { jobId, reason: 'released', by }, now);
   const [customer] = await scope.tx
     .select({ partyId: jobs.customerPartyId })
     .from(jobs)

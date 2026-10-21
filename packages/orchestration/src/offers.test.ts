@@ -28,6 +28,7 @@ import {
   OfferNotFoundError,
   OfferStillOpenError,
   offerClockAt,
+  reassignAcceptedJob,
   respondToOffer,
   startOfferChain,
   unassignedJobs,
@@ -791,5 +792,29 @@ describe('pricing before an offer', () => {
     ).toMatch(/offer_requires_priced_quote/);
     await inFirst((scope) => priceTestJob(scope, jobId));
     expect(await start(jobId)).toMatchObject({ outcome: 'offered' });
+  });
+});
+
+describe('the masked number follows the job’s handyman (PRD requirement 18)', () => {
+  it('his yes opens the job’s session on a pool number, and Ben placing it elsewhere closes it', async () => {
+    await setSetting('call.pool_numbers', ['+447700900941', '+447700900942']);
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    await answer(first.offerId, near, 'accepted');
+    const sessions = () =>
+      t.admin<{ contractor_party_id: string; state: string; closed_reason: string | null }>(
+        `select contractor_party_id, state, closed_reason from masked_sessions where job_id = $1 order by opened_at, state desc`,
+        [jobId],
+      );
+    expect(await sessions()).toEqual([{ contractor_party_id: near, state: 'open', closed_reason: null }]);
+
+    const ben = await who(seeded.first.parties.operator);
+    await inFirst((scope) =>
+      reassignAcceptedJob(scope, { jobId, contractorPartyId: far, by: ben }, minutesAfter(NOW, 10)),
+    );
+    expect(await sessions()).toEqual([
+      { contractor_party_id: near, state: 'closed', closed_reason: 'released' },
+      { contractor_party_id: far, state: 'open', closed_reason: null },
+    ]);
   });
 });

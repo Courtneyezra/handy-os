@@ -83,6 +83,7 @@ import {
 import { conversationOf, ensureConversation, linkConversationJob } from './conversations';
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
+import { beginMaskedCall } from './masked-relay';
 import { poolLineOf } from './pool-lines';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
@@ -1749,6 +1750,15 @@ export async function beginInboundCall(
     const pool = (await loadCallSettings(scope)).poolNumbers;
     const ours = (phone: string | null) => !!phone && (phone === line.number || pool.includes(phone));
     if (!ours(to) || ours(from)) return { kind: 'hangup' as const };
+    // A call to a job's masked number from its customer or its handyman rings the other (WP6).
+    if (to && pool.includes(to)) {
+      const masked = await beginMaskedCall(scope, inbound, {
+        publicBaseUrl: deps.publicBaseUrl,
+        now,
+        ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
+      });
+      if (masked) return { kind: 'twiml' as const, twiml: masked };
+    }
     const existing = inbound.callSid ? await bridgeByParent(scope, inbound.callSid) : null;
     if (existing) {
       const current = await lockBridge(scope, existing.id);
