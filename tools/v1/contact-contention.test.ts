@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import {
+  placeBenCall,
   receiveMessage,
   sendMessage,
   sendHandymanMessage,
   conversationOf,
   deliveryReported,
 } from '@handy-os/comms';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
 import { agentActor, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
@@ -284,4 +285,40 @@ it('transfer wins over stale AI delivery and concurrent delivery callbacks settl
     [business.businessId, sent.outcome === 'sent' ? sent.turnId : null],
   );
   expect(events).toHaveLength(1);
+});
+
+it('guarded and callback Ben preparations take contact locks before business serialization', async () => {
+  const f = await fixture();
+  await setTestSetting(t.db, business, 'call.bridge_enabled', false, NOW);
+  const held = latch();
+  const release = latch();
+  const voice = createFakeVoiceProvider();
+  const deps = { voice, publicBaseUrl: 'https://api.example.invalid', now: () => NOW };
+  const guarded = placeBenCall(
+    t.db,
+    business,
+    { conversationId: f.first.conversationId, jobId: f.jobId, runId: randomUUID() },
+    {
+      ...deps,
+      assertCurrent: async (scope) => {
+        await lockContact(scope, f);
+        held.release();
+        await release.promise;
+      },
+    },
+  );
+  await held.promise;
+  const callback = placeBenCall(
+    t.db,
+    business,
+    { conversationId: f.first.conversationId, jobId: null, runId: randomUUID() },
+    deps,
+  );
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await guarded).toEqual({ ok: false, reason: 'switched_off' });
+  expect(await callback).toEqual({ ok: false, reason: 'switched_off' });
 });

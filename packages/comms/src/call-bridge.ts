@@ -898,6 +898,17 @@ export async function placeBenCall(
     const receipt = await bridgeByRun(scope, runId);
     if (receipt) return priorCallResult(receipt);
     await deps.assertCurrent?.(scope);
+    const [conversation] = await scope.tx
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
+    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
+    await lockBridgeContact(scope, {
+      jobId,
+      customerPartyId: conversation.partyId,
+      conversationId: conversation.id,
+    });
     // Serialize Ben's claims even though he is not a job's assigned contractor.
     await scope.tx
       .select({ id: businesses.id })
@@ -910,12 +921,6 @@ export async function placeBenCall(
     if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
     const line = await businessLine(scope);
     if (!line) return { ok: false as const, reason: 'no_business_number' as const };
-    const [conversation] = await scope.tx
-      .select()
-      .from(conversations)
-      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
-    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
-    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
     if (!settings.poolNumbers.length) {
       await raiseException(scope, {
         kind: 'held',
@@ -950,11 +955,6 @@ export async function placeBenCall(
       return { ok: false as const, reason: 'no_customer_phone' as const };
     if (await optOutBarring(scope, conversation.partyId, 'service_reply', { channel: 'call' }))
       return { ok: false as const, reason: 'do_not_contact' as const };
-    await lockBridgeContact(scope, {
-      jobId,
-      customerPartyId: conversation.partyId,
-      conversationId: conversation.id,
-    });
     const bridgeId = randomUUID();
     // The whisper: the job, the customer and the area (PRD requirement 6). No number is spoken.
     const [about] = await scope.tx
