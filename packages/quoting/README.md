@@ -37,7 +37,11 @@ offered or held versions; it also leaves the version unchanged when no current u
 needs invalidation. Otherwise it invalidates the unapproved scope through the same path.
 The unresolved material-review fence still withholds consequential actions until the named owner
 disposes of the review; confirmation of unchanged work can restore the approved quote's eligibility.
-It preserves approved amounts and every historical version. Current reads, new approvals, draft
+The desk's quoting lane stops only while a scope-review held item remains open. Releasing that
+item allows later quote requests to reach quoting again, subject to the other quote guards;
+`scopeReviewTurnId` remains historical source evidence rather than an outstanding-review flag.
+The release-and-requote regression is in [quoting-specialist.test.ts](../agents/src/quoting-specialist.test.ts).
+Scope review preserves approved amounts and every historical version. Current reads, new approvals, draft
 handoff and link delivery require matching scope; an earlier successful send still returns its
 actual receipt. Estimation/pricing captures the
 scope version before model work and rejects an obsolete result at commit. The worker composes its
