@@ -1951,7 +1951,7 @@ export async function previewQuoteEdit(
         )
         .map((line) => ({
           labourPence: line.guardedPricePence,
-          vatRateBps,
+          vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? vatRateBps,
           materials: line.materials,
         })),
       share,
@@ -2262,7 +2262,11 @@ export async function decideHeldQuote(
     const { settings } = await loadPricingSettings(scope);
     const pricing = {
       ...(held.pricing as Record<string, unknown>),
-      handymanLabourSharePercent: settings.handymanLabourSharePercent,
+      handymanLabourSharePercent: held.lines.some(
+        (line) => line.status === 'accepted' || line.status === 'declined',
+      )
+        ? (held.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+        : settings.handymanLabourSharePercent,
     };
     if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
       await scope.tx

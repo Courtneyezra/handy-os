@@ -686,7 +686,7 @@ async function startCheckout(
   const booking = await loadJobBooking(scope, standing.jobId);
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
   const answers = await choices.lineAnswersOf(scope, version);
-  const accepted = keptFor(version, request.declined ?? [], answers, choices);
+  const accepted = keptFor(version, request.declined ?? [], answers);
   const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
   const dates = await diaryDates(scope, handyman.partyId, minutes, now, own);
   const choice = await resolveChoice(scope, choices, version, request, dates, addDays(ukDay(now), 1));
@@ -1241,7 +1241,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing.version) throw new CheckoutRefused('quote_changed');
         const version = standing.version;
         const answers = await choices.lineAnswersOf(scope, version);
-        const accepted = keptFor(version, declined, answers, choices);
+        const accepted = keptFor(version, declined, answers);
         const charged = await chargeFor(scope, choices, version, accepted, tier ?? null);
         const totals = await totalsOf(scope, charged.lines, await paymentTerms(scope));
         const now = clock();

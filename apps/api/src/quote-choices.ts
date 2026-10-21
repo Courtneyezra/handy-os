@@ -75,8 +75,6 @@ export class LinesFixedError extends Error {
 }
 
 export interface QuoteChoices {
-  /** Whether line answers are recorded at all. Without, every line stands and none can be declined. */
-  readonly answersLines: boolean;
   explanationOf(version: QuoteVersionView): string | null;
   lineAnswersOf(scope: BusinessScope, version: QuoteVersionView): Promise<LineAnswers>;
   /**
@@ -120,7 +118,6 @@ const slotOf = (slot: string | undefined): { slot?: DiarySlot } =>
  * quote) is booked on a day at its own price; every approved version's lines can be answered.
  */
 export const recordedQuoteChoices: QuoteChoices = {
-  answersLines: true,
   explanationOf: (version) => version.explanation,
   lineAnswersOf: async (_scope, version) =>
     new Map(

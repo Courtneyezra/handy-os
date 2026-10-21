@@ -71,20 +71,17 @@ const declinedIn = (answers: LineAnswers): string[] =>
 /**
  * The lines the customer keeps for a set of declines: refused when a key is not a line of the
  * quote, when nothing would be kept, or when the lines are answered already and differently. With
- * no answers recorded and none recordable, only "every line" is a choice.
+ * no answers recorded, every line may still be answered.
  */
 export function keptFor(
   version: QuoteVersionView,
   declined: readonly string[],
   answers: LineAnswers,
-  choices: QuoteChoices,
 ): string[] {
   const keys = new Set(version.lines.map((line) => line.lineKey));
   const wanted = [...new Set(declined)];
   if (wanted.some((key) => !keys.has(key))) throw new ChoiceRefused('lines_fixed');
   if ([...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')))
-    throw new ChoiceRefused('lines_fixed');
-  if (!choices.answersLines && wanted.some((key) => !answers.has(key)))
     throw new ChoiceRefused('lines_fixed');
   const kept = acceptedKeys(version, wanted);
   if (!kept.length) throw new ChoiceRefused('lines_fixed');
@@ -208,7 +205,7 @@ export async function resolveChoice(
 ): Promise<ResolvedChoice> {
   const answers = await choices.lineAnswersOf(scope, version);
   const declined = [...new Set(request.declined ?? [])];
-  const accepted = keptFor(version, declined, answers, choices);
+  const accepted = keptFor(version, declined, answers);
   const rules = await choices.tiersOf(scope, version);
   // A request that names no tier, on a quote that offers them, is Pick a Day: a day at the full price.
   const rule = request.tier
@@ -274,7 +271,7 @@ export async function answersOf(
   const answers = await choices.lineAnswersOf(scope, version);
   return {
     answers,
-    answerable: choices.answersLines && version.lines.some((line) => !answers.has(line.lineKey)),
+    answerable: version.lines.some((line) => !answers.has(line.lineKey)),
     accepted: acceptedKeys(version, declinedIn(answers)),
   };
 }
@@ -285,7 +282,6 @@ export async function recordAnswers(
   choices: QuoteChoices,
   input: Parameters<QuoteChoices['answerLines']>[1],
 ): Promise<void> {
-  if (!choices.answersLines) return;
   try {
     await choices.answerLines(scope, input);
   } catch (error) {
