@@ -337,6 +337,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     approver: x('Turn.approver'),
     burst: [x('Turn.burst')],
     answers: [x('Turn.answers')],
+    requestIds: [x('Turn.requestIds')],
     nudgeFromTurnId: x('Turn.nudgeFromTurnId'),
     callId: x('Turn.callId'),
     deliveryId: x('Turn.deliveryId'),
@@ -376,7 +377,13 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     companyName: x('Party.companyName'),
   };
   const sources: FactSource[] = [
-    { kind: 'thread', turnId: x('thread.turnId'), carried: true, callConfirmed: true },
+    {
+      kind: 'thread',
+      turnId: x('thread.turnId'),
+      sourceTurnIds: [x('thread.sourceTurnId')],
+      carried: true,
+      callConfirmed: true,
+    },
     { kind: 'quote_line', quoteRef: x('quote_line.quoteRef'), line: x('quote_line.line') },
     { kind: 'knowledge_base', entryId: x('knowledge_base.entryId') },
     {
@@ -411,6 +418,18 @@ describe('the census: the set is exactly what the provenance tables say', () => 
   }));
   const missing: Missing = { kind: 'row', name: x('Missing.name') };
   const held: HeldItem = {
+    optOutReview: {
+      sourceTurnIds: [x('Held.review.sourceTurnId')],
+      proposedKind: 'all_contact',
+      confidence: 0.7,
+      threshold: 0.9,
+    },
+    scopeReview: {
+      jobId: x('Held.scopeReview.jobId'),
+      sourceTurnId: x('Held.scopeReview.sourceTurnId'),
+      versionIds: [x('Held.scopeReview.versionId')],
+    },
+    requestId: x('Held.requestId'),
     id: x('Held.id'),
     asked: x('Held.asked'),
     reason: x('Held.reason'),
@@ -574,6 +593,20 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     by: x('Restored.by'),
   };
   const file: CaseFile = {
+    requests: [
+      {
+        id: x('Request.id'),
+        turnId: x('Request.turnId'),
+        sourceTurnIds: [x('Request.source')],
+        supersededByTurnId: x('Request.superseded'),
+        ordinal: 0,
+        intent: 'quote_request',
+        words: x('Request.words'),
+        outcome: 'human',
+        evidenceId: x('Request.evidence'),
+      },
+    ],
+    scopeReviewTurnId: x('CaseFile.scopeReviewTurnId'),
     contactRevision: x('CaseFile.contactRevision'),
     contactJobId: x('CaseFile.contactJobId'),
     id: x('CaseFile.id'),
@@ -708,4 +741,23 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     expect(classified, `${classified} of ${rows} classified fields checked`).toBe(rows);
     expect(rows).toBeGreaterThan(150);
   });
+});
+
+it('keeps communication review provenance internal without treating confidence as a handle', () => {
+  const { file } = loaded();
+  const fact = file.facts.find((value) => value.source.kind === 'thread');
+  if (!fact || fact.source.kind !== 'thread') throw new Error('Missing thread fact');
+  fact.source.sourceTurnIds = ['burst-source-secret'];
+  file.held[0]!.optOutReview = {
+    sourceTurnIds: ['review-source-secret'],
+    proposedKind: 'all_contact',
+    confidence: 0.73,
+    threshold: 0.9,
+  };
+  const handles = internalHandles(file);
+  expect(handles.minted.has('burst-source-secret')).toBe(true);
+  expect(handles.minted.has('review-source-secret')).toBe(true);
+  expect(handles.authored.has('all_contact')).toBe(true);
+  expect(handles.all.has('0.73')).toBe(false);
+  expect(checkedHandles(file)).toContain('review-source-secret');
 });

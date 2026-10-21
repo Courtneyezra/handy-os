@@ -19,6 +19,7 @@ import {
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   raiseComplaint,
+  raiseCommunicationRecovery,
   raiseConversationHolds,
   raiseException,
   raisePaidVersionReplaced,
@@ -27,6 +28,7 @@ import {
 } from '@handy-os/desk';
 import {
   createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -44,18 +46,34 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { beginInboundCall, onAssigneeStatus, openJobMaskedSession } from '@handy-os/comms';
+import {
+  receiveMessage,
+  linkConversationJob,
+  setConversationControl,
+  conversationControl,
+  conversationOf,
+  attributeTurnToJob,
+  beginInboundCall,
+  onAssigneeStatus,
+  openJobMaskedSession,
+} from '@handy-os/comms';
 import {
   setTestSetting,
   createFakeProviders,
   createFakeVoiceProvider,
   type FakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
+import { createStubAuthProvider, linkLogin, loadPrincipal, type AuthIdentity } from '@handy-os/identity';
+import { startOfferChain, respondToOffer, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import {
+  draftQuoteFromIntake,
+  quoteLink,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  reviewQuoteScope,
+} from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -113,21 +131,21 @@ async function initializeRouteFixtures() {
     now: () => NOW,
   };
 }
-beforeAll(initializeRouteFixtures, 180_000);
+let resetRoutes: () => Promise<void>;
+beforeAll(async () => {
+  await initializeRouteFixtures();
+  resetRoutes = await snapshotTestDatabase(t);
+}, 180_000);
 afterAll(() => t.close());
 
-/**
- * Regression fixtures must not change the shared jobs used by the rest of this file.
- * Callers need the same 180-second budget as beforeAll because they boot and seed another database.
- */
+/** Regression fixtures restore the original jobs, then return the shared file's current state. */
 async function isolatedRouteFixtures(run: () => Promise<void>) {
-  const shared = { t, seeded, fixtures, auth };
+  const restoreShared = await snapshotTestDatabase(t);
   try {
-    await initializeRouteFixtures();
+    await resetRoutes();
     await run();
   } finally {
-    if (t !== shared.t) await t.close();
-    ({ t, seeded, fixtures, auth } = shared);
+    await restoreShared();
   }
 }
 
@@ -692,102 +710,104 @@ describe('GET /v1/desk/exceptions', () => {
 
 describe('Ben’s call to a new lead on the desk (WP2)', () => {
   it('shows the call task with its enquiry reference, contact and opening message', async () => {
-    const [conversation] = await t.admin<{ id: string }>(
-      'select id from conversations where business_id = $1 limit 1',
-      [seeded.first.businessId],
-    );
-    const [firstTurn] = await t.admin<{ id: string; body: string }>(
-      'select id, body from turns where business_id = $1 and conversation_id = $2 limit 1',
-      [seeded.first.businessId, conversation!.id],
-    );
-    expect(firstTurn).toBeDefined();
-    const secondTurnId = randomUUID();
-    const documentId = randomUUID();
-    const storageKey = `tests/call-task/${documentId}`;
-    await files.put(storageKey, new Uint8Array([1, 2, 3]), 'image/jpeg');
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const [original] = await scope.tx
-        .select()
-        .from(schema.turns)
-        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, firstTurn!.id)));
-      await scope.tx.insert(schema.documents).values({
-        id: documentId,
-        businessId: scope.businessId,
-        kind: 'customer_photo',
-        storageKey,
-        durability: 'stored',
-        retentionClass: 'conversation',
+    await isolatedRouteFixtures(async () => {
+      const [conversation] = await t.admin<{ id: string }>(
+        'select id from conversations where business_id = $1 limit 1',
+        [seeded.first.businessId],
+      );
+      const [firstTurn] = await t.admin<{ id: string; body: string }>(
+        'select id, body from turns where business_id = $1 and conversation_id = $2 limit 1',
+        [seeded.first.businessId, conversation!.id],
+      );
+      expect(firstTurn).toBeDefined();
+      const secondTurnId = randomUUID();
+      const documentId = randomUUID();
+      const storageKey = `tests/call-task/${documentId}`;
+      await files.put(storageKey, new Uint8Array([1, 2, 3]), 'image/jpeg');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [original] = await scope.tx
+          .select()
+          .from(schema.turns)
+          .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, firstTurn!.id)));
+        await scope.tx.insert(schema.documents).values({
+          id: documentId,
+          businessId: scope.businessId,
+          kind: 'customer_photo',
+          storageKey,
+          durability: 'stored',
+          retentionClass: 'conversation',
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          subjectId: documentId,
+          actor: systemActor('test'),
+          payload: { kind: 'customer_photo' },
+          idempotencyKey: `test:${documentId}`,
+        });
+        await scope.tx.insert(schema.turns).values({
+          ...original!,
+          id: secondTurnId,
+          direction: 'inbound',
+          body: 'Here is the door photo.',
+          media: [documentId],
+          deliveryId: null,
+          occurredAt: new Date(original!.occurredAt.getTime() + 1000),
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          subjectId: secondTurnId,
+          actor: systemActor('test'),
+          payload: { conversationId: conversation!.id, direction: 'inbound', channel: original!.channel },
+          idempotencyKey: `test:${secondTurnId}`,
+        });
       });
-      await appendEvent(scope, {
-        type: 'document.recorded',
-        subjectId: documentId,
-        actor: systemActor('test'),
-        payload: { kind: 'customer_photo' },
-        idempotencyKey: `test:${documentId}`,
-      });
-      await scope.tx.insert(schema.turns).values({
-        ...original!,
-        id: secondTurnId,
-        direction: 'inbound',
-        body: 'Here is the door photo.',
-        media: [documentId],
-        deliveryId: null,
-        occurredAt: new Date(original!.occurredAt.getTime() + 1000),
-      });
-      await appendEvent(scope, {
-        type: 'turn.recorded',
-        subjectId: secondTurnId,
-        actor: systemActor('test'),
-        payload: { conversationId: conversation!.id, direction: 'inbound', channel: original!.channel },
-        idempotencyKey: `test:${secondTurnId}`,
-      });
-    });
-    const key = `call_task:${conversation!.id}`;
-    await withBusiness(t.db, seeded.first, (scope) =>
-      raiseException(scope, {
-        kind: 'held',
-        reason: 'call_task',
-        key,
-        conversationId: conversation!.id,
-        jobId: null,
-        urgency: 85,
-        context: {
+      const key = `call_task:${conversation!.id}`;
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseException(scope, {
+          kind: 'held',
+          reason: 'call_task',
+          key,
+          conversationId: conversation!.id,
+          jobId: null,
+          urgency: 85,
+          context: {
+            callTask: {
+              firstTurnId: firstTurn!.id,
+              turnIds: [firstTurn!.id, secondTurnId],
+              dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
+              outOfHours: false,
+              mediaCount: 1,
+              formFields: ['name', 'phone', 'message'],
+            },
+          },
+          by: systemActor('test'),
+          at: NOW,
+        }),
+      );
+      try {
+        const { items } = await read('deskExceptions', { as: 'operator' });
+        const task = items.find((item) => item.kind === 'held' && item.reason === 'call_task');
+        expect(task).toMatchObject({
+          kind: 'held',
+          reason: 'call_task',
           callTask: {
-            firstTurnId: firstTurn!.id,
-            turnIds: [firstTurn!.id, secondTurnId],
+            conversationId: conversation!.id,
+            message: `${firstTurn!.body}\n\nHere is the door photo.`,
+            media: [{ documentId, url: expect.any(String) }],
+            contact: expect.any(Array),
+            ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
             dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
             outOfHours: false,
             mediaCount: 1,
             formFields: ['name', 'phone', 'message'],
           },
-        },
-        by: systemActor('test'),
-        at: NOW,
-      }),
-    );
-    try {
-      const { items } = await read('deskExceptions', { as: 'operator' });
-      const task = items.find((item) => item.kind === 'held' && item.reason === 'call_task');
-      expect(task).toMatchObject({
-        kind: 'held',
-        reason: 'call_task',
-        callTask: {
-          conversationId: conversation!.id,
-          message: `${firstTurn!.body}\n\nHere is the door photo.`,
-          media: [{ documentId, url: expect.any(String) }],
-          contact: expect.any(Array),
-          ...(firstTurn ? { firstTurnId: firstTurn.id } : {}),
-          dueAt: new Date(NOW.getTime() + 15 * 60_000).toISOString(),
-          outOfHours: false,
-          mediaCount: 1,
-          formFields: ['name', 'phone', 'message'],
-        },
-      });
-    } finally {
-      await withBusiness(t.db, seeded.first, (scope) =>
-        resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
-      );
-    }
+        });
+      } finally {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
+        );
+      }
+    });
   });
 });
 
@@ -1940,6 +1960,65 @@ async function freshDraft(business: SeededBusiness = seeded.first) {
 const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
 
 describe('the handyman’s quote', () => {
+  it('refuses immediate API approval of a pending customer correction before Desk consumes it', async () => {
+    const { jobId, versionId } = await freshDraft();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkConversationJob(scope, {
+        conversationId: seeded.first.conversationId,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+    // Ben holds this job's correction; unrelated seeded live jobs must not claim it.
+    const previousControl = await withBusiness(
+      t.db,
+      seeded.first,
+      async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: seeded.first.conversationId,
+        control: 'human',
+        by: systemActor('test'),
+      }),
+    );
+    const arrived = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: seeded.first.customerPhone,
+        to: seeded.first.businessPhone,
+        body: 'There are two shelves, not three',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => NOW },
+    );
+    expect(arrived.outcome).toBe('recorded');
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      attributeTurnToJob(scope, { turnId: arrived.turnId, jobId, by: systemActor('test') }),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: seeded.first.conversationId,
+        control: previousControl,
+        by: systemActor('test'),
+      }),
+    );
+    const response = await ask(pathOf('handymanQuoteDecision', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId },
+    });
+    expect(response.status).toBe(404);
+    const [version] = await t.admin<{ status: string }>(
+      'select status from quote_versions where business_id=$1 and id=$2',
+      [seeded.first.businessId, versionId],
+    );
+    expect(version!.status).toBe('draft');
+  });
+
   it('shows the seeded draft as his pay and his steps, and no customer price', async () => {
     const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
     expect(quote).toMatchObject({
@@ -2692,6 +2771,268 @@ describe('POST /v1/offers/:offerId/respond', () => {
     return { jobId, offerId: started.offerId };
   }
 
+  it.each(['pending', 'reviewed', 'repriced'] as const)(
+    'offer acceptance fences withdrawn work (%s)',
+    async (state) =>
+      isolatedRouteFixtures(async () => {
+        const offered = await offeredJob();
+        const quote = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteForJob(scope, offered.jobId),
+        );
+        const history = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, quote!.current!.id),
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          linkConversationJob(scope, {
+            conversationId: seeded.first.conversationId,
+            jobId: offered.jobId,
+            by: systemActor('test'),
+          }),
+        );
+        const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+          seeded.first.businessId,
+          offered.jobId,
+        ]);
+        const previousControl = await withBusiness(
+          t.db,
+          seeded.first,
+          async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          setConversationControl(scope, {
+            conversationId: seeded.first.conversationId,
+            control: 'human',
+            by: systemActor('test'),
+          }),
+        );
+        const inbound = await receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: seeded.first.customerPhone,
+            to: seeded.first.businessPhone,
+            body: 'Please withdraw all the work',
+            providerMessageId: randomUUID(),
+          },
+          { now: () => NOW },
+        );
+        expect(inbound.outcome).toBe('recorded');
+        if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+        await withBusiness(t.db, seeded.first, (scope) =>
+          attributeTurnToJob(scope, {
+            turnId: inbound.turnId,
+            jobId: offered.jobId,
+            by: systemActor('test'),
+          }),
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          setConversationControl(scope, {
+            conversationId: seeded.first.conversationId,
+            control: previousControl,
+            by: systemActor('test'),
+          }),
+        );
+        const owners = await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
+          seeded.first.businessId,
+          seeded.first.conversationId,
+        ]);
+        if (state !== 'pending')
+          await withBusiness(t.db, seeded.first, (scope) =>
+            reviewQuoteScope(scope, {
+              jobId: offered.jobId,
+              turnId: inbound.turnId,
+              by: partyActor(seeded.first.parties.operator),
+            }),
+          );
+        if (state === 'repriced') {
+          await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, offered.jobId, 90));
+          const replacement = await withBusiness(t.db, seeded.first, (scope) =>
+            loadQuoteForJob(scope, offered.jobId),
+          );
+          expect(replacement!.current!.id).not.toBe(history!.id);
+        }
+        const beforeAcceptance = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, history!.id),
+        );
+        expect(beforeAcceptance).toEqual({
+          ...history,
+          status: state === 'repriced' ? 'superseded' : history!.status,
+        });
+        const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+          as: 'handyman',
+          method: 'POST',
+          body: { response: 'accepted' },
+        });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: 'closed', reason: 'closed' });
+        expect(
+          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+            seeded.first.businessId,
+            offered.jobId,
+          ]),
+        ).toEqual(assignments);
+        expect(
+          await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
+            seeded.first.businessId,
+            seeded.first.conversationId,
+          ]),
+        ).toEqual(owners);
+        expect(
+          (
+            await t.admin('select response from offers where business_id=$1 and id=$2', [
+              seeded.first.businessId,
+              offered.offerId,
+            ])
+          )[0],
+        ).toEqual({ response: null });
+        expect(
+          await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, history!.id)),
+        ).toEqual(beforeAcceptance);
+        if (state === 'repriced') {
+          const next = await withBusiness(t.db, seeded.first, async (scope) =>
+            respondToOffer(
+              scope,
+              {
+                offerId: offered.offerId,
+                response: 'declined',
+                by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
+              },
+              NOW,
+              {
+                match: async () => [
+                  {
+                    contractorPartyId: fixtures.first.otherHandyman,
+                    skills: ['general'],
+                    distanceMiles: 1,
+                    firstFreeDay: '2026-10-08',
+                    freeDays: 4,
+                  },
+                ],
+              },
+            ),
+          );
+          if (next.response !== 'declined' || next.next?.outcome !== 'offered')
+            throw new Error('replacement not offered');
+          const accepted = await command(
+            'offerRespond',
+            { response: 'accepted' },
+            { as: 'other', offerId: next.next.offerId },
+          );
+          expect(accepted).toMatchObject({ response: 'accepted', changed: true, jobId: offered.jobId });
+        }
+      }),
+  );
+
+  it('offer acceptance replays its prior receipt after withdrawal and scope advancement', async () =>
+    isolatedRouteFixtures(async () => {
+      const offered = await offeredJob();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        linkConversationJob(scope, {
+          conversationId: seeded.first.conversationId,
+          jobId: offered.jobId,
+          by: systemActor('test'),
+        }),
+      );
+      expect(
+        await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId }),
+      ).toMatchObject({ response: 'accepted', changed: true });
+      const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+        seeded.first.businessId,
+        offered.jobId,
+      ]);
+      const owners = await t.admin('select control from conversations where business_id=$1 and id=$2', [
+        seeded.first.businessId,
+        seeded.first.conversationId,
+      ]);
+      const inbound = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: seeded.first.customerPhone,
+          to: seeded.first.businessPhone,
+          body: 'Please withdraw all the work',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => NOW },
+      );
+      if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+      for (const reviewed of [false, true]) {
+        if (reviewed)
+          await withBusiness(t.db, seeded.first, (scope) =>
+            reviewQuoteScope(scope, {
+              jobId: offered.jobId,
+              turnId: inbound.turnId,
+              by: partyActor(seeded.first.parties.operator),
+            }),
+          );
+        expect(
+          await command(
+            'offerRespond',
+            { response: 'accepted' },
+            { as: 'handyman', offerId: offered.offerId },
+          ),
+        ).toMatchObject({ response: 'accepted', changed: false });
+        expect(
+          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+            seeded.first.businessId,
+            offered.jobId,
+          ]),
+        ).toEqual(assignments);
+        expect(
+          await t.admin('select control from conversations where business_id=$1 and id=$2', [
+            seeded.first.businessId,
+            seeded.first.conversationId,
+          ]),
+        ).toEqual(owners);
+      }
+    }));
+
+  it('offer acceptance requires provenance for a legacy unanswered offer', async () =>
+    isolatedRouteFixtures(async () => {
+      const offerId = randomUUID();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [original] = await scope.tx
+          .select()
+          .from(schema.offers)
+          .where(
+            and(
+              eq(schema.offers.businessId, scope.businessId),
+              eq(schema.offers.id, fixtures.first.openOfferId),
+            ),
+          );
+        await respondToOffer(
+          scope,
+          {
+            offerId: original!.id,
+            response: 'declined',
+            by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
+          },
+          NOW,
+          { match: async () => [] },
+        );
+        await scope.tx.insert(schema.offers).values({ ...original!, id: offerId, rank: 2 });
+        await appendEvent(scope, {
+          type: 'offer.made',
+          subjectId: offerId,
+          jobId: original!.jobId,
+          actor: systemActor('legacy-offer-fixture'),
+          payload: { jobId: original!.jobId, contractorPartyId: original!.contractorPartyId, rank: 2 },
+          idempotencyKey: `legacy-offer:${offerId}`,
+        });
+      });
+      const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offerId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { response: 'accepted' },
+      });
+      expect(response.status).toBe(409);
+      expect((await t.admin('select response from offers where id=$1', [offerId]))[0]).toEqual({
+        response: null,
+      });
+    }));
+
   it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
     const accepted = await offeredJob();
     const answer = await command(
@@ -3118,4 +3459,162 @@ it('prefills Ben’s live call and permits only the desk to confirm its facts in
   expect(
     ((await other.json()) as ApiResponse<'deskCalls'>).items.some((item) => item.bridgeId === bridge!.id),
   ).toBe(false);
+});
+
+describe('opt-out workflow', () => {
+  let sequence = 700;
+  async function review(kind: 'call_only' | 'all_contact' | null, previous: 'desk' | 'human' = 'desk') {
+    const phone = `+447700900${sequence++}`;
+    const source = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
+        body: 'Synthetic uncertain contact request',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => NOW },
+    );
+    if (source.outcome !== 'recorded') throw new Error(source.outcome);
+    const card = await withBusiness(t.db, seeded.first, async (scope) => {
+      if (previous === 'human')
+        await setConversationControl(scope, {
+          conversationId: source.conversationId,
+          control: previous,
+          by: partyActor(seeded.first.parties.operator),
+          at: NOW,
+        });
+      const before = await conversationControl(scope, source.conversationId);
+      await setConversationControl(scope, {
+        conversationId: source.conversationId,
+        control: 'human',
+        by: systemActor('desk-communication'),
+        at: NOW,
+      });
+      const held = await conversationControl(scope, source.conversationId);
+      return raiseCommunicationRecovery(scope, {
+        jobId: null,
+        conversationId: source.conversationId,
+        sourceId: `confirm_opt_out:${source.turnId}`,
+        turnId: source.turnId,
+        failureKind: 'unresolved_hold',
+        by: systemActor('desk-communication'),
+        at: NOW,
+        communicationReview: {
+          requiresConfirmation: true,
+          sourceTurnIds: [source.turnId],
+          proposedKind: kind,
+          confidence: 0.5,
+          threshold: 0.9,
+          previousControl: before.control,
+          previousRevision: before.revision,
+          reviewRevision: held.revision,
+        },
+      });
+    });
+    return { source, card, phone };
+  }
+  const decide = (key: string, resolution: string, as: Person = 'operator') =>
+    ask(API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(key)), {
+      as,
+      method: 'POST',
+      body: { resolution, note: 'Synthetic operator decision after source review' },
+    });
+  it.each(['call_only', 'all_contact'] as const)(
+    'confirms only the proposed %s scope, once, through the API',
+    async (kind) => {
+      const { source, card } = await review(kind);
+      expect((await decide(card.key, 'confirm_opt_out', 'handyman')).status).toBe(403);
+      expect((await decide(card.key, 'cleared')).status).toBe(400);
+      expect((await decide(card.key, 'confirm_opt_out')).status).toBe(200);
+      expect((await decide(card.key, 'confirm_opt_out')).status).toBe(200);
+      expect(
+        await t.admin('select scope, recorded_from_turn_id from consents where recorded_from_turn_id=$1', [
+          source.turnId,
+        ]),
+      ).toEqual([{ scope: kind === 'call_only' ? 'call' : 'all', recorded_from_turn_id: source.turnId }]);
+      const events = await t.admin<{ payload: { communicationDecision: string } }>(
+        "select payload from events where subject_id=$1 and type='exception.resolved'",
+        [card.id],
+      );
+      expect(events).toEqual([
+        { payload: { resolution: 'cleared', communicationDecision: 'confirm_opt_out' } },
+      ]);
+    },
+  );
+  it.each(['desk', 'human'] as const)(
+    'declines without consent and preserves prior %s control',
+    async (previous) => {
+      const { source, card } = await review(null, previous);
+      expect((await decide(card.key, 'confirm_opt_out')).status).toBe(400);
+      expect((await decide(card.key, 'decline_opt_out')).status).toBe(200);
+      expect((await decide(card.key, 'decline_opt_out')).status).toBe(200);
+      expect(
+        await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId]),
+      ).toEqual([]);
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, source.conversationId)))
+          .control,
+      ).toBe(previous);
+    },
+  );
+  it('decides the original source after changed ownership or newer input', async () => {
+    for (const change of ['owner', 'input']) {
+      const { source, card, phone } = await review('all_contact');
+      if (change === 'owner')
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          await setConversationControl(scope, {
+            conversationId: source.conversationId,
+            control: 'desk',
+            by: partyActor(seeded.first.parties.operator),
+          });
+          await setConversationControl(scope, {
+            conversationId: source.conversationId,
+            control: 'human',
+            by: partyActor(seeded.first.parties.operator),
+          });
+        });
+      else
+        await receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: `whatsapp:${phone}`,
+            to: `whatsapp:${seeded.first.businessPhone}`,
+            body: 'Newer synthetic correction',
+            providerMessageId: randomUUID(),
+          },
+          { now: () => new Date(NOW.getTime() + 1000) },
+        );
+      expect((await decide(card.key, 'confirm_opt_out')).status).toBe(200);
+      expect(
+        await t.admin('select scope from consents where recorded_from_turn_id=$1', [source.turnId]),
+      ).toEqual([{ scope: 'all' }]);
+    }
+  });
+  it('declines only this review and leaves unrelated holds in control', async () => {
+    const { source, card } = await review('call_only');
+    const other = await withBusiness(t.db, seeded.first, (scope) =>
+      raiseCommunicationRecovery(scope, {
+        jobId: null,
+        conversationId: source.conversationId,
+        sourceId: `other:${source.turnId}`,
+        turnId: source.turnId,
+        failureKind: 'delivery_unknown',
+        by: systemActor('test'),
+        at: NOW,
+      }),
+    );
+    expect((await decide(card.key, 'decline_opt_out')).status).toBe(200);
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, source.conversationId)))
+        .control,
+    ).toBe('human');
+    expect(await t.admin('select resolved_at from exceptions where id=$1', [other.id])).toEqual([
+      { resolved_at: null },
+    ]);
+  });
 });

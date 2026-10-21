@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, exceptionKey, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { openException } from '@handy-os/desk';
+import { openException, hasPendingQuoteInput, recordAgentDecision } from '@handy-os/desk';
+import { receiveMessage, holdForWhichJob } from '@handy-os/comms';
 import {
   createTestDatabase,
   failure,
@@ -18,7 +19,7 @@ import {
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
-import { approveOrEditQuote, reissueQuote } from './price-writer';
+import { approveOrEditQuote, reissueQuote, reviewQuoteScope } from './price-writer';
 import {
   businessOfQuoteLinkToken,
   createQuoteLink,
@@ -362,4 +363,67 @@ describe('reissuing a lapsed quote', () => {
       /QuoteVersionNotFoundError/,
     );
   });
+});
+
+it('rejects a prepared lapsed refresh after authoritative scope review without spending its allowance', async () => {
+  const { jobId, versionId } = await approvedQuote();
+  await open(versionId, OPENED);
+  const before = await version(versionId);
+  const prepared = { versionId, by: DESK };
+  await withBusiness(t.db, seeded.first, (scope) =>
+    reviewQuoteScope(scope, { jobId, turnId: randomUUID(), by: TEST }),
+  );
+  await expect(reissueQuote(t.db, seeded.first, prepared, hoursOn(49))).rejects.toThrow(/current scope/);
+  expect(await version(versionId)).toEqual(before);
+  const versions = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx
+      .select()
+      .from(schema.quoteVersions)
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.quoteId, before.quoteId),
+        ),
+      ),
+  );
+  expect(versions).toHaveLength(1);
+  expect(versions[0]!.reissueKind).toBeNull();
+});
+
+it('keeps candidate quotes fenced after blocked communication classification', async () => {
+  const a = await approvedQuote();
+  const b = await approvedQuote();
+  const received = await receiveMessage(t.db, seeded.first, {
+    channel: 'whatsapp',
+    from: seeded.first.customerPhone,
+    to: seeded.first.businessPhone,
+    body: 'Stop contacting me; cancel both jobs',
+    providerMessageId: randomUUID(),
+  });
+  if (received.outcome !== 'recorded') throw new Error(received.outcome);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    holdForWhichJob(scope, {
+      turnIds: [received.turnId],
+      jobIds: [a.jobId, b.jobId],
+      by: TEST,
+    }),
+  );
+  const pending = () =>
+    withBusiness(t.db, seeded.first, async (scope) => [
+      await hasPendingQuoteInput(scope, a.jobId, a.versionId),
+      await hasPendingQuoteInput(scope, b.jobId, b.versionId),
+    ]);
+  expect(await pending()).toEqual([true, true]);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    recordAgentDecision(scope, {
+      turnId: received.turnId,
+      agent: 'router',
+      action: 'communication.classified',
+      autonomy: 'auto',
+      arguments: { blocked: true },
+      rationale: 'all-contact suppression',
+      idempotencyKey: `communication:${received.turnId}`,
+    }),
+  );
+  expect(await pending()).toEqual([true, true]);
 });

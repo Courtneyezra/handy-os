@@ -157,7 +157,7 @@ Along the way, other journeys shape the same thread:
 - `call-first` and `emergency-any-hour`: see the [call and emergency behavior](#notification-and-message-tone).
 - `goes-quiet-then-returns`: if she says she will come back later, one acknowledgement and no chase.
   When she returns, nothing is asked twice.
-- `stop-and-opt-out`: if she says stop, nothing more is sent, Ben is told, and a later message still gets nothing.
+- `stop-and-opt-out`: see the [communication preference policy](#notification-and-message-tone).
 - `old-stop-new-enquiry`: someone who once texted stop to a campaign, and now writes for a quote, is answered.
 - `returning-customer`: she is recognised and asked whether it is the same address, without the address being said back.
 - `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
@@ -296,15 +296,15 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
-- **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that
-  did not arrive is asked for once, in plain words.
+- **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
+  She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
   owns durable scheduling and recovery.
-- **Further states.** Stop: silence, including if she writes again (`stop-and-opt-out`). Emergency:
+- **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   safety advice and a call now, at any hour, with no arrival promise (`emergency-any-hour`, ruling 256).
   Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
   answered (`complaint`, ruling 247).
@@ -951,7 +951,21 @@ including its variables, retain their punctuation.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
+- Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
+  model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
+  confidence score; uncertain readings wait for Ben without changing consent. "I'll come back next
+  month" means one acknowledgement and no chase.
+- An explicit text-only or no-call preference takes effect independently of which desk lane handles
+  the message and remains effective on later turns of that case. A later explicit request for a call
+  is read by the model: a confident reading records sourced consent allowing calls again before
+  the call path proceeds; an uncertain reading waits for Ben without changing consent. The fixed
+  preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
+  the person to send. A no-call preference blocks calls from Handy; customers can still ring Handy.
+- Corrections, withdrawal or replacement of quoted work go to human scope review before further
+  quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
+  confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
+  scope and price review, preserving the old quote history. The
+  [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)

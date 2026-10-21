@@ -21,6 +21,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
         context,
         {
           sender: message.sender,
+          preparedThrough: message.preparedThrough,
           ...(message.datePicker ? { datePicker: true } : {}),
           ...(message.unansweredSince ? { unansweredSince: message.unansweredSince } : {}),
           approver: message.approver,

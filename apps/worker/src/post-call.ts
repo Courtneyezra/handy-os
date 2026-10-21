@@ -284,6 +284,7 @@ export async function handleCallTurn(
             context,
             {
               sender: 'system.call_bridge',
+              preparedThrough: turnId,
               approver: ACTOR,
               toPartyId: held.partyId,
               body,

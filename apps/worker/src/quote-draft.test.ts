@@ -169,3 +169,202 @@ describe('the worker drafts a scoped job', () => {
     expect(stored?.status).toBe('draft');
   });
 });
+
+it.each([
+  [
+    'Actually, two blinds. One is into tiles. Please update the quote.',
+    'Fit two blinds',
+    'One blind is into tiles',
+  ],
+  [
+    'Please remove the blind fitting from the quote and replace it with tap repair.',
+    'Repair kitchen tap',
+    'Replace all blind fitting with tap repair',
+  ],
+  ['Please withdraw all the work from the quote.', null, null],
+])(
+  'invalidates the authoritative scope while preserving quote history: %s',
+  async (correction, title, detail) => {
+    const { openConversation } = await import('@handy-os/desk/testing');
+    const { recordFact, appendTurn, projectEnquiry } = await import('@handy-os/desk');
+    const { approveOrEditQuote, loadQuoteForJob, reviewQuoteScope } = await import('@handy-os/quoting');
+    const { file, turn } = openConversation(
+      { personId: seeded.first.parties.customer, text: 'Please quote for one blind fitted. NG1 1AA.' },
+      { newId: () => randomUUID() },
+    );
+    for (const [key, value] of [
+      ['job_type', 'Fit one blind'],
+      ['location', 'NG1 1AA'],
+    ])
+      recordFact(file, {
+        key: key!,
+        value: value!,
+        source: { kind: 'thread', turnId: turn.id },
+        by: 'scoping',
+      });
+    const jobId = await newJob(seeded.first);
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }],
+        });
+      }),
+      retryDelayMs: 0,
+    };
+    const first = await draftScopedQuote(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        caseFile: file,
+        lines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
+      },
+      deps,
+    );
+    file.job.quoteRef = first.quoteId;
+    const before = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, first.versionId),
+    );
+    const amended = appendTurn(file, {
+      at: new Date(Date.parse(turn.at) + 60_000).toISOString(),
+      channel: 'whatsapp',
+      direction: 'inbound',
+      partyId: file.parties[0]!.personId,
+      kind: 'text',
+      body: correction,
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    if (!amended.ok) throw Error(amended.reason);
+    file.scopeReviewTurnId = amended.value.id;
+    for (let replay = 0; replay < 2; replay++)
+      await withBusiness(t.db, seeded.first, (scope) =>
+        reviewQuoteScope(scope, { jobId, turnId: amended.value.id, by: TEST }),
+      );
+    const [job] = await t.admin<{ scope_version: number; scope: Record<string, unknown> }>(
+      'select scope_version,scope from jobs where business_id=$1 and id=$2',
+      [seeded.first.businessId, jobId],
+    );
+    expect(job).toMatchObject({ scope_version: 2, scope: { scopeReviewTurnIds: [amended.value.id] } });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first.versionId)),
+    ).toEqual(before);
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))?.current,
+    ).toBeNull();
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: first.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [] },
+      }),
+    ).rejects.toThrow(/current scope/);
+    expect(file.turns.at(-1)!.body).toBe(correction);
+    expect(file.job.quoteRef).toBe(first.quoteId);
+    const { notifyHandyman } = await import('@handy-os/comms');
+    const { createFakeProviders } = await import('@handy-os/comms/testing');
+    const providers = createFakeProviders(`obsolete-${jobId}-`);
+    expect(
+      await notifyHandyman(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          kind: 'quote_to_approve',
+          quoteVersionId: first.versionId,
+          idempotencyKey: `obsolete:${first.versionId}`,
+        },
+        { providers },
+      ),
+    ).toMatchObject({ outcome: 'skipped', reason: 'obsolete_quote' });
+    expect(providers.messaging.sent).toHaveLength(0);
+
+    if (title) {
+      const revisedLines = [
+        {
+          lineId: 'line_1',
+          title,
+          detail,
+          category: title.includes('tap') ? ('plumbing_minor' as const) : ('curtain_blinds' as const),
+        },
+      ];
+      // A reviewed replacement uses the real projection and the one price writer, not a counter stub.
+      await withBusiness(t.db, seeded.first, (scope) =>
+        projectEnquiry(scope, { jobId, file, by: TEST, lines: revisedLines }),
+      );
+      const revised = await draftScopedQuote(
+        t.db,
+        seeded.first,
+        { jobId, caseFile: file, lines: revisedLines },
+        deps,
+      );
+      expect(revised.versionId).not.toBe(first.versionId);
+      const old = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first.versionId));
+      const current = await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, revised.versionId),
+      );
+      expect(old).toMatchObject({ status: 'superseded', scopeVersion: 1, totalPence: before!.totalPence });
+      expect(current).toMatchObject({ scopeVersion: 2, status: 'draft' });
+      expect(current!.lines[0]!.description).toContain(title);
+      const [projected] = await t.admin<{ scope: { summary: string } }>(
+        'select scope from jobs where business_id=$1 and id=$2',
+        [seeded.first.businessId, jobId],
+      );
+      expect(projected!.scope.summary).toContain(title);
+      expect(projected!.scope.summary).toContain(detail);
+    }
+  },
+);
+
+it('rejects a pricing result when the authoritative scope changes while the model is running', async () => {
+  const { reviewQuoteScope } = await import('@handy-os/quoting');
+  const jobId = await newJob(seeded.first);
+  const ordinary = createFakeModel();
+  let changed = false;
+  const llm: typeof ordinary = {
+    ...ordinary,
+    structured: async (request) => {
+      if (!changed && request.task === 'price_lines') {
+        changed = true;
+        await withBusiness(t.db, seeded.first, (scope) =>
+          reviewQuoteScope(scope, { jobId, turnId: randomUUID(), by: TEST }),
+        );
+      }
+      return ordinary.structured(request);
+    },
+  };
+  await expect(
+    draftScopedQuote(
+      t.db,
+      seeded.first,
+      { jobId, lines: intake },
+      {
+        llm,
+        runner: createFakeRunner(async (call) => {
+          await call('submit_build', {
+            lines: [
+              { lineIndex: 0, time: { minutes: 60, confidence: 'high' }, materials: [] },
+              { lineIndex: 1, time: { minutes: 60, confidence: 'high' }, materials: [] },
+            ],
+          });
+        }),
+        retryDelayMs: 0,
+      },
+    ),
+  ).rejects.toThrow(/current scope/);
+  expect(
+    await t.admin(
+      'select id from quote_versions where business_id=$1 and quote_id in (select id from quotes where job_id=$2)',
+      [seeded.first.businessId, jobId],
+    ),
+  ).toHaveLength(0);
+  expect(
+    await t.admin("select id from queue.jobs where business_id=$1 and payload->>'jobId'=$2", [
+      seeded.first.businessId,
+      jobId,
+    ]),
+  ).toHaveLength(0);
+});

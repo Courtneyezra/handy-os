@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * The channel routes, driven as a provider drives them: a signed request in, a turn on the record
  * in the business the URL names. Every provider webhook refuses an unsigned request, and refuses
@@ -141,6 +142,9 @@ describe('the Twilio message webhook', () => {
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, party!.party_id),
+          ),
           sender: 'desk.human_reply',
           approver: partyActor(seeded.first.parties.operator),
           toPartyId: party!.party_id,
@@ -265,7 +269,7 @@ describe('the Twilio message webhook', () => {
       `select c.scope from consents c join party_identifiers i on i.id = c.party_identifier_id where i.value = $1`,
       [phone],
     );
-    expect(optOuts).toEqual([{ scope: 'marketing' }]);
+    expect(optOuts).toEqual([{ scope: 'all' }]);
   });
 
   it.each(['image/jpeg', 'video/mp4'])(
@@ -304,6 +308,9 @@ describe('the Twilio status webhooks', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, party!.party_id),
+        ),
         sender: 'desk.human_reply',
         approver: partyActor(seeded.first.parties.operator),
         toPartyId: party!.party_id,
@@ -371,6 +378,9 @@ describe('the Twilio status webhooks', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, business.parties.customer),
+        ),
         sender: 'system.invoice',
         approver: systemActor('invoice'),
         toPartyId: business.parties.customer,
@@ -526,6 +536,9 @@ describe('the Resend inbound email webhook', () => {
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, party!.party_id),
+          ),
           sender: 'desk.human_reply',
           approver: partyActor(seeded.first.parties.operator),
           toPartyId: party!.party_id,
@@ -596,6 +609,9 @@ describe('the Resend inbound email webhook', () => {
           },
         );
         const message = {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, business.parties.customer),
+          ),
           sender: 'system.invoice' as const,
           approver: systemActor('invoice'),
           toPartyId: business.parties.customer,
@@ -694,6 +710,9 @@ describe('the Resend inbound email webhook', () => {
         const historical = path.startsWith('history');
         const key = `invoice.balance:${invoiceId}:${path === 'email' ? 'email' : historical ? 'whatsapp' : 'whatsapp:sms'}`;
         const message = {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, business.parties.customer),
+          ),
           sender: 'system.invoice' as const,
           approver: systemActor('invoice'),
           toPartyId: business.parties.customer,

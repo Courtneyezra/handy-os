@@ -34,7 +34,7 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseUnassigned, resolveException } from '@handy-os/desk';
+import { hasPendingQuoteInput, raiseUnassigned, resolveException } from '@handy-os/desk';
 import {
   closeMaskedSession,
   ensureConversation,
@@ -148,6 +148,7 @@ export class OfferStillOpenError extends Error {
 }
 
 interface LockedJob {
+  scopeVersion: number;
   id: string;
   stage: JobStage;
   closedAt: Date | null;
@@ -165,6 +166,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
   const [job] = await scope.tx
     .select({
       id: jobs.id,
+      scopeVersion: jobs.scopeVersion,
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       escalatedToOperatorAt: jobs.escalatedToOperatorAt,
@@ -352,7 +354,12 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     type: 'offer.made',
     actor: step.by,
     subjectId: offer.id,
-    payload: { jobId: job.id, contractorPartyId: offer.contractorPartyId, rank: offer.rank },
+    payload: {
+      jobId: job.id,
+      contractorPartyId: offer.contractorPartyId,
+      rank: offer.rank,
+      quoteVersionId: priced.id,
+    },
     idempotencyKey: `offer.made:${offer.id}`,
     occurredAt: now,
     jobId: job.id,
@@ -431,10 +438,11 @@ export async function startDraftOfferChain(
         eq(schema.quoteVersions.businessId, scope.businessId),
         eq(schema.quoteVersions.id, input.versionId),
         eq(schema.quoteVersions.status, 'draft'),
+        eq(schema.quoteVersions.scopeVersion, job.scopeVersion),
         eq(schema.quotes.jobId, input.jobId),
       ),
     );
-  if (!draft) return null;
+  if (!draft || (await hasPendingQuoteInput(scope, input.jobId, input.versionId))) return null;
   const lead = await liveLead(scope, job.id);
   if (lead) {
     await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);
@@ -668,6 +676,20 @@ export async function respondToOffer(
   if (response === 'accepted') {
     if (now.getTime() >= offer.expiresAt.getTime()) throw new OfferClosedError(offer.id, 'timed_out');
     if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+    const [made] = await scope.tx
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, offer.id),
+          eq(schema.events.type, 'offer.made'),
+        ),
+      );
+    const versionId = (made?.payload as { quoteVersionId?: string } | undefined)?.quoteVersionId;
+    const current = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
+    if (!versionId || !current || current.id !== versionId)
+      throw new OfferClosedError(offer.id, 'scope_changed');
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(
       scope,

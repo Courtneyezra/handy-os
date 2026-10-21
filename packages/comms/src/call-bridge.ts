@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
@@ -133,6 +134,7 @@ const CODE = /^[a-z0-9_]{1,40}$/;
 type Bridge = typeof bridgeCalls.$inferSelect;
 
 export interface BridgeDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   publicBaseUrl: string;
   now?: () => Date;
   transcriber?: CallTranscriber;
@@ -304,6 +306,16 @@ async function bridgeByParent(scope: BusinessScope, sid: string): Promise<Bridge
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.parentCallSid, sid)))
     .limit(1);
   return row ?? null;
+}
+
+function priorCallResult(
+  row: Bridge,
+):
+  | { ok: false; reason: 'dial_failed' }
+  | { ok: true; duplicate: true; bridgeId: string; status: BridgeStatus } {
+  if (row.status === 'failed' && row.error === 'stale' && !row.parentCallSid)
+    return { ok: false, reason: 'dial_failed' };
+  return { ok: true, duplicate: true, bridgeId: row.id, status: row.status };
 }
 
 async function bridgeByRun(scope: BusinessScope, runId: string): Promise<Bridge | null> {
@@ -744,7 +756,7 @@ export async function placeAssignedCall(
       if (!settings.enabled) return { ok: false, reason: 'switched_off' };
       const customerPhone = await phoneOf(scope, job.customerPartyId);
       if (!customerPhone) return { ok: false, reason: 'no_customer_phone' };
-      if (await optOutBarring(scope, job.customerPartyId, 'service_reply'))
+      if (await optOutBarring(scope, job.customerPartyId, 'service_reply', { channel: 'call' }))
         return { ok: false, reason: 'do_not_contact' };
       const assigneePhone = await phoneOf(scope, lead);
       if (!assigneePhone || assigneePhone === line.number || assigneePhone === poolNumber)
@@ -752,7 +764,7 @@ export async function placeAssignedCall(
 
       await closeStale(scope, lead, now, job.id);
       const prior = await bridgeByRun(scope, runId);
-      if (prior) return { ok: true, duplicate: true, bridgeId: prior.id, status: prior.status };
+      if (prior) return priorCallResult(prior);
       if (await openFor(scope, lead)) return { ok: false, reason: 'assignee_busy' };
 
       const existingConversation = await conversationOf(scope, job.customerPartyId);
@@ -805,7 +817,7 @@ export async function placeAssignedCall(
     if (!/bridge_calls_(run_key|open_contractor_key)|duplicate key|unique/i.test(constraint)) throw error;
     return withBusiness(db, principal, async (scope) => {
       const prior = await bridgeByRun(scope, runId);
-      if (prior) return { ok: true, duplicate: true, bridgeId: prior.id, status: prior.status };
+      if (prior) return priorCallResult(prior);
       return { ok: false, reason: 'assignee_busy' };
     });
   }
@@ -824,18 +836,40 @@ async function dialPrepared(
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
   const urls = bridgeUrls(deps.publicBaseUrl, context.businessId, prepared.bridgeId);
   let sid: string;
+  let attempted = false;
   try {
-    sid = (
-      await deps.voice.placeCall({
+    const dial = () => {
+      attempted = true;
+      return deps.voice!.placeCall({
         to: prepared.to,
         from: prepared.from,
         answerUrl: urls.answer,
         statusCallbackUrl: urls.status,
         timeoutSeconds: ASSIGNEE_RING_SECONDS,
         machineDetection: true,
-      })
+      });
+    };
+    sid = (
+      await (deps.assertCurrent
+        ? withBusiness(db, context, async (scope) => {
+            await deps.assertCurrent!(scope);
+            return dial();
+          })
+        : dial())
     ).sid;
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.name === 'LostQueueClaimError' || ('code' in error && error.code === 'stale_desk_input'))
+    ) {
+      if (!attempted)
+        await withBusiness(db, context, async (scope) => {
+          const row = await lockBridge(scope, prepared.bridgeId);
+          if (row && !row.parentCallSid && row.status === 'ringing_assignee')
+            await advance(scope, row, ['ringing_assignee'], 'failed', { error: 'stale' }, now);
+        });
+      throw error;
+    }
     await withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, prepared.bridgeId);
       if (!row || row.parentCallSid || row.status !== 'ringing_assignee') return;
@@ -861,6 +895,20 @@ export async function placeBenCall(
   const now = clock(deps);
   const runId = `ben:${input.runId}`;
   const prepared = await withBusiness(db, context, async (scope) => {
+    const receipt = await bridgeByRun(scope, runId);
+    if (receipt) return priorCallResult(receipt);
+    await deps.assertCurrent?.(scope);
+    const [conversation] = await scope.tx
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
+    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
+    await lockBridgeContact(scope, {
+      jobId,
+      customerPartyId: conversation.partyId,
+      conversationId: conversation.id,
+    });
     // Serialize Ben's claims even though he is not a job's assigned contractor.
     await scope.tx
       .select({ id: businesses.id })
@@ -868,18 +916,11 @@ export async function placeBenCall(
       .where(eq(businesses.id, scope.businessId))
       .for('no key update');
     const prior = await bridgeByRun(scope, runId);
-    if (prior)
-      return { ok: true as const, duplicate: true as const, bridgeId: prior.id, status: prior.status };
+    if (prior) return priorCallResult(prior);
     const settings = await loadCallSettings(scope);
     if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
     const line = await businessLine(scope);
     if (!line) return { ok: false as const, reason: 'no_business_number' as const };
-    const [conversation] = await scope.tx
-      .select()
-      .from(conversations)
-      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
-    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
-    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
     if (!settings.poolNumbers.length) {
       await raiseException(scope, {
         kind: 'held',
@@ -912,13 +953,8 @@ export async function placeBenCall(
     const customerPhone = await phoneOf(scope, conversation.partyId);
     if (!customerPhone || customerPhone === line.number)
       return { ok: false as const, reason: 'no_customer_phone' as const };
-    if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
+    if (await optOutBarring(scope, conversation.partyId, 'service_reply', { channel: 'call' }))
       return { ok: false as const, reason: 'do_not_contact' as const };
-    await lockBridgeContact(scope, {
-      jobId,
-      customerPartyId: conversation.partyId,
-      conversationId: conversation.id,
-    });
     const bridgeId = randomUUID();
     // The whisper: the job, the customer and the area (PRD requirement 6). No number is spoken.
     const [about] = await scope.tx
@@ -1051,7 +1087,7 @@ async function connectCustomer(
   const line = await businessLine(scope);
   const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
   const barred = row.customerPartyId
-    ? await optOutBarring(scope, row.customerPartyId, 'service_reply')
+    ? await optOutBarring(scope, row.customerPartyId, 'service_reply', { channel: 'call' })
     : null;
   const callerId = isBen(row)
     ? benLine(settings, row)
@@ -1620,6 +1656,7 @@ async function ensureMissedText(
     return {
       send: true as const,
       partyId: row.customerPartyId,
+      preparedThrough: await customerInputSequence(scope, row.customerPartyId),
       phone,
       jobId: row.jobId,
       conversationId: row.conversationId,
@@ -1668,6 +1705,7 @@ async function ensureMissedText(
     context,
     {
       sender: 'system.call_bridge',
+      preparedThrough: cue.preparedThrough,
       approver: BRIDGE,
       toPartyId: cue.partyId,
       ...message,

@@ -1,0 +1,364 @@
+import { newerCallPreference } from '@handy-os/identity';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import {
+  classifyCommunication,
+  communicationSchema,
+  type CommunicationVerdict,
+  type ModelClient,
+} from '@handy-os/agents';
+import {
+  conversationControl,
+  detectOptOut,
+  recordClassifiedOptOut,
+  setConversationControl,
+} from '@handy-os/comms';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { CommunicationRecovery, DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
+import {
+  applyCommunicationPreference,
+  openCaseFilesOf,
+  recordAgentDecision,
+  saveCaseFile,
+  raiseCommunicationRecovery,
+  turnWords,
+} from '@handy-os/desk';
+import { contactInputGuard, type DeskClaimGuard } from './desk-currentness';
+
+const actor = systemActor('desk-communication');
+const keyOf = (id: string) => `agent.decided:communication:${id}`;
+
+export async function communicationOf(scope: BusinessScope, turnId: string) {
+  const [event] = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(eq(schema.events.businessId, scope.businessId), eq(schema.events.idempotencyKey, keyOf(turnId))),
+    );
+  if (!event) return null;
+  const args = (event.payload as { arguments: Record<string, unknown> }).arguments;
+  let obsolete = args.preferenceCurrent === false;
+  if (args.kind === 'call_only' || args.kind === 'calls_allowed') {
+    const [source] = await scope.tx
+      .select({ partyId: schema.partyIdentifiers.partyId })
+      .from(schema.turns)
+      .innerJoin(
+        schema.partyIdentifiers,
+        and(
+          eq(schema.partyIdentifiers.businessId, schema.turns.businessId),
+          eq(schema.partyIdentifiers.id, schema.turns.partyIdentifierId),
+        ),
+      )
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (source && (await newerCallPreference(scope, source.partyId, turnId, false))) obsolete = true;
+  }
+  if (args.blocked === true) {
+    const [review] = await scope.tx
+      .select({ context: schema.exceptions.context, payload: schema.events.payload })
+      .from(schema.exceptions)
+      .innerJoin(
+        schema.events,
+        and(
+          eq(schema.events.businessId, schema.exceptions.businessId),
+          eq(schema.events.subjectId, schema.exceptions.id),
+          eq(schema.events.type, 'exception.resolved'),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.exceptions.publicKey, `held:communication:unresolved_hold:confirm_opt_out:${turnId}`),
+        ),
+      );
+    const decision = (review?.payload as { communicationDecision?: string } | undefined)
+      ?.communicationDecision;
+    const context = review
+      ? CommunicationRecovery.safeParse((review.context as { recovery?: unknown }).recovery)
+      : null;
+    const kind = context?.success ? context.data.communicationReview?.proposedKind : null;
+    if (decision === 'decline_opt_out')
+      return {
+        scopeAmendment: args.scopeAmendment === true,
+        verdict: { kind: 'none' as const, confidence: 1 },
+        threshold: args.threshold as number,
+        blocked: false,
+      };
+    if (
+      decision === 'confirm_opt_out' &&
+      (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact')
+    )
+      return {
+        scopeAmendment: args.scopeAmendment === true,
+        verdict: { kind: obsolete ? ('none' as const) : kind, confidence: 1 },
+        threshold: args.threshold as number,
+        blocked: kind === 'all_contact',
+      };
+  }
+  const parsed = communicationSchema.safeParse({
+    kind: obsolete ? 'none' : args.kind,
+    confidence: args.confidence,
+  });
+  return {
+    scopeAmendment: args.scopeAmendment === true,
+    verdict: parsed.success ? parsed.data : null,
+    threshold: args.threshold as number,
+    blocked: args.blocked === true,
+  };
+}
+
+async function classifySingleCommunication(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: {
+    client: ModelClient;
+    claim: DeskClaimGuard;
+    threshold: number;
+    now: () => Date;
+    reviewScope: (scope: BusinessScope, turnId: string) => Promise<void>;
+  },
+): Promise<boolean> {
+  const input = await withBusiness(db, context, async (scope) => {
+    await deps.claim.assertCurrent(scope);
+    const [row] = await scope.tx
+      .select()
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (
+      !row ||
+      row.direction !== 'inbound' ||
+      !['sms', 'whatsapp', 'email'].includes(row.channel) ||
+      !row.partyIdentifierId
+    )
+      return null;
+    const [from] = await scope.tx
+      .select({ partyId: schema.partyIdentifiers.partyId })
+      .from(schema.partyIdentifiers)
+      .where(
+        and(
+          eq(schema.partyIdentifiers.businessId, scope.businessId),
+          eq(schema.partyIdentifiers.id, row.partyIdentifierId),
+        ),
+      );
+    if (!from) return null;
+    const prior = await communicationOf(scope, turnId);
+    if (prior) return { prior };
+    const contact = await conversationControl(scope, row.conversationId);
+    const turns = await scope.tx
+      .select()
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, row.conversationId),
+          eq(schema.turns.direction, 'inbound'),
+        ),
+      )
+      .orderBy(asc(schema.turns.occurredAt));
+    const files = await openCaseFilesOf(scope, from.partyId, true);
+    const jobIds = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
+    const cases = files.map((file) => ({ id: file.file.id, revision: file.revision }));
+    return { row, partyId: from.partyId, contact, turns, jobIds, cases };
+  });
+  if (!input) return false;
+  if (input.prior) return input.prior.blocked;
+  const guard = contactInputGuard(
+    deps.claim,
+    {
+      partyId: input.partyId,
+      conversationId: input.row.conversationId,
+      jobId: input.row.jobId,
+      jobIds: input.jobIds,
+      cases: input.cases,
+      seen: input.turns.map((t) => t.id),
+      contactRevision: input.contact.revision,
+    },
+    true,
+  );
+  await withBusiness(db, context, guard);
+  const exact = detectOptOut(turnWords(input.row));
+  const read = exact
+    ? {
+        verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
+        scopeAmendment: false,
+        call: null,
+      }
+    : await classifyCommunication(
+        deps.client,
+        turnWords(input.row),
+        input.turns.map((t) => `${t.id === turnId ? '>> ' : ''}${turnWords(t)}`).join('\n'),
+      );
+  const confident = read.verdict && read.verdict.confidence >= deps.threshold;
+  const blocked = !confident || read.verdict?.kind === 'all_contact';
+  return withBusiness(db, context, async (scope) => {
+    await guard(scope);
+    const prior = await communicationOf(scope, turnId);
+    if (prior) return prior.blocked;
+    const kind = confident ? read.verdict!.kind : null;
+    let preferenceCurrent = true;
+    if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
+      preferenceCurrent = await recordClassifiedOptOut(scope, {
+        partyId: input.partyId,
+        turnIds: [turnId],
+        kind,
+        at: deps.now(),
+      });
+    }
+    if (preferenceCurrent && (kind === 'call_only' || kind === 'calls_allowed')) {
+      for (const stored of await openCaseFilesOf(scope, input.partyId, true)) {
+        const source = stored.file.turns.find((t) => t.id === turnId) ?? {
+          id: turnId,
+          partyId: input.partyId,
+        };
+        applyCommunicationPreference(stored.file, source, kind === 'call_only');
+        await saveCaseFile(scope, stored, { by: actor, now: deps.now() });
+      }
+    }
+    if (blocked) {
+      const pending = await scope.tx
+        .select({ context: schema.exceptions.context })
+        .from(schema.exceptions)
+        .where(
+          and(
+            eq(schema.exceptions.businessId, scope.businessId),
+            eq(schema.exceptions.conversationId, input.row.conversationId),
+            isNull(schema.exceptions.resolvedAt),
+          ),
+        );
+      const inherited =
+        input.contact.by === actor
+          ? pending
+              .map((row) => CommunicationRecovery.safeParse(row.context.recovery))
+              .flatMap((parsed) =>
+                parsed.success && parsed.data.communicationReview ? [parsed.data.communicationReview] : [],
+              )
+              .find(
+                (review) =>
+                  review.requiresConfirmation &&
+                  review.reviewRevision === input.contact.revision &&
+                  review.previousControl !== 'human',
+              )
+          : undefined;
+
+      await setConversationControl(scope, {
+        conversationId: input.row.conversationId,
+        control: 'human',
+        by: actor,
+        at: deps.now(),
+      });
+      const reviewControl = await conversationControl(scope, input.row.conversationId);
+      await raiseCommunicationRecovery(scope, {
+        conversationId: input.row.conversationId,
+        jobId: input.row.jobId,
+        sourceId: `confirm_opt_out:${turnId}`,
+        turnId,
+        failureKind: 'unresolved_hold',
+        by: actor,
+        at: deps.now(),
+        communicationReview: {
+          requiresConfirmation: !confident,
+          sourceTurnIds: [turnId],
+          proposedKind: read.verdict?.kind ?? null,
+          confidence: read.verdict?.confidence ?? null,
+          threshold: deps.threshold,
+          previousControl: inherited?.previousControl ?? input.contact.control,
+          previousRevision: inherited?.previousRevision ?? input.contact.revision,
+          reviewRevision: reviewControl.revision,
+        },
+      });
+    }
+    await recordAgentDecision(scope, {
+      turnId,
+      agent: 'router',
+      action: 'communication.classified',
+      autonomy: 'auto',
+      arguments: {
+        kind: read.verdict?.kind ?? 'unknown',
+        confidence: read.verdict?.confidence ?? -1,
+        threshold: deps.threshold,
+        blocked,
+        preferenceCurrent,
+        exact: !!exact,
+        scopeAmendment: read.scopeAmendment === true,
+        ...(typeof read.call?.costPence === 'number' ? { costPence: read.call.costPence } : {}),
+      },
+      rationale: blocked
+        ? 'communication requires human review or all-contact suppression'
+        : 'communication classification accepted',
+      idempotencyKey: `communication:${turnId}`,
+      at: deps.now(),
+    });
+    await deps.reviewScope(scope, turnId);
+    return blocked;
+  });
+}
+
+export async function classifyInboundCommunication(
+  ...args: Parameters<typeof classifySingleCommunication>
+): Promise<boolean | 'review'> {
+  const [db, context, turnId, deps] = args;
+  const pending = await withBusiness(db, context, async (scope) => {
+    await deps.claim.assertCurrent(scope);
+    const [source] = await scope.tx
+      .select({ conversationId: schema.turns.conversationId })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (!source) return [];
+    return scope.tx
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .innerJoin(
+        schema.events,
+        and(
+          eq(schema.events.businessId, schema.turns.businessId),
+          eq(schema.events.subjectId, schema.turns.id),
+          eq(schema.events.type, 'turn.recorded'),
+        ),
+      )
+      .innerJoin(
+        schema.eventOutbox,
+        and(
+          eq(schema.eventOutbox.businessId, schema.events.businessId),
+          eq(schema.eventOutbox.eventId, schema.events.id),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, source.conversationId),
+          eq(schema.turns.direction, 'inbound'),
+          eq(schema.eventOutbox.topic, DESK_INBOUND_TOPIC),
+          or(eq(schema.eventOutbox.status, 'pending'), eq(schema.turns.id, turnId)),
+        ),
+      )
+      .orderBy(asc(schema.events.seq));
+  });
+  let blocked = false;
+  for (const id of [...new Set(pending.length ? pending.map((row) => row.id) : [turnId])]) {
+    if (await classifySingleCommunication(db, context, id, deps)) blocked = true;
+  }
+  const review = await withBusiness(db, context, async (scope) => {
+    await deps.claim.assertCurrent(scope);
+    const rows = await scope.tx
+      .select({ context: schema.exceptions.context })
+      .from(schema.exceptions)
+      .innerJoin(
+        schema.turns,
+        and(
+          eq(schema.turns.businessId, schema.exceptions.businessId),
+          eq(schema.turns.conversationId, schema.exceptions.conversationId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.turns.id, turnId),
+          isNull(schema.exceptions.resolvedAt),
+        ),
+      );
+    return rows.some((row) => {
+      const parsed = CommunicationRecovery.safeParse(row.context.recovery);
+      return parsed.success && parsed.data.communicationReview?.requiresConfirmation === true;
+    });
+  });
+  return review ? 'review' : blocked;
+}

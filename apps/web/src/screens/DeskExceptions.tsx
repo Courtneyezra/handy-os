@@ -501,11 +501,18 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
   const held = useRoute('deskHeldTurn', { turnId });
   const route = usePost('deskRouteHeldTurn', { turnId }, ['deskExceptions']);
   const done = usePost('deskCloseHeldTurn', { turnId }, ['deskExceptions']);
+  const [note, setNote] = useState('');
   const busy = route.isPending || done.isPending;
   if (held.isPending) return <Loading label="Loading her message" />;
   if (held.isError) return <Failed what="her message" onRetry={() => void held.refetch()} />;
   return (
     <>
+      {held.data.materialReviewRequired && (
+        <p>
+          Scope review: approved quotes are paused until you assign or dismiss this change. Assigning it keeps
+          that job paused for scope review.
+        </p>
+      )}
       <ul aria-label="Her message" className="hs-stack">
         {held.data.messages.map((message) => (
           <li key={message.id}>
@@ -531,13 +538,26 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
                 Put it on this job
               </Button>
             ) : (
-              <span className="hs-tiny hs-mut">No longer live</span>
+              <span className="hs-tiny hs-mut">
+                {held.data.attributedJobId === job.jobId
+                  ? 'Assigned; disposition required'
+                  : 'No longer live'}
+              </span>
             )}
           </li>
         ))}
       </ul>
       <div>
-        <Button variant="ghost" block={false} disabled={busy} onClick={() => done.mutate({})}>
+        <label>
+          How you settled it
+          <textarea value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <Button
+          variant="ghost"
+          block={false}
+          disabled={busy || !note.trim()}
+          onClick={() => done.mutate({ note: note.trim() })}
+        >
           Done, I have answered her
         </Button>
       </div>
@@ -553,7 +573,11 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
 interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
-  body: { resolution: ExceptionResolution } | { to: 'desk' } | { reoffer: true } | Record<string, never>;
+  body:
+    | { resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out' }
+    | { to: 'desk' }
+    | { reoffer: true }
+    | Record<string, never>;
   /** What Ben must give before it can be sent: how he settled it, or who takes the job. */
   needs?: 'note' | 'handyman';
 }
@@ -594,6 +618,32 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
       { ...done(item), needs: 'note' },
     ];
+  if (item.kind === 'held' && item.recovery?.communicationReview?.requiresConfirmation) {
+    const kind = item.recovery.communicationReview.proposedKind;
+    return [
+      ...(kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact'
+        ? [
+            {
+              label:
+                kind === 'call_only'
+                  ? 'Confirm no calls'
+                  : kind === 'calls_allowed'
+                    ? 'Confirm calls allowed'
+                    : 'Confirm stop all contact',
+              key: 'resolveException' as const,
+              body: { resolution: 'confirm_opt_out' as const },
+              needs: 'note' as const,
+            },
+          ]
+        : []),
+      {
+        label: kind === 'calls_allowed' ? 'Keep no calls' : 'Decline opt-out',
+        key: 'resolveException',
+        body: { resolution: 'decline_opt_out' },
+        needs: 'note',
+      },
+    ];
+  }
   if (item.kind === 'held' && item.recovery?.closureProposed)
     return [
       { label: 'Approve closure', key: 'resolveException', body: { resolution: 'approved' }, needs: 'note' },

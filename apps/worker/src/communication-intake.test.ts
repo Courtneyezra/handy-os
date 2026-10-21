@@ -1,0 +1,912 @@
+import { customerInputSequence } from '@handy-os/comms';
+import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  FakeModelClient,
+  routerReading,
+  scopingReading,
+  composerWrites,
+  classifiedSource,
+} from '@handy-os/agents/testing';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import {
+  receiveMessage,
+  receiveEmail,
+  setConversationControl,
+  linkConversationJob,
+  recordClassifiedOptOut,
+  sendMessage,
+  attributeTurnToJob,
+} from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { withBusiness, schema, appendEvent } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusiness,
+} from '@handy-os/db/testing';
+import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
+import { loadPrincipal, optOutBarring } from '@handy-os/identity';
+import { assignByOperator } from '@handy-os/orchestration';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  openEnquiryJob,
+  createCaseFile,
+  readCommunicationRecovery,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { workDeskQueue } from './desk-worker';
+import { createWorker } from './queue';
+import { queueHandlers } from './handlers';
+import { createHandymanNotifier } from './handyman-notifier';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { PREFERENCE_CONFIRMATION } from './preference-confirmation';
+import { LostQueueClaimError } from './claim';
+import { communicationOf, classifyInboundCommunication } from './communication-intake';
+
+let db: TestDatabase;
+let business: SeededBusiness;
+const providers = createFakeProviders();
+let clock = Date.parse('2026-10-06T12:00:00Z');
+const now = () => new Date(clock);
+let serial = 500;
+const actor = systemActor('communication-test');
+beforeAll(async () => {
+  db = await createTestDatabase();
+  business = (await seedTestBusinesses(db.db)).first;
+});
+afterAll(() => db.close());
+async function inbound(channel: 'sms' | 'whatsapp' | 'email', body: string, phone = `+447700900${serial++}`) {
+  if (channel === 'email') {
+    const id = randomUUID();
+    providers.email.inbox.set(id, {
+      id,
+      from: `sender-${id}@example.invalid`,
+      to: [business.businessEmail],
+      subject: 'Re: Quote update',
+      text: body,
+      html: null,
+      headers: {},
+      messageId: `<${id}@example.invalid>`,
+      attachments: [],
+    });
+    const result = await receiveEmail(db.db, business, { emailId: id }, { email: providers.email, now });
+    if (result.outcome !== 'recorded') throw new Error(result.outcome);
+    return { ...result, phone };
+  }
+  const result = await receiveMessage(
+    db.db,
+    business,
+    {
+      channel,
+      from: channel === 'whatsapp' ? `whatsapp:${phone}` : phone,
+      to: channel === 'whatsapp' ? `whatsapp:${business.businessPhone}` : business.businessPhone,
+      body,
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (result.outcome !== 'recorded') throw new Error(result.outcome);
+  return { ...result, phone };
+}
+const clientFor = (kind = 'none', confidence = 1) =>
+  new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading({ communication: { kind, confidence } }),
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites('What work do you need?'),
+  });
+async function run(client: FakeModelClient, options: { holdingReply?: boolean; caseRouter?: boolean } = {}) {
+  clock += 10_000;
+  const result = await workDeskQueue(db.db, business, {
+    providers,
+    now,
+    quietMs: 0,
+    desk: { client },
+    ...options,
+  });
+  expect(result.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
+  return result;
+}
+const consents = (partyId: string) =>
+  db.admin(
+    'select scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+    [partyId],
+  );
+
+it.each(['sms', 'email', 'whatsapp'] as const)(
+  'classifies %s before production holding and attachment diversions',
+  async (channel) => {
+    const source = await inbound(channel, 'Please stop contacting me.');
+    const before = providers.messaging.sent.length + providers.email.sent.length;
+    const client = clientFor('all_contact', 0.99);
+    await run(client, { holdingReply: true, caseRouter: true });
+    expect(client.calls).toHaveLength(1);
+    expect(client.calls[0]?.user).toContain('Please stop contacting me.');
+    if (channel === 'email') expect(client.calls[0]?.user).toContain('Re: Quote update');
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'all', channel, recorded_from_turn_id: source.turnId },
+    ]);
+    expect(providers.messaging.sent.length + providers.email.sent.length).toBe(before);
+    const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (row) => row.conversationId === source.conversationId,
+    )!;
+    expect(card.context).toMatchObject({
+      recovery: {
+        communicationReview: {
+          sourceTurnIds: [source.turnId],
+          proposedKind: 'all_contact',
+          confidence: 0.99,
+        },
+      },
+    });
+  },
+);
+
+it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
+  'holds %s without consent or an early SMS holding reply',
+  async (mode) => {
+    const source = await inbound('sms', 'Please check my contact preference.');
+    const before = providers.messaging.sent.length;
+    const client = new FakeModelClient({
+      router: () => {
+        if (mode === 'timeout') throw new Error('request timed out');
+        if (mode === 'failure') return { error: 'provider unavailable' };
+        return routerReading({
+          communication: { kind: 'all_contact', confidence: mode === 'low' ? 0.5 : Number.NaN },
+        });
+      },
+    });
+    await run(client, { holdingReply: true, caseRouter: true });
+    expect(await consents(source.partyId)).toEqual([]);
+    expect(providers.messaging.sent.length).toBe(before);
+    const cards = await withBusiness(db.db, business, listOpenExceptions);
+    expect(cards.find((row) => row.conversationId === source.conversationId)?.context).toMatchObject({
+      recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
+    });
+    const calls = client.calls.length;
+    await run(client, { holdingReply: true, caseRouter: true });
+    expect(client.calls.length).toBe(calls);
+  },
+);
+
+it.each(['none', 'delivery_status'] as const)(
+  'preserves SMS holding behavior after confident %s',
+  async (kind) => {
+    const source = await inbound('sms', 'I have received no messages about my quote');
+    const client = clientFor(kind);
+    const result = await run(client, { holdingReply: true, caseRouter: true });
+    expect(result.turns.find((row) => row.turnId === source.turnId)?.outcome).toMatchObject({
+      outcome: 'skipped',
+      reason: 'not_conversational',
+    });
+    expect(await consents(source.partyId)).toEqual([]);
+    expect(
+      await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId)),
+    ).toMatchObject({ verdict: { kind, confidence: 1 }, blocked: false });
+  },
+);
+
+it('records a preference under human control using its actual source, not the later Friday input', async () => {
+  const source = await inbound('whatsapp', 'My tap leaks.');
+  await run(clientFor());
+  await withBusiness(db.db, business, (scope) =>
+    setConversationControl(scope, {
+      conversationId: source.conversationId,
+      control: 'human',
+      by: actor,
+      at: now(),
+    }),
+  );
+  const preference = await inbound('whatsapp', 'Text only please.', source.phone);
+  const friday = await inbound('whatsapp', 'Is Friday available?', source.phone);
+  const before = providers.messaging.sent.length;
+  const client = new FakeModelClient({
+    router: ({ system, user }) =>
+      routerReading({
+        communication: {
+          kind: classifiedSource({ system, user })?.endsWith('Text only please.') ? 'call_only' : 'none',
+          confidence: 1,
+        },
+      }),
+  });
+  await run(client);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'call', channel: 'whatsapp', recorded_from_turn_id: preference.turnId },
+  ]);
+  const stored = (await withBusiness(db.db, business, (scope) => openCaseFileOf(scope, source.partyId)))!;
+  expect(stored.file.parties[0]?.prefersText).toBe(true);
+  expect(stored.file.facts.findLast((fact) => fact.key === 'prefers_text')?.source).toMatchObject({
+    kind: 'thread',
+    turnId: preference.turnId,
+  });
+  expect(stored.file.facts.findLast((fact) => fact.key === 'prefers_text')?.source).not.toMatchObject({
+    turnId: friday.turnId,
+  });
+  expect(providers.messaging.sent.length).toBe(before);
+});
+
+it.each([false, true])(
+  'classifies before a direct live-job handoff while retaining its contractor route (named %s)',
+  async (named) => {
+    const source = await inbound('whatsapp', 'The visit is still needed.');
+    const jobId = await withBusiness(db.db, business, async (scope) => {
+      const opened = await openEnquiryJob(scope, { customerPartyId: source.partyId, by: actor });
+      const principal = (await loadPrincipal(scope, business.parties.operator))!;
+      await assignByOperator(
+        scope,
+        { jobId: opened.jobId, contractorPartyId: business.parties.contractor, by: principal },
+        now(),
+      );
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, opened.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor,
+        subjectId: opened.jobId,
+        payload: { from: 'enquiry', to: 'scheduled' },
+        idempotencyKey: `scheduled:${opened.jobId}`,
+        jobId: opened.jobId,
+      });
+      await linkConversationJob(scope, {
+        conversationId: source.conversationId,
+        jobId: opened.jobId,
+        by: actor,
+      });
+      return opened.jobId;
+    });
+    if (named)
+      await withBusiness(db.db, business, (scope) =>
+        attributeTurnToJob(scope, { turnId: source.turnId, jobId, by: actor }),
+      );
+    const client = clientFor('call_only', 0.99);
+    const result = await run(client);
+    expect(result.turns.find((turn) => turn.turnId === source.turnId)?.outcome).toMatchObject({
+      outcome: 'routed',
+      contractorPartyId: business.parties.contractor,
+    });
+    expect(client.calls).toHaveLength(1);
+    expect(
+      await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId)),
+    ).toMatchObject({ verdict: { kind: 'call_only' }, blocked: false });
+    expect(jobId).toBeTruthy();
+    expect(
+      await sendMessage(
+        db.db,
+        business,
+        {
+          preparedThrough: await withBusiness(db.db, business, (scope) =>
+            customerInputSequence(scope, source.partyId),
+          ),
+          sender: 'system.preference_confirmation',
+          approver: systemActor('preference_confirmation'),
+          toPartyId: source.partyId,
+          channel: 'whatsapp',
+          body: 'Arbitrary automated reply',
+          idempotencyKey: `invalid-confirmation:${source.turnId}`,
+        },
+        { providers, now },
+      ),
+    ).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    expect((await flushConfirmation(source.turnId)).outcome).toBe('sent');
+  },
+);
+
+it.each(['input', 'owner'] as const)(
+  'rejects a stale classification after newer %s without consent or review card',
+  async (kind) => {
+    const source = await inbound('whatsapp', 'Please review this.');
+    let changed = false;
+    const client = new FakeModelClient({
+      router: async () => {
+        if (!changed) {
+          changed = true;
+          if (kind === 'input') await inbound('whatsapp', 'Correction: keep messaging.', source.phone);
+          else
+            await withBusiness(db.db, business, (scope) =>
+              setConversationControl(scope, {
+                conversationId: source.conversationId,
+                control: 'human',
+                by: actor,
+                at: now(),
+              }),
+            );
+          return routerReading({ communication: { kind: 'all_contact', confidence: 1 } });
+        }
+        return routerReading();
+      },
+    });
+    await run(client);
+    expect(await consents(source.partyId)).toEqual([]);
+    expect(await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId))).toBeNull();
+    expect(
+      (await withBusiness(db.db, business, listOpenExceptions)).filter(
+        (card) => card.conversationId === source.conversationId,
+      ),
+    ).toEqual([]);
+    await run(clientFor());
+  },
+);
+
+it('persists a call-only verdict before an ambiguous attachment without attaching to the wrong job', async () => {
+  const source = await inbound('whatsapp', 'Which one is ready? Text only please.');
+  await withBusiness(db.db, business, async (scope) => {
+    for (const label of ['cupboard hinge', 'garden gate']) {
+      const { jobId } = await openEnquiryJob(scope, { customerPartyId: source.partyId, by: actor });
+      const { file } = openConversation(
+        { personId: source.partyId, address: source.phone, text: label, at: now().toISOString() },
+        { now, newId: () => randomUUID() },
+      );
+      file.job.type = label;
+      await createCaseFile(scope, {
+        file,
+        conversationId: source.conversationId,
+        partyId: source.partyId,
+        jobId,
+        by: actor,
+      });
+    }
+  });
+  const client = new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'unclear',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading({ communication: { kind: 'call_only', confidence: 0.99 } }),
+  });
+  const result = await run(client, { caseRouter: true });
+  expect(result.turns.find((turn) => turn.turnId === source.turnId)?.outcome).toMatchObject({
+    outcome: 'held_for_job',
+    turnIds: [source.turnId],
+  });
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'call', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
+  expect(client.calls).toHaveLength(2);
+  expect((await flushConfirmation(source.turnId)).outcome).toBe('sent');
+});
+
+it('classifies an attachment before media review can divert it', async () => {
+  const phone = `+447700900${serial++}`;
+  const source = await receiveMessage(
+    db.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: '',
+      providerMessageId: randomUUID(),
+      media: [{ contentType: 'image/jpeg', ref: 'synthetic/photo' }],
+    },
+    { now },
+  );
+  if (source.outcome !== 'recorded') throw new Error(source.outcome);
+  const client = clientFor('none', 0.4);
+  await run(client, { holdingReply: true, caseRouter: true });
+  expect(client.calls).toHaveLength(1);
+  expect(await consents(source.partyId)).toEqual([]);
+  expect(
+    (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (card) => card.conversationId === source.conversationId,
+    )?.context,
+  ).toMatchObject({ recovery: { communicationReview: { sourceTurnIds: [source.turnId], confidence: 0.4 } } });
+});
+
+it('bypasses the model for an exact carrier keyword even with production intake enabled', async () => {
+  const source = await inbound('sms', 'STOP');
+  const client = new FakeModelClient({
+    router: () => {
+      throw new Error('model must not run');
+    },
+  });
+  await run(client, { holdingReply: true, caseRouter: true });
+  expect(client.calls).toEqual([]);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'all', channel: 'sms', recorded_from_turn_id: source.turnId },
+  ]);
+});
+
+it.each(['STOP!', 'Unsubscribe.'])('classifies punctuated %s and holds uncertain consent', async (body) => {
+  const source = await inbound('sms', body);
+  const client = clientFor('all_contact', 0.5);
+  await run(client, { holdingReply: true, caseRouter: true });
+  expect(client.calls).toHaveLength(1);
+  expect(client.calls[0]?.user).toContain(body);
+  expect(await consents(source.partyId)).toEqual([]);
+  expect(
+    (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (card) => card.conversationId === source.conversationId,
+    )?.context,
+  ).toMatchObject({
+    recovery: { communicationReview: { requiresConfirmation: true, sourceTurnIds: [source.turnId] } },
+  });
+});
+
+it('does not turn lost queue custody into an opt-out review', async () => {
+  const source = await inbound('whatsapp', 'Please check this.');
+  const client = new FakeModelClient({
+    router: () => {
+      throw new LostQueueClaimError();
+    },
+  });
+  await run(client);
+  expect(await consents(source.partyId)).toEqual([]);
+  expect(await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId))).toBeNull();
+  expect(
+    (await withBusiness(db.db, business, listOpenExceptions)).filter(
+      (card) => card.conversationId === source.conversationId,
+    ),
+  ).toEqual([]);
+});
+
+it('preference confirmation uses composer and actual gate transport once', async () => {
+  const source = await inbound('whatsapp', 'Please text instead of calling.');
+  const text = "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.";
+  const client = new FakeModelClient({
+    router: () => routerReading({ communication: { kind: 'call_only', confidence: 0.99 } }),
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites(''),
+  });
+  const before = providers.messaging.sent.length;
+  await run(client);
+  expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(0);
+  const delivery = new FakeModelClient({ composer: () => composerWrites(text) });
+  await flushConfirmation(source.turnId, delivery);
+  const sent = providers.messaging.sent.slice(before).filter((send) => send.body === text);
+  expect(sent).toHaveLength(1);
+  expect(delivery.calls.some((call) => call.role === 'composer')).toBe(true);
+  const rows = await db.admin(
+    "select id,status,body from turns where conversation_id=$1 and direction='outbound' and body=$2",
+    [source.conversationId, text],
+  );
+  expect(rows).toEqual([expect.objectContaining({ body: text, status: 'sent' })]);
+  await run(client);
+  expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(1);
+});
+
+async function flushConfirmation(
+  turnId: string,
+  client = new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATION) }),
+) {
+  const jobs = await db.admin<{ id: string; status: string }>(
+    "select id,status from queue.jobs where business_id=$1 and type='communication.confirm_preference' and payload->>'turnId'=$2",
+    [business.businessId, turnId],
+  );
+  expect(jobs).toHaveLength(1);
+  const worker = createWorker({
+    db: db.db,
+    clock: now,
+    handlers: queueHandlers({
+      db: db.db,
+      providers,
+      comms: { providers, now },
+      payments: createFakePaymentProvider(),
+      notifier: createHandymanNotifier(db.db, providers),
+      communicationClient: client,
+    }),
+  });
+  await worker.runDue();
+  await db.admin("update queue.jobs set status='pending',finished_at=null,locked_until=null where id=$1", [
+    jobs[0]!.id,
+  ]);
+  await worker.runDue();
+  expect(await db.admin('select status from queue.jobs where id=$1', [jobs[0]!.id])).toEqual([
+    { status: 'done' },
+  ]);
+  const [result] = await db.admin<{
+    payload: { arguments: { outcome: string; reason: string; receiptTurnId?: string } };
+  }>(
+    "select payload from events where business_id=$1 and type='router.decided' and subject_id=$2 and payload->>'action'='communication.confirmation'",
+    [business.businessId, turnId],
+  );
+  expect(result).toBeDefined();
+  if (result!.payload.arguments.outcome === 'sent') {
+    const [turn] = await db.admin<{ body: string; status: string }>(
+      'select body,status from turns where id=$1',
+      [result!.payload.arguments.receiptTurnId],
+    );
+    expect(turn).toMatchObject({ status: 'sent' });
+    expect(Object.values(PREFERENCE_CONFIRMATIONS)).toContain(turn!.body);
+    expect(
+      providers.messaging.sent.some((send) => send.body === turn!.body) ||
+        providers.email.sent.some((send) => send.text === turn!.body),
+    ).toBe(true);
+  }
+  return result!.payload.arguments;
+}
+
+it.each(['sms', 'email'] as const)(
+  'confirmation obligation survives production %s holding diversion',
+  async (channel) => {
+    const source = await inbound(channel, 'Text rather than calls please.');
+    await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
+    const result = await flushConfirmation(source.turnId);
+    expect(result.outcome).toBe('sent');
+    expect(result.reason).toBeTruthy();
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'call', channel, recorded_from_turn_id: source.turnId },
+    ]);
+    expect(
+      await db.admin(
+        "select id from queue.jobs where payload->>'turnId'=$1 and type='communication.confirm_preference'",
+        [source.turnId],
+      ),
+    ).toHaveLength(1);
+  },
+);
+
+it('confirmation obligation rolls back with CALL recording', async () => {
+  const source = await inbound('whatsapp', 'Please use text.');
+  await expect(
+    withBusiness(db.db, business, async (scope) => {
+      await recordClassifiedOptOut(scope, {
+        partyId: source.partyId,
+        turnIds: [source.turnId],
+        kind: 'call_only',
+        at: now(),
+      });
+      throw new Error('synthetic transaction failure');
+    }),
+  ).rejects.toThrow('synthetic transaction failure');
+  expect(await consents(source.partyId)).toEqual([]);
+  expect(
+    await db.admin(
+      "select id from queue.jobs where payload->>'turnId'=$1 and type='communication.confirm_preference'",
+      [source.turnId],
+    ),
+  ).toEqual([]);
+});
+
+it.each(['input', 'owner'] as const)(
+  'confirmation obligation rejects late %s during composition',
+  async (change) => {
+    const source = await inbound('whatsapp', 'Text only please.');
+    await withBusiness(db.db, business, (scope) =>
+      recordClassifiedOptOut(scope, {
+        partyId: source.partyId,
+        turnIds: [source.turnId],
+        kind: 'call_only',
+        at: now(),
+      }),
+    );
+    const before = providers.messaging.sent.length;
+    const client = new FakeModelClient({
+      composer: async () => {
+        if (change === 'input') await inbound('whatsapp', 'Actually stop all contact.', source.phone);
+        else
+          await withBusiness(db.db, business, (scope) =>
+            setConversationControl(scope, {
+              conversationId: source.conversationId,
+              control: 'human',
+              by: actor,
+              at: now(),
+            }),
+          );
+        return composerWrites(PREFERENCE_CONFIRMATION);
+      },
+    });
+    expect(await flushConfirmation(source.turnId, client)).toMatchObject(
+      change === 'input'
+        ? { outcome: 'refused', reason: 'superseded' }
+        : { outcome: 'blocked', reason: 'stale_desk_input' },
+    );
+    expect(providers.messaging.sent.length).toBe(before);
+  },
+);
+
+it('confirmation obligation preserves an unknown provider receipt without a second attempt', async () => {
+  const source = await inbound('whatsapp', 'Please text only.');
+  await withBusiness(db.db, business, (scope) =>
+    recordClassifiedOptOut(scope, {
+      partyId: source.partyId,
+      turnIds: [source.turnId],
+      kind: 'call_only',
+      at: now(),
+    }),
+  );
+  const original = providers.messaging.sendWhatsApp;
+  let attempts = 0;
+  providers.messaging.sendWhatsApp = async () => {
+    attempts++;
+    throw new Error('synthetic connection lost after request');
+  };
+  try {
+    const result = await flushConfirmation(source.turnId);
+    expect(result).toMatchObject({ outcome: 'unknown' });
+    expect(await db.admin('select status from turns where id=$1', [result.receiptTurnId])).toEqual([
+      { status: 'unknown' },
+    ]);
+    await flushConfirmation(source.turnId);
+    expect(attempts).toBe(1);
+  } finally {
+    providers.messaging.sendWhatsApp = original;
+  }
+});
+
+it('confirmation obligation retains a pending gate attempt on redelivery', async () => {
+  const source = await inbound('whatsapp', 'Please text me.');
+  await withBusiness(db.db, business, (scope) =>
+    recordClassifiedOptOut(scope, {
+      partyId: source.partyId,
+      turnIds: [source.turnId],
+      kind: 'call_only',
+      at: now(),
+    }),
+  );
+  const [job] = await db.admin<{ payload: { consentId: string } }>(
+    "select payload from queue.jobs where payload->>'turnId'=$1 and type='communication.confirm_preference'",
+    [source.turnId],
+  );
+  const key = `communication_preference:${job!.payload.consentId}`;
+  let accepted = false;
+  const delivery = createFakeProviders();
+  const wire = delivery.messaging.sendWhatsApp;
+  delivery.messaging.sendWhatsApp = async (message) => {
+    const result = await wire(message);
+    accepted = true;
+    return result;
+  };
+  const interrupted = new Proxy(db.db, {
+    get(target, property, receiver) {
+      if (property === 'transaction')
+        return (...args: Parameters<typeof db.db.transaction>) => {
+          if (accepted) return Promise.reject(new Error('synthetic crash before receipt settlement'));
+          return target.transaction(...args);
+        };
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const before = providers.messaging.sent.length;
+  await expect(
+    sendMessage(
+      interrupted,
+      business,
+      {
+        preparedThrough: await withBusiness(interrupted, business, (scope) =>
+          customerInputSequence(scope, source.partyId),
+        ),
+        sender: 'agent.desk',
+        approver: 'agent:desk',
+        toPartyId: source.partyId,
+        channel: 'whatsapp',
+        body: PREFERENCE_CONFIRMATION,
+        lines: [{ kind: 'communication_preference', text: PREFERENCE_CONFIRMATION, kbId: null }],
+        idempotencyKey: key,
+        runId: key,
+      },
+      { providers: delivery, now },
+    ),
+  ).rejects.toThrow('synthetic crash before receipt settlement');
+  expect(delivery.messaging.sent).toHaveLength(1);
+  expect(delivery.messaging.sent[0]?.body).toBe(PREFERENCE_CONFIRMATION);
+  expect(providers.messaging.sent.length).toBe(before);
+  const result = await flushConfirmation(source.turnId);
+  expect(result.outcome).toBe('pending');
+  expect(await db.admin('select status from turns where id=$1', [result.receiptTurnId])).toEqual([
+    { status: 'pending' },
+  ]);
+  expect(delivery.messaging.sent).toHaveLength(1);
+  expect(delivery.messaging.sent[0]?.body).toBe(PREFERENCE_CONFIRMATION);
+  expect(providers.messaging.sent.length).toBe(before);
+});
+
+it('confirmation obligation retains a failed gate receipt on redelivery', async () => {
+  const source = await inbound('whatsapp', 'Please text me.');
+  await withBusiness(db.db, business, (scope) =>
+    recordClassifiedOptOut(scope, {
+      partyId: source.partyId,
+      turnIds: [source.turnId],
+      kind: 'call_only',
+      at: now(),
+    }),
+  );
+  providers.messaging.failNext('whatsapp', source.phone, 63007);
+  const result = await flushConfirmation(source.turnId);
+  expect(result.outcome).toBe('failed');
+  expect(await db.admin('select status from turns where id=$1', [result.receiptTurnId])).toEqual([
+    { status: 'failed' },
+  ]);
+});
+
+it('surfaces the fixed preference confirmation during human takeover without sending', async () => {
+  const source = await inbound('whatsapp', 'Please text instead of calling.');
+  await withBusiness(db.db, business, async (scope) => {
+    await setConversationControl(scope, {
+      conversationId: source.conversationId,
+      control: 'human',
+      by: actor,
+      at: now(),
+    });
+    await recordClassifiedOptOut(scope, {
+      partyId: source.partyId,
+      turnIds: [source.turnId],
+      kind: 'call_only',
+      at: now(),
+    });
+  });
+  const before = providers.messaging.sent.length;
+  expect(await flushConfirmation(source.turnId)).toMatchObject({
+    outcome: 'blocked',
+    reason: 'human_control',
+  });
+  expect(providers.messaging.sent.length).toBe(before);
+  await withBusiness(db.db, business, async (scope) => {
+    const card = (await listOpenExceptions(scope)).find(
+      (row) => row.kind === 'held' && row.conversationId === source.conversationId,
+    );
+    if (!card || card.kind !== 'held') throw Error('missing confirmation');
+    expect(await readCommunicationRecovery(scope, card)).toMatchObject({
+      outgoingMessage: PREFERENCE_CONFIRMATION,
+    });
+  });
+});
+
+it.each([0.99, 0.5])(
+  'reads a later call request with confidence %s before changing consent',
+  async (confidence) => {
+    const stop = await inbound('sms', 'Text only please.');
+    await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
+    const request = await inbound('sms', 'Please call me now', stop.phone);
+    await run(clientFor('calls_allowed', confidence), { holdingReply: true, caseRouter: true });
+    const rows = await db.admin<{ kind: string; lifted_at: string | null; recorded_from_turn_id: string }>(
+      "select kind,lifted_at,recorded_from_turn_id from consents where scope='call' and party_identifier_id in (select id from party_identifiers where party_id=$1)",
+      [stop.partyId],
+    );
+    expect(rows.filter((row) => row.kind === 'consent')).toEqual(
+      confidence > 0.9 ? [expect.objectContaining({ recorded_from_turn_id: request.turnId })] : [],
+    );
+    expect(rows.find((row) => row.kind === 'opt_out')?.lifted_at !== null).toBe(confidence > 0.9);
+    if (confidence > 0.9) {
+      expect(
+        await flushConfirmation(
+          request.turnId,
+          new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATIONS.calls_allowed) }),
+        ),
+      ).toMatchObject({ outcome: 'sent' });
+    }
+    if (confidence < 0.9) {
+      const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+        (row) =>
+          row.conversationId === request.conversationId &&
+          row.kind === 'held' &&
+          row.context.recovery?.communicationReview?.requiresConfirmation,
+      );
+      expect(card?.kind === 'held' ? card.context.recovery?.communicationReview : undefined).toMatchObject({
+        proposedKind: 'calls_allowed',
+        sourceTurnIds: [request.turnId],
+      });
+    }
+  },
+);
+
+it.each(['call_only', 'calls_allowed'] as const)(
+  'classifies pending sources chronologically when the newer trigger is %s',
+  async (latest) => {
+    const olderKind = latest === 'call_only' ? 'calls_allowed' : 'call_only';
+    const words = { call_only: 'Text only please.', calls_allowed: 'Please call me now.' };
+    const older = await inbound('sms', words[olderKind]);
+    const newer = await inbound('sms', words[latest], older.phone);
+    const reads: string[] = [];
+    const client = new FakeModelClient({
+      router: ({ system, user }) => {
+        const source = classifiedSource({ system, user })!;
+        const kind = source.endsWith(words.call_only) ? 'call_only' : 'calls_allowed';
+        reads.push(kind);
+        return routerReading({ communication: { kind, confidence: 1 } });
+      },
+    });
+    await classifyInboundCommunication(db.db, business, newer.turnId, {
+      client,
+      claim: { assertCurrent: async () => {} },
+      threshold: 0.9,
+      now,
+      reviewScope: async () => {},
+    });
+    expect(reads).toEqual([olderKind, latest]);
+    expect(
+      !!(await withBusiness(db.db, business, (scope) =>
+        optOutBarring(scope, newer.partyId, 'service_reply', { channel: 'call' }),
+      )),
+    ).toBe(latest === 'call_only');
+    expect(
+      await withBusiness(db.db, business, (scope) => communicationOf(scope, older.turnId)),
+    ).toMatchObject({ verdict: { kind: 'none' } });
+  },
+);
+
+it.each(['call_only', 'calls_allowed'] as const)(
+  'preserves newest %s for either preference commit order',
+  async (latest) => {
+    for (const reverse of [false, true]) {
+      const olderKind = latest === 'call_only' ? 'calls_allowed' : 'call_only';
+      const older = await inbound(
+        'sms',
+        olderKind === 'call_only' ? 'Text only please.' : 'Please call me now.',
+      );
+      const newer = await inbound(
+        'sms',
+        latest === 'call_only' ? 'Text only please.' : 'Please call me now.',
+        older.phone,
+      );
+      const sources = [
+        { source: older, kind: olderKind },
+        { source: newer, kind: latest },
+      ] as const;
+      for (const { source, kind } of reverse ? [...sources].reverse() : sources)
+        await withBusiness(db.db, business, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: source.partyId,
+            turnIds: [source.turnId],
+            kind,
+            at: now(),
+          }),
+        );
+      expect(
+        !!(await withBusiness(db.db, business, (scope) =>
+          optOutBarring(scope, newer.partyId, 'service_reply', { channel: 'call' }),
+        )),
+      ).toBe(latest === 'call_only');
+      const live = await db.admin<{ kind: string; recorded_from_turn_id: string }>(
+        "select kind,recorded_from_turn_id from consents where scope='call' and lifted_at is null and party_identifier_id in (select id from party_identifiers where party_id=$1)",
+        [newer.partyId],
+      );
+      expect(live).toEqual([
+        { kind: latest === 'call_only' ? 'opt_out' : 'consent', recorded_from_turn_id: newer.turnId },
+      ]);
+      expect(
+        await withBusiness(db.db, business, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: older.partyId,
+            turnIds: [older.turnId],
+            kind: olderKind,
+            at: now(),
+          }),
+        ),
+      ).toBe(false);
+      expect(
+        await db.admin(
+          "select payload from queue.jobs where type='communication.confirm_preference' and payload->>'turnId'=$1",
+          [newer.turnId],
+        ),
+      ).toHaveLength(1);
+    }
+  },
+);
+
+it('keeps a repeated newer no-call source ahead of an intermediate late call request', async () => {
+  const first = await inbound('sms', 'Text only please.');
+  const middle = await inbound('sms', 'Please call me now.', first.phone);
+  const last = await inbound('sms', 'Text only please.', first.phone);
+  for (const [source, kind] of [
+    [first, 'call_only'],
+    [last, 'call_only'],
+    [middle, 'calls_allowed'],
+  ] as const)
+    await withBusiness(db.db, business, (scope) =>
+      recordClassifiedOptOut(scope, { partyId: source.partyId, turnIds: [source.turnId], kind, at: now() }),
+    );
+  expect(
+    await withBusiness(db.db, business, (scope) =>
+      optOutBarring(scope, last.partyId, 'service_reply', { channel: 'call' }),
+    ),
+  ).not.toBeNull();
+});

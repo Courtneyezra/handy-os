@@ -1,0 +1,1383 @@
+$ vitest run --maxWorkers=2 --reporter=default --reporter=json --outputFile=ci-suite.json
+
+ RUN  v5.0.3 /home/fleet-max/.no-mistakes/worktrees/1a2a7064898d/01M5F0Y6NACMCS1XRSFWT1Y1MM
+
+ ✓ apps/worker/src/v1-journeys.test.ts (5 tests) 122476ms
+   ✓ the V1 journeys on the stub door (5)
+     ✓ waits for delayed offer work in fresh-enquiry-job-pack 12015ms
+     ✓ waits for delayed offer work in lead-to-handyman-approved-quote 9269ms
+     ✓ answers a taxonomy-scoped sent quote with its link without another journey configuring the origin 9413ms
+     ✓ reopens the gate on the quoter's question, holds the first draft, and offers the redraft 5523ms
+     ✓ plays the journeys the desk can run and leaves the rest pending 81315ms
+ ✓ packages/orchestration/src/offer-pack.test.ts (165 tests) 72914ms
+   ✓ the offer pack (PRD requirement 16) (163)
+     ✓ shows the brief, Ben’s call summary without contact details, the draft quote and the days with their route reason 543ms
+     ✓ removes contact details from quote descriptions and material names 472ms
+     ✓ removes 12 elm grove from every offer-pack text field 496ms
+     ✓ removes 12 ELM GROVE from every offer-pack text field 502ms
+     ✓ removes 12 eLm GrOvE from every offer-pack text field 452ms
+     ✓ removes 00447700900123 from every offer-pack text field 401ms
+     ✓ removes 0044 7700 900123 from every offer-pack text field 384ms
+     ✓ removes sam.o'hara@example.invalid from every offer-pack text field 417ms
+     ✓ removes sam!#$%&'*+-/=?^_`{|}~@example.invalid from every offer-pack text field 366ms
+     ✓ removes sam:tag@example.invalid from every offer-pack text field 421ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam.o'hara@example.invalid 430ms
+     ✓ detects, blocks and redacts contact spellings consistently: (sam.o'hara@example.invalid) 321ms
+     ✓ detects, blocks and redacts contact spellings consistently: [sam.o'hara@example.invalid] 333ms
+     ✓ detects, blocks and redacts contact spellings consistently: <sam.o'hara@example.invalid> 317ms
+     ✓ detects, blocks and redacts contact spellings consistently: "sam.o'hara@example.invalid" 346ms
+     ✓ detects, blocks and redacts contact spellings consistently: 'sam.o'hara@example.invalid' 378ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam.o'hara@example.invalid, 338ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam.o'hara@example.invalid. 404ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam!#$%&'*+-/=?^_`{|}~@example.invalid 366ms
+     ✓ detects, blocks and redacts contact spellings consistently: (sam!#$%&'*+-/=?^_`{|}~@example.invalid) 386ms
+     ✓ detects, blocks and redacts contact spellings consistently: [sam!#$%&'*+-/=?^_`{|}~@example.invalid] 398ms
+     ✓ detects, blocks and redacts contact spellings consistently: <sam!#$%&'*+-/=?^_`{|}~@example.invalid> 339ms
+     ✓ detects, blocks and redacts contact spellings consistently: "sam!#$%&'*+-/=?^_`{|}~@example.invalid" 317ms
+     ✓ detects, blocks and redacts contact spellings consistently: 'sam!#$%&'*+-/=?^_`{|}~@example.invalid' 401ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam!#$%&'*+-/=?^_`{|}~@example.invalid, 402ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam!#$%&'*+-/=?^_`{|}~@example.invalid. 448ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam:tag@example.invalid 394ms
+     ✓ detects, blocks and redacts contact spellings consistently: (sam:tag@example.invalid) 445ms
+     ✓ detects, blocks and redacts contact spellings consistently: [sam:tag@example.invalid] 424ms
+     ✓ detects, blocks and redacts contact spellings consistently: <sam:tag@example.invalid> 357ms
+     ✓ detects, blocks and redacts contact spellings consistently: "sam:tag@example.invalid" 399ms
+     ✓ detects, blocks and redacts contact spellings consistently: 'sam:tag@example.invalid' 352ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam:tag@example.invalid, 368ms
+     ✓ detects, blocks and redacts contact spellings consistently: sam:tag@example.invalid. 394ms
+     ✓ detects, blocks and redacts contact spellings consistently: +447700900123 378ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 372ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700900123 350ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 386ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700­900123 354ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700­900123 416ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700͏900123 449ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700͏900123 370ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700؜900123 309ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700؜900123 351ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700᠎900123 311ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700᠎900123 321ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700​900123 406ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700​900123 387ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‌900123 367ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‌900123 361ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‍900123 391ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‍900123 363ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‎900123 378ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‎900123 427ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‏900123 379ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‏900123 365ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‪900123 352ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‪900123 371ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‫900123 366ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‫900123 361ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‬900123 419ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‬900123 385ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‭900123 392ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‭900123 451ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700‮900123 399ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700‮900123 385ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁠900123 417ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁠900123 437ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁡900123 414ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁡900123 328ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁢900123 396ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁢900123 389ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁣900123 387ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁣900123 413ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁤900123 344ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁤900123 352ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁥900123 354ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁥900123 384ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁦900123 402ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁦900123 379ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁧900123 343ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁧900123 385ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁨900123 388ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁨900123 367ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁩900123 407ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁩900123 343ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁪900123 368ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁪900123 404ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁫900123 438ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁫900123 416ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁬900123 441ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁬900123 400ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁭900123 371ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁭900123 444ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁮900123 435ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁮900123 443ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700⁯900123 496ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700⁯900123 410ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700﻿900123 350ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700﻿900123 407ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700900123 415ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700900123 460ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 425ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 409ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 361ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 427ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 442ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 434ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 420ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 422ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 382ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 402ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 386ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 357ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 352ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 389ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 385ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 433ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 453ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 452ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 418ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 456ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 434ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 453ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 514ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 506ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 492ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 459ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 545ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 495ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 439ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 463ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 576ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 500ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700 900123 447ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 526ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 7700　900123 394ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700　900123 422ms
+     ✓ detects, blocks and redacts contact spellings consistently: +44 (0)7700 900123 436ms
+     ✓ detects, blocks and redacts contact spellings consistently: 0044 (0)7700 900123 480ms
+     ✓ detects, blocks and redacts contact spellings consistently: 00447700900123 440ms
+     ✓ detects, blocks and redacts contact spellings consistently: 0044 7700 900123 485ms
+     ✓ detects, blocks and redacts contact spellings consistently: 447700900123@c.us 557ms
+     ✓ detects, blocks and redacts contact spellings consistently: whatsapp:+447700900123 519ms
+     ✓ detects, blocks and redacts contact spellings consistently: ‪+44 7700 900123‬ 538ms
+     ✓ detects, blocks and redacts contact spellings consistently: (07700) 900-123 487ms
+     ✓ detects, blocks and redacts contact spellings consistently: (07700) 900123 469ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700.900.123 470ms
+     ✓ detects, blocks and redacts contact spellings consistently: 0115 996 0123 496ms
+     ✓ detects, blocks and redacts contact spellings consistently: 01632 960123 444ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700900123 10 minutes 540ms
+     ✓ detects, blocks and redacts contact spellings consistently: 07700 900123 10 minutes 459ms
+     ✓ detects, blocks and redacts contact spellings consistently: +447700900123 10 minutes 454ms
+     ✓ detects, blocks and redacts contact spellings consistently: ring 07700 900123, 2 doors down 472ms
+     ✓ detects, blocks and redacts contact spellings consistently: £120.50 498ms
+     ✓ detects, blocks and redacts contact spellings consistently: 06-10-2026 491ms
+     ✓ detects, blocks and redacts contact spellings consistently: NG5 1AB 501ms
+     ✓ detects, blocks and redacts contact spellings consistently: 10 minutes 458ms
+     ✓ gives no pack to anyone but the handyman it is open to, and none once it has closed 383ms
+     ✓ a suggested day near work he already has says so, with the area and never a door 801ms
+   ✓ accept takes the job; a second accept is refused with a reason (2)
+     ✓ the first yes holds the job; a late yes from the handyman whose time ran out is told the job was taken 596ms
+     ✓ a yes after the time ran out, with nobody holding the job yet, is told it expired 361ms
+ ✓ apps/worker/src/desk-currentness.test.ts (54 tests) 74736ms
+   ✓ routes a delivery-status report without withdrawing consent or holding the conversation: I have received no messages about my quote 1015ms
+   ✓ routes a delivery-status report without withdrawing consent or holding the conversation: I received no texts about my booking 633ms
+   ✓ routes a delivery-status report without withdrawing consent or holding the conversation: my texts aren't coming through 683ms
+   ✓ persists consent and worker continuation for Please do not call me. 1089ms
+   ✓ persists consent and worker continuation for don't call me, text only 1142ms
+   ✓ persists consent and worker continuation for Please don't call me. No texts either. 974ms
+   ✓ persists consent and worker continuation for STOP 985ms
+   ✓ persists consent and worker continuation for Please don't call me, and no texts either. 938ms
+   ✓ persists consent and worker continuation for don't call, no messages 999ms
+   ✓ persists consent and worker continuation for Please don't call me. I want no messages. 1068ms
+   ✓ persists consent and worker continuation for I received no texts about my booking, and stop messaging me. 1260ms
+   ✓ persists consent and worker continuation for My texts aren't coming through. Unsubscribe. 955ms
+   ✓ persists mixed preferences without STOP against an approved quote: "Does my quote include the materials, can you come on Friday, and please don’t call me." 2382ms
+   ✓ persists mixed preferences without STOP against an approved quote: "Does my quote include the materials, can you come on Friday, and please do not call me." 2147ms
+   ✓ persists mixed preferences without STOP against an approved quote: "Does my quote include materials or anything else, can you come on Friday, and please do not call me." 2049ms
+   ✓ persists mixed preferences without STOP against an approved quote: "Does my quote include the materials, can you come on Friday, and please don't call me." 2100ms
+   ✓ persists mixed preferences without STOP against an approved quote: "Does my quote include the materials?" 3200ms
+   ✓ M4 reviews sourced amendments with authoritative records: Please remove the blind fitting from the quote and replace it with tap repair. 1395ms
+   ✓ M4 reviews sourced amendments with authoritative records: There are two blinds, not one 1153ms
+   ✓ M4 reviews sourced amendments with authoritative records: The wall is tiled, not plaster 1292ms
+   ✓ M4 reviews sourced amendments with authoritative records: Not one blind: a pair need fitting 1257ms
+   ✓ M4 reviews sourced amendments with authoritative records: Plaster was wrong. The fixing surface is ceramic. 1356ms
+   ✓ M4 reviews sourced amendments with authoritative records: I may have given the wrong number of blinds. 1326ms
+   ✓ M4 reviews sourced amendments with authoritative records: There are two blinds.
+Not one. 1485ms
+   ✓ M4 reviews sourced amendments with authoritative records: Not plaster.
+The wall is tiled. 1528ms
+   ✓ M4 reviews sourced amendments with authoritative records: There are two blinds, not one. Are you a real person? 1226ms
+   ✓ M4 reviews sourced amendments with authoritative records: Stop messaging me. Please withdraw all the work. 1080ms
+   ✓ M4 reviews sourced amendments with authoritative records: Stop messaging me. There are two blinds, not one. 1258ms
+   ✓ M4 reviews sourced amendments with authoritative records: Stop messaging me. The wall is tiled, not plaster. 1553ms
+   ✓ the durable input guard rejects later arrivals and ownership while preserving the authoritative snapshot 813ms
+   ✓ production queue regroups input arriving during composition without sending obsolete words 716ms
+   ✓ production queue refuses a late draft result after newer relevant input 623ms
+   ✓ returns the actual sent receipt after newer input, while refusing a fresh obsolete send 813ms
+   ✓ returns the actual unknown receipt after newer input, while refusing a fresh obsolete send 974ms
+   ✓ returns the actual pending receipt after newer input, while refusing a fresh obsolete send 793ms
+   ✓ unchanged inclusion question preserves authoritative quote and approvals: Does the quote include fitting into tiles? 1596ms
+   ✓ unchanged inclusion question preserves authoritative quote and approvals: Does fitting through brick change the quote? 1457ms
+   ✓ restricted scope matrix stopped / Actually there are two blinds, not one? / approved=false 1664ms
+   ✓ restricted scope matrix human / Actually the wall is tiled, not plaster? / approved=false 1219ms
+   ✓ restricted scope matrix mixed / Stop messaging me. Actually there are two blinds, not one? / approved=false 1110ms
+   ✓ restricted scope matrix stopped / There are two blinds, not one / approved=false 1357ms
+   ✓ restricted scope matrix stopped / The wall is tiled, not plaster / approved=false 1466ms
+   ✓ restricted scope matrix human / There are two blinds, not one / approved=false 1210ms
+   ✓ restricted scope matrix human / The wall is tiled, not plaster / approved=false 1275ms
+   ✓ restricted scope matrix mixed / Stop messaging me. The wall is tiled, not plaster / approved=false 927ms
+   ✓ restricted scope matrix stopped / There are two blinds, not one / approved=true 1383ms
+   ✓ restricted scope matrix human / The wall is tiled, not plaster / approved=true 1280ms
+   ✓ restricted scope matrix stopped / Thanks for your help. / approved=false 1337ms
+   ✓ restricted scope matrix human / Does the quote include fitting into tiles? / approved=false 1240ms
+   ✓ restricted scope matrix stopped / The dog is asleep. / approved=false 1429ms
+   ✓ pending inbound fences quote consumers before Desk reconciliation (status=draft) 1535ms
+   ✓ pending inbound fences quote consumers before Desk reconciliation (status=approved) 1683ms
+   ✓ pending inbound fences quote consumers before Desk reconciliation (status=held) 1482ms
+   ✓ pending inbound fences quote consumers before Desk reconciliation (status=offered) 1632ms
+ ✓ packages/comms/src/call-currentness.test.ts (8 tests) 29432ms
+   ✓ call-only withdrawal suppresses a real assigned call before transport 4410ms
+   ✓ call-only withdrawal suppresses a real ben call before transport 3726ms
+   ✓ settles an unattempted assigned bridge and refuses false-success retries 3828ms
+   ✓ settles an unattempted ben bridge and refuses false-success retries 3616ms
+   ✓ preserves an attempted call outcome when the provider returns an obsolete-work error 3268ms
+   ✓ admits a customer-initiated call after a call-only withdrawal 3196ms
+   ✓ sourced calls-allowed consent restores the assigned call and connection 3620ms
+   ✓ sourced calls-allowed consent restores the ben call and connection 3763ms
+ ✓ apps/api/src/quote-page.test.ts (54 tests) 43555ms
+   ✓ the quote behind a link (4)
+     ✓ shows the approved quote to whoever holds the link, and reading it starts no clock 705ms
+     ✓ opens nothing for a token that is not this quote’s: unknown, malformed, or another business’s 484ms
+     ✓ says so when there is no approved quote to show 449ms
+     ✓ is mounted on the app apart from the signed-in routes, and only when the app is given a provider 497ms
+   ✓ the price lock (4)
+     ✓ runs from the customer’s first open, and a lapsed quote shows as expired with nothing to book 568ms
+     ✓ lets the customer refresh a lapsed quote once: five per cent more, held again from then 807ms
+     ✓ refuses payment without a full service address before asking the provider or keeping a slot 346ms
+     ✓ shows the reissued price once the desk has been asked, held again from the next open 621ms
+   ✓ book and pay in one step (9)
+     ✓ holds the date and starts one payment for the deposit 845ms
+     ✓ is the same payment when pressed twice, and takes no other date or way to pay while it is in progress 705ms
+     ✓ lets the customer cancel a payment in progress, and choose again at the price still held 733ms
+     ✓ gives the same date a full window again when it is chosen after a cancel 675ms
+     ✓ leaves a payment the provider has already taken to settle when the customer cancels 634ms
+     ✓ keeps the window for as long as the provider’s shortest session, never beyond the price lock 818ms
+     ✓ refuses Stripe checkout when the remaining price lock cannot fit its minimum session 493ms
+     ✓ gives a press after a failed request to the provider a full window, not what was left of the first 511ms
+     ✓ refuses a request that is not one: the wrong shape, the wrong type, too big, a day he does not work 537ms
+   ✓ the payment provider’s webhook (19)
+     ✓ proves itself before anything is read, and accepts nothing with no secret set 500ms
+     ✓ retains payment but withholds stale acceptance after withdrawal (reviewed=false) 743ms
+     ✓ retains payment but withholds stale acceptance after withdrawal (reviewed=true) 637ms
+     ✓ preserves genuinely completed booking receipts after later correction 687ms
+     ✓ settles the deposit: the invoice, the ledger postings, the booked date, the job moved on 731ms
+     ✓ links the balance invoice once the work is finished, and serves its PDF to that link alone 1346ms
+     ✓ offers Book again only once the job is done, and through the web form when there is no WhatsApp 838ms
+     ✓ changes nothing when the provider delivers the same payment again 618ms
+     ✓ takes it all at once for the discount, and the invoice is paid 688ms
+     ✓ keeps the money and says the date was lost when a late payment finds the day taken 1027ms
+     ✓ books a late payment all the same when nobody took the day 645ms
+     ✓ gives the date back when the payment fails, and the customer can try again 864ms
+     ✓ books nothing for a payment that lands after the price lock lapsed: the money is held for the desk 605ms
+     ✓ books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk 879ms
+     ✓ books a payment made before the handyman changed the quote at the price paid, and raises the difference 859ms
+     ✓ raises the difference when the handyman changes a quote already paid for, without the customer 892ms
+     ✓ never fails on a second payment for a job already paid: it is held for the desk 852ms
+     ✓ says so about a payment that is no checkout of the business the address names 392ms
+     ✓ texts the customer the date and the handyman’s name once the date is booked 660ms
+   ✓ the quote link and its preview (3)
+     ✓ answers with the preview in its head and the way on to the page, naming nobody 449ms
+     ✓ renders the preview picture on the server: a PNG at the size previews are shown 432ms
+     ✓ follows the price: a reissued quote is a new picture address 427ms
+   ✓ a receipt he adds on the day (1)
+     ✓ goes to Ben with what he paid, and leaves the paid quote and the customer alone 614ms
+   ✓ extra work found on site, answered on the quote page (3)
+     ✓ texts the link, shows the extra work behind it, and takes the customer’s answer with no login 1799ms
+     ✓ puts held extra work Ben approves on his queue to the customer, with the quote link 1112ms
+     ✓ keeps the paid price when extra work re-times an answered line 1653ms
+   ✓ a concern about a paid job, and the trust line (3)
+     ✓ refuses a concern before she has paid, and raises one complaint once she has 866ms
+     ✓ keeps the first refund reason through pending retries and webhook completion 945ms
+     ✓ prints the trust line only from settings the business has set 474ms
+   ✓ while no payment provider is configured (2)
+     ✓ offers no date to book and pay, and refuses a checkout before any date is held 374ms
+   ✓ customer date change — rulings 136, 230, 252 (6)
+     ✓ holds the proposed date without releasing the original, then moves once and adds the late fee once 1159ms
+     ✓ rejects confirmation of a superseded hold without moving or charging 813ms
+     ✓ an expired proposed hold leaves the old date and invoice intact 756ms
+     ✓ moves for free more than 24 hours ahead and rejects a hold belonging to a different job 1405ms
+     ✓ shows no picker for a booking brought over with no checkout 370ms
+     ✓ refuses to hold or confirm a new date for a booking with no paid checkout 592ms
+ ✓ apps/api/src/routes.test.ts (102 tests) 42263ms
+   ✓ every route under /v1 (4)
+     ✓ answers 401 to nobody: no credential, an unknown one, and a login nobody invited 763ms
+     ✓ answers 403 to someone who holds none of the route’s capabilities, as the contract lists them 326ms
+   ✓ GET /v1/handyman/work (6)
+     ✓ lists a job to approve only while a draft quote waits for him, asking only about his unquoted jobs 408ms
+     ✓ holds nothing of another handyman’s, and no offer that was answered or ran out 357ms
+     ✓ is one business’s work only: the same login in the other business sees that business’s jobs 492ms
+     ✓ uses the first readable customer photo after unreadable photos on offered and assigned jobs 791ms
+     ✓ preserves the actual nonconsecutive booking days on assigned cards 802ms
+   ✓ GET /v1/jobs/:jobId (6)
+     ✓ lists the tasks in the order they were recorded, though one transaction wrote them at one moment 418ms
+   ✓ Ben’s call to a new lead on the desk (WP2) (1)
+     ✓ shows the call task with its enquiry reference, contact and opening message 547ms
+   ✓ POST /v1/desk/exceptions (14)
+     ✓ a refund above £250 is the founder’s: handed back to Ben, it goes back to the founder to decide 585ms
+     ✓ posts a refund Ben resolves, and leaves the card open when the job has not received that much 336ms
+     ✓ posts a refund only once the provider confirms it, and keeps the card and its reason when it does not 430ms
+     ✓ refuses a retry of a pending complaint refund for another amount, and posts what the provider confirmed 399ms
+     ✓ counts every refund on a job towards Ben’s £250: one that would take it past is the founder’s 471ms
+   ✓ the handyman’s quote (8)
+     ✓ approves a fresh draft as it stands, and does not send when nothing is there to send through 694ms
+     ✓ sends the quote link, and no price, once the draft is approved 977ms
+     ✓ approves one step and holds two, and a later post of the old version is stale 1077ms
+     ✓ files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves 1077ms
+   ✓ the handyman’s pay preview (4)
+     ✓ answers the pay of the version as it stands, the same as the quote shows 372ms
+     ✓ answers one step up as the pay approving it gives, and writes nothing 584ms
+     ✓ says Ben is needed for a time past the steps, as the decision then holds it 351ms
+     ✓ refuses a stale version, an edit that types a price, another business’s job, and anyone but the lead 590ms
+   ✓ the pay on an offer (1)
+     ✓ is the quote check’s pay, with a receipt paid back and nothing promised for materials 1503ms
+   ✓ a receipt he sends again from the day (2)
+     ✓ gives the open check the new cost, once for the same figures 402ms
+   ✓ a job file in the object store (10)
+     ✓ puts the receipt on the job record for the handyman and for Ben, at a signed address 316ms
+   ✓ POST /v1/offers/:offerId/respond (10)
+     ✓ offer acceptance fences withdrawn work (pending) 906ms
+     ✓ offer acceptance fences withdrawn work (reviewed) 865ms
+     ✓ offer acceptance fences withdrawn work (repriced) 1116ms
+     ✓ offer acceptance replays its prior receipt after withdrawal and scope advancement 796ms
+     ✓ offer acceptance requires provenance for a legacy unanswered offer 645ms
+     ✓ lets him accept his own offer, and decline another, without touching the fixture offer 1845ms
+     ✓ his own second yes is answered as before, and changes nothing 327ms
+     ✓ serves the offer pack to the handyman it is open to, and to nobody else (PRD 16) 501ms
+     ✓ hides an offer that is not his, and refuses a body that is not an answer 1378ms
+   ✓ the 8am brief, the handymen, and the founder’s week (7)
+     ✓ opens the brief after 8am, in the same order as the queue, and says what the night and the day hold 599ms
+     ✓ counts a job as on today only on the days its booking takes, not the days between them 1049ms
+     ✓ carries what a lane adds to the queue, so the brief and the desk agree 647ms
+     ✓ counts the last closed week and month for the owner, and does not invent a review 356ms
+   ✓ customer timeframe on job and offer APIs (2)
+     ✓ shows the same preference to the offered handyman and Ben 1594ms
+ ✓ apps/worker/src/post-call.test.ts (36 tests) 40499ms
+   ✓ Ben call handoff (21)
+     ✓ extracts voicemail facts and continues scoping without Ben confirming fit 830ms
+     ✓ fences expired call success with replacement=false 937ms
+     ✓ fences expired call failure with replacement=false 1055ms
+     ✓ fences expired call success with replacement=true 1035ms
+     ✓ fences expired call failure with replacement=true 820ms
+     ✓ polls active and unresolved calls without per-call reads for handled completed calls 1017ms
+     ✓ prefills the live call, consumes his confirmed facts once, acknowledges after fit, and scopes the next message without asking the same facts 1978ms
+     ✓ reawakens a skipped ringing turn when the transcript arrives, reads its evidenced facts once and uses the approved WhatsApp template 1107ms
+     ✓ wakes live confirmed facts consumed while connected when completion has no transcript 979ms
+     ✓ hands Ben-confirmed facts to scoping when the transcript is missing 819ms
+     ✓ does not acknowledge or begin scoping when an offer is accepted before reading 697ms
+     ✓ does not acknowledge or begin scoping when an offer is accepted before delivery 672ms
+     ✓ does not acknowledge or begin scoping when an offer is accepted before fallback 566ms
+     ✓ opens a fresh enquiry after an old job is done 3223ms
+     ✓ opens a fresh enquiry after an old job is closed 1887ms
+     ✓ opens a fresh enquiry after an old job is cancelled 1762ms
+     ✓ only a human operator follow-up suppresses the acknowledgement: desk.human_reply 1216ms
+     ✓ only a human operator follow-up suppresses the acknowledgement: system.lead_followup 1233ms
+     ✓ replaces all confirmed scoping facts after a failed acknowledgement and Ben correction 699ms
+     ✓ does not confirm customer facts spoken only by Handyman 1666ms
+     ✓ holds uncertain or unsuitable calls for Ben without acknowledgement; a confirmed correction resumes the handoff 1265ms
+   ✓ post-call template selection and delivery (15)
+     ✓ uses one approved template for Send over photos here., including duplicate callbacks 918ms
+     ✓ uses one approved template for Please send a video of the tap., including duplicate callbacks 879ms
+     ✓ uses one approved template for We will continue on WhatsApp., including duplicate callbacks 928ms
+     ✓ uses one approved template for No photos or video needed., including duplicate callbacks 782ms
+     ✓ uses one approved template for I'll send you a video explaining the repair., including duplicate callbacks 807ms
+     ✓ uses one approved template for I'll send you photos of the replacement., including duplicate callbacks 784ms
+     ✓ uses one approved template for We talked about the video., including duplicate callbacks 714ms
+     ✓ uses one approved template for We discussed photos of the tap., including duplicate callbacks 746ms
+     ✓ uses one approved template for Could you send me a video of the tap?, including duplicate callbacks 832ms
+     ✓ uses one approved template for Please share photos with us., including duplicate callbacks 836ms
+     ✓ uses one approved template for Please do not send photos., including duplicate callbacks 825ms
+     ✓ uses one approved template for Send a video to the customer., including duplicate callbacks 798ms
+     ✓ never falls back to free-text SMS for a failed video_request acknowledgement 314ms
+ ✓ tools/v1/communication-recovery.test.ts (30 tests) 39423ms
+   ✓ W4 preserves final silence, request, evidence and desk ownership, and records an actual disposition 1319ms
+   ✓ W5 preserves final silence, request, evidence and desk ownership, and records an actual disposition 1302ms
+   ✓ D1 exhausted inbound retries produce one visible recovery with the original request and attempt evidence 1324ms
+   ✓ preserves a pre-case ordinary Error diagnostic, isolates tenants and erases it without retry restoration 547ms
+   ✓ bounds and sanitizes retained evidence with case present=true, then erases the sole copy 1633ms
+   ✓ keeps exhausted new enquiries separate from a closed prior case and a distinct job 5606ms
+   ✓ preserves intentional STOP silence and human-controlled conversations without inventing failure work 1790ms
+   ✓ shared delivery producer preserves unknown evidence and never sends, acknowledges or reopens disposed work 2972ms
+   ✓ a later real held-item release closes its projected recovery on the same durable save 1491ms
+   ✓ does not commit exhausted inbound failure when durable recovery creation fails 2108ms
+   ✓ does not turn a desk disposition into a named approver or landlord-rule decision 1503ms
+   ✓ source opt-out review confirm_opt_out survives later input (ownership transfer false) 1391ms
+   ✓ source opt-out review decline_opt_out survives later input (ownership transfer false) 1516ms
+   ✓ source opt-out review confirm_opt_out survives later input (ownership transfer true) 1209ms
+   ✓ source opt-out review decline_opt_out survives later input (ownership transfer true) 1277ms
+   ✓ source opt-out reviews retain eligible control until the last related review is declined 1161ms
+   ✓ Ben confirms call_only with a single sourced confirmation obligation 2182ms
+   ✓ Ben confirms calls_allowed with a single sourced confirmation obligation 1698ms
+ ✓ tools/v1/scope-review-currentness.test.ts (498 tests) 499189ms
+   ✓ restricted processed scope review: blocked Actually, two blinds. One is into tiles. human model amendment 1528ms
+   ✓ restricted processed scope review: question Please update my phone number for this … contact update 1384ms
+   ✓ restricted processed scope review: blocked Please withdraw all the work missing amendment hint 1156ms
+   ✓ restricted processed scope review: blocked Please remove all the work and replace … missing amendment hint 1232ms
+   ✓ restricted processed scope review: blocked Actually four shelves, not three. missing amendment hint 1231ms
+   ✓ restricted processed scope review: blocked I may have given the wrong measurements. lossy amendment excerpt 1297ms
+   ✓ restricted processed scope review: released I may have given the wrong measurements. lossy amendment excerpt 1426ms
+   ✓ restricted processed scope review: question Does my quote include materials? missing amendment hint control 973ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes. missing amendment hint control 1128ms
+   ✓ restricted processed scope review: question Does the quote include four shelves? missing amendment hint control 1078ms
+   ✓ restricted processed scope review: question Actually four chairs, not three. missing amendment hint control 1087ms
+   ✓ restricted processed scope review: question Actually three shelves, not three. missing amendment hint control 957ms
+   ✓ restricted processed scope review: question Actually four shelves, not two. missing amendment hint control 899ms
+   ✓ restricted processed scope review: released I may have given the wrong measurements. routed mixed 1421ms
+   ✓ restricted processed scope review: released I might have given the wrong measuremen… human mixed 1353ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes. undefined 842ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 901ms
+   ✓ restricted processed scope review: question Actually, the quote doesn't need change… undefined 775ms
+   ✓ restricted processed scope review: question Actually, the measurements aren't wrong. undefined 833ms
+   ✓ restricted processed scope review: question Actually, the quote needs no further co… undefined 827ms
+   ✓ restricted processed scope review: question Actually, the measurements are not inco… undefined 937ms
+   ✓ restricted processed scope review: question Actually, the quote does not require an… undefined 791ms
+   ✓ restricted processed scope review: question No correction is needed to the quote. undefined 885ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes., … undefined 924ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes.. … undefined 843ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes.; … undefined 931ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes.
+A… undefined 877ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes. a… undefined 787ms
+   ✓ restricted processed scope review: question Actually, the quote needs no changes. b… undefined 956ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 900ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 854ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 804ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 843ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 887ms
+   ✓ restricted processed scope review: question Actually, the measurements are not wron… undefined 875ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes., … undefined 872ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes.. … undefined 849ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes.; … undefined 928ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes.
+T… undefined 1010ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes. a… undefined 950ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs no changes. b… undefined 1035ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Actuall… undefined 945ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Actuall… undefined 1021ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Actuall… undefined 952ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Actually… undefined 922ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Actu… undefined 971ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Actu… undefined 883ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 927ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 1003ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 1022ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 982ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 967ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are not wron… undefined 915ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Actuall… undefined 957ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Actuall… undefined 1039ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Actuall… undefined 880ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Actually… undefined 1066ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Actu… undefined 977ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Actu… undefined 1148ms
+   ✓ restricted processed scope review: blocked Actually, the quote needs changes. undefined 1090ms
+   ✓ restricted processed scope review: released Actually, the quote needs changes. undefined 1340ms
+   ✓ restricted processed scope review: blocked Actually, the measurements are wrong. undefined 1132ms
+   ✓ restricted processed scope review: released Actually, the measurements are wrong. undefined 1254ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster undefined 1517ms
+   ✓ restricted processed scope review: released The wall is tiled, not plaster undefined 1585ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster undefined 1469ms
+   ✓ restricted processed scope review: released The wall is tiled, not plaster undefined 1667ms
+   ✓ restricted processed scope review: blocked Actually, the wall is tiled. undefined 940ms
+   ✓ restricted processed scope review: blocked Actually, there are two blinds. undefined 937ms
+   ✓ restricted processed scope review: blocked Actually a pair of blinds needs fitting. undefined 1096ms
+   ✓ restricted processed scope review: blocked I may have given the wrong measurements. undefined 1055ms
+   ✓ restricted processed scope review: blocked Actually, a pair of blinds needs fittin… undefined 989ms
+   ✓ restricted processed scope review: blocked Instead a pair of blinds needs fitting. undefined 1047ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, actually a pair … undefined 1061ms
+   ✓ restricted processed scope review: blocked Actually the measurements are wrong. undefined 1024ms
+   ✓ restricted processed scope review: released Actually a pair of blinds needs fitting. undefined 1137ms
+   ✓ restricted processed scope review: released I may have given the wrong measurements. undefined 1218ms
+   ✓ restricted processed scope review: question Actually, the measurements are correct. undefined 1036ms
+   ✓ restricted processed scope review: question Actually, the quote is fine. undefined 938ms
+   ✓ restricted processed scope review: question Actually, thanks for your help. undefined 971ms
+   ✓ restricted processed scope review: question Actually the quote. undefined 870ms
+   ✓ restricted processed scope review: question Actually, does the quote include materi… undefined 911ms
+   ✓ restricted processed scope review: question Actually, are the measurements included… undefined 846ms
+   ✓ restricted processed scope review: question Actually don't cancel this job, not a p… undefined 783ms
+   ✓ restricted processed scope review: question Instead, what surface did you allow for? undefined 959ms
+   ✓ restricted processed scope review: question Actually, not a problem, does the quote… undefined 897ms
+   ✓ restricted processed scope review: blocked Are there not two blinds, but three? undefined 959ms
+   ✓ restricted processed scope review: blocked Are there not 2 blinds but there are 3? undefined 1129ms
+   ✓ restricted processed scope review: blocked Are the blinds not three, but two? undefined 1146ms
+   ✓ restricted processed scope review: blocked Is the wall not plaster, but tiled? undefined 1071ms
+   ✓ restricted processed scope review: blocked Is the wall not plaster but the surface… undefined 1052ms
+   ✓ restricted processed scope review: blocked Are there two blinds, not one? undefined 867ms
+   ✓ restricted processed scope review: blocked Are there 3 blinds, not 2? undefined 965ms
+   ✓ restricted processed scope review: blocked Is the wall tiled, not plaster? undefined 973ms
+   ✓ restricted processed scope review: blocked Is the wall not smooth, but rough? undefined 808ms
+   ✓ restricted processed scope review: blocked Not a problem, are the blinds not three… undefined 956ms
+   ✓ restricted processed scope review: released Are the blinds not three, but two? undefined 1225ms
+   ✓ restricted processed scope review: released Is the wall not plaster, but tiled? undefined 1323ms
+   ✓ restricted processed scope review: question Does the quote include two blinds? undefined 915ms
+   ✓ restricted processed scope review: question Is the wall tiled? undefined 917ms
+   ✓ restricted processed scope review: question Does the quote include materials, not a… undefined 914ms
+   ✓ restricted processed scope review: question Does the quote include materials, not a… undefined 824ms
+   ✓ restricted processed scope review: blocked There are not two blinds, but three. undefined 922ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not two blinds… undefined 926ms
+   ✓ restricted processed scope review: blocked There are not two blinds, but three. do… undefined 977ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not tw… undefined 1059ms
+   ✓ restricted processed scope review: blocked There are not two blinds but there are … undefined 944ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not two blinds… undefined 1058ms
+   ✓ restricted processed scope review: blocked There are not two blinds but there are … undefined 1167ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not tw… undefined 1012ms
+   ✓ restricted processed scope review: blocked There are not three blinds, but two. undefined 989ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not three blin… undefined 887ms
+   ✓ restricted processed scope review: blocked There are not three blinds, but two. do… undefined 847ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not th… undefined 1014ms
+   ✓ restricted processed scope review: blocked There are not three blinds but there ar… undefined 1251ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not three blin… undefined 1288ms
+   ✓ restricted processed scope review: blocked There are not three blinds but there ar… undefined 1367ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not th… undefined 1272ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds, but 3. undefined 1411ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 2 blinds, … undefined 1180ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds, but 3. does the… undefined 1090ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 2 … undefined 1131ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds but there are 3. undefined 1094ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 2 blinds b… undefined 1216ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds but there are 3.… undefined 973ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 2 … undefined 863ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds, but 2. undefined 884ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 3 blinds, … undefined 1106ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds, but 2. does the… undefined 1092ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 3 … undefined 1040ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds but there are 2. undefined 1068ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 3 blinds b… undefined 1023ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds but there are 2.… undefined 944ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 3 … undefined 966ms
+   ✓ restricted processed scope review: blocked There are not two blinds, but 3. undefined 906ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not two blinds… undefined 847ms
+   ✓ restricted processed scope review: blocked There are not two blinds, but 3. does t… undefined 1151ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not tw… undefined 955ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds but there are th… undefined 1079ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 2 blinds b… undefined 981ms
+   ✓ restricted processed scope review: blocked There are not 2 blinds but there are th… undefined 906ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 2 … undefined 903ms
+   ✓ restricted processed scope review: blocked There are not three blinds, but 2. undefined 876ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not three blin… undefined 903ms
+   ✓ restricted processed scope review: blocked There are not three blinds, but 2. does… undefined 1027ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not th… undefined 1047ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds but there are tw… undefined 972ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 3 blinds b… undefined 938ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds but there are tw… undefined 984ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 3 … undefined 890ms
+   ✓ restricted processed scope review: blocked The blinds are not two, but three. undefined 993ms
+   ✓ restricted processed scope review: blocked Not a problem, The blinds are not two, … undefined 979ms
+   ✓ restricted processed scope review: blocked The blinds are not two, but three. does… undefined 1066ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The blinds are n… undefined 865ms
+   ✓ restricted processed scope review: blocked The blinds are not 3 but the blinds are… undefined 957ms
+   ✓ restricted processed scope review: blocked Not a problem, The blinds are not 3 but… undefined 920ms
+   ✓ restricted processed scope review: blocked The blinds are not 3 but the blinds are… undefined 976ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The blinds are n… undefined 1026ms
+   ✓ restricted processed scope review: blocked There are not two blinds but three blin… undefined 1016ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not two blinds… undefined 990ms
+   ✓ restricted processed scope review: blocked There are not two blinds but three blin… undefined 1040ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not tw… undefined 964ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds,but there are 2 … undefined 918ms
+   ✓ restricted processed scope review: blocked Not a problem, There are not 3 blinds,b… undefined 1083ms
+   ✓ restricted processed scope review: blocked There are not 3 blinds,but there are 2 … undefined 1044ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, There are not 3 … undefined 849ms
+   ✓ restricted processed scope review: question Not a problem, but are there two blinds? undefined 888ms
+   ✓ restricted processed scope review: question Not a problem, but are there 2 blinds? … undefined 841ms
+   ✓ restricted processed scope review: blocked The wall is not plaster, but tiled. undefined 951ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not plaster,… undefined 853ms
+   ✓ restricted processed scope review: blocked The wall is not plaster, but tiled. doe… undefined 1124ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 951ms
+   ✓ restricted processed scope review: blocked The wall is not plaster but the surface… undefined 1222ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not plaster … undefined 1020ms
+   ✓ restricted processed scope review: blocked The wall is not plaster but the surface… undefined 1224ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 1043ms
+   ✓ restricted processed scope review: blocked The wall is not tiled, but plaster. undefined 1023ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not tiled, b… undefined 1159ms
+   ✓ restricted processed scope review: blocked The wall is not tiled, but plaster. doe… undefined 1167ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 1137ms
+   ✓ restricted processed scope review: blocked The wall is not tiled but the surface i… undefined 997ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not tiled bu… undefined 988ms
+   ✓ restricted processed scope review: blocked The wall is not tiled but the surface i… undefined 1115ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 959ms
+   ✓ restricted processed scope review: blocked The wall is not tiles, but plaster. undefined 967ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not tiles, b… undefined 884ms
+   ✓ restricted processed scope review: blocked The wall is not tiles, but plaster. doe… undefined 840ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 955ms
+   ✓ restricted processed scope review: blocked The wall is not plaster,but tiled. undefined 942ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not plaster,… undefined 916ms
+   ✓ restricted processed scope review: blocked The wall is not plaster,but tiled. does… undefined 981ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 945ms
+   ✓ restricted processed scope review: blocked The wall is not plaster , but the surfa… undefined 975ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is not plaster … undefined 1073ms
+   ✓ restricted processed scope review: blocked The wall is not plaster , but the surfa… undefined 1015ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is not … undefined 974ms
+   ✓ restricted processed scope review: question Not a problem, but does the quote inclu… undefined 933ms
+   ✓ restricted processed scope review: question Not a problem, but does the quote inclu… undefined 870ms
+   ✓ restricted processed scope review: question Not a problem undefined 870ms
+   ✓ restricted processed scope review: question does the quote include materials? undefined 918ms
+   ✓ restricted processed scope review: question does the quote include materials undefined 884ms
+   ✓ restricted processed scope review: question Don't cancel this job undefined 818ms
+   ✓ restricted processed scope review: question Not a problem, does the quote include m… undefined 897ms
+   ✓ restricted processed scope review: question Not a problem. does the quote include m… undefined 884ms
+   ✓ restricted processed scope review: question Not a problem; does the quote include m… undefined 875ms
+   ✓ restricted processed scope review: question Not a problem
+does the quote include ma… undefined 911ms
+   ✓ restricted processed scope review: question Not a problem and does the quote includ… undefined 973ms
+   ✓ restricted processed scope review: question Not a problem but does the quote includ… undefined 838ms
+   ✓ restricted processed scope review: question Not a problem, does the quote include m… undefined 754ms
+   ✓ restricted processed scope review: question Not a problem. does the quote include m… undefined 865ms
+   ✓ restricted processed scope review: question Not a problem; does the quote include m… undefined 894ms
+   ✓ restricted processed scope review: question Not a problem
+does the quote include ma… undefined 1015ms
+   ✓ restricted processed scope review: question Not a problem and does the quote includ… undefined 1033ms
+   ✓ restricted processed scope review: question Not a problem but does the quote includ… undefined 809ms
+   ✓ restricted processed scope review: question does the quote include materials?, Not … undefined 814ms
+   ✓ restricted processed scope review: question does the quote include materials?. Not … undefined 803ms
+   ✓ restricted processed scope review: question does the quote include materials?; Not … undefined 955ms
+   ✓ restricted processed scope review: question does the quote include materials?
+Not a… undefined 848ms
+   ✓ restricted processed scope review: question does the quote include materials? and N… undefined 850ms
+   ✓ restricted processed scope review: question does the quote include materials? but N… undefined 943ms
+   ✓ restricted processed scope review: question does the quote include materials, Not a… undefined 876ms
+   ✓ restricted processed scope review: question does the quote include materials. Not a… undefined 940ms
+   ✓ restricted processed scope review: question does the quote include materials; Not a… undefined 904ms
+   ✓ restricted processed scope review: question does the quote include materials
+Not a … undefined 850ms
+   ✓ restricted processed scope review: question does the quote include materials and No… undefined 895ms
+   ✓ restricted processed scope review: question does the quote include materials but No… undefined 901ms
+   ✓ restricted processed scope review: question Not a problem, Don't cancel this job undefined 825ms
+   ✓ restricted processed scope review: question Not a problem. Don't cancel this job undefined 867ms
+   ✓ restricted processed scope review: question Not a problem; Don't cancel this job undefined 936ms
+   ✓ restricted processed scope review: question Not a problem
+Don't cancel this job undefined 856ms
+   ✓ restricted processed scope review: question Not a problem and Don't cancel this job undefined 844ms
+   ✓ restricted processed scope review: question Not a problem but Don't cancel this job undefined 778ms
+   ✓ restricted processed scope review: question Don't cancel this job, Not a problem undefined 751ms
+   ✓ restricted processed scope review: question Don't cancel this job. Not a problem undefined 771ms
+   ✓ restricted processed scope review: question Don't cancel this job; Not a problem undefined 800ms
+   ✓ restricted processed scope review: question Don't cancel this job
+Not a problem undefined 735ms
+   ✓ restricted processed scope review: question Don't cancel this job and Not a problem undefined 895ms
+   ✓ restricted processed scope review: question Don't cancel this job but Not a problem undefined 1029ms
+   ✓ restricted processed scope review: question does the quote include materials?, Don'… undefined 1082ms
+   ✓ restricted processed scope review: question does the quote include materials?. Don'… undefined 1261ms
+   ✓ restricted processed scope review: question does the quote include materials?; Don'… undefined 1020ms
+   ✓ restricted processed scope review: question does the quote include materials?
+Don't… undefined 1201ms
+   ✓ restricted processed scope review: question does the quote include materials? and D… undefined 1116ms
+   ✓ restricted processed scope review: question does the quote include materials? but D… undefined 928ms
+   ✓ restricted processed scope review: question does the quote include materials, Don't… undefined 1063ms
+   ✓ restricted processed scope review: question does the quote include materials. Don't… undefined 904ms
+   ✓ restricted processed scope review: question does the quote include materials; Don't… undefined 1001ms
+   ✓ restricted processed scope review: question does the quote include materials
+Don't … undefined 812ms
+   ✓ restricted processed scope review: question does the quote include materials and Do… undefined 835ms
+   ✓ restricted processed scope review: question does the quote include materials but Do… undefined 906ms
+   ✓ restricted processed scope review: question Don't cancel this job, does the quote i… undefined 847ms
+   ✓ restricted processed scope review: question Don't cancel this job. does the quote i… undefined 860ms
+   ✓ restricted processed scope review: question Don't cancel this job; does the quote i… undefined 828ms
+   ✓ restricted processed scope review: question Don't cancel this job
+does the quote in… undefined 946ms
+   ✓ restricted processed scope review: question Don't cancel this job and does the quot… undefined 889ms
+   ✓ restricted processed scope review: question Don't cancel this job but does the quot… undefined 968ms
+   ✓ restricted processed scope review: question Don't cancel this job, does the quote i… undefined 875ms
+   ✓ restricted processed scope review: question Don't cancel this job. does the quote i… undefined 834ms
+   ✓ restricted processed scope review: question Don't cancel this job; does the quote i… undefined 943ms
+   ✓ restricted processed scope review: question Don't cancel this job
+does the quote in… undefined 871ms
+   ✓ restricted processed scope review: question Don't cancel this job and does the quot… undefined 744ms
+   ✓ restricted processed scope review: question Don't cancel this job but does the quot… undefined 749ms
+   ✓ restricted processed scope review: question Not a problem, does the quote include m… undefined 790ms
+   ✓ restricted processed scope review: question Not a problem. does the quote include m… undefined 757ms
+   ✓ restricted processed scope review: question Not a problem; does the quote include m… undefined 868ms
+   ✓ restricted processed scope review: question Not a problem
+does the quote include ma… undefined 906ms
+   ✓ restricted processed scope review: question Not a problem and does the quote includ… undefined 815ms
+   ✓ restricted processed scope review: question Not a problem but does the quote includ… undefined 793ms
+   ✓ restricted processed scope review: question Not a problem, does the quote include m… undefined 897ms
+   ✓ restricted processed scope review: question Not a problem. does the quote include m… undefined 836ms
+   ✓ restricted processed scope review: question Not a problem; does the quote include m… undefined 900ms
+   ✓ restricted processed scope review: question Not a problem
+does the quote include ma… undefined 817ms
+   ✓ restricted processed scope review: question Not a problem and does the quote includ… undefined 803ms
+   ✓ restricted processed scope review: question Not a problem but does the quote includ… undefined 877ms
+   ✓ restricted processed scope review: question Not a problem, Don't cancel this job, d… undefined 879ms
+   ✓ restricted processed scope review: question Not a problem. Don't cancel this job. d… undefined 898ms
+   ✓ restricted processed scope review: question Not a problem; Don't cancel this job; d… undefined 967ms
+   ✓ restricted processed scope review: question Not a problem
+Don't cancel this job
+doe… undefined 962ms
+   ✓ restricted processed scope review: question Not a problem and Don't cancel this job… undefined 1004ms
+   ✓ restricted processed scope review: question Not a problem but Don't cancel this job… undefined 871ms
+   ✓ restricted processed scope review: question Not a problem, Don't cancel this job, d… undefined 978ms
+   ✓ restricted processed scope review: question Not a problem. Don't cancel this job. d… undefined 971ms
+   ✓ restricted processed scope review: question Not a problem; Don't cancel this job; d… undefined 1120ms
+   ✓ restricted processed scope review: question Not a problem
+Don't cancel this job
+doe… undefined 976ms
+   ✓ restricted processed scope review: question Not a problem and Don't cancel this job… undefined 1005ms
+   ✓ restricted processed scope review: question Not a problem but Don't cancel this job… undefined 1243ms
+   ✓ restricted processed scope review: question does the quote include materials?, Not … undefined 843ms
+   ✓ restricted processed scope review: question does the quote include materials?. Not … undefined 1012ms
+   ✓ restricted processed scope review: question does the quote include materials?; Not … undefined 923ms
+   ✓ restricted processed scope review: question does the quote include materials?
+Not a… undefined 1023ms
+   ✓ restricted processed scope review: question does the quote include materials? and N… undefined 888ms
+   ✓ restricted processed scope review: question does the quote include materials? but N… undefined 957ms
+   ✓ restricted processed scope review: question does the quote include materials, Not a… undefined 938ms
+   ✓ restricted processed scope review: question does the quote include materials. Not a… undefined 810ms
+   ✓ restricted processed scope review: question does the quote include materials; Not a… undefined 975ms
+   ✓ restricted processed scope review: question does the quote include materials
+Not a … undefined 876ms
+   ✓ restricted processed scope review: question does the quote include materials and No… undefined 927ms
+   ✓ restricted processed scope review: question does the quote include materials but No… undefined 848ms
+   ✓ restricted processed scope review: question does the quote include materials?, Don'… undefined 941ms
+   ✓ restricted processed scope review: question does the quote include materials?. Don'… undefined 906ms
+   ✓ restricted processed scope review: question does the quote include materials?; Don'… undefined 1045ms
+   ✓ restricted processed scope review: question does the quote include materials?
+Don't… undefined 909ms
+   ✓ restricted processed scope review: question does the quote include materials? and D… undefined 1046ms
+   ✓ restricted processed scope review: question does the quote include materials? but D… undefined 1027ms
+   ✓ restricted processed scope review: question does the quote include materials, Don't… undefined 1015ms
+   ✓ restricted processed scope review: question does the quote include materials. Don't… undefined 1188ms
+   ✓ restricted processed scope review: question does the quote include materials; Don't… undefined 1084ms
+   ✓ restricted processed scope review: question does the quote include materials
+Don't … undefined 829ms
+   ✓ restricted processed scope review: question does the quote include materials and Do… undefined 1074ms
+   ✓ restricted processed scope review: question does the quote include materials but Do… undefined 1072ms
+   ✓ restricted processed scope review: question Don't cancel this job, Not a problem, d… undefined 1061ms
+   ✓ restricted processed scope review: question Don't cancel this job. Not a problem. d… undefined 1052ms
+   ✓ restricted processed scope review: question Don't cancel this job; Not a problem; d… undefined 918ms
+   ✓ restricted processed scope review: question Don't cancel this job
+Not a problem
+doe… undefined 1038ms
+   ✓ restricted processed scope review: question Don't cancel this job and Not a problem… undefined 953ms
+   ✓ restricted processed scope review: question Don't cancel this job but Not a problem… undefined 879ms
+   ✓ restricted processed scope review: question Don't cancel this job, Not a problem, d… undefined 794ms
+   ✓ restricted processed scope review: question Don't cancel this job. Not a problem. d… undefined 886ms
+   ✓ restricted processed scope review: question Don't cancel this job; Not a problem; d… undefined 960ms
+   ✓ restricted processed scope review: question Don't cancel this job
+Not a problem
+doe… undefined 923ms
+   ✓ restricted processed scope review: question Don't cancel this job and Not a problem… undefined 794ms
+   ✓ restricted processed scope review: question Don't cancel this job but Not a problem… undefined 830ms
+   ✓ restricted processed scope review: question Don't cancel this job, does the quote i… undefined 820ms
+   ✓ restricted processed scope review: question Don't cancel this job. does the quote i… undefined 796ms
+   ✓ restricted processed scope review: question Don't cancel this job; does the quote i… undefined 848ms
+   ✓ restricted processed scope review: question Don't cancel this job
+does the quote in… undefined 882ms
+   ✓ restricted processed scope review: question Don't cancel this job and does the quot… undefined 993ms
+   ✓ restricted processed scope review: question Don't cancel this job but does the quot… undefined 786ms
+   ✓ restricted processed scope review: question Don't cancel this job, does the quote i… undefined 911ms
+   ✓ restricted processed scope review: question Don't cancel this job. does the quote i… undefined 860ms
+   ✓ restricted processed scope review: question Don't cancel this job; does the quote i… undefined 1105ms
+   ✓ restricted processed scope review: question Don't cancel this job
+does the quote in… undefined 822ms
+   ✓ restricted processed scope review: question Don't cancel this job and does the quot… undefined 831ms
+   ✓ restricted processed scope review: question Don't cancel this job but does the quot… undefined 865ms
+   ✓ restricted processed scope review: blocked Cancel everything, Not a problem undefined 994ms
+   ✓ restricted processed scope review: blocked Cancel everything. Not a problem undefined 1005ms
+   ✓ restricted processed scope review: blocked Cancel everything; Not a problem undefined 992ms
+   ✓ restricted processed scope review: blocked Cancel everything
+Not a problem undefined 904ms
+   ✓ restricted processed scope review: blocked Cancel everything and Not a problem undefined 878ms
+   ✓ restricted processed scope review: blocked Cancel everything but Not a problem undefined 974ms
+   ✓ restricted processed scope review: blocked Not a problem, Cancel everything undefined 933ms
+   ✓ restricted processed scope review: blocked Not a problem. Cancel everything undefined 949ms
+   ✓ restricted processed scope review: blocked Not a problem; Cancel everything undefined 871ms
+   ✓ restricted processed scope review: blocked Not a problem
+Cancel everything undefined 907ms
+   ✓ restricted processed scope review: blocked Not a problem and Cancel everything undefined 1003ms
+   ✓ restricted processed scope review: blocked Not a problem but Cancel everything undefined 920ms
+   ✓ restricted processed scope review: blocked Cancel everything, Don't cancel this job undefined 941ms
+   ✓ restricted processed scope review: blocked Cancel everything. Don't cancel this job undefined 977ms
+   ✓ restricted processed scope review: blocked Cancel everything; Don't cancel this job undefined 1032ms
+   ✓ restricted processed scope review: blocked Cancel everything
+Don't cancel this job undefined 868ms
+   ✓ restricted processed scope review: blocked Cancel everything and Don't cancel this… undefined 910ms
+   ✓ restricted processed scope review: blocked Cancel everything but Don't cancel this… undefined 822ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, Cancel everything undefined 925ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. Cancel everything undefined 864ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; Cancel everything undefined 818ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+Cancel everything undefined 883ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and Cancel everyt… undefined 817ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but Cancel everyt… undefined 786ms
+   ✓ restricted processed scope review: blocked Cancel everything, Not a problem, Don't… undefined 950ms
+   ✓ restricted processed scope review: blocked Cancel everything. Not a problem. Don't… undefined 866ms
+   ✓ restricted processed scope review: blocked Cancel everything; Not a problem; Don't… undefined 854ms
+   ✓ restricted processed scope review: blocked Cancel everything
+Not a problem
+Don't c… undefined 954ms
+   ✓ restricted processed scope review: blocked Cancel everything and Not a problem and… undefined 911ms
+   ✓ restricted processed scope review: blocked Cancel everything but Not a problem but… undefined 918ms
+   ✓ restricted processed scope review: blocked Cancel everything, Don't cancel this jo… undefined 948ms
+   ✓ restricted processed scope review: blocked Cancel everything. Don't cancel this jo… undefined 891ms
+   ✓ restricted processed scope review: blocked Cancel everything; Don't cancel this jo… undefined 779ms
+   ✓ restricted processed scope review: blocked Cancel everything
+Don't cancel this job… undefined 949ms
+   ✓ restricted processed scope review: blocked Cancel everything and Don't cancel this… undefined 1069ms
+   ✓ restricted processed scope review: blocked Cancel everything but Don't cancel this… undefined 1243ms
+   ✓ restricted processed scope review: blocked Not a problem, Cancel everything, Don't… undefined 1043ms
+   ✓ restricted processed scope review: blocked Not a problem. Cancel everything. Don't… undefined 862ms
+   ✓ restricted processed scope review: blocked Not a problem; Cancel everything; Don't… undefined 1037ms
+   ✓ restricted processed scope review: blocked Not a problem
+Cancel everything
+Don't c… undefined 1136ms
+   ✓ restricted processed scope review: blocked Not a problem and Cancel everything and… undefined 940ms
+   ✓ restricted processed scope review: blocked Not a problem but Cancel everything but… undefined 955ms
+   ✓ restricted processed scope review: blocked Not a problem, Don't cancel this job, C… undefined 973ms
+   ✓ restricted processed scope review: blocked Not a problem. Don't cancel this job. C… undefined 959ms
+   ✓ restricted processed scope review: blocked Not a problem; Don't cancel this job; C… undefined 886ms
+   ✓ restricted processed scope review: blocked Not a problem
+Don't cancel this job
+Can… undefined 895ms
+   ✓ restricted processed scope review: blocked Not a problem and Don't cancel this job… undefined 942ms
+   ✓ restricted processed scope review: blocked Not a problem but Don't cancel this job… undefined 964ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, Cancel everythin… undefined 816ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. Cancel everythin… undefined 842ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; Cancel everythin… undefined 804ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+Cancel everything… undefined 890ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and Cancel everyt… undefined 888ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but Cancel everyt… undefined 901ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, Not a problem, C… undefined 895ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. Not a problem. C… undefined 896ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; Not a problem; C… undefined 1011ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+Not a problem
+Can… undefined 863ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and Not a problem… undefined 1055ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but Not a problem… undefined 1128ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Not a p… undefined 1021ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Not a p… undefined 909ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Not a p… undefined 919ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Not a pr… undefined 930ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Not … undefined 938ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Not … undefined 1119ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is tiled, not p… undefined 942ms
+   ✓ restricted processed scope review: blocked Not a problem. The wall is tiled, not p… undefined 1087ms
+   ✓ restricted processed scope review: blocked Not a problem; The wall is tiled, not p… undefined 975ms
+   ✓ restricted processed scope review: blocked Not a problem
+The wall is tiled, not pl… undefined 923ms
+   ✓ restricted processed scope review: blocked Not a problem and The wall is tiled, no… undefined 900ms
+   ✓ restricted processed scope review: blocked Not a problem but The wall is tiled, no… undefined 947ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Don't c… undefined 943ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Don't c… undefined 1061ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Don't c… undefined 994ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Don't ca… undefined 918ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Don'… undefined 1137ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Don'… undefined 1146ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is tile… undefined 1157ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. The wall is tile… undefined 1164ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; The wall is tile… undefined 994ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+The wall is tiled… undefined 1001ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and The wall is t… undefined 1116ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but The wall is t… undefined 1313ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Not a p… undefined 898ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Not a p… undefined 989ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Not a p… undefined 897ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Not a pr… undefined 1020ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Not … undefined 1134ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Not … undefined 986ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster, Don't c… undefined 1091ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Don't c… undefined 1139ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster; Don't c… undefined 1011ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster
+Don't ca… undefined 1167ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster and Don'… undefined 1062ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster but Don'… undefined 1336ms
+   ✓ restricted processed scope review: blocked Not a problem, The wall is tiled, not p… undefined 1455ms
+   ✓ restricted processed scope review: blocked Not a problem. The wall is tiled, not p… undefined 1229ms
+   ✓ restricted processed scope review: blocked Not a problem; The wall is tiled, not p… undefined 1183ms
+   ✓ restricted processed scope review: blocked Not a problem
+The wall is tiled, not pl… undefined 1188ms
+   ✓ restricted processed scope review: blocked Not a problem and The wall is tiled, no… undefined 1220ms
+   ✓ restricted processed scope review: blocked Not a problem but The wall is tiled, no… undefined 1343ms
+   ✓ restricted processed scope review: blocked Not a problem, Don't cancel this job, T… undefined 1168ms
+   ✓ restricted processed scope review: blocked Not a problem. Don't cancel this job. T… undefined 1019ms
+   ✓ restricted processed scope review: blocked Not a problem; Don't cancel this job; T… undefined 967ms
+   ✓ restricted processed scope review: blocked Not a problem
+Don't cancel this job
+The… undefined 1057ms
+   ✓ restricted processed scope review: blocked Not a problem and Don't cancel this job… undefined 1001ms
+   ✓ restricted processed scope review: blocked Not a problem but Don't cancel this job… undefined 989ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, The wall is tile… undefined 1119ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. The wall is tile… undefined 1076ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; The wall is tile… undefined 1149ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+The wall is tiled… undefined 968ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and The wall is t… undefined 975ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but The wall is t… undefined 873ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, Not a problem, T… undefined 898ms
+   ✓ restricted processed scope review: blocked Don't cancel this job. Not a problem. T… undefined 951ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; Not a problem; T… undefined 985ms
+   ✓ restricted processed scope review: blocked Don't cancel this job
+Not a problem
+The… undefined 1161ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and Not a problem… undefined 1088ms
+   ✓ restricted processed scope review: blocked Don't cancel this job but Not a problem… undefined 1123ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster undefined 1013ms
+   ✓ restricted processed scope review: released The wall is tiled, not plaster undefined 1102ms
+   ✓ restricted processed scope review: question Does the quote include fitting into til… undefined 927ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, the wall is tile… undefined 1016ms
+   ✓ restricted processed scope review: blocked Don't cancel this job; there are two bl… undefined 1050ms
+   ✓ restricted processed scope review: blocked The wall is tiled, not plaster. Don't c… undefined 1094ms
+   ✓ restricted processed scope review: blocked Don't cancel this job and the wall is t… undefined 1208ms
+   ✓ restricted processed scope review: blocked There are two blinds, not one, don't ca… undefined 1143ms
+   ✓ restricted processed scope review: blocked Cancel everything! undefined 968ms
+   ✓ restricted processed scope review: blocked Please cancel this job. undefined 911ms
+   ✓ restricted processed scope review: blocked Withdraw all the work. undefined 915ms
+   ✓ restricted processed scope review: blocked I no longer want any of it. undefined 907ms
+   ✓ restricted processed scope review: blocked I don't want this job anymore. undefined 952ms
+   ✓ restricted processed scope review: blocked Actually there are two blinds, not one? undefined 966ms
+   ✓ restricted processed scope review: blocked I may have given the wrong number of bl… undefined 989ms
+   ✓ restricted processed scope review: blocked Plaster was wrong. undefined 1083ms
+   ✓ restricted processed scope review: blocked The wall is not plaster but tiled. undefined 967ms
+   ✓ restricted processed scope review: blocked Don't cancel this job, not plaster but … undefined 915ms
+   ✓ restricted processed scope review: blocked Cancel both jobs. undefined 973ms
+   ✓ restricted processed scope review: blocked Cancel the other job. undefined 1048ms
+   ✓ restricted processed scope review: blocked Stop messaging me. Cancel everything! undefined 1042ms
+   ✓ restricted processed scope review: question Don't cancel this job, not a problem, t… undefined 887ms
+   ✓ restricted processed scope review: question Don't cancel this job; does the quote i… undefined 820ms
+   ✓ restricted processed scope review: question Not a problem, thanks. Don't cancel thi… undefined 805ms
+   ✓ restricted processed scope review: question Not a problem, thanks, don't cancel thi… undefined 906ms
+   ✓ restricted processed scope review: question Don't cancel this job and does the quot… undefined 1011ms
+   ✓ restricted processed scope review: question Does the quote include materials? Don't… undefined 894ms
+   ✓ restricted processed scope review: question Not a problem, thanks. undefined 976ms
+   ✓ restricted processed scope review: question Do not cancel this job. undefined 873ms
+   ✓ restricted processed scope review: question Don't cancel everything! undefined 851ms
+   ✓ restricted processed scope review: question I still want this job. undefined 842ms
+   ✓ restricted processed scope review: question I no longer want phone calls. undefined 760ms
+   ✓ restricted processed scope review: question Actually, does the quote include materi… undefined 1033ms
+   ✓ restricted processed scope review: question Actually, what time is the visit? undefined 1072ms
+   ✓ restricted processed scope review: question Is this the wrong phone number? undefined 1137ms
+   ✓ restricted processed scope review: question Do not cancel either job. undefined 964ms
+   ✓ restricted processed scope review: question Actually don't cancel this job, not a p… undefined 1000ms
+   ✓ restricted processed scope review: question   Don't cancel this job, not a problem. undefined 907ms
+   ✓ booked direct handoff records coverage and preserves material fences: Thanks fresh=false 1802ms
+   ✓ booked direct handoff records coverage and preserves material fences: The wall is tiled, not plaster fresh=false 1446ms
+   ✓ booked direct handoff records coverage and preserves material fences: Thanks fresh=true 2093ms
+   ✓ booked direct handoff records coverage and preserves material fences: The wall is tiled, not plaster fresh=true 1819ms
+   ✓ booked direct handoff records coverage and preserves material fences: Please change the date of my visit. The… fresh=true 1983ms
+   ✓ booked direct handoff records coverage and preserves material fences: Please change the date of my visit. The… fresh=true 1743ms
+stdout | tools/v1/routing-currentness.test.ts > bounds arrival and burst holds, then applies explicit route disposition
+{"action":"route","arrivals":["fe0dbc25-e21c-4dca-bb7c-c5c3fb6cd537","da21e4b3-f42d-431f-a125-98b5b49bc5c4"],"final":{"A":false,"B":false,"C":false}}
+
+stdout | tools/v1/routing-currentness.test.ts > bounds arrival and burst holds, then applies explicit close disposition
+{"action":"close","arrivals":["beaea2a0-7220-4aad-a3ad-9695a75c31c0","861f254b-e3ce-475a-a144-6d334fee2ed0"],"final":{"A":false,"B":false,"C":false}}
+
+stdout | tools/v1/routing-currentness.test.ts > reports legacy and empty-candidate sources as UNKNOWN without writes or invented attribution
+{"legacyPreflight":[{"turnId":"4e2cc871-b8a1-4f51-91c1-b3c6a88543f5","conversationId":"2da90b0e-2090-494b-8e0a-f7b45ef9ab67","status":"UNKNOWN","requiredEvidence":"explicit_attribution_or_recorded_candidates_or_hold_and_owner_disposition"},{"turnId":"65974cc4-4d4b-400c-9dd9-6c9a76dadefa","conversationId":"2da90b0e-2090-494b-8e0a-f7b45ef9ab67","status":"UNKNOWN","requiredEvidence":"explicit_attribution_or_recorded_candidates_or_hold_and_owner_disposition"}]}
+
+ ✓ tools/v1/routing-currentness.test.ts (23 tests) 44668ms
+   ✓ does not load scope evidence for closed holds or other customers 1114ms
+   ✓ bounds arrival and burst holds, then applies explicit route disposition 2636ms
+   ✓ bounds arrival and burst holds, then applies explicit close disposition 1968ms
+   ✓ reports legacy and empty-candidate sources as UNKNOWN without writes or invented attribution 530ms
+   ✓ material hold polarity: legacy=false Actually, the quote needs no changes. 1026ms
+   ✓ material hold polarity: legacy=true Actually, the quote needs no changes. 918ms
+   ✓ material hold polarity: legacy=false Actually, the measurements are not wron… 933ms
+   ✓ material hold polarity: legacy=true Actually, the measurements are not wron… 1075ms
+   ✓ material hold polarity: legacy=false Actually, the quote needs changes. 822ms
+   ✓ material hold polarity: legacy=true Actually, the quote needs changes. 842ms
+   ✓ keeps a selected quoted quantity correction fenced until owner disposition 1063ms
+   ✓ holds model-read multi-job scope until Ben decides: assign 1453ms
+   ✓ holds model-read multi-job scope until Ben decides: dismiss 1687ms
+   ✓ holds model-read multi-job scope until Ben decides: human 1321ms
+   ✓ holds model-read multi-job scope until Ben decides: attributed 1583ms
+   ✓ holds model-read multi-job scope until Ben decides: desk-router 2127ms
+   ✓ holds model-read multi-job scope until Ben decides: promote 2730ms
+   ✓ holds model-read multi-job scope until Ben decides: promote-a 2221ms
+   ✓ holds model-read multi-job scope until Ben decides: photo-dismiss 1415ms
+   ✓ holds model-read multi-job scope until Ben decides: desk-clear 1716ms
+   ✓ holds model-read multi-job scope until Ben decides: owner-read 1762ms
+   ✓ holds model-read multi-job scope until Ben decides: owner-clear 1945ms
+   ✓ shows both turns on the recovery card after a hold is expanded and assigned 704ms
+ ✓ apps/worker/src/call-first.test.ts (37 tests) 33927ms
+   ✓ callback transport fencing settles the preparation without a successful retry receipt 1072ms
+   ✓ production call-first (19)
+     ✓ uses arrival time and keeps every opening-burst turn when processing after closing 842ms
+     ✓ offers in the first reply after basic what/where while scope is ask_one_question 570ms
+     ✓ offers in the first reply after basic what/where while scope is needs_ben 579ms
+     ✓ persists the sent picker as an answer without claiming a booking change 539ms
+     ✓ persists request action evidence for booked callbacks and emergency voice initiation 1756ms
+     ✓ offers immediately when a new enquiry asks for a call, before text scope 513ms
+     ✓ bridges an emergency to Ben immediately outside normal call-offer hours 630ms
+     ✓ offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply goes to a person 2814ms
+     ✓ uses the current emergency bridge for missed-call advice (retry: false) 2864ms
+     ✓ uses the current emergency bridge for missed-call advice (retry: true) 2601ms
+     ✓ uses the existing recording and customer dial when Ben answers, and the same retry rings once 700ms
+     ✓ rings Ben first for a new inbound caller and sends the approved WhatsApp acknowledgement 341ms
+     ✓ stops counting Ben as on a call once a bridge whose callback never came is stale 2250ms
+     ✓ queues no retry when the dial to Ben never reached the provider 610ms
+     ✓ offers a call when Ben has no handset, and a booked callback goes on his desk 710ms
+     ✓ holds a real-person question for Ben with no call promised once call-first is switched off 850ms
+     ✓ keeps a scheduled callback on tap beside a fence enquiry (fence assigned=false) 699ms
+     ✓ keeps a scheduled callback on tap beside a fence enquiry (fence assigned=true) 836ms
+   ✓ model communication boundary round 1 (15)
+     ✓ records exact STOP without a model call 822ms
+     ✓ persists only a confident none verdict with source and stable receipts 486ms
+     ✓ persists only a confident delivery_status verdict with source and stable receipts 571ms
+     ✓ persists only a confident call_only verdict with source and stable receipts 534ms
+     ✓ holds a failure reading without consent mutation 363ms
+     ✓ holds a timeout reading without consent mutation 463ms
+     ✓ fences an obsolete all-contact result when newer input lands during the model call 1374ms
+   ✓ communication transport sources round 1 (2)
+     ✓ reads the entire email subject and body without a deterministic withdrawal 802ms
+     ✓ records model-read SMS withdrawal on its actual ingress channel 509ms
+ ✓ apps/worker/src/case-routing.test.ts (25 tests) 31245ms
+   ✓ the pre-filter at the intake (2)
+     ✓ a system SMS reaches no model, no desk and no reply 302ms
+   ✓ SMS and email are not conversational (2)
+     ✓ an SMS gets the one holding reply pointing to WhatsApp, lands on Ben’s queue, and a second gets nothing more 727ms
+     ✓ an email gets the holding reply on its thread and lands on Ben’s queue 365ms
+   ✓ routing a message to a case (5)
+     ✓ records where the message belongs, with its confidence, before the desk answers; ids and words of the business's only 847ms
+     ✓ an escalated message gets the acknowledgement alone, and Ben's card, before any other reply 530ms
+     ✓ a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card 555ms
+     ✓ a reading below the business's confidence floor goes to Ben; the floor is the business's setting 1264ms
+     ✓ a failed reading is no confidence: the message goes to Ben with the acknowledgement alone 697ms
+   ✓ case attachment controls intake (3)
+     ✓ opens a fence enquiry beside a tap enquiry without landing the fence on the tap 1346ms
+     ✓ asks which job for an ambiguous message and lands it on neither case 1482ms
+     ✓ acknowledges a complaint beside new work without scoping or composing 499ms
+   ✓ escalates before live-job or picker routing: I want to complain about the visit. This is urgent. 1070ms
+   ✓ escalates before live-job or picker routing: Can we change the date of my booking? I want to complain and this is urgent. 1086ms
+   ✓ holds SMS on a live job before routing to its handyman 806ms
+   ✓ acknowledges an ambiguous complaint without asking which job 1424ms
+   ✓ records a none decision and its rationale even when no case is selected 320ms
+   ✓ reuses the recorded classification and rationale when a prepared burst is retried 599ms
+   ✓ lands the original held message and photo on the case selected by the clarification 2042ms
+   ✓ reuses a prior case-linked router decision without writing the idempotency key again 973ms
+   ✓ an escalated burst that names no one case gets the safety line when it is a safety emergency 1502ms
+   ✓ replays a held burst’s question after a crash before_send with one idempotent send 1793ms
+   ✓ replays a held burst’s question after a crash after_send with one idempotent send 1944ms
+   ✓ replays a held burst’s acknowledgement after a crash before_send with one idempotent send 1737ms
+   ✓ replays a held burst’s acknowledgement after a crash after_send with one idempotent send 1801ms
+ ✓ apps/api/src/v1-journeys.test.ts (1 test) 37003ms
+   ✓ plays the V1 payment, diary, visit, extra-work and close journeys through the quote door 32384ms
+ ✓ tools/v1/quality-worker.test.ts (3 tests) 16118ms
+   ✓ runs a selected scenario through intake, the actual estimator/engine and persisted quality output 5705ms
+   ✓ processes the five tone cases through intake and retains delivered responses 5985ms
+   ✓ records a durable scoping hold for Ben and stops before asking the customer again 4425ms
+ ✓ apps/worker/src/lead-agent.test.ts (13 tests) 22212ms
+   ✓ the lead agent in the worker (5)
+     ✓ answers a lead from the synced state config, through the gate, with its decisions logged 1176ms
+     ✓ allocates unique steps when an unbooked date change falls through to the lead loop 779ms
+     ✓ is muted while a person holds the thread, and answers again once released 1714ms
+   ✓ lead service boundaries (3)
+     ✓ opens one separate case on a retried side intent and keeps the current case 706ms
+   ✓ the customer reply cap (1)
+     ✓ counts replies across cases for both inbound turns and nudges 5394ms
+   ✓ a nudge falling due (3)
+     ✓ defers working-hours nudges before dispatch and when generation crosses closing 911ms
+     ✓ does not send when the customer replies while the nudge model is running 644ms
+     ✓ runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have 1885ms
+   ✓ reads only the last approved and sent figures when a draft replaces it mid-turn 4517ms
+ ✓ tools/boundaries.test.ts (12 tests) 35908ms
+   ✓ the boundary rule (5)
+     ✓ is what `pnpm lint` runs: the repository’s own ESLint config reports a forbidden import as an error 14342ms
+   ✓ the one event path (1)
+     ✓ lint refuses an insert into the event record anywhere but appendEvent’s own file 4754ms
+   ✓ the one gate (1)
+     ✓ lint refuses a call to a provider’s wire anywhere but the outbound gate and the adapters 7509ms
+   ✓ the one price writer (1)
+     ✓ lint refuses a write to the quote tables anywhere but the price writer’s own file 9249ms
+ ✓ apps/worker/src/communication-intake.test.ts (37 tests) 31048ms
+   ✓ classifies sms before production holding and attachment diversions 371ms
+   ✓ holds low without consent or an early SMS holding reply 308ms
+   ✓ holds invalid without consent or an early SMS holding reply 346ms
+   ✓ holds failure without consent or an early SMS holding reply 461ms
+   ✓ holds timeout without consent or an early SMS holding reply 598ms
+   ✓ preserves SMS holding behavior after confident none 630ms
+   ✓ preserves SMS holding behavior after confident delivery_status 616ms
+   ✓ records a preference under human control using its actual source, not the later Friday input 2026ms
+   ✓ classifies before a direct live-job handoff while retaining its contractor route (named false) 1092ms
+   ✓ classifies before a direct live-job handoff while retaining its contractor route (named true) 928ms
+   ✓ rejects a stale classification after newer input without consent or review card 1383ms
+   ✓ rejects a stale classification after newer owner without consent or review card 914ms
+   ✓ persists a call-only verdict before an ambiguous attachment without attaching to the wrong job 858ms
+   ✓ classifies an attachment before media review can divert it 382ms
+   ✓ bypasses the model for an exact carrier keyword even with production intake enabled 417ms
+   ✓ classifies punctuated STOP! and holds uncertain consent 347ms
+   ✓ classifies punctuated Unsubscribe. and holds uncertain consent 399ms
+   ✓ does not turn lost queue custody into an opt-out review 428ms
+   ✓ preference confirmation uses composer and actual gate transport once 1378ms
+   ✓ confirmation obligation survives production sms holding diversion 986ms
+   ✓ confirmation obligation survives production email holding diversion 763ms
+   ✓ confirmation obligation preserves an unknown provider receipt without a second attempt 301ms
+   ✓ confirmation obligation retains a failed gate receipt on redelivery 354ms
+   ✓ reads a later call request with confidence 0.99 before changing consent 5379ms
+   ✓ reads a later call request with confidence 0.5 before changing consent 1312ms
+   ✓ classifies pending sources chronologically when the newer trigger is call_only 309ms
+   ✓ preserves newest calls_allowed for either preference commit order 325ms
+ ✓ apps/api/src/fallback-currentness.test.ts (27 tests) 21049ms
+   ✓ signed delayed fallback respects currentness for quote 803ms
+   ✓ signed delayed fallback respects currentness for agent 342ms
+   ✓ signed delayed fallback respects currentness for approval 423ms
+   ✓ new input alone bars delayed quote fallback 568ms
+   ✓ new input alone bars delayed agent fallback 370ms
+   ✓ new input alone bars delayed approval fallback 350ms
+   ✓ unchanged quote without an approved SMS template preserves failed words for Ben 684ms
+   ✓ unchanged agent without an approved SMS template preserves failed words for Ben 365ms
+   ✓ unchanged approval without an approved SMS template preserves failed words for Ben 374ms
+   ✓ approved invoice producer falls back once after signed WhatsApp failure 390ms
+   ✓ owner and consent changes bar quote fallback: stop 510ms
+   ✓ owner and consent changes bar quote fallback: human 489ms
+   ✓ owner and consent changes bar quote fallback: returned 536ms
+   ✓ owner and consent changes bar agent fallback: stop 343ms
+   ✓ owner and consent changes bar agent fallback: returned 339ms
+   ✓ owner and consent changes bar approval fallback: stop 404ms
+   ✓ owner and consent changes bar approval fallback: human 337ms
+   ✓ owner and consent changes bar approval fallback: returned 338ms
+   ✓ missing quote provenance keeps the signed failure visible without fallback 381ms
+   ✓ approval status changes without a scope advance bar the old notice fallback 429ms
+   ✓ a correction between fallback authorization and transport is fenced 473ms
+   ✓ a signed failure of an unknown outcome never launches another attempt 337ms
+   ✓ released lead ownership bars the old approval notice fallback 344ms
+   ✓ approved invoice fallback holds contact through transport against human takeover 5843ms
+   ✓ approved invoice fallback refuses newer scope state 345ms
+ ✓ apps/worker/src/desk-wiring.test.ts (28 tests) 28886ms
+   ✓ a WhatsApp lead (7)
+     ✓ prices a simple NG3 job without a scoping hold, even with a postcode directory gap (undefined) 1072ms
+     ✓ prices a simple NG3 job without a scoping hold, even with a postcode directory gap ({"NG1 1AA":{"latitude":52.95,"longitude":-1.15}}) 523ms
+     ✓ prices a simple NG3 job without a scoping hold, even with a postcode directory gap ({"NG3 3EG":{"latitude":52.96,"longitude":-1.14}}) 542ms
+     ✓ prices a simple NG3 job without a scoping hold, even with a postcode directory gap ({"NG3 3EG":{"latitude":52.96,"longitude":-1.14}}) 634ms
+     ✓ prices a simple NG3 job without a scoping hold, even with a postcode directory gap ({"NG3 3EG":{"latitude":52.96,"longitude":-1.14}}) 694ms
+     ✓ is scoped and answered through the gate, as recorded turns on its job 825ms
+     ✓ gets one reply to a quick run of messages 1153ms
+   ✓ a worker that is stopping (1)
+     ✓ finishes the turn it is on, takes no further one, and leaves the rest due for the next worker 1185ms
+   ✓ a worker that stops between the send and the record (2)
+     ✓ is handed the turn again, sends nothing twice, and records the reply and the call offer that went 1174ms
+     ✓ tries a turn that failed again after a pause, and the retry records the reply that went 689ms
+   ✓ a turn the desk cannot handle (3)
+     ✓ is marked failed after the last attempt, and the customer’s next message is answered on its own 1373ms
+     ✓ is still marked failed, and the pass goes on, when its burst cannot be let go of 1177ms
+     ✓ clears a burst a later turn took over and gave up on, so the next message is answered on its own 2434ms
+   ✓ every channel a lead can arrive on (4)
+     ✓ answers an SMS with the holding reply and leaves it for Ben 390ms
+     ✓ keeps a second SMS on the human queue without another holding reply 564ms
+     ✓ answers an email on its thread, at once 675ms
+     ✓ holds a web form when no WhatsApp window permits the desk reply 562ms
+   ✓ who the desk does not answer (5)
+     ✓ composes nothing while a person holds the customer 932ms
+     ✓ knows a lead has already rung, from the call on the record (ruling 259) 641ms
+     ✓ lands a call made while a pass holds the caller’s burst once that pass is done 1189ms
+   ✓ scopes a repeat at the Handy desk after proving the sender, without inheriting a price 664ms
+   ✓ a "Book again" from a customer whose other work is going (5)
+     ✓ is held for Ben, not routed to the handyman, while the live job’s desk file is open 835ms
+     ✓ reads an email whose subject is the request as a repeat, not as the live job’s 942ms
+     ✓ opens only an ordinary enquiry from the web form, which proves nothing of who sent it 808ms
+     ✓ opens the repeat from the one Book again message, and routes what follows as before 1288ms
+     ✓ never moves her real messages off a live visit for a web form that starts with the words 947ms
+ ✓ packages/desk/src/ladder.test.ts (17 tests) 21632ms
+   ✓ the autonomy ladder, read from the decision log (8)
+     ✓ refuses promotion until 100 consecutive reviewed cases are unedited at 90% 2962ms
+     ✓ reads per segment: a segment under 90% does not promote, whatever the other does 3012ms
+   ✓ does not promote a single case with one hundred approved decisions 1182ms
+   ✓ refuses pooled promotion and retains segment eligibility with newer passing cases elsewhere 5164ms
+   ✓ caps a promoted segment immediately on global demotion 3019ms
+ ✓ apps/worker/src/accepted-contact.v1.test.ts (33 tests) 25564ms
+   ✓ V1: cold-window notices are delivered or visibly held for Ben (6)
+     ✓ holds unapproved or invalid configuration undefined without SMS 496ms
+     ✓ holds unapproved or invalid configuration "HX88888888888888888888888888888888" without SMS 341ms
+     ✓ holds unapproved or invalid configuration {"id":"HX88888888888888888888888888888888","approved":false} without SMS 382ms
+     ✓ holds unapproved or invalid configuration {"id":"bad","approved":true} without SMS 351ms
+     ✓ uses approved operational copy and configured SID once, then exposes a failed delivery to Ben 432ms
+     ✓ holds missing providers and immediate failure, including quote notices 427ms
+   ✓ V1: accepted contact has one voice and Ben can step in (12)
+     ✓ does not carry a pre-acceptance AI reply by SMS after transfer 514ms
+     ✓ permits the deterministic picker on assigned booked work while refusing general replies 500ms
+     ✓ checks the current lead before delayed SMS fallback after the assignment is retained 629ms
+     ✓ checks the current lead before delayed SMS fallback after the assignment is reassigned 691ms
+     ✓ checks the current lead before delayed SMS fallback after the assignment is declined 681ms
+     ✓ keeps a acceptance completed just before intake acquires the contact lock 775ms
+     ✓ keeps a reassignment completed just before intake acquires the contact lock 688ms
+     ✓ keeps a decline completed just before intake acquires the contact lock 767ms
+     ✓ keeps a Ben takeover completed just before intake acquires the contact lock 630ms
+     ✓ returns ended handyman contact to the desk when no live jobs remain 587ms
+     ✓ transfers both directions once before booking; stale AI cannot send 910ms
+     ✓ reassigns atomically and preserves Ben’s explicit takeover 660ms
+   ✓ V1: pending voice bridges retain current contact authorization (8)
+     ✓ checks first outbound dial and callback retry after retained 1019ms
+     ✓ checks first outbound dial and callback retry after reassigned 1164ms
+     ✓ checks first outbound dial and callback retry after declined 1135ms
+     ✓ checks first outbound dial and callback retry after Ben takeover 1228ms
+     ✓ checks inbound redial, whisper and connection after retained, retaining Ben assistance 593ms
+     ✓ checks inbound redial, whisper and connection after reassigned, retaining Ben assistance 723ms
+     ✓ checks inbound redial, whisper and connection after declined, retaining Ben assistance 638ms
+     ✓ checks inbound redial, whisper and connection after Ben takeover, retaining Ben assistance 516ms
+   ✓ V1: accepted review deadline assists Ben within working hours (7)
+     ✓ locks the job first for deferred, held, repeated and missing reviews 334ms
+     ✓ rereads eligibility when decline wins after the assignment lookup 369ms
+     ✓ rereads eligibility when reassign wins after the assignment lookup 388ms
+     ✓ reaches Ben once after two office hours, and quote review clears the card 482ms
+     ✓ counts a handyman quote edit as review before the deadline 467ms
+     ✓ counts a operator quote edit as review before the deadline 494ms
+     ✓ skips released work and defers a delayed weekend run to office opening 390ms
+ ✓ packages/orchestration/src/offers.test.ts (32 tests) 19673ms
+   ✓ offered and accepted (3)
+     ✓ puts the job to the nearest handyman for thirty minutes, and his yes makes him the job’s lead 466ms
+     ✓ asked to start again while an offer is open, it answers with that offer and changes nothing 325ms
+     ✓ the same answer given twice is recorded once 515ms
+   ✓ declined, or not answered (5)
+     ✓ a decline puts the job to the next handyman, and when nobody is left it goes to the operator 522ms
+     ✓ no answer in thirty minutes times the offer out and puts the job to the next handyman 460ms
+     ✓ a yes after the time is up is refused, even before the clock is applied, and the job moves on 415ms
+     ✓ started again after it went to the operator, it tries a handyman who has since become free 372ms
+   ✓ three offers that run out of time go to Ben (PRD requirement 15) (3)
+     ✓ the third expiry hands the job to the operator although a fourth handyman fits 896ms
+     ✓ a decline is not an expiry: it takes three lapsed offers, not three offers 1095ms
+     ✓ Ben offering it round again starts the count again at three 1668ms
+   ✓ declining costs nothing (2)
+     ✓ a handyman who declined and let offers lapse is still asked first for the next job 2043ms
+   ✓ the clock (5)
+     ✓ out of hours the thirty minutes wait for 08:00 320ms
+     ✓ early in the morning the count starts at 08:00 the same day 317ms
+   ✓ who may answer (4)
+     ✓ only the handyman the offer was made to: to anybody else it does not exist 395ms
+   ✓ a job that is not looking for a handyman (3)
+     ✓ is not offered again once it has a handyman 315ms
+     ✓ a cancelled job is not offered, cannot be accepted, and a decline goes no further 326ms
+   ✓ the operator places a job by hand (2)
+     ✓ once the chain has stopped, to a handyman of the business, and the job leaves the list 397ms
+   ✓ the seam for the routed day (1)
+     ✓ the chain asks whatever matcher it is given, each time it moves on 314ms
+   ✓ V1 repeat offer chain (1)
+     ✓ offers the eligible previous handyman first, then falls back after a free decline 450ms
+   ✓ repeat timeframe preference (1)
+     ✓ offers a handyman within the preference before a later previous handyman 461ms
+   ✓ the masked number follows the job’s handyman (PRD requirement 18) (1)
+     ✓ his yes opens the job’s session on a pool number, and Ben placing it elsewhere closes it 469ms
+ ✓ tools/v1/communication-locks-contention.test.ts (4 tests) 25120ms
+   ✓ classification orders reverse-opened jobs before the customer against a real quote read 8012ms
+   ✓ confirm-unattributed-call orders reverse-opened jobs before the customer against a real quote read 5990ms
+   ✓ concurrent direct and held-turn dispositions acquire job locks before recovery locks 5281ms
+   ✓ unattributed preference confirmation locks the conversation job before its customer 5834ms
+ ✓ packages/comms/src/gate.test.ts (64 tests) 20064ms
+   ✓ delivery preconditions under the contact lock (3)
+     ✓ blocks agent.desk when the thread is held after planning 378ms
+   ✓ the sender registry: who may send what (9)
+     ✓ lets each registered automated sender send as itself 375ms
+     ✓ refuses an agent that names no run, or a malformed one, and on the record 402ms
+     ✓ a switchable sender can be switched off; a person and what a job requires cannot 469ms
+     ✓ while a person is in control of the customer nothing automated is sent, and the person’s own words are 341ms
+     ✓ while a person holds the thread the agent is muted at the gate, and released it answers again (non-negotiable 7) 389ms
+   ✓ the opt-out ledger at the gate (8)
+     ✓ marketing waits for consent where the business requires it, and a STOP withdraws the consent 600ms
+   ✓ which channel a message leaves by (11)
+     ✓ never sends handyman presets as unmasked SMS, including delayed WhatsApp failures 756ms
+     ✓ a recipient with prior inbound SMS who is not on WhatsApp gets the same words by SMS 741ms
+     ✓ our own misconfigured sender is never retried as SMS, and the record says it was ours 445ms
+     ✓ a window the provider says is shut, and a failure it does not explain, are never retried as SMS 390ms
+     ✓ reads the line type before any SMS: a number the lookup does not read as a mobile gets no SMS, sent first or as the fallback (PRD requirement 4) 766ms
+     ✓ refuses when there is no address to send to, no words, or no business address to send from 305ms
+   ✓ what the provider reports afterwards (9)
+     ✓ any other failure is recorded and nothing more is sent 338ms
+     ✓ a person taking the customer over, or the sender switched off, since the send bars the SMS that would have replaced it 372ms
+     ✓ an undelivered customer or handyman message reaches Ben; customer guard refusals do not 683ms
+ ✓ packages/money/src/balance.test.ts (35 tests) 20190ms
+   ✓ presenting the balance (5)
+     ✓ asks again for a changed balance when it moved while the provider was being asked 474ms
+     ✓ invoices the outstanding amount, with the VAT inside it, and queues the cadence 361ms
+     ✓ with no stop, sends the invoice on both channels the customer has 307ms
+   ✓ paying the balance and reminding (4)
+     ✓ records a succeeded balance once, with the VAT inside it 427ms
+     ✓ sends the three reminders, and on day 30 sends nothing and lists the invoice 594ms
+     ✓ sends a do-not-contact the invoice once, and no reminder, and lists it from day 7 510ms
+   ✓ sign-off (3)
+     ✓ pays the handyman after the balance is paid, and records the job on the property 444ms
+     ✓ deducts nothing on a job outside the scheme 393ms
+     ✓ lists an invoice at once when neither phone channel delivered it 420ms
+   ✓ accepted extra work on the invoice (4)
+     ✓ keeps a late date-change fee through extra work and collects it through the existing balance path 396ms
+     ✓ charges the £195 balance, with VAT on every line, and asks the provider for that amount 393ms
+     ✓ reopens a pay-in-full invoice and charges the balance the page shows 424ms
+   ✓ collecting opening invoices (17)
+     ✓ keeps unknown whatsapp notice at step null unresolved 612ms
+     ✓ keeps unknown email notice at step null unresolved 508ms
+     ✓ keeps unknown whatsapp notice at step 7 unresolved 506ms
+     ✓ keeps unknown email notice at step 7 unresolved 450ms
+     ✓ keeps unknown whatsapp notice at step 14 unresolved 490ms
+     ✓ keeps unknown email notice at step 14 unresolved 522ms
+     ✓ keeps unknown whatsapp notice at step 21 unresolved 603ms
+     ✓ keeps unknown email notice at step 21 unresolved 474ms
+     ✓ reports a pending notice for step null in preview and collection 381ms
+     ✓ reports a pending notice for step 7 in preview and collection 441ms
+     ✓ reports a pending notice for step 14 in preview and collection 455ms
+     ✓ reports a pending notice for step 21 in preview and collection 472ms
+     ✓ keeps an uncontactable opening balance visible on initial collection 828ms
+     ✓ keeps an uncontactable opening balance visible on reminder collection 424ms
+     ✓ previews without IO, links once, restarts cadence and settles through the normal payment path 908ms
+     ✓ escalates a linked opening invoice from day 7 after STOP and resumes after lifting it 968ms
+ ✓ apps/worker/src/call-case-routing.test.ts (9 tests) 14809ms
+   ✓ an inbound call goes through the case router before it is put on a job (9)
+     ✓ puts the call on the case its words name, with the decision and its confidence on the record 1634ms
+     ✓ holds a call that nothing places for Ben, with the jobs it could be, and scopes nothing from it 1070ms
+     ✓ honors Ben’s explicit job selection after an ambiguous call was held 1357ms
+     ✓ never scopes a filtered supplier_or_spam call 821ms
+     ✓ never scopes a filtered recruitment call 954ms
+     ✓ never scopes a filtered handyman_ops call 1007ms
+     ✓ unassigns an ambiguous call’s provisional job until Ben explicitly selects it 1388ms
+     ✓ creates one arrival-timed callback task for a returning customer’s new voicemail enquiry 1283ms
+     ✓ scopes a new enquiry made on the phone while a handyman holds another of their jobs 1150ms
+ ✓ apps/api/src/customer-completion.test.ts (8 tests) 16645ms
+   ✓ requires independent customer confirmation, sends the invoice without Ben and collects its balance once 2264ms
+   ✓ holds an AI failure for Ben, sends no invoice, and resumes only after the exception is resolved 1721ms
+   ✓ routes a customer rejection to Ben and keeps personal words off the audit event 1135ms
+   ✓ fails the thin check when photo bytes no longer match the filed evidence 1157ms
+   ✓ confirms an older done job without duplicating its done event or reopening it 1505ms
+   ✓ confirms an older closed job without duplicating its done event or reopening it 1200ms
+   ✓ rechecks the current rejection without signing again and shows Ben current failures and reason 1385ms
+   ✓ cannot replay a stale happy signature after a rejection between worker transactions 1289ms
+ ✓ apps/api/src/quote-choice.test.ts (12 tests) 16241ms
+   ✓ the quote page with line answers and date tiers (10)
+     ✓ leads with the explanation, offers each line to decline, and prices the three tiers 484ms
+     ✓ prices the lines kept at a tier, and refuses a tier not on offer or a choice that keeps nothing 466ms
+     ✓ sizes preview dates, checkout holds and retry dates for the kept work 970ms
+     ✓ answers a revision’s new line after cancelling checkout (declined: false) 1157ms
+     ✓ answers a revision’s new line after cancelling checkout (declined: true) 1114ms
+     ✓ holds a day for the lines kept, charges their deposit, and records the answers once 1259ms
+     ✓ keeps answered work and its Flex charge with deposit_then_balance when extra work is accepted 1809ms
+     ✓ keeps answered work and its Flex charge with pay_in_full when extra work is accepted 1612ms
+     ✓ holds the route’s first of the days offered for Flex, and refuses days that are not its own 787ms
+     ✓ leaves the day to the business for Relax: the route’s best day in the window is held 585ms
+   ✓ message us (1)
+     ✓ sends the business’s WhatsApp through the gate once a paid customer asks, once a day 898ms
+   ✓ a quote with no date tiers (1)
+     ✓ an engine draft: its lines can be answered, a tier is refused, and a day books the lines kept 710ms
+ ✓ packages/quoting/src/price-writer.test.ts (45 tests) 16490ms
+   ✓ the engine’s draft (5)
+     ✓ makes one draft per scope of a job: asked again it prices nothing; a new scope supersedes the old draft 313ms
+   ✓ the handyman approves or edits (12)
+     ✓ a time more than one step away is outside the envelope: stored unsent, the draft still standing 405ms
+     ✓ the handyman changes times and materials only: adding, removing or rewording a line is refused with the reason (PRD 17) 633ms
+     ✓ never takes a price: a typed price, a material that is not on the price list and a withdrawn item are refused, and nothing is written 367ms
+     ✓ is his job’s handyman or the operator: nobody else approves, and never across businesses 345ms
+   ✓ a preview of his edit (2)
+     ✓ prices one step and two as the decision then does, and writes nothing 384ms
+   ✓ the operator decides (4)
+     ✓ keeps the draft’s batch discount: the same lines get the same price however the edits were split 401ms
+     ✓ approves a held version in the operator’s name, and it replaces the version that stood 312ms
+     ✓ adjusts instead: the operator’s own edit is approved wherever it sits, and replaces what was held 341ms
+   ✓ extra work found on site (6)
+     ✓ lets the customer accept it, once: the handyman stays the approver and the old quote is superseded 424ms
+     ✓ lets the customer decline it and leaves the quote that stands 312ms
+   ✓ calibration (1)
+     ✓ records a time that moved, including one that is held, and nothing when the time did not 678ms
+   ✓ sending the approved quote (5)
+     ✓ preserves free-text quote delivery within an open WhatsApp session 324ms
+     ✓ sends the approved link template when WhatsApp is shut, with no price, and only once 322ms
+   ✓ answered pay snapshots (2)
+     ✓ preserves share and VAT through held extra_work approval 531ms
+     ✓ preserves share and VAT through held quote_edit approval 412ms
+   ✓ preserves an approved price after scope withdrawal, bars new delivery, and returns an earlier send receipt truthfully 530ms

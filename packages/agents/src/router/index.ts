@@ -70,3 +70,6 @@ export {
   type EscalationInput,
   type OpenCase,
 } from './case';
+
+export { communicationSchema, type CommunicationVerdict } from './schema';
+export { COMMUNICATION_SYSTEM, classifyCommunication, communicationThreshold } from './communication';

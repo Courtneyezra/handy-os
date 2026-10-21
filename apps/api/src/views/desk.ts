@@ -429,10 +429,12 @@ export async function heldTurn(scope: BusinessScope, turnId: string): Promise<He
   });
   return {
     turnId: held.turnId,
+    materialReviewRequired: held.materialReviewRequired,
     customerName: listed[0]?.customerName ?? '',
     messages: held.messages.map((message) => ({ ...message, at: message.at.toISOString() })),
     jobs: listed.map((record) => record.card),
     routableJobIds: held.liveJobIds,
+    ...(held.attributedJobId ? { attributedJobId: held.attributedJobId } : {}),
   };
 }
 

@@ -5,8 +5,16 @@
  * network.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { registerSenderIdentity, retireSenderIdentity } from '@handy-os/comms';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  receiveMessage,
+  linkConversationJob,
+  setConversationControl,
+  conversationOf,
+  attributeTurnToJob,
+  registerSenderIdentity,
+  retireSenderIdentity,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
@@ -23,6 +31,7 @@ import {
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
+  snapshotTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
@@ -41,7 +50,7 @@ import {
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
-import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
+import { approveOrEditQuote, newQuoteLinkToken, reissueQuote, reviewQuoteScope } from '@handy-os/quoting';
 import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
@@ -67,12 +76,19 @@ let secrets: Map<string, string>;
 let errors: unknown[];
 let now: Date;
 let routes: (request: Request) => Promise<Response>;
-/** One fake SMS provider for the file: its message ids count from one, and the database is shared. */
+/** One fake SMS provider for the file: its message ids count from one. */
 const texting = createFakeProviders();
 
+let reset: () => Promise<void>;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  reset = await snapshotTestDatabase(t);
+});
+afterAll(() => t.close());
+beforeEach(async () => {
+  await reset();
+  now = NOW;
   secrets = new Map([[seeded.first.businessId, SECRET]]);
   errors = [];
   payments = createFakePaymentProvider({ now: () => now });
@@ -87,11 +103,6 @@ beforeAll(async () => {
     now: () => now,
     onError: (error) => errors.push(error),
   });
-});
-afterAll(() => t.close());
-beforeEach(() => {
-  now = NOW;
-  errors.length = 0;
 });
 
 const minutesOn = (minutes: number, from: Date = NOW) => new Date(from.getTime() + minutes * 60_000);
@@ -776,6 +787,113 @@ describe('the payment provider’s webhook', () => {
     // None of that touched the books.
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
     expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({ status: 'open' });
+  });
+
+  it.each([false, true])(
+    'retains payment but withholds stale acceptance after withdrawal (reviewed=%s)',
+    async (reviewed) => {
+      const { token, jobId, versionId } = await quoted();
+      const refunds = vi.spyOn(payments, 'refundPayment');
+      const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        linkConversationJob(scope, { conversationId: seeded.first.conversationId, jobId, by: TEST }),
+      );
+      // Attribute Ben's pending withdrawal explicitly despite other live fixture jobs.
+      const previousControl = await withBusiness(
+        t.db,
+        seeded.first,
+        async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: seeded.first.conversationId,
+          control: 'human',
+          by: TEST,
+        }),
+      );
+      const inbound = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: seeded.first.customerPhone,
+          to: seeded.first.businessPhone,
+          body: 'Please withdraw all the work',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => minutesOn(1) },
+      );
+      if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        attributeTurnToJob(scope, { turnId: inbound.turnId, jobId, by: TEST }),
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: seeded.first.conversationId,
+          control: previousControl,
+          by: systemActor('test'),
+        }),
+      );
+      if (reviewed)
+        await withBusiness(t.db, seeded.first, (scope) =>
+          reviewQuoteScope(scope, { jobId, turnId: inbound.turnId, by: TEST }),
+        );
+      payments.settlePayment(reference, minutesOn(4));
+      now = minutesOn(5);
+      expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'unallocated' });
+      expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'already_settled' });
+      expect(await ledger(jobId, 'unallocated_receipts')).toBe(6900);
+      expect(await t.admin('select id from invoices where job_id=$1', [jobId])).toEqual([]);
+      expect(await one('select stage from jobs where id=$1', [jobId])).toEqual({ stage: 'quoted' });
+      expect(await one('select status from bookings where job_id=$1', [jobId])).toEqual({ status: 'held' });
+      const recovery = await t.admin<{ context: unknown }>(
+        'select context from exceptions where job_id=$1 and kind=$2',
+        [jobId, 'unallocated_payment'],
+      );
+      expect(recovery).toHaveLength(1);
+      expect(recovery[0]!.context).toMatchObject({
+        amountPence: 6900,
+        quoteVersionId: versionId,
+        needsScopeReview: true,
+      });
+      expect(await t.admin('select kind from ledger_entries where job_id=$1', [jobId])).toEqual([
+        { kind: 'unallocated_receipt' },
+      ]);
+      expect(refunds).not.toHaveBeenCalled();
+      refunds.mockRestore();
+      expect((await payments.getPayment(reference))?.status).toBe('succeeded');
+      expect(errors).toEqual([]);
+    },
+  );
+
+  it('preserves genuinely completed booking receipts after later correction', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    now = minutesOn(2);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    const booking = await one('select * from bookings where job_id=$1', [jobId]);
+    const invoice = await one('select * from invoices where job_id=$1', [jobId]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkConversationJob(scope, { conversationId: seeded.first.conversationId, jobId, by: TEST }),
+    );
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: seeded.first.customerPhone,
+        to: seeded.first.businessPhone,
+        body: 'Actually there are two blinds, not one',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => minutesOn(3) },
+    );
+    now = minutesOn(4);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'already_settled' });
+    expect(await one('select * from bookings where job_id=$1', [jobId])).toEqual(booking);
+    expect(await one('select * from invoices where job_id=$1', [jobId])).toEqual(invoice);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(0);
   });
 
   it('settles the deposit: the invoice, the ledger postings, the booked date, the job moved on', async () => {

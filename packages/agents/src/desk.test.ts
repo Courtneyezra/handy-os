@@ -52,7 +52,7 @@ describe('a conversational opening before quote intake', () => {
       expect(file.job.type).toBeNull();
       expect(file.callOffer).toBeUndefined();
       expect(file.ledger).toEqual([]);
-      expect(door.models.calls).toEqual([]);
+      expect(door.models.calls.map((call) => call.role)).toEqual(['router']);
     },
   );
 
@@ -74,7 +74,7 @@ describe('a conversational opening before quote intake', () => {
       expect(file.job.type).toBeNull();
       expect(file.callOffer).toBeUndefined();
       expect(file.ledger).toEqual([]);
-      expect(door.models.calls).toEqual([]);
+      expect(door.models.calls.map((call) => call.role)).toEqual(['router']);
     },
   );
 
@@ -381,9 +381,7 @@ describe('a lead is scoped automatically', () => {
 
 describe('what stops a turn before anything is composed', () => {
   it('reads an opt-out keyword with no model call, and holds the conversation', async () => {
-    const door = tapDoor(['never written'], {
-      detectOptOut: (body) => (/^\s*stop\s*$/i.test(body) ? { keyword: 'STOP' } : null),
-    });
+    const door = tapDoor(['never written']);
     const { file, result } = await door.message({
       from: DRAMA_PHONE,
       text: 'STOP',
@@ -400,7 +398,7 @@ describe('what stops a turn before anything is composed', () => {
     // And it stays silent on the next turn, whatever they write.
     const next = await door.message({ from: DRAMA_PHONE, text: 'Actually, my tap is leaking' });
     expect(next.result.delivered).toBe(false);
-    expect(door.models.calls).toHaveLength(0);
+    expect(door.models.calls.map((call) => call.role)).toEqual(['router']);
   });
 
   it('holds a turn the router reads as asking us to stop, and composes nothing', async () => {
@@ -409,6 +407,7 @@ describe('what stops a turn before anything is composed', () => {
         router: () =>
           routerReading({
             intent: 'stop_messaging',
+            communication: { kind: 'all_contact', confidence: 1 },
             asks: [{ intent: 'stop_messaging', words: 'leave me alone' }],
           }),
       },
@@ -417,10 +416,10 @@ describe('what stops a turn before anything is composed', () => {
     expect(result.decision).toBe('hold');
     expect(door.calls('composer')).toBe(0);
     expect(door.gate.asked).toHaveLength(0);
-    expect(file.held[0]!.asked).toBe('leave me alone');
+    expect(file.held[0]!.asked).toBe('Please just leave me alone');
   });
 
-  it('sends nothing while a person is in control of the customer, and calls no model', async () => {
+  it('classifies consent under human control without calling a specialist or composer', async () => {
     const door = tapDoor(["Thanks. What's the postcode for the job?"]);
     const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     first.file.parties[0]!.control = {
@@ -446,15 +445,21 @@ describe('what stops a turn before anything is composed', () => {
 
     expect(second.result.delivered).toBe(false);
     expect(second.result.note).toMatch(/in control of this customer/);
-    expect(door.models.calls).toHaveLength(calls);
+    expect(door.models.calls.slice(calls).map((call) => call.role)).toEqual(['router']);
     expect(door.gate.sent).toHaveLength(1);
     expect(second.file.held).toHaveLength(0);
   });
 
-  it('is muted while a person holds the thread: no model, no hold, nothing sent, and answers once released (non-negotiable 7)', async () => {
+  it('reads scope while a person holds the thread, sends nothing, and answers once released (non-negotiable 7)', async () => {
     let held = false;
     const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, noted.'], {
       threadHold: async () => ({ held, by: held ? 'party:00000000-0000-4000-8000-000000000001' : null }),
+      // The intake has read the turn for opt-outs and preferences, so nothing reads it here.
+      readCommunication: async (_file, turn) => ({
+        verdict: { kind: 'none', confidence: 1 },
+        sourceTurnIds: [turn.id],
+        threshold: 0.9,
+      }),
     });
     const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     expect(first.result.delivered).toBe(true);
@@ -463,7 +468,7 @@ describe('what stops a turn before anything is composed', () => {
     const muted = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
     expect(muted.result.delivered).toBe(false);
     expect(muted.result.note).toMatch(/holds the thread; the agent is muted/);
-    expect(door.models.calls).toHaveLength(calls);
+    expect(door.models.calls.slice(calls).map((call) => call.role)).toEqual(['router']);
     expect(muted.file.held).toHaveLength(0);
     expect((await door.tick(muted.file)).note).toMatch(/holds the thread/);
     expect(door.gate.sent).toHaveLength(1);
@@ -494,6 +499,11 @@ describe('what stops a turn before anything is composed', () => {
 
   it('holds on top with a page when the reading fails and names an exception nothing re-read', async () => {
     const door = tapDoor(['never written'], {
+      readCommunication: async (_file, turn) => ({
+        verdict: { kind: 'none', confidence: 1 },
+        sourceTurnIds: [turn.id],
+        threshold: 0.9,
+      }),
       models: {
         // An exception name where an intent belongs: the reading fails its schema and its raw output names one.
         router: () => ({
@@ -566,6 +576,13 @@ describe('the business’s own lines', () => {
     expect(file.held).toHaveLength(0);
     expect(door.notices).toHaveLength(1);
     expect(door.notices[0]).toMatchObject({ kind: 'regulated_work', lineSent: true });
+    expect(file.requests).toEqual([
+      expect.objectContaining({
+        intent: 'regulated_work',
+        outcome: 'answered',
+        evidenceId: result.landedTurnId,
+      }),
+    ]);
     expect(file.facts.some((f) => f.key === REGULATED_NOTICE_FACT)).toBe(true);
   });
 });
@@ -735,13 +752,48 @@ function callFirst(
     acts: {
       bookSlot: async (_file, slot) => {
         booked.push(slot);
-        return { ok: true };
+        return { ok: true, exceptionId: 'booked-callback' };
       },
       ringNow: async () => ({ ok: false, detail: 'no bridge in the stub' }),
       ...overrides,
     },
   };
 }
+
+describe('canonical request dispositions', () => {
+  it.each([1, 2])('keeps %s distinct paying requests linked to their existing money holds', async (count) => {
+    const words = 'Can I pay in instalments?';
+    const door = tapDoor([''], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'paying',
+            exception: 'money',
+            turnKind: 'question',
+            asks: Array.from({ length: count }, () => ({ intent: 'paying', words })),
+          }),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: Array(count).fill(words).join(' ') });
+    expect(first.file.requests).toHaveLength(count);
+    expect(first.file.held).toHaveLength(count);
+    for (const [ordinal, request] of first.file.requests!.entries()) {
+      expect(request).toMatchObject({
+        id: `request:${first.turn.id}:${ordinal}`,
+        outcome: 'human',
+        sourceTurnIds: [first.turn.id],
+      });
+      expect(first.file.held.find((hold) => hold.id === request.evidenceId)).toMatchObject({
+        requestId: request.id,
+        exception: 'money',
+        approver: { kind: 'human', id: 'ben' },
+      });
+    }
+    const ids = first.file.held.map((hold) => hold.id);
+    await door.desk.handleTurn(first.file, first.turn);
+    expect(first.file.held.map((hold) => hold.id)).toEqual(ids);
+  });
+});
 
 describe('the call offer (rulings 250, 258, 259)', () => {
   const NOW = new Date('2026-10-06T14:00:00Z');
@@ -935,9 +987,17 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(scoped.file.callOffer ?? null).toBeNull();
     const requested = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
     expect(requested.file.callOffer?.state).toBe('offered');
+    expect(
+      requested.file
+        .requests!.filter((request) => request.turnId === requested.turn.id)
+        .some((request) => request.outcome === 'action'),
+    ).toBe(false);
     const accepted = await door.message({ from: DRAMA_PHONE, text: 'Now please' });
     expect(rings).toEqual(['rung']);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+    expect(accepted.file.requests!.filter((request) => request.turnId === accepted.turn.id)).toEqual([
+      expect.objectContaining({ intent: 'quote_request', outcome: 'human', evidenceId: expect.any(String) }),
+    ]);
   });
 
   it.each(['offered', 'declined', 'taken'] as const)(
@@ -1000,6 +1060,11 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.delivered).toBe(true);
     expect(result.note).toBe('emergency bridged to Ben');
     expect(received.join(' ')).toMatch(/stopcock/);
+    expect(
+      file
+        .requests!.filter((request) => request.intent === 'quote_request')
+        .every((request) => request.evidenceId !== 'ceiling-leak-bridge'),
+    ).toBe(true);
   });
 
   it('holds an emergency after a standing offer when Ben cannot be bridged', async () => {
@@ -1013,6 +1078,11 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
 
     expect(third.file.callOffer).toBe(offer);
+    expect(
+      third.file
+        .requests!.filter((request) => request.turnId === third.turn.id)
+        .some((request) => request.outcome === 'action'),
+    ).toBe(false);
     expect(offer.state).toBe('offered');
     expect(
       third.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
@@ -1054,6 +1124,46 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.file.callOffer ?? null).toBeNull();
   });
 
+  it.each(['Now please', 'Wednesday at 11am please'])(
+    'attributes the call receipt to its offered source for %s',
+    async (answer) => {
+      const door = offerDoor({
+        now: () => NOW,
+        callOffer: {
+          ...callFirst({ ringNow: async () => ({ ok: true, bridgeId: 'bridge' }) }),
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+        },
+        models: {
+          router: ({ n }) =>
+            routerReading(
+              n === 1
+                ? {
+                    intent: 'quote_request',
+                    exception: 'callback',
+                    asks: [{ intent: 'asking_for_call', words: 'Could you call me?' }],
+                  }
+                : { turnKind: 'answer' },
+            ),
+        },
+      });
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
+      const origin = first.file.requests!.find((request) => request.intent === 'asking_for_call')!;
+      expect(origin.outcome).not.toBe('action');
+      const next = await door.message({ from: DRAMA_PHONE, text: answer });
+      expect(origin).toMatchObject({
+        outcome: 'action',
+        evidenceId: answer === 'Now please' ? 'bridge' : 'booked-callback',
+      });
+      expect(
+        next.file
+          .requests!.filter(
+            (request) => request.turnId === next.turn.id && request.intent !== 'asking_for_call',
+          )
+          .every((request) => request.outcome !== 'action'),
+      ).toBe(true);
+    },
+  );
+
   it('books the slot a customer picks, and says so in the fixed line', async () => {
     const offer = callFirst();
     const door = offerDoor({ callOffer: offer, now: () => NOW });
@@ -1068,6 +1178,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       slotStartsAt: SLOTS[1]!.startsAt,
     });
     expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
+    expect(third.file.requests!.filter((request) => request.turnId === third.turn.id)).toEqual([
+      expect.objectContaining({ intent: 'quote_request', outcome: 'unresolved', evidenceId: null }),
+    ]);
   });
 
   it('hands an unspecified future-day callback to Ben without booking a hidden slot', async () => {
@@ -1444,7 +1557,7 @@ describe('a customer asks whether the desk is a real person', () => {
       const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
       expect(received).toEqual([]);
       expect(result.decision).toBe('hold');
-      expect(result.calls).toEqual([]);
+      expect(result.calls.map((call) => call.role)).toEqual(['router']);
       expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
       expect(file.callOffer ?? null).toBeNull();
     },
@@ -1454,7 +1567,7 @@ describe('a customer asks whether the desk is a real person', () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
     expect(received.join(' ')).toBe('Want a quick call with Ben?');
-    expect(result.calls).toEqual([]);
+    expect(result.calls.map((call) => call.role)).toEqual(['router']);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
   });
@@ -1505,20 +1618,20 @@ describe('a customer asks whether the desk is a real person', () => {
 
 describe('the booked date picker (rulings 136, 230, 252)', () => {
   it.each([
-    { feePence: 0, channel: 'whatsapp' as const },
+    { feePence: 0, channel: 'whatsapp' as const, intent: 'booking' as const },
     { feePence: 1500, channel: 'whatsapp' as const },
     { feePence: 1500, channel: 'sms' as const },
   ])(
     'answers through the one gate with the diary picker and fee $feePence on $channel, without claiming a move',
-    async ({ feePence, channel }) => {
+    async ({ feePence, channel, intent = 'changing_booked_date' }) => {
       const door = tapDoor(['never composed'], {
         dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence }),
         models: {
           router: () =>
             routerReading({
-              intent: 'changing_booked_date',
+              intent,
               exception: 'date_change',
-              asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+              asks: [{ intent, words: 'Can we move the booked date?' }],
             }),
         },
       });
@@ -1535,6 +1648,14 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
       expect(file.held).toHaveLength(0);
       expect(door.gate.sent).toHaveLength(1);
       expect(door.gate.sent[0]).toMatchObject({ datePicker: true });
+      expect(file.requests).toEqual([
+        expect.objectContaining({
+          intent,
+          outcome: 'answered',
+          evidenceId: result.landedTurnId,
+        }),
+      ]);
+      expect(file.turns.find((turn) => turn.id === result.landedTurnId)?.body).toContain('until you confirm');
       expect(door.calls('composer')).toBe(0);
     },
   );
@@ -1614,6 +1735,11 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
   it('sends nothing for a booked job its handyman holds when the reading fails', async () => {
     let asked = 0;
     const door = tapDoor(['Thanks, what is the postcode?'], {
+      readCommunication: async (_file, turn) => ({
+        verdict: { kind: 'none', confidence: 1 },
+        sourceTurnIds: [turn.id],
+        threshold: 0.9,
+      }),
       dateChange: async () => {
         asked += 1;
         return { url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 };
@@ -1682,6 +1808,9 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
     if (!turn.ok) throw new Error(turn.reason);
     const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
     expect(asked).toBe(1);
+    expect(file.requests!.filter((request) => request.turnId === turn.value.id)).toEqual([
+      expect.objectContaining({ outcome: 'unresolved', evidenceId: null }),
+    ]);
     expect(result.decision).toBe('none');
     expect(door.gate.sent).toHaveLength(sentBefore);
   });
@@ -1825,7 +1954,13 @@ describe('media receipt before analysis', () => {
     let analysed = false;
     const door = tapDoor(['never written'], {
       models: {
-        router: () => routerReading({ intent, party, asks: [{ intent, words: 'do not contact me again' }] }),
+        router: () =>
+          routerReading({
+            intent,
+            party,
+            communication: { kind: intent === 'stop_messaging' ? 'all_contact' : 'none', confidence: 1 },
+            asks: [{ intent, words: 'do not contact me again' }],
+          }),
       },
       scoping: {
         describe: async () => {
@@ -1891,5 +2026,42 @@ describe('media receipt before analysis', () => {
     });
     await door.desk.handleTurn(file, turn);
     expect(door.gate.sent).toHaveLength(1);
+  });
+});
+
+describe('communication threshold configuration', () => {
+  it.each([0, -1, 1.01, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects invalid threshold %s',
+    (communicationThreshold) => {
+      expect(() => new StubDoor({ communicationThreshold })).toThrow('communicationThreshold');
+    },
+  );
+});
+
+describe('preference request identity', () => {
+  it('does not complete an unrelated email update alongside a call-only verdict', async () => {
+    const door = tapDoor(['Thanks.'], {
+      models: {
+        router: () =>
+          routerReading({
+            communication: { kind: 'call_only', confidence: 1 },
+            intent: 'change_of_details',
+            asks: [
+              { intent: 'change_of_details', words: 'Do not call me', preference: true },
+              { intent: 'change_of_details', words: 'Update my email address', preference: false },
+            ],
+          }),
+      },
+    });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Do not call me. Update my email address.',
+    });
+    expect(file.requests?.find((request) => request.words === 'Do not call me')).toMatchObject({
+      outcome: 'action',
+    });
+    const email = file.requests?.find((request) => request.words === 'Update my email address');
+    expect(email?.outcome).not.toBe('action');
+    expect(file.held.some((item) => item.requestId === email?.id)).toBe(true);
   });
 });

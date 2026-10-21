@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 /**
  * What arrives: every channel lands as a turn on the event record, in one business, once, from an
  * address in its one stored form.
@@ -8,6 +9,7 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { listOpenExceptions, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
+import { optOutBarring, recordMarketingConsent, hasMarketingConsent, recordOptOut } from '@handy-os/identity';
 import {
   createTestDatabase,
   failure,
@@ -23,6 +25,7 @@ import {
   MAX_CUSTOMER_PHOTO_BYTES,
   MAX_CUSTOMER_VIDEO_BYTES,
 } from './inbound-media';
+import { recordClassifiedOptOut } from './classified-opt-out';
 import { parseMailbox } from './prefilter';
 import {
   MAX_EMAIL_MEDIA,
@@ -292,16 +295,213 @@ describe('a STOP', () => {
       [partyId],
     );
 
+  it.each([
+    ['whatsapp', 'I have received no messages about my quote'],
+    ['sms', 'I received no texts about my booking'],
+    ['whatsapp', "my texts aren't coming through"],
+  ] as const)('keeps marketing consent after a %s delivery-status report', async (channel, body) => {
+    const phone = mobile();
+    const first = await receive(whatsapp(phone, { channel, body: 'Please quote for my tap.' }));
+    if (first.outcome !== 'recorded') throw Error(first.outcome);
+    const [identifier] = await t.admin<{ id: string }>(
+      'select id from party_identifiers where business_id=$1 and party_id=$2',
+      [seeded.first.businessId, first.partyId],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordMarketingConsent(scope, {
+        identifierId: identifier!.id,
+        partyId: first.partyId,
+        channel,
+        turnId: first.turnId,
+        by: partyActor(first.partyId),
+      }),
+    );
+    const result = await receive(whatsapp(phone, { channel, body }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: null, partyId: first.partyId });
+    expect(await optOuts(first.partyId)).toEqual([
+      { kind: 'consent', scope: 'marketing', channel, recorded_from_turn_id: first.turnId, value: phone },
+    ]);
+    expect(await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, first.partyId))).toBe(
+      true,
+    );
+  });
+
+  it.each(['whatsapp', 'sms'] as const)(
+    'keeps ordinary anything-else requests distinct from withdrawal on %s',
+    async (channel) => {
+      for (const [body, expected] of [
+        [
+          'Does my quote include materials or anything else, can you come on Friday, and please do not call me?',
+          'call',
+        ],
+        ['Does my quote include materials or anything else?', null],
+        ["don't message me or anything else", 'all'],
+        ["don't call me or anything else", 'all'],
+      ] as const) {
+        const phone = mobile();
+        const result = await receive(whatsapp(phone, { channel, body }));
+        expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+        if (result.outcome === 'recorded' && expected)
+          await withBusiness(t.db, seeded.first, (scope) =>
+            recordClassifiedOptOut(scope, {
+              partyId: result.partyId,
+              turnIds: [result.turnId],
+              kind: expected === 'call' ? 'call_only' : 'all_contact',
+              at: now(),
+            }),
+          );
+        if (result.outcome !== 'recorded') throw Error(result.outcome);
+        expect(await optOuts(result.partyId)).toEqual(
+          expected
+            ? [
+                {
+                  kind: 'opt_out',
+                  scope: expected,
+                  channel,
+                  recorded_from_turn_id: result.turnId,
+                  value: phone,
+                },
+              ]
+            : [],
+        );
+      }
+    },
+  );
+
+  it.each(['whatsapp', 'sms'] as const)(
+    'persists an explicit call-only verdict after %s ingress and preserves marketing grants',
+    async (channel) => {
+      const phone = mobile();
+      const first = await receive(whatsapp(phone, { channel, body: 'Please quote for my tap.' }));
+      if (first.outcome !== 'recorded') throw Error(first.outcome);
+      const [identifier] = await t.admin<{ id: string }>(
+        'select id from party_identifiers where business_id=$1 and party_id=$2',
+        [seeded.first.businessId, first.partyId],
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordMarketingConsent(scope, {
+          identifierId: identifier!.id,
+          partyId: first.partyId,
+          channel,
+          by: partyActor(first.partyId),
+          turnId: first.turnId,
+        }),
+      );
+      const result = await receive(whatsapp(phone, { channel, body: "don't call me, text only" }));
+      expect(result).toMatchObject({ outcome: 'recorded', optOut: null, partyId: first.partyId });
+      if (result.outcome === 'recorded')
+        await withBusiness(t.db, seeded.first, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: result.partyId,
+            turnIds: [result.turnId],
+            kind: 'call_only',
+            at: now(),
+          }),
+        );
+      if (result.outcome !== 'recorded') throw Error(result.outcome);
+      expect(await optOuts(first.partyId)).toEqual([
+        { kind: 'consent', scope: 'marketing', channel, recorded_from_turn_id: first.turnId, value: phone },
+        {
+          kind: 'opt_out',
+          scope: 'call',
+          channel,
+          recorded_from_turn_id: result.turnId,
+          value: phone,
+        },
+      ]);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        expect(await hasMarketingConsent(scope, first.partyId)).toBe(true);
+        expect(await optOutBarring(scope, first.partyId, 'service_reply')).toBeNull();
+        expect(await optOutBarring(scope, first.partyId, 'marketing')).toBeNull();
+        expect(await optOutBarring(scope, first.partyId, 'service_reply', { channel: 'call' })).toMatchObject(
+          { scope: 'call' },
+        );
+      });
+      const repeated = await receive(whatsapp(phone, { channel, body: 'Please do not call me.' }));
+      expect(repeated).toMatchObject({ outcome: 'recorded', optOut: null });
+      if (repeated.outcome !== 'recorded') throw Error(repeated.outcome);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const input = {
+          partyId: repeated.partyId,
+          turnIds: [repeated.turnId],
+          kind: 'call_only' as const,
+          at: now(),
+        };
+        await recordClassifiedOptOut(scope, input);
+        await recordClassifiedOptOut(scope, input);
+      });
+      expect(await optOuts(first.partyId)).toHaveLength(2);
+      expect(
+        await t.admin(
+          "select payload,channel from events where business_id=$1 and party_id=$2 and type='consent.recorded' order by seq",
+          [seeded.first.businessId, first.partyId],
+        ),
+      ).toEqual([
+        { payload: { kind: 'consent', scope: 'marketing' }, channel },
+        { payload: { kind: 'opt_out', scope: 'call' }, channel },
+        { payload: { kind: 'opt_out', scope: 'call' }, channel },
+      ]);
+      expect(await optOuts(first.partyId)).toContainEqual({
+        kind: 'opt_out',
+        scope: 'call',
+        channel,
+        recorded_from_turn_id: repeated.turnId,
+        value: phone,
+      });
+    },
+  );
+
+  it.each(['whatsapp', 'sms'] as const)(
+    'persists explicit all-contact verdicts after conjunction-linked %s input',
+    async (channel) => {
+      for (const body of ["Please don't call me, and no texts either.", "don't call, no messages"]) {
+        const phone = mobile();
+        const message = whatsapp(phone, { channel, body });
+        const result = await receive(message);
+        expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+        if (result.outcome === 'recorded')
+          await withBusiness(t.db, seeded.first, (scope) =>
+            recordClassifiedOptOut(scope, {
+              partyId: result.partyId,
+              turnIds: [result.turnId],
+              kind: 'all_contact',
+              at: now(),
+            }),
+          );
+        if (result.outcome !== 'recorded') throw Error(result.outcome);
+        expect(await optOuts(result.partyId)).toEqual([
+          {
+            kind: 'opt_out',
+            scope: 'all',
+            channel,
+            recorded_from_turn_id: result.turnId,
+            value: phone,
+          },
+        ]);
+        expect(
+          await t.admin(
+            "select actor,channel,payload from events where business_id=$1 and party_id=$2 and type='consent.recorded'",
+            [seeded.first.businessId, result.partyId],
+          ),
+        ).toEqual([
+          { actor: partyActor(result.partyId), channel, payload: { kind: 'opt_out', scope: 'all' } },
+        ]);
+        expect(await receive(message)).toEqual({ outcome: 'duplicate' });
+        expect(await optOuts(result.partyId)).toHaveLength(1);
+      }
+    },
+  );
+
   it('is recorded on the address it arrived on, with the turn that said it, and nothing is sent back', async () => {
     const phone = mobile();
     const wiresBefore = providers.messaging.sent.length;
     const result = await receive(whatsapp(phone, { body: 'STOP' }));
-    expect(result).toMatchObject({ outcome: 'recorded', optOut: 'marketing' });
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: 'all' });
     if (result.outcome !== 'recorded') return;
     expect(await optOuts(result.partyId)).toEqual([
       {
         kind: 'opt_out',
-        scope: 'marketing',
+        scope: 'all',
         channel: 'whatsapp',
         recorded_from_turn_id: result.turnId,
         value: phone,
@@ -313,7 +513,7 @@ describe('a STOP', () => {
     );
     expect(event).toEqual({
       actor: partyActor(result.partyId),
-      payload: { kind: 'opt_out', scope: 'marketing' },
+      payload: { kind: 'opt_out', scope: 'all' },
     });
     expect(providers.messaging.sent).toHaveLength(wiresBefore);
     // Saying it again adds no second row.
@@ -321,21 +521,25 @@ describe('a STOP', () => {
     expect(await optOuts(result.partyId)).toHaveLength(1);
   });
 
-  it('"do not contact me" is a do-not-contact; a customer talking about a leak is not opting out', async () => {
-    const firm = await receive(whatsapp(mobile(), { body: 'Do not contact me again' }));
-    expect(firm).toMatchObject({ optOut: 'all' });
-    const leak = await receive(whatsapp(mobile(), { body: 'Can you stop the leak under my sink?' }));
-    expect(leak).toMatchObject({ outcome: 'recorded', optOut: null });
-    expect(await optOuts((leak as { partyId: string }).partyId)).toEqual([]);
+  it('defers both contact language and job wording without mutating ingress consent', async () => {
+    for (const body of ['Do not contact me again', 'Can you stop the leak under my sink?']) {
+      const result = await receive(whatsapp(mobile(), { body }));
+      expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+      if (result.outcome !== 'recorded') throw Error(result.outcome);
+      expect(await optOuts(result.partyId)).toEqual([]);
+    }
   });
 
   it('is honoured by the gate: marketing is refused, their own enquiry is still answered, and a do-not-contact gets nothing', async () => {
     const operator = partyActor(seeded.first.parties.operator);
-    const gate = (toPartyId: string, sender: 'desk.human_reply' | 'system.lead_followup') =>
+    const gate = async (toPartyId: string, sender: 'desk.human_reply' | 'system.lead_followup') =>
       sendMessage(
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, toPartyId),
+          ),
           sender,
           approver: sender === 'desk.human_reply' ? operator : systemActor('lead_followup'),
           toPartyId,
@@ -344,8 +548,23 @@ describe('a STOP', () => {
         },
         { providers, now },
       );
-    const stopped = await receive(whatsapp(mobile(), { body: 'STOP' }));
-    const partyId = (stopped as { partyId: string }).partyId;
+    const stopped = await receive(whatsapp(mobile(), { body: 'Please quote for my tap.' }));
+    if (stopped.outcome !== 'recorded') throw Error(stopped.outcome);
+    const partyId = stopped.partyId;
+    const [identifier] = await t.admin<{ id: string }>(
+      'select id from party_identifiers where business_id=$1 and party_id=$2',
+      [seeded.first.businessId, partyId],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, {
+        identifierId: identifier!.id,
+        partyId,
+        scope: 'marketing',
+        channel: 'whatsapp',
+        turnId: stopped.turnId,
+        by: partyActor(partyId),
+      }),
+    );
     expect(await gate(partyId, 'system.lead_followup')).toMatchObject({
       outcome: 'refused',
       reason: 'opted_out',
@@ -357,6 +576,15 @@ describe('a STOP', () => {
       channel: 'sms',
       to: seeded.first.businessPhone,
     });
+    if (gone.outcome !== 'recorded') throw Error(gone.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordClassifiedOptOut(scope, {
+        partyId: gone.partyId,
+        turnIds: [gone.turnId],
+        kind: 'all_contact',
+        at: now(),
+      }),
+    );
     expect(await gate((gone as { partyId: string }).partyId, 'desk.human_reply')).toMatchObject({
       outcome: 'refused',
       reason: 'opted_out',
@@ -384,6 +612,124 @@ describe('an inbound email', () => {
   };
   const take = (received: ReceivedEmail, business: SeededBusiness = seeded.first) =>
     receiveEmail(t.db, business, { emailId: received.id }, { email: providers.email, now });
+
+  it.each([
+    ['Please do not call me.', 'call'],
+    ["don't call me, text only", 'call'],
+    ["Please don't call me. No texts either.", 'all'],
+    ['STOP', 'all'],
+    [
+      'Does my quote include materials or anything else, can you come on Friday, and please do not call me?',
+      'call',
+    ],
+    ["don't call me or anything else", 'all'],
+    ["Please don't call me, and no texts either.", 'all'],
+    ["don't call, no messages", 'all'],
+    ['I received no texts about my booking, and stop messaging me.', 'all'],
+  ])('persists an explicit verdict linked to the full email source: %s', async (text, expected) => {
+    const received = email({ subject: 'Re:', text });
+    const result = await take(received);
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+    if (result.outcome === 'recorded' && expected)
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordClassifiedOptOut(scope, {
+          partyId: result.partyId,
+          turnIds: [result.turnId],
+          kind: expected === 'call' ? 'call_only' : 'all_contact',
+          at: now(),
+        }),
+      );
+    if (result.outcome !== 'recorded') throw Error(result.outcome);
+    expect(
+      await t.admin(
+        'select scope,channel,recorded_from_turn_id from consents where business_id=$1 and recorded_from_turn_id=$2',
+        [seeded.first.businessId, result.turnId],
+      ),
+    ).toEqual([{ scope: expected, channel: 'email', recorded_from_turn_id: result.turnId }]);
+  });
+  it.each(['I have received no messages about my quote', 'I received no texts about my booking'])(
+    'keeps an email delivery-status report out of withdrawals: %s',
+    async (text) => {
+      const result = await take(email({ subject: 'Re:', text }));
+      expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+      if (result.outcome !== 'recorded') throw Error(result.outcome);
+      expect(
+        await t.admin('select id from consents where business_id=$1 and recorded_from_turn_id=$2', [
+          seeded.first.businessId,
+          result.turnId,
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['Quote update', 'I have received no messages about my quote', null],
+    ['Quote update', 'I received no texts about my booking', null],
+    ['STOP', 'I have received no messages about my quote', 'all'],
+    ['Quote update', 'I have received no messages about my quote. Stop messaging me.', 'all'],
+  ])(
+    'classifies ordinary email subjects and delivery reports together: %s',
+    async (subject, text, expected) => {
+      const initial = email();
+      const first = await take(initial);
+      if (first.outcome !== 'recorded') throw Error(first.outcome);
+      const [identifier] = await t.admin<{ id: string }>(
+        'select id from party_identifiers where business_id=$1 and party_id=$2',
+        [seeded.first.businessId, first.partyId],
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordMarketingConsent(scope, {
+          identifierId: identifier!.id,
+          partyId: first.partyId,
+          channel: 'email',
+          turnId: first.turnId,
+          by: partyActor(first.partyId),
+        }),
+      );
+      const received = email({ subject: subject!, text, from: initial.from });
+      const result = await take(received);
+      expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+      if (result.outcome === 'recorded' && expected)
+        await withBusiness(t.db, seeded.first, (scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: result.partyId,
+            turnIds: [result.turnId],
+            kind: expected === 'call' ? 'call_only' : 'all_contact',
+            at: now(),
+          }),
+        );
+      if (result.outcome !== 'recorded') throw Error(result.outcome);
+      expect(
+        await t.admin(
+          'select scope,channel,recorded_from_turn_id from consents where business_id=$1 and recorded_from_turn_id=$2',
+          [seeded.first.businessId, result.turnId],
+        ),
+      ).toEqual(
+        expected ? [{ scope: expected, channel: 'email', recorded_from_turn_id: result.turnId }] : [],
+      );
+      expect(
+        await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, first.partyId)),
+      ).toBe(expected === null);
+      expect(await take(received)).toEqual({ outcome: 'duplicate' });
+    },
+  );
+
+  it('does not exempt an email whose subject withdraws texts', async () => {
+    const result = await take(email({ subject: 'No texts either', text: 'Please do not call me.' }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: null });
+    if (result.outcome !== 'recorded') throw Error(result.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordClassifiedOptOut(scope, {
+        partyId: result.partyId,
+        turnIds: [result.turnId],
+        kind: 'all_contact',
+        at: now(),
+      }),
+    );
+    expect(
+      await t.admin('select scope from consents where recorded_from_turn_id=$1', [result.turnId]),
+    ).toEqual([{ scope: 'all' }]);
+  });
 
   const attachment = (contentType: string, size = 10000) => ({
     id: randomUUID(),
@@ -474,6 +820,9 @@ describe('an inbound email', () => {
       t.db,
       seeded.first,
       {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, result.partyId),
+        ),
         sender: 'desk.human_reply',
         approver: partyActor(seeded.first.parties.operator),
         toPartyId: result.partyId,
@@ -552,8 +901,8 @@ describe('an inbound email', () => {
   });
 
   it('reads an opt-out, keeps photos, skips a signature logo, and falls back to the HTML for its words', async () => {
-    const stop = await take(email({ text: 'Unsubscribe' }));
-    expect(stop).toMatchObject({ outcome: 'recorded', optOut: 'marketing' });
+    const stop = await take(email({ subject: null, text: 'Unsubscribe' }));
+    expect(stop).toMatchObject({ outcome: 'recorded', optOut: 'all' });
 
     const withMedia = await take(
       email({

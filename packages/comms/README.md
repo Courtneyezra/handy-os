@@ -21,7 +21,10 @@ customer reply since its source turn prevents sending and leaves the card open. 
 
 ## The router's pre-filters (`src/prefilter.ts`)
 
-Deterministic and pure; nothing a pre-filter stops reaches a model (PRD.md requirement 3).
+The pre-filters are deterministic and pure. Worker intake runs
+[communication classification](../agents/README.md#the-lead-agent-wp3) before its
+known-contact and system-SMS filters, so those messages can reach the communication model even
+when they never reach a specialist. Ingest filters reject messages before a turn is recorded.
 
 | Pre-filter     | Where it runs                                                                                   | Proved by                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -95,6 +98,31 @@ A job's customer and its handyman reach each other through one of the business's
 The pool is the setting `call.pool_numbers`. Nothing here buys, configures or registers a number:
 the pool's size and its regulatory bundle are open (PRD.md section 11), and every test uses
 drama-range numbers.
+
+## Automated send currentness (`src/gate.ts`)
+
+Every customer-facing automated `OutboundMessage` requires `preparedThrough`: the inbound event
+sequence, source turn id or source turn ids captured when preparing the message. Producers can use
+`customerInputSequence` before asynchronous preparation; zero represents no prior input. The gate
+refuses missing runtime boundaries, invalid sequences and unavailable sources as `superseded`;
+it never substitutes the newest input at send time. Newer inbound input is checked at preparation
+and again before transport. Channel fallback keeps the original boundary, and `superseded` is
+terminal rather than permission to try another channel. Prior send receipts return before these
+checks, preserving accepted, pending and unknown outcomes without another provider attempt.
+
+If newer input stops SMS fallback after a rejected WhatsApp attempt, the superseded receipt retains
+the outbound turn id, completed attempt and provider code. `sendResultOf` reconstructs that receipt
+from the recorded-send and failure events on a same-key retry, including after a worker restart;
+preference confirmation retains its `receiptTurnId`. A rejection before any transport has no provider
+attempts. The [operational currentness tests](src/operational-currentness.test.ts) cover first-send
+and retry receipts for WhatsApp rejection 63024 followed by newer input during SMS lookup.
+
+Human replies, contractor messages and `system.handyman_notice` are exempt from this customer-input
+sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
+require a preparation field. Ownership, consent and channel rules continue to apply.
+The [operational currentness tests](src/operational-currentness.test.ts),
+[gate tests](src/gate.test.ts), [call tests](src/call-currentness.test.ts) and
+[balance fallback tests](../money/src/balance-currentness.test.ts) cover these boundaries.
 
 ## The call-first flow (WP2)
 

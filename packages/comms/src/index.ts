@@ -86,6 +86,7 @@ export {
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
   leadOwnsQuote,
+  sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
   SENDER_MISCONFIGURED_CODES,
   sendMessage,
@@ -97,6 +98,7 @@ export {
   type DeliveryReport,
   type GateDeps,
   type OutboundMessage,
+  type PreparedThrough,
   type SendAttempt,
   type SendResult,
 } from './gate';
@@ -239,3 +241,6 @@ export {
   relayMaskedTurn,
   type RelayOutcome,
 } from './masked-relay';
+export { recordClassifiedOptOut } from './classified-opt-out';
+
+export { hasNewerInbound, customerInputSequence } from './inbound-currentness';

@@ -21,6 +21,7 @@
  * approver's words. Every held item is also in the flag record. A send carries a run id, an
  * approver and the facts it was written from.
  */
+import type { CustomerRequest } from './requests';
 import { randomUUID } from 'node:crypto';
 import { isCallRecordKey, type ModelRoute } from './record-types';
 import {
@@ -188,6 +189,7 @@ export interface Turn {
    * recorded, which answer everything before them (`customerTurnUnanswered`).
    */
   answers?: string[];
+  requestIds?: string[];
   nudgeFromTurnId?: string;
   /**
    * Inbound call turns from the telephony intake only: the `calls` row the turn was made from.
@@ -316,6 +318,7 @@ export type FactSource =
   | {
       kind: 'thread';
       turnId: string;
+      sourceTurnIds?: string[];
       carried?: true;
       /** Call facts confirmed by Ben or the evidenced post-call reading; no repeated question. */ callConfirmed?: true;
     }
@@ -401,6 +404,14 @@ export interface Missing {
  * (answer 247), and gas and regulated work are answered (answer 254).
  */
 export interface HeldItem {
+  optOutReview?: {
+    sourceTurnIds: string[];
+    proposedKind: 'none' | 'call_only' | 'calls_allowed' | 'all_contact' | 'delivery_status' | null;
+    confidence: number | null;
+    threshold: number;
+  };
+  scopeReview?: { jobId: string; sourceTurnId: string; versionIds: string[] };
+  requestId?: string;
   id: string;
   /** What was asked: the customer's words for the part held, or what the desk was doing. */
   asked: string;
@@ -472,6 +483,7 @@ export interface KeptMark {
 
 /** A held item as `holdItem` takes it: the id, the time and the notes are the file's to write. */
 export interface HoldItemInput {
+  requestId?: string;
   approver: ApproverSlot;
   asked: string;
   reason: string;
@@ -808,6 +820,8 @@ export interface StageChange {
 }
 
 export interface CaseFile {
+  scopeReviewTurnId?: string;
+  requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;
   /** The job this prepared desk turn addresses, including a new enquiry beside an existing visit. */
@@ -1368,7 +1382,7 @@ export function recordFact(
   if (fact.key === 'job_type') file.job.type = fact.value;
   if (fact.key === 'location') file.job.location = fact.value;
   const party = file.parties[0];
-  if (party && fact.key === 'prefers_text' && /^(true|yes)$/i.test(fact.value)) party.prefersText = true;
+  if (party && fact.key === 'prefers_text') party.prefersText = /^(true|yes)$/i.test(fact.value);
   if (party && fact.key === 'already_rung' && /^(true|yes)$/i.test(fact.value)) party.alreadyRung = true;
   return accept(fact);
 }
@@ -1717,7 +1731,14 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
   if (!input.missing?.name?.trim() || !MISSING_KINDS.includes(input.missing.kind))
     return refuse('a held item names the tool, row or lane that would have answered it');
   const exception = input.exception ?? null;
-  const same = file.held.find((i) => i.exception === exception && i.reason === reason);
+  // One request may be held on several cards (a lane's hold and the price review): an item is the
+  // same request's when it is also the same card, the reason's leading name.
+  const card = (why: string) => why.split(':', 1)[0];
+  const same = file.held.find((i) =>
+    input.requestId
+      ? i.requestId === input.requestId && i.exception === exception && card(i.reason) === card(reason)
+      : !i.requestId && i.exception === exception && i.reason === reason,
+  );
   if (same) {
     if (input.flag === 'refused_reply')
       flagRefusedReply(
@@ -1730,6 +1751,7 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
   const at = now().toISOString();
   const item: HeldItem = {
     id: newId('held'),
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     asked,
     reason,
     approver: input.approver,

@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { INBOUND_HOLDING_COPY, inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
@@ -45,6 +46,7 @@ async function customer(channel: 'whatsapp' | 'sms' = 'whatsapp') {
       t.db,
       business,
       {
+        preparedThrough: 0,
         sender: 'desk.human_reply',
         approver: partyActor(business.parties.operator),
         toPartyId: arrived.partyId,
@@ -178,7 +180,12 @@ it.each([false, true])(
         },
         { now },
       );
-    const reply = { partyId: c.partyId, conversationId: c.conversationId, channel: 'sms' as const };
+    const reply = {
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
+      partyId: c.partyId,
+      conversationId: c.conversationId,
+      channel: 'sms' as const,
+    };
     expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
       outcome: 'sent',
       channel: 'sms',
@@ -194,7 +201,12 @@ it.each([false, true])(
 it('records an unsuccessful holding reply on Ben’s queue', async () => {
   const c = await customer('sms');
   providers.messaging.failNext('sms', c.phone, 30006);
-  const reply = { partyId: c.partyId, conversationId: c.conversationId, channel: 'sms' as const };
+  const reply = {
+    preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
+    partyId: c.partyId,
+    conversationId: c.conversationId,
+    channel: 'sms' as const,
+  };
   expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
     outcome: 'failed',
   });
@@ -214,7 +226,12 @@ it('records a refused holding reply instead of silently discarding it', async ()
       at: now(),
     }),
   );
-  const reply = { partyId: c.partyId, conversationId: c.conversationId, channel: 'sms' as const };
+  const reply = {
+    preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
+    partyId: c.partyId,
+    conversationId: c.conversationId,
+    channel: 'sms' as const,
+  };
   expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
     outcome: 'refused',
     reason: 'person_in_control',
@@ -245,11 +262,14 @@ it.each([
   ['system.call_bridge', 'Sorry we missed you, when suits for a call? Or you can send photos here.'],
 ] as const)('retains approved %s SMS copy: %s', async (sender, body) => {
   const c = await customer('sms');
-  const send = (words: string) =>
+  const send = async (words: string) =>
     sendMessage(
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, c.partyId),
+        ),
         sender,
         approver: systemActor(sender.slice('system.'.length)),
         toPartyId: c.partyId,
@@ -277,6 +297,9 @@ it.each(['immediate', 'callback'] as const)(
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, c.partyId),
+        ),
         sender: 'system.call_bridge',
         approver: systemActor('call_bridge'),
         toPartyId: c.partyId,

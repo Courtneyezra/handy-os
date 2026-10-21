@@ -6,13 +6,16 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
-import { StubDoor, type StubDoorOptions } from '../testing';
+import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
 import { gate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
+
+/** The models the agent itself called: the desk's opt-out and channel-preference reading is the router's. */
+const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
 
 type Step =
   { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown } | { error: string };
@@ -40,7 +43,12 @@ function leadDoor(
       },
     },
     now: () => new Date('2026-10-20T10:00:00Z'),
-    models: { ...overDoor.models, lead: ({ n }) => steps[n - 1] ?? final('silent') },
+    // The desk reads every inbound turn for opt-outs and channel preferences before the lead agent.
+    models: {
+      router: () => routerReading(),
+      ...overDoor.models,
+      lead: ({ n }) => steps[n - 1] ?? final('silent'),
+    },
     threadHold: async () => ({
       held: held(),
       by: held() ? 'party:00000000-0000-4000-8000-000000000001' : null,
@@ -64,6 +72,149 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it('records a delivered postcode question as clarification of the quote request', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'What is the postcode for the job?', template: null } },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'quote_request',
+              asks: [{ intent: 'quote_request', words: 'Please quote for a tap repair' }],
+            }),
+        },
+      },
+    );
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Please quote for a tap repair' });
+    expect(result.delivered).toBe(true);
+    expect(file.requests).toEqual([
+      expect.objectContaining({ outcome: 'clarification', evidenceId: result.landedTurnId }),
+    ]);
+    expect(file.turns.find((turn) => turn.id === result.landedTurnId)?.requestIds).toEqual([
+      file.requests![0]!.id,
+    ]);
+  });
+
+  it('leaves unidentified lead answers unresolved', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [{ name: 'send_message', input: { text: 'Ben will check that for you.', template: null } }],
+        },
+        {
+          final: {
+            rationale: 'Answered the first question.',
+            outcome: 'replied',
+            declined: false,
+            requestOutcomes: [],
+          },
+        },
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              asks: [
+                { intent: 'general_question', words: 'Who checks this?' },
+                { intent: 'quote_request', words: 'Please quote for a tap repair' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Who checks this? Please quote for a tap repair',
+    });
+    expect(first.result.delivered).toBe(true);
+    expect(first.file.requests?.every((request) => request.outcome === 'unresolved')).toBe(true);
+  });
+
+  it('attributes an answer to its request without resolving its unanswered sibling', async () => {
+    const answer = {
+      rationale: 'Answered the first question.',
+      outcome: 'replied',
+      declined: false,
+      requestOutcomes: [] as { requestId: string; outcome: string }[],
+    };
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Ben checks the job details.', template: null } }] },
+        { final: answer },
+      ],
+      {
+        enrich: (file, leadCase) => {
+          answer.requestOutcomes = [{ requestId: file.requests![0]!.id, outcome: 'answered' }];
+          return leadCase;
+        },
+      },
+      () => false,
+      {
+        models: {
+          router: () => {
+            return routerReading({
+              intent: 'general_question',
+              asks: [
+                { intent: 'general_question', words: 'Who checks this?' },
+                { intent: 'quote_request', words: 'Please quote for a tap repair' },
+              ],
+            });
+          },
+        },
+      },
+    );
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Who checks this? Please quote for a tap repair',
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.requests?.map(({ outcome, evidenceId }) => ({ outcome, evidenceId }))).toEqual([
+      { outcome: 'answered', evidenceId: result.landedTurnId },
+      { outcome: 'unresolved', evidenceId: null },
+    ]);
+  });
+
+  it('keeps the lead human handoff evidence on the individual request', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'flag_human',
+              input: { reason: 'customer_request', note: 'Customer wants Ben to review the job.' },
+            },
+          ],
+        },
+        final('handed_to_person'),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'general_question',
+              asks: [{ intent: 'general_question', words: 'Can Ben review this?' }],
+            }),
+        },
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can Ben review this?' });
+    const request = file.requests![0]!;
+    expect(request.outcome).toBe('human');
+    expect(file.held.find((item) => item.id === request.evidenceId)?.requestId).toBe(request.id);
+  });
   it.each([
     ['new opt-out', /asked us to stop/],
     ['human control', /in control of this customer/],
@@ -72,9 +223,7 @@ describe('the lead agent on the desk', () => {
     ['router escalation', /to Ben first: complaint/],
   ] as const)('records exactly one terminal decision for %s', async (exit, rationale) => {
     let held = exit !== 'existing opt-out';
-    const { door, decisions } = leadDoor([], {}, () => held, {
-      detectOptOut: (body) => (body === 'STOP' ? { keyword: 'STOP' } : null),
-    });
+    const { door, decisions } = leadDoor([], {}, () => held);
     const first = await door.message({
       from: DRAMA_PHONE,
       text: exit === 'existing opt-out' ? 'STOP' : 'Hello',
@@ -105,7 +254,7 @@ describe('the lead agent on the desk', () => {
       }),
     ]);
     expect(result.note).toMatch(rationale);
-    expect(door.models.calls).toHaveLength(0);
+    expect(agentCalls(door)).toHaveLength(0);
   });
 
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
@@ -161,7 +310,7 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the scoping specialist and the composer do not run; the brief's extraction pass
     // does, unanswered by this script, so the loop's own brief stands.
-    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
@@ -571,7 +720,7 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(false);
     expect(received).toEqual([]);
     expect(dateChange).not.toHaveBeenCalled();
-    expect(door.models.calls).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
     expect(file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
     expect(decisions.flat().map((d) => d.action)).toEqual(['turn.daily_reply_cap']);
   });
@@ -620,7 +769,7 @@ describe('the lead agent on the desk', () => {
       expect(accepted.file.callOffer?.state).toBe('offered');
       expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
       // The first message's two rounds and its extraction; the acceptance calls no model.
-      expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+      expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     },
   );
 
@@ -664,7 +813,7 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
     expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
-    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
   });
 
@@ -716,7 +865,7 @@ describe('the lead agent on the desk', () => {
     held = true;
     const { result } = await door.message({ from: DRAMA_PHONE, text: 'Hello?' });
     expect(result.delivered).toBe(false);
-    expect(door.models.calls).toHaveLength(0);
+    expect(agentCalls(door)).toHaveLength(0);
     expect(door.gate.sent).toHaveLength(0);
   });
 

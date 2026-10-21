@@ -1,3 +1,5 @@
+import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
+import { loadQuoteVersion } from './quotes';
 /**
  * Send the customer the link to a quote that has been approved.
  *
@@ -12,12 +14,12 @@
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import { quoteLinkPath, systemActor } from '@handy-os/contracts';
-import { sendMessage, sendStatuses, type Providers } from '@handy-os/comms';
+import { sendMessage, sendStatuses, customerInputSequence, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
-const { jobs, quoteVersions } = schema;
+const { jobs } = schema;
 
 /** The customer page is always under a configured public HTTP(S) origin. */
 export const quoteLink = (token: string, origin: string): string => {
@@ -51,23 +53,23 @@ export async function deliverApprovedQuote(
   input: DeliverQuoteInput,
 ): Promise<boolean> {
   try {
+    if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return true;
     const prepared = await withBusiness(db, context, async (scope) => {
       const [job] = await scope.tx
         .select({ customerPartyId: jobs.customerPartyId })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
       if (!job) return null;
-      const [version] = await scope.tx
-        .select({ status: quoteVersions.status, approvedBy: quoteVersions.approvedBy })
-        .from(quoteVersions)
-        .where(
-          and(
-            eq(quoteVersions.businessId, scope.businessId),
-            eq(quoteVersions.id, input.versionId),
-            eq(quoteVersions.quoteId, input.quoteId),
-          ),
-        );
-      if (version?.status !== 'approved' || !version.approvedBy) return null;
+      const version = await loadQuoteVersion(scope, input.versionId);
+      if (
+        !version ||
+        version.jobId !== input.jobId ||
+        version.quoteId !== input.quoteId ||
+        version.status !== 'approved' ||
+        !version.approvedBy
+      )
+        return null;
+      await assertQuoteScopeCurrent(scope, version);
       const [setting] = await scope.tx
         .select({ value: schema.settings.value })
         .from(schema.settings)
@@ -86,19 +88,35 @@ export async function deliverApprovedQuote(
           and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
         );
       const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
-      return { customerPartyId: job.customerPartyId, token: link.token, origin, name: customer?.name ?? '' };
+      return {
+        customerPartyId: job.customerPartyId,
+        token: link.token,
+        origin,
+        name: customer?.name ?? '',
+        preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      };
     });
     if (!prepared) return false;
 
     const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}`;
-    const deps = { providers: input.providers, ...(input.now ? { now: () => input.now as Date } : {}) };
+    const deps = {
+      providers: input.providers,
+      ...(input.now ? { now: () => input.now as Date } : {}),
+      assertCurrent: async (scope: BusinessScope) => {
+        const version = await loadQuoteVersion(scope, input.versionId);
+        if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
+        await assertQuoteScopeCurrent(scope, version);
+      },
+    };
     const approver = systemActor('quote');
     const base = {
       sender: 'system.quote' as const,
+      preparedThrough: prepared.preparedThrough,
       approver,
       toPartyId: prepared.customerPartyId,
       body,
       jobId: input.jobId,
+      quoteVersionId: input.versionId,
     };
     const first = await sendMessage(
       db,

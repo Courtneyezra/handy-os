@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * From booked to done: the handyman's taps, the photos, the completion gate, and extra work found
  * on site.
@@ -248,14 +249,23 @@ export async function reportProgress(
     if (!(await serviceAddressOf(scope, input.jobId)))
       throw new JobCommandError('not_ready', ['A full service address is needed before the visit.']);
     const words = progressWords(job.handymanName, input.step);
-    if (job.progressStep === input.step) return { words, toPartyId: job.customerPartyId };
+    if (job.progressStep === input.step)
+      return {
+        words,
+        preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+        toPartyId: job.customerPartyId,
+      };
     if (input.step === 'on_my_way' && job.progressStep !== null) throw new JobCommandError('out_of_order');
     if (input.step === 'arrived' && job.progressStep !== 'on_my_way')
       throw new JobCommandError('out_of_order');
     if (!notices) throw new JobCommandError('notices_not_configured');
     const actor = partyActor(input.byPartyId);
     await markInProgress(scope, input.jobId, { ...job, progressStep: input.step }, actor);
-    return { words, toPartyId: job.customerPartyId };
+    return {
+      words,
+      preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      toPartyId: job.customerPartyId,
+    };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
   await send(
@@ -263,6 +273,7 @@ export async function reportProgress(
     context,
     {
       toPartyId: plan.toPartyId,
+      preparedThrough: plan.preparedThrough,
       jobId: input.jobId,
       body: plan.words,
       idempotencyKey: `progress:${input.jobId}:${input.step}`,
@@ -297,7 +308,12 @@ export async function completeJob(
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     const words = progressWords(job.handymanName, 'complete');
     if (job.progressStep === 'complete' || job.stage === 'done')
-      return { words, toPartyId: job.customerPartyId, send: true as const };
+      return {
+        words,
+        preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+        toPartyId: job.customerPartyId,
+        send: true as const,
+      };
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
 
@@ -411,7 +427,12 @@ export async function completeJob(
       idempotencyKey: `progress:${input.jobId}:complete`,
       jobId: input.jobId,
     });
-    return { words, toPartyId: job.customerPartyId, send: true as const };
+    return {
+      words,
+      preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      toPartyId: job.customerPartyId,
+      send: true as const,
+    };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
   await send(
@@ -419,6 +440,7 @@ export async function completeJob(
     context,
     {
       toPartyId: plan.toPartyId,
+      preparedThrough: plan.preparedThrough,
       jobId: input.jobId,
       body: plan.words,
       idempotencyKey: `progress:${input.jobId}:complete`,
@@ -556,7 +578,7 @@ interface StandingExtra {
   status: 'proposed' | 'held';
   lineKey: string;
   /** What the customer is asked, while the proposal waits for them, and the quote link they answer on. */
-  notice: { toPartyId: string; words: string; token: string } | null;
+  notice: { preparedThrough: number; toPartyId: string; words: string; token: string } | null;
 }
 
 /** An open proposal, and what the customer is told of it. */
@@ -576,6 +598,7 @@ async function standingExtra(
     ...answer,
     notice: {
       toPartyId: people.customerPartyId,
+      preparedThrough: await customerInputSequence(scope, people.customerPartyId),
       words: proposedWords(people.lead?.name ?? 'Your handyman', offer),
       token: link.token,
     },
@@ -597,6 +620,7 @@ async function askCustomer(
       context,
       {
         toPartyId: extra.notice.toPartyId,
+        preparedThrough: extra.notice.preparedThrough,
         jobId,
         body: `${extra.notice.words} ${notices.quoteLinkUrl(extra.notice.token)}`,
         idempotencyKey: `extra.proposed:${extra.extraWorkId}`,
@@ -813,6 +837,7 @@ export async function acceptExtraWork(
         day: booking.firstDay,
         dateChanged: false,
         toPartyId: '',
+        preparedThrough: 0,
         handymanName: '',
         title: '',
       };
@@ -908,6 +933,7 @@ export async function acceptExtraWork(
       day: moved.day,
       dateChanged: moved.dateChanged,
       toPartyId: customerPartyId,
+      preparedThrough: await customerInputSequence(scope, customerPartyId),
       handymanName: lead.name,
       title,
       bookingId: booking.id,
@@ -926,6 +952,7 @@ export async function acceptExtraWork(
       context,
       {
         toPartyId: plan.toPartyId,
+        preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
         body: `${plan.handymanName} will do the extra work (${plan.title}).`,
         idempotencyKey: `extra.accepted:${plan.extraWorkId}`,
@@ -938,6 +965,7 @@ export async function acceptExtraWork(
         context,
         {
           toPartyId: plan.toPartyId,
+          preparedThrough: plan.preparedThrough,
           jobId: input.jobId,
           body: `Your booking with ${plan.handymanName} is now ${ukDateWords(plan.day)}.`,
           idempotencyKey: `booking.moved.notice:${plan.bookingId}:${plan.day}`,
@@ -975,6 +1003,7 @@ export async function declineExtraWork(
         extraWorkId: declined.id,
         lineKey: declined.lineKey,
         toPartyId: '',
+        preparedThrough: 0,
         name: '',
       };
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
@@ -1006,6 +1035,7 @@ export async function declineExtraWork(
       extraWorkId: open.id,
       lineKey: open.lineKey,
       toPartyId: customerPartyId,
+      preparedThrough: await customerInputSequence(scope, customerPartyId),
       name: lead?.name ?? 'Your handyman',
     };
   };
@@ -1021,6 +1051,7 @@ export async function declineExtraWork(
       context,
       {
         toPartyId: plan.toPartyId,
+        preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
         body: `The extra work was not added. Your booking with ${plan.name} still stands.`,
         idempotencyKey: `extra.declined.notice:${plan.extraWorkId}`,

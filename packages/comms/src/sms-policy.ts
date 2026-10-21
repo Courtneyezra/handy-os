@@ -1,4 +1,9 @@
-import { APPROVED_TEMPLATES, PROPOSED_TEMPLATES, inboundHoldingBody } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATES,
+  PROPOSED_TEMPLATES,
+  PREFERENCE_CONFIRMATIONS,
+  inboundHoldingBody,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
@@ -21,6 +26,10 @@ const fixedSms = (sender: SenderKey, pattern: RegExp) => ({
 
 /** Fixed system copy, with slots only where the existing notice supplies job data. */
 export const APPROVED_SMS_TEMPLATES = {
+  preference_confirmation: {
+    sender: 'system.preference_confirmation',
+    matches: (body: string) => Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === body),
+  },
   inbound_holding: {
     sender: 'system.inbound_holding',
     matches: (body: string, address?: string) => !!address && inboundHoldingBody(address) === body,

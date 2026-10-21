@@ -17,7 +17,8 @@ import {
   type LeadToolContext,
   type LeadCase,
 } from '@handy-os/agents';
-import { FakeModelClient } from '@handy-os/agents/testing';
+import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -69,12 +70,22 @@ type Step = { tools: { name: string; input: Record<string, unknown> }[] } | { fi
 const final = { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } };
 
 /**
+ * The router's part in each inbound turn beside the lead agent: the intake's opt-out and channel
+ * preference reading (decision 061), then the route the desk keeps its requests from.
+ */
+const readsEveryTurn = (call: { system: string }) =>
+  call.system === COMMUNICATION_SYSTEM ? { communication: { kind: 'none', confidence: 1 } } : routerReading();
+/** The calls the lead agent itself made. */
+const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role !== 'router');
+
+/**
  * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
  * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
  */
 function scriptedLead(questions: string[], extraction?: unknown) {
   let turn = 0;
   return new FakeModelClient({
+    router: readsEveryTurn,
     ...(extraction ? { specialist: () => extraction } : {}),
     lead: ({ messages }) => {
       const last = messages?.at(-1);
@@ -145,7 +156,7 @@ describe('the lead agent in the worker', () => {
     expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
     // The loop's two rounds, then the brief's extraction pass; no lane, specialist lane or composer.
-    expect(client.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(leadCalls(client).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
 
     const synced = await withBusiness(t.db, business, (scope) => loadStateConfig(scope));
     expect([...synced.keys()].sort()).toEqual(
@@ -155,7 +166,10 @@ describe('the lead agent in the worker', () => {
     );
 
     const caseFileId = await openCaseOf(phone);
-    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId));
+    // The intake's opt-out reading is logged beside the agent's decisions.
+    const log = (await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId))).filter(
+      (d) => d.action !== 'communication.classified',
+    );
     expect(log.map((d) => [d.action, d.agent, d.autonomyLevel])).toEqual([
       ['update_brief', 'lead', 'auto'],
       ['send_message', 'lead', 'auto'],
@@ -176,6 +190,7 @@ describe('the lead agent in the worker', () => {
   it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
+      router: readsEveryTurn,
       lead: ({ messages }) =>
         messages?.at(-1)?.role === 'tool_results'
           ? final
@@ -198,7 +213,10 @@ describe('the lead agent in the worker', () => {
     expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
     expect(wiresTo(phone).map((message) => message.body)).toEqual(['Ben will help with your request.']);
     const caseFileId = await openCaseOf(phone);
-    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId));
+    // The intake's opt-out reading is logged beside the agent's decisions.
+    const log = (await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId))).filter(
+      (d) => d.action !== 'communication.classified',
+    );
     expect(log.map((decision) => decision.action)).toEqual([
       'turn.date_picker',
       'flag_human',
@@ -295,13 +313,14 @@ describe('the lead agent in the worker', () => {
     await withBusiness(t.db, business, (scope) =>
       takeThread(scope, { conversationId: first.conversationId, by: ben, idempotencyKey: `take:${phone}` }),
     );
-    const calls = client.calls.length;
+    const calls = leadCalls(client).length;
 
     await writesIn(phone, 'Single lever mixer');
     later(QUIET_MS);
     const muted = await workDeskQueue(t.db, business, worker(client));
     expect(muted.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: false } });
-    expect(client.calls).toHaveLength(calls);
+    // Only the intake's opt-out reading runs; the muted agent calls nothing.
+    expect(leadCalls(client)).toHaveLength(calls);
     expect(wiresTo(phone)).toHaveLength(1);
 
     await withBusiness(t.db, business, (scope) =>
@@ -325,6 +344,41 @@ describe('the lead agent in the worker', () => {
 });
 
 describe('lead service boundaries', () => {
+  it('rejects every lead mutation when its input or claim is obsolete', async () => {
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing case');
+    const turn = stored.file.turns.find((message) => message.direction === 'inbound')!;
+    const obsolete = Object.assign(new Error('obsolete input'), { code: 'stale_desk_input' });
+    const lead = leadAgentFor(t.db, business, now, undefined, async () => {
+      throw obsolete;
+    });
+    const c: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'booked',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const before = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    await expect(lead.openCase!(stored.file, turn, 'Repair a separate gate')).rejects.toBe(obsolete);
+    await expect(lead.escalateHandyman!(stored.file, turn, business.jobId)).rejects.toBe(obsolete);
+    await expect(lead.ports(stored.file, c).transitionStage!('scoping')).rejects.toBe(obsolete);
+    const after = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
+    expect(after.map((entry) => entry.jobId)).toEqual(before.map((entry) => entry.jobId));
+    expect(turn.handledBy).toBeUndefined();
+  });
+
   it('selects calendar windows before filtering a weekday diary', async () => {
     const at = new Date('2026-10-20T10:00:00Z');
     await withBusiness(t.db, business, async (scope) => {
@@ -477,6 +531,7 @@ describe('a nudge falling due', () => {
     const phone = mobile();
     let closeDuringGeneration = false;
     const client = new FakeModelClient({
+      router: readsEveryTurn,
       lead: ({ messages }) => {
         if (messages?.at(-1)?.role === 'tool_results') return final;
         if (closeDuringGeneration) clock = Date.parse('2026-10-22T22:00:00Z');
@@ -515,6 +570,7 @@ describe('a nudge falling due', () => {
   it('does not send when the customer replies while the nudge model is running', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
+      router: readsEveryTurn,
       lead: async ({ messages, user }) => {
         if (messages?.at(-1)?.role === 'tool_results') return final;
         const nudge = user.includes('trigger: no reply');
@@ -552,6 +608,7 @@ describe('a nudge falling due', () => {
   it('runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
+      router: readsEveryTurn,
       lead: ({ messages }) => {
         if (messages?.at(-1)?.role === 'tool_results') return final;
         const nudge = /this is a nudge/.test(messages?.[0]?.role === 'user' ? messages[0].text : '');

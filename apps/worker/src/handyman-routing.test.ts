@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * A customer's reply on a job a handyman holds goes to his thread. The desk does not answer it,
  * and it does not open a new enquiry. A customer nobody holds is still answered by the desk. A
@@ -293,6 +294,9 @@ describe('a reply on a job a handyman holds', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, lead.partyId),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run_after_done',
@@ -362,6 +366,9 @@ describe('a reply on a job a handyman holds', () => {
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, lead.partyId),
+          ),
           sender: 'agent.desk',
           approver: agentActor('desk'),
           runId: `run_after_${ended}`,
@@ -488,6 +495,9 @@ describe('a message from a customer with more than one live job', () => {
       t.db,
       business,
       {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, lead.partyId),
+        ),
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run_which_job',
@@ -521,6 +531,9 @@ describe('a message from a customer with more than one live job', () => {
       reply.turnId,
     ]);
     expect((await thread(jobB!, business.parties.vatContractor))?.messages).toEqual([]);
+    await withBusiness(t.db, business, (scope) =>
+      closeHeldTurn(scope, { turnId: reply.turnId, by: BEN, note: 'Reviewed unchanged work.' }),
+    );
     const left = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
     expect(left.filter((hold) => hold.turnId === reply.turnId)).toEqual([]);
   });
@@ -597,6 +610,16 @@ describe('a message from a customer with more than one live job', () => {
       }),
     );
     expect(await documentJobs()).toEqual([{ job_id: jobB }]);
+    expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toMatchObject({
+      attributedJobId: jobB,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      closeHeldTurn(scope, {
+        turnId: photo.turnId,
+        by: partyActor(business.parties.operator),
+        note: 'Reviewed unchanged work and photo.',
+      }),
+    );
     expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toBeNull();
   });
 
@@ -682,12 +705,10 @@ describe('a message from a customer with more than one live job', () => {
       now: () => NOW,
       quietMs: 0,
     });
-    expect(outcome).toEqual({
-      outcome: 'routed',
-      caseFileId: null,
-      turnIds: [reply.turnId],
-      contractorPartyId: business.parties.contractor,
-    });
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [reply.turnId] });
+    await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, { turnId: reply.turnId, jobId: jobA!, by: partyActor(business.parties.operator) }),
+    );
     expect(await jobOfTurn(reply.turnId)).toBe(jobA);
     const thread = await withBusiness(t.db, business, (scope) =>
       readHandymanThread(scope, {

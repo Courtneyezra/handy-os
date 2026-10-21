@@ -26,6 +26,7 @@ import {
   draftAgentQuote,
   QUOTE_AGENT,
   type QuoteVersionView,
+  StaleQuoteScopeError,
   setQuoteFlexDays,
   retainQuoteFlexDays,
   loadFlexConfig,
@@ -40,6 +41,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 
 export interface QuoteAgentLaneDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   client: ModelClient;
   /** The routing sidecar; null estimates the drive (no `HANDY_VROOM_URL`). */
   vroom?: VroomSolver | null;
@@ -74,6 +76,7 @@ export interface QuoteAgentLaneResult {
 }
 
 interface JobRead {
+  scopeVersion: number;
   title: string;
   scope: Record<string, unknown>;
   postcode: string | null;
@@ -92,6 +95,7 @@ async function readJob(
   return withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({
+        scopeVersion: schema.jobs.scopeVersion,
         scope: schema.jobs.scope,
         title: schema.objectives.title,
         postcode: schema.properties.postcode,
@@ -134,10 +138,29 @@ async function readJob(
       : null;
     if (input.sourceVersionId && !prior) throw new Error('The redraft source does not belong to this job.');
     const priorVersion = prior ? await loadQuoteVersion(scope, prior.versionId) : null;
+    if (priorVersion) {
+      const [receipt] = await scope.tx
+        .select({ id: schema.events.id })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.jobId, input.jobId),
+            eq(
+              schema.events.idempotencyKey,
+              `quote.agent_draft:${input.jobId}:redraft:${input.sourceVersionId}`,
+            ),
+          ),
+        );
+      // A redraft consumes the pending answer; accepting the old quote still stays fenced.
+      if (!receipt && priorVersion.scopeVersion !== job.scopeVersion)
+        throw new StaleQuoteScopeError(priorVersion.id);
+    }
     const named = input.intakeLines?.map((l) => l.category).find((c) => isJobCategory(c));
     const category: JobCategory =
       (named as JobCategory | undefined) ?? priorVersion?.lines[0]?.category ?? 'other';
     return {
+      scopeVersion: job.scopeVersion,
       title: job.title,
       scope: (job.scope ?? {}) as Record<string, unknown>,
       postcode: job.postcode ?? null,
@@ -250,6 +273,7 @@ export async function draftWithQuoteAgent(
     context,
     {
       jobId: input.jobId,
+      expectedScopeVersion: job.scopeVersion,
       pricedForPartyId: job.handyman,
       lines: draft.lines.map((line) => ({
         lineKey: line.lineKey,
@@ -269,6 +293,7 @@ export async function draftWithQuoteAgent(
       awaitingAnswers,
     },
     now,
+    deps.assertCurrent,
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');

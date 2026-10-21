@@ -7,7 +7,7 @@
  */
 import { inboundHoldingBody, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { sendMessage, type GateDeps, type SendResult, type PreparedThrough } from './gate';
 import { raiseException } from '@handy-os/desk';
 import { senderIdentityFor } from './sender-identities';
 
@@ -16,6 +16,7 @@ export interface HoldingReply {
   conversationId: string;
   channel: 'sms' | 'email';
   jobId?: string | null;
+  preparedThrough: PreparedThrough;
 }
 
 /** The send's key: one holding reply per conversation and channel. */
@@ -40,6 +41,7 @@ export async function sendHoldingReply(
         context,
         {
           sender: 'system.inbound_holding',
+          preparedThrough: reply.preparedThrough,
           approver: systemActor('inbound_holding'),
           toPartyId: reply.partyId,
           channel: reply.channel,
@@ -49,7 +51,7 @@ export async function sendHoldingReply(
         },
         deps,
       );
-  if (result.outcome !== 'sent')
+  if (result.outcome !== 'sent' && !(result.outcome === 'refused' && result.reason === 'superseded'))
     await withBusiness(db, context, (scope) =>
       raiseException(scope, {
         kind: 'held',

@@ -76,7 +76,7 @@ import {
   type QuoteCheckoutStarted,
   type PricedLine,
 } from '@handy-os/contracts';
-import { sendMessage } from '@handy-os/comms';
+import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   clearPaymentFailed,
@@ -138,6 +138,7 @@ import {
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
+  StaleQuoteScopeError,
   type QuoteMessaging,
   type QuoteVersionView,
 } from '@handy-os/quoting';
@@ -1286,10 +1287,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const found = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      return { standing, paid: Boolean(await loadPaidCheckout(scope, standing.jobId)) };
+      return {
+        standing,
+        paid: Boolean(await loadPaidCheckout(scope, standing.jobId)),
+        preparedThrough: await customerInputSequence(scope, standing.customerPartyId),
+      };
     });
     if (!found || !businessId) return json(404, NOT_FOUND, cors);
-    const { standing, paid } = found;
+    const { standing, paid, preparedThrough } = found;
     if (!paid) return json(409, { error: 'not_ready' }, cors);
     const now = clock();
     let sent = false;
@@ -1302,6 +1307,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           { businessId },
           {
             sender: 'system.notification',
+            preparedThrough,
             approver: systemActor('notification'),
             toPartyId: standing.customerPartyId,
             channel: 'whatsapp',
@@ -1347,7 +1353,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         error instanceof QuoteNotLapsedError ||
         error instanceof ReissueSpentError ||
         error instanceof QuoteAlreadyAcceptedError ||
-        error instanceof StaleQuoteVersionError
+        error instanceof StaleQuoteVersionError ||
+        error instanceof StaleQuoteScopeError
       )
         return json(409, { error: 'quote_changed' }, cors);
       throw error;

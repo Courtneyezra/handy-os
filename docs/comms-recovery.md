@@ -141,3 +141,320 @@ For rollback retain the additive column and compatible reader until retention/er
 do not drop retained evidence or restore the old raw held-reason writer. Recovery owns migration
 0042; the additive fencing claim-token migration follows as 0043. Further parallel migrations must
 retain that order when rebased after recovery lands.
+
+SMS eligibility remains governed by the [channel policy](../packages/comms/README.md#sms-and-email-are-not-conversational-srcinbound-holdingts).
+The signed-callback tests in `apps/api/src/fallback-currentness.test.ts` distinguish
+an approved invoice producer's single SMS fallback from quote, desk-reply and
+approval copy without an approved SMS template. Those messages retain their original
+words on the failed outbound turn and one desk-owned `message_unsent` exception,
+including after duplicate callbacks and caller replay. Policy refusal alone does
+not prove that a currentness check ran.
+
+Eligible delayed SMS fallback applies the
+[automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)
+and rechecks job scope version,
+quote version (for quote links and approval notices), ownership and consent before
+reserving the attempt and again under the transport locks. A newer relevant input
+or an unprovable quote commitment leaves the failed receipt and existing recovery
+work visible; it does not create a new business action or rerender the message.
+The `turn.recorded` version 3 payload adds optional scope and quote-version IDs.
+There is no migration or configuration addition. Older consequential sends without
+this provenance require review if their WhatsApp later fails. Before rolling back
+to a gate that lacks these checks, drain delayed callback/fallback work or keep the
+guarded gate serving callback routes until those sends have settled. Stopping only
+the worker does not prevent callback-triggered SMS. Keep
+unknown/pending sends and their recovery work for reconciliation, not replay.
+
+## Currentness consumer inventory
+
+`hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
+inbound event sequence against the version's first event and uses the durable
+Desk's existing `handledBy`/reply coverage as processing receipts. It takes the
+customer lock used by inbound recording. Job relevance and routing holds follow the
+[arrival-attribution rules below](#arrival-attribution-and-staged-legacy-readiness),
+including their legacy evidence limits and cutover prerequisite; this is not
+language interpretation.
+Acknowledged informational turns cease blocking; material amendments still need
+scope reconciliation or explicit owner review. Historical version reads remain
+available. A missing version event cannot certify freshness.
+
+| Boundary                                                   | Executable synthetic proof                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                                                                                                               |
+| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                                                                                                                     |
+| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                                                                                                                       |
+| Unresolved material review after processing                | `scope-review-currentness.test.ts`: human takeover, real Desk handling, preserved approved history, named-owner release, unrelated resolution and normal-question controls, signed payment and duplicate receipts; shared predicate covers quote mutation/current-read/delivery/notice/offer/payment consumers |
+| Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                                                                                                             |
+| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, blocked single/bulk readers followed by checkout, and reversed multi-job reads                                                                                                                                                       |
+| New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                                                                                                             |
+| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                                                                                                                  |
+| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                                                                                                                         |
+| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                                                                                                                          |
+| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, approved invoice fallback, non-template holds and duplicate receipts; `delivery-uncertainty.test.ts`: eligible fallback transport/settlement controls                                                                                                        |
+| Message preparation-to-transport                           | `claim-fencing.test.ts`: real queued correction/claim loss, zero transport, failed receipt and no aged unknown recovery; `delivery-uncertainty.test.ts`: guarded accepted/unknown and post-ack settlement controls                                                                                             |
+| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call                                                                                                                                                                                                    |
+| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                                                                                                                      |
+
+Definitely unattempted obsolete calls transition through the existing failed
+bridge state before the obsolete-work error escapes. An attempted call is not
+settled by that branch. Prior provider receipts and unknown sends retain their
+existing reconciliation semantics. These changes add no migration or configuration;
+0042/0043/0044 remain in place. Rollback requires retaining the input checks while
+pending customer turns and prepared calls drain; do not replay uncertain delivery.
+These regressions are boundary evidence, separate from combined batch journey
+acceptance and the outer pipeline's full validation.
+
+The first focused review run passed 20 cases and failed two new fixture assertions:
+the API correctly returned its existing 404 for an unavailable current quote, and
+an operator's out-of-envelope edit was correctly approved rather than held. The
+regressions now assert that HTTP contract and use the contractor approval path to
+prepare an actual held version. No live calls or messages were attempted.
+
+The corrected focused run passed 30 cases across six files with two workers
+(162 unrelated cases skipped): Desk currentness, API routes, signed fallback,
+agent currentness, call currentness and worker call-first. This does not replace
+full-suite/static validation or the separate combined journey acceptance.
+
+For the shared preparation boundary, superseded outcomes and sender exemptions, see
+[automated send currentness](../packages/comms/README.md#automated-send-currentness-srcgatets).
+Transport-guard settlement and retry receipts follow that same channel-layer contract.
+Attempted uncertainty and accepted-but-unsettled sends retain their existing recovery;
+do not replay them. There is no migration or configuration addition; rollback must retain
+this settlement boundary until prepared work drains.
+
+R10 focused verification passed 12 cases across claim fencing, delivery
+uncertainty and signed fallback tests with two workers (42 unrelated cases
+skipped). Both preparation races captured zero transport and retained failed
+receipts after reconciliation; accepted/unknown, post-ack settlement and callback
+ordering controls passed. This is focused evidence, not full or combined journey
+acceptance.
+
+Offer acceptance compares the quote version recorded by `offer.made` with the
+shared current-version read, under the existing job lock and before assignment
+or contact transfer. That read also fences persisted unprocessed customer input.
+An already accepted receipt returns before this new-action check. Decline and
+expiry can still close stale offers and advance against current work.
+
+`offer.made` version 2 adds an optional `quoteVersionId`; new offers record it.
+There is no database migration or configuration addition, and 0042/0043/0044
+remain unchanged. Legacy unanswered offers without this proof cannot be newly
+accepted; decline or expire them and reoffer authorized current work through the
+existing chain. Historical accepted receipts remain readable and replayable.
+Before rollback to an accepter without these checks, drain or close pending
+offers; retaining the events alone cannot enforce currentness in older code.
+
+R11's first focused run passed 48 cases; one new fixture assertion incorrectly
+expected a deliberately repriced draft to remain draft rather than superseded.
+The corrected assertion captures history after authorized repricing and checks
+that refused acceptance leaves it unchanged.
+
+The corrected R11 focused run passed 49 cases across API routes and offer-chain
+tests with two workers (70 unrelated cases skipped), including actual API
+withdrawal refusal, scope advancement, repricing, replacement acceptance,
+historical replay and decline/expiry controls. Full/static validation and the
+separate combined journey acceptance remain with the outer pipeline.
+
+New checkout payments for pending customer input or an advanced scope use the
+existing unallocated-receipt ledger and `raiseUnallocatedPayment` recovery. That
+recovery carries the checkout payment key, quote version and scope-review flag;
+the job's persisted inbound record supplies the request context. No new invoice,
+customer acceptance, booking confirmation or automatic refund occurs. Human
+resolution remains the existing operator workflow, outside this automatic path.
+Already paid/unallocated replays retain their original receipts. The existing
+rule for an earlier payment preceding a later price edit remains unchanged.
+
+Current quote reads and payment lookups now acquire job locks before contact or
+checkout locks. Bulk reads lock all jobs in ID order, then customers in ID order,
+before revalidating versions and pending input. Intake likewise locks the customer's
+jobs in ID order before the customer, including automatic clarification and call
+handoff. It rereads the source after waiting; if another job appeared before the
+customer lock, it rejects that attempt rather than locking the new job out of order.
+`tools/v1/intake-currentness-contention.test.ts` exercises clarification and call
+handoff against the real PostgreSQL payment/quote guards. Queue claims still precede those
+business locks. There is no schema migration or configuration addition; retain
+0042/0043/0044. Rollback must preserve unallocated receipts/recovery and drain
+pending payment/currentness work before restoring an unfenced accepter.
+
+The first R12/R13 focused run passed 10 cases, including all three real PostgreSQL
+contention schedules. Two new webhook cases exposed missing optional fields in
+the strict unallocated-recovery context schema; declaring those fields made the
+second 12-case run pass. The retained-money assertions also directly check the
+provider's succeeded receipt, sole unallocated ledger entry and zero refund
+requests, rather than inferring absence of refunds from a ledger label.
+
+Final R12/R13 focused verification passed all 12 selected cases across three
+files with two workers (65 unrelated cases skipped), including private real
+PostgreSQL contention, signed payment callbacks and retained-money/no-refund
+assertions. This does not replace outer full/static checks or combined journey
+acceptance. Rollback must retain a reader compatible with the optional recovery
+context fields while those records remain readable; older strict context readers
+will reject the additional metadata.
+
+Handled input is not reconciliation: `hasPendingQuoteInput` also checks durable
+open `scope_changed:` items on the job's case files before the handled/answered
+exemption. This applies to new versions as well as the original version. New
+review items retain structured job, source-turn and authoritative version IDs in
+the existing held-item record; older open material reviews remain blocked.
+Historical approval status/prices are not revoked. Actionable current reads are
+withheld until explicit reconciliation.
+
+Intake checks raw scope evidence against the job's authoritative quote before Desk
+handling or any handled-input receipt, including a successful date-picker reply.
+A fresh case without `quoteRef` and an omitted model amendment hint do not bypass
+this check. The review retains source/job/version references and the current
+approver; ambiguous multi-job withdrawal retains the instruction to clarify which
+job or work was meant. `scopeReviewTurnId` prevents Desk from recording the same
+review again for that source turn. The
+[quote writer contract](../packages/quoting/README.md#the-rules) owns review-release semantics.
+The direct, fresh-case and combined date/substrate regressions in
+`tools/v1/scope-review-currentness.test.ts` cover this boundary.
+
+The existing named-owner `resolveCommunicationRecovery` path releases that exact
+item with the owner's disposition and saves the case file. The owner comparison
+recognizes both stored party-ID and `party:<id>` representations of the same
+person. Handling input, resolving an unrelated hold or writing a quote does not
+release a material review. An owner's explicit confirmation that existing work is
+unchanged can release it; actual changed work still requires authoritative scope
+and price review. No automatic reprice or refund authority is added.
+
+There is no database migration or configuration addition. Rollback must retain
+the material-review fence and compatible held-item/census metadata while reviews
+remain open; existing money receipts and 0042/0043/0044 stay intact. The first
+focused R14 run passed 15 cases and exposed the existing owner representation
+mismatch in its release case; that comparison is corrected at the existing
+resolution boundary.
+
+R14 final focused verification passed 45 tests across the scope-review queue/API
+journey, Desk currentness regressions and internal-string guard tests with two
+workers. The exact starting head was 9575d4aed77bc26390735285239d43736e03797a;
+its unprocessed-input payment fence and R13 locking remain intact. The new cases
+prove handled-but-unresolved review still blocks new acceptance, exact-owner
+release restores eligibility, unrelated closure cannot clear the block, and
+received money/duplicate receipts retain the existing unallocated semantics.
+These results are focused evidence; outer full/static checks and separately
+identified combined journey acceptance remain required.
+
+R15 finite restricted-input recognition table (defined before implementation):
+
+| Category                          | Review evidence                                                          | Close negative control                                                   |
+| --------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Contextual withdrawal command     | Cancel everything!; Please cancel this job.; Withdraw all the work.      | Do not cancel this job.; Don't cancel everything!                        |
+| Negative desire for bound work    | I no longer want any of it.; I don't want this job anymore.              | I still want this job.; I no longer want phone calls.                    |
+| Quantity/substrate contrast       | Actually there are two blinds, not one?; The wall is tiled, not plaster. | Actually, does the quote include materials?; Does fitting include tiles? |
+| Sourced uncertainty               | I may have given the wrong number of blinds.; Plaster was wrong.         | Actually, what time is the visit?; Is this the wrong phone number?       |
+| Multiple-job withdrawal ambiguity | Cancel both jobs.; Cancel the other job.                                 | Do not cancel either job.                                                |
+
+The last positive category requests clarification from the current owner on the
+bound case only; it does not interpret which other job was meant. All positives
+use the existing visible material-review fence, not commercial cancellation.
+Questions and discourse markers alone are not material evidence. Recognition is
+finite and model-free, not an exhaustive interpretation of natural language.
+The shared restricted boundary covers human control, prior opt-out and mixed
+opt-out turns; downstream quote actions/reads, sends/notices, offer acceptance
+and payment settlement retain the same shared material-review predicate.
+
+R15 focused verification: `pnpm exec vitest run
+ tools/v1/scope-review-currentness.test.ts
+ apps/worker/src/desk-currentness.test.ts --maxWorkers=2 -t
+ 'restricted processed scope review|restricted scope matrix'` passed 35 tests
+(two files; 24 unrelated tests skipped). The executable table receives actual
+inbound messages, runs restricted Desk intake to handled state, checks the bound
+source/job/version and owner, then submits signed synthetic payment callbacks.
+It proves blocked versus healthy booking, retained money and duplicate receipts,
+zero model calls/outbound messages, approved-history preservation and unchanged
+unrelated job/history. Multi-job withdrawal evidence remains a bound-case owner
+clarification; it does not cancel or mutate the other job. Existing restricted
+matrix controls retain prior opt-out, human ownership and mixed-turn behavior.
+The exact-owner release and unrelated-hold closure controls remain in this run.
+
+This corrects classification at the shared pre-early-return boundary; all action
+consumers in the existing inventory continue using the same durable review fence.
+No migration, configuration, cancellation or refund policy changed. Rollback must
+retain withdrawal blocking and informational exclusions alongside the existing
+material-review and payment-recovery semantics. The finite forms above leave
+other language uncertain; these tests do not establish exhaustive recognition.
+Outer Test/static/CI and separate combined journey acceptance remain required.
+
+R16 compositional matrix, defined before the classifier patch:
+
+| Material review required                                  | Close nonmaterial control                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------- |
+| Don't cancel this job, the wall is tiled, not plaster.    | Don't cancel this job, not a problem, thanks.               |
+| Don't cancel this job; there are two blinds, not one.     | Don't cancel this job; does the quote include materials?    |
+| The wall is tiled, not plaster. Don't cancel this job.    | Not a problem, thanks. Don't cancel this job.               |
+| Don't cancel this job and the wall is tiled, not plaster. | Don't cancel this job and does the quote include materials? |
+| There are two blinds, not one, don't cancel this job.     | Does the quote include materials? Don't cancel this job.    |
+| Cancel everything!                                        | Not a problem, thanks.                                      |
+
+R15's existing withdrawal and discourse-prefixed question evidence remains
+applicable at starting head f7609ee05a4d8ebe049c2998980609c52571275f.
+The bounded delta is clause-local cancellation negation and scope evidence on
+contrast, at the existing restricted classifier only. These forms do not prove
+exhaustive language recognition or authorize commercial cancellation/refunds.
+
+The reverse-comma control is also nonmaterial: "Not a problem, thanks, don't
+cancel this job." It pairs with the reversed quantity correction above. Negated
+clauses are removed before scope-evidence classification in either order, so a
+courtesy clause cannot borrow the negated job reference. The first R16 focused
+attempt was interrupted before results to close this same ordering gap found
+in the pre-completion trace; it is not counted as passing evidence.
+
+R16 final focused verification used the same two-file command recorded for R15,
+with the expanded compositional table: 47 passed, 24 unrelated tests skipped,
+231.79 seconds, maximum two workers. Real restricted Desk intake preserved
+handled/source/job/version/owner records, captured zero models/sends, and drove
+the shared currentness fence through signed checkout callbacks with blocked or
+healthy booking as expected. Received payments, duplicate receipts, approved
+history, exact-owner release and unrelated job controls passed. No migration or
+configuration changed. Rollback must preserve clause-local negation and material
+evidence checks alongside prior review/payment fences. Recognition remains finite
+in vocabulary and clause forms; full/static gates and distinct combined journey
+evidence remain outer-pipeline responsibilities.
+
+Arrival attribution and staged legacy readiness
+---------------------------------------------
+
+Inbound `turn.recorded` events now retain the IDs of the authorized live candidates
+already computed by intake. An explicit turn attribution supersedes that snapshot.
+An open which-job hold applies to its listed candidates; closing that hold removes
+only its own routing obligation. A material burst routed to one job remains on the
+existing communication recovery queue until its current human owner records an
+actual disposition with a note. Under human control, the named takeover actor owns
+that disposition; otherwise the attribution actor does. When that actor is a
+system identity (including automatic `system:desk-intake` attribution under desk
+or handyman control), a human with the existing `desk.reply` capability may resolve
+it. A different named human or a system caller cannot substitute for the owner.
+`tools/v1/intake-currentness-contention.test.ts` covers automatic attribution,
+authorized disposition and refused callers. Routing rechecks the full held burst against the
+selected job's current quoted line titles, including quantity contrasts that could
+not be recognized before job selection. Reading an attributed historical hold
+uses the same comparison; attribution alone does not hide a material hold.
+The note stays in the erasable exception row.
+Routing, disposition and payment retry receipts do not send, refund, change prices
+or rewrite approved quote history. Independent case-file scope reviews still block.
+Historical attributed material holds remain readable and can be closed with a
+note through the existing held-message endpoint; no new case file is created.
+
+`unresolvedAttributionPreflight(scope)` is a read-only, business-scoped report of
+unbound, unprocessed inbound sources without explicit attribution, nonempty
+recorded candidates or hold provenance. Each entry reports `UNKNOWN`, source and
+conversation IDs, and the evidence needed: actual explicit attribution or recorded
+candidate provenance, or an existing hold followed by its authorized owner's
+recorded disposition. An empty candidate set does not manufacture attribution.
+The report neither reconciles data nor certifies freshness. Exercise it on synthetic
+fixtures; production reconciliation and deployment are outside this source stage.
+
+The approved `legacy-currentness` decision retains this runtime behavior and requires
+Ben's [one-time manual pre-go-live cutover](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic)
+for unprocessed, unattributed legacy sources and empty-candidate UNKNOWNs. The
+existing conversation fallback is retained for compatibility; it cannot prove that
+another job is unaffected by an unbound input. The preflight is read-only evidence,
+not a runtime fence, and universal future-arrival protection is not established for
+empty-candidate UNKNOWNs. No customer-wide block, guessed candidate backfill or
+automatic reconciliation is authorized. The policy decision does not record that
+manual cutover has happened, authorize deployment, or waive the normal PR/CI gates
+and separate combined four-lane journey acceptance. Recognition of material language
+remains bounded to the retained correction, withdrawal, quantity and substrate
+vocabulary; indirect or unlisted wording is not universally interpreted. Historical
+erased words without a material recovery record do not establish a material
+classification and require actual evidence during the manual review.

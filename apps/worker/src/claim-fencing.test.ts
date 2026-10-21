@@ -8,10 +8,17 @@ import {
   routerReading,
   scopingReading,
 } from '@handy-os/agents/testing';
-import { conversationControl, receiveMessage, setConversationControl } from '@handy-os/comms';
+import {
+  conversationControl,
+  receiveMessage,
+  setConversationControl,
+  sendMessage,
+  reconcilePendingSends,
+  PENDING_SEND_MAX_AGE_MS,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -61,6 +68,7 @@ async function fixture() {
   if (lead.outcome !== 'recorded') throw new Error(lead.outcome);
   return {
     lead,
+    phone,
     providers,
     now,
     set: (ms: number) => {
@@ -295,7 +303,35 @@ it('W3 human takeover during composition still blocks actual transport and prese
     conversationControl(scope, f.lead.conversationId),
   );
   expect(owner).toMatchObject({ control: 'human' });
-  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', claim_token: null });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({
+    status: 'pending',
+    claim_token: null,
+    attempts: 0,
+  });
+  const deferred = await stored(f.lead.partyId);
+  expect(deferred!.file.turns.find((turn) => turn.id === f.lead.turnId)?.handledBy).toBeUndefined();
+  const silentModels = client(() => {
+    throw new Error('human-owned retry must not compose');
+  });
+  await workDeskQueue(t.db, business, {
+    providers: f.providers,
+    now: f.now,
+    quietMs: 0,
+    desk: { client: silentModels },
+  });
+  expect(f.providers.messaging.sent).toEqual([]);
+  expect(
+    await withBusiness(t.db, business, (scope) => conversationControl(scope, f.lead.conversationId)),
+  ).toEqual(owner);
+  const handled = await stored(f.lead.partyId);
+  expect(handled!.file.turns.find((turn) => turn.id === f.lead.turnId)).toMatchObject({
+    body: deferred!.file.turns.find((turn) => turn.id === f.lead.turnId)!.body,
+    handledBy: expect.any(String),
+  });
+  expect(handled!.file.parties.find((party) => party.personId === f.lead.partyId)?.control).toMatchObject({
+    approver: human,
+  });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', claim_token: null, attempts: 0 });
 });
 
 it('an old waiting result cannot replace a successor retry time or reclaim its released row', async () => {
@@ -474,3 +510,116 @@ it('expiry alone removes settlement and exhaustion authority before any replacem
   expect(errors).not.toHaveBeenCalled();
   expect(f.providers.messaging.sent).toEqual([]);
 });
+
+it.each(['correction', 'claim loss'] as const)(
+  'settles pre-transport %s as failed without uncertain delivery',
+  async (race) => {
+    const f = await fixture();
+    let prepared: { turnId: string; body: string } | null = null;
+    const db = new Proxy(t.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<Database['transaction']>) => {
+            const result = await target.transaction(...args);
+            if (
+              !prepared &&
+              result &&
+              typeof result === 'object' &&
+              'go' in result &&
+              result.go === true &&
+              'plan' in result
+            ) {
+              prepared = (result as { plan: { turnId: string; body: string } }).plan;
+              if (race === 'correction') {
+                const inbound = await receiveMessage(
+                  t.db,
+                  business,
+                  {
+                    channel: 'whatsapp',
+                    from: f.phone,
+                    to: business.businessPhone,
+                    body: 'Actually there are two taps, not one.',
+                    providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+                  },
+                  { now: f.now },
+                );
+                expect(inbound.outcome).toBe('recorded');
+              } else {
+                await t.admin(
+                  "update event_outbox set claim_token=$1 where topic='desk.inbound' and event_id in (select id from events where subject_id=$2)",
+                  [randomUUID(), f.lead.turnId],
+                );
+              }
+            }
+            return result;
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const pass = await workDeskQueue(db, business, {
+      providers: f.providers,
+      now: f.now,
+      quietMs: 0,
+      desk: { client: client(() => composerWrites("What's the postcode?")) },
+    });
+    expect(prepared).not.toBeNull();
+    if (race === 'correction') expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'waiting' });
+    else expect(pass.turns).toEqual([]);
+    const intent = prepared! as { turnId: string; body: string };
+    expect(f.providers.messaging.sent).toHaveLength(0);
+    const [outbound] = await t.admin<{ status: string; body: string; send_pending_at: string | null }>(
+      'select status,body,send_pending_at from turns where id=$1',
+      [intent.turnId],
+    );
+    expect(outbound).toEqual({ status: 'failed', body: intent.body, send_pending_at: null });
+    const events = await t.admin<{ type: string; idempotency_key: string }>(
+      'select type,idempotency_key from events where subject_id=$1 order by seq',
+      [intent.turnId],
+    );
+    expect(events.map((event) => event.type)).toEqual(['turn.recorded', 'turn.send_failed']);
+    const key = events[0]!.idempotency_key.slice('turn.recorded:send:'.length);
+    const retry = () =>
+      sendMessage(
+        t.db,
+        business,
+        {
+          preparedThrough: 0,
+          sender: 'agent.desk',
+          approver: 'agent:desk',
+          toPartyId: f.lead.partyId,
+          body: 'This must not replace the captured words.',
+          idempotencyKey: key,
+        },
+        {
+          providers: f.providers,
+          now: f.now,
+          assertCurrent: async () => {
+            throw new Error('prior receipts must bypass currentness');
+          },
+        },
+      );
+    const expected =
+      race === 'correction'
+        ? { outcome: 'refused', reason: 'superseded', duplicate: true }
+        : { outcome: 'failed', duplicate: true, turnId: intent.turnId };
+    expect(await retry()).toMatchObject(expected);
+    await reconcilePendingSends(t.db, business, new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS + 1));
+    expect(await retry()).toMatchObject(expected);
+    const unknown = await t.admin('select id from events where subject_id=$1 and type=$2', [
+      intent.turnId,
+      'turn.send_unknown',
+    ]);
+    expect(unknown).toEqual([]);
+    const recovery = await t.admin<{ context: { recovery?: { failureKind?: string } } }>(
+      'select context from exceptions where conversation_id=$1',
+      [f.lead.conversationId],
+    );
+    expect(recovery.some((card) => card.context.recovery?.failureKind === 'delivery_unknown')).toBe(false);
+    expect(f.providers.messaging.sent).toHaveLength(0);
+    expect((await t.admin('select body,status from turns where id=$1', [intent.turnId]))[0]).toEqual({
+      body: intent.body,
+      status: 'failed',
+    });
+  },
+);

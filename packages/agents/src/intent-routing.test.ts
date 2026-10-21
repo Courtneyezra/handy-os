@@ -29,6 +29,7 @@ import { openedOn } from './test-support';
 import { emptyKb } from './tools/knowledge';
 
 const reading = (intents: Intent[] | null, over: Record<string, unknown> = {}) => ({
+  communication: { kind: 'none', confidence: 1 },
   continuity: 'continue',
   intent: intents?.[0] ?? null,
   asks: (intents ?? []).map((intent) => ({ intent, words: intent })),
@@ -37,6 +38,12 @@ const reading = (intents: Intent[] | null, over: Record<string, unknown> = {}) =
   exception: null,
   turnKind: 'question',
   ...over,
+});
+/** The intake's verdict on record (decision 061): a router that fails then loses only the route. */
+const intakeRead: DeskDeps['readCommunication'] = async (_file, turn) => ({
+  verdict: { kind: 'none', confidence: 1 },
+  sourceTurnIds: [turn.id],
+  threshold: 0.9,
 });
 const facts = () => ({ facts: [], assessment: boundedScope, answeredSubjects: [] });
 
@@ -504,6 +511,7 @@ describe('intent-first routing on the desk', () => {
         composer: () => ({ reply: 'Thanks Sam, what is the postcode?', factIds: [], kbIds: [] }),
       },
       {
+        readCommunication: intakeRead,
         page: async (p) => {
           pages.push(p);
         },
@@ -535,6 +543,7 @@ describe('intent-first routing on the desk', () => {
         composer: () => ({ reply: 'Thanks Sam, whereabouts are you?', factIds: [], kbIds: [] }),
       },
       {
+        readCommunication: intakeRead,
         page: async (p) => {
           pages.push(p);
         },
@@ -586,6 +595,7 @@ describe('intent-first routing on the desk', () => {
         composer: () => ({ reply: 'Thanks Sam, whereabouts are you?', factIds: [], kbIds: [] }),
       },
       {
+        readCommunication: intakeRead,
         page: async (p) => {
           pages.push(p);
         },
@@ -617,6 +627,7 @@ describe('intent-first routing on the desk', () => {
         composer: () => ({ error: 'down' }),
       },
       {
+        readCommunication: intakeRead,
         page: async (p) => {
           pages.push(p);
         },

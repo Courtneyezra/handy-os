@@ -1,3 +1,4 @@
+import { customerInputSequence } from './inbound-currentness';
 /**
  * The one outbound gate, over two seeded businesses and in-memory providers: who may send what, the
  * opt-out ledger, the WhatsApp window, the channel a message leaves by, and the record of all of it.
@@ -140,8 +141,15 @@ function afterPlan(workAfterPlan: () => Promise<void>): Database {
   });
 }
 
-const reply = (toPartyId: string, over: Partial<OutboundMessage> = {}): OutboundMessage => ({
+const reply = async (toPartyId: string, over: Partial<OutboundMessage> = {}): Promise<OutboundMessage> => ({
   sender: 'desk.human_reply',
+  preparedThrough: Math.max(
+    ...(await Promise.all(
+      [seeded.first, seeded.second].map((business) =>
+        withBusiness(t.db, business, (scope) => customerInputSequence(scope, toPartyId)),
+      ),
+    )),
+  ),
   approver: operator,
   toPartyId,
   body: 'Thanks for getting in touch. Is it dripping from the spout or the base?',
@@ -204,7 +212,7 @@ describe('delivery preconditions under the contact lock', () => {
       const result = await sendMessage(
         db,
         seeded.first,
-        reply(customer.partyId, {
+        await reply(customer.partyId, {
           sender,
           approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('notification'),
           runId: 'run-hold-race',
@@ -213,13 +221,13 @@ describe('delivery preconditions under the contact lock', () => {
       );
       expect(result.outcome).toBe('failed');
       expect(wires(customer.phone)).toEqual([]);
-      expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+      expect((await send(await reply(customer.partyId))).outcome).toBe('sent');
     },
   );
 
   it('blocks an unanswered send when an inbound turn commits after planning at the same timestamp', async () => {
     const customer = await whatsappCustomer();
-    const original = await send(reply(customer.partyId));
+    const original = await send(await reply(customer.partyId));
     if (original.outcome !== 'sent') throw new Error('no source message');
     const db = afterPlan(async () => {
       await receiveMessage(
@@ -238,7 +246,7 @@ describe('delivery preconditions under the contact lock', () => {
     const result = await sendMessage(
       db,
       seeded.first,
-      reply(customer.partyId, {
+      await reply(customer.partyId, {
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'run-nudge-race',
@@ -246,7 +254,7 @@ describe('delivery preconditions under the contact lock', () => {
       }),
       { providers, now: () => NOW },
     );
-    expect(result.outcome).toBe('failed');
+    expect(result).toMatchObject({ outcome: 'refused', reason: 'superseded' });
     expect(wires(customer.phone)).toHaveLength(1);
   });
 });
@@ -260,7 +268,7 @@ describe('outbound punctuation at the one gate', () => {
       const text = `Choose a date -- ${url}`;
       const expected = `Choose a date, ${url}`;
       const result = await send(
-        reply(customer.partyId, {
+        await reply(customer.partyId, {
           sender: 'agent.desk',
           approver: agentActor('desk'),
           runId: 'url-tone-test',
@@ -286,7 +294,7 @@ describe('outbound punctuation at the one gate', () => {
     async (channel) => {
       const customer = await whatsappCustomer(seeded.first);
       const signed = 'Sorry — that needs Ben.';
-      const message = reply(customer.partyId, {
+      const message = await reply(customer.partyId, {
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'tone-test',
@@ -309,7 +317,7 @@ describe('outbound punctuation at the one gate', () => {
 
   it('sends paragraph breaks instead of internal bubble markers and keeps that copy on a retry', async () => {
     const customer = await whatsappCustomer();
-    const message = reply(customer.partyId, {
+    const message = await reply(customer.partyId, {
       sender: 'agent.desk',
       approver: agentActor('desk'),
       runId: 'bubble-tone-test',
@@ -328,7 +336,7 @@ describe('outbound punctuation at the one gate', () => {
 
   it.each(['whatsapp'] as const)('preserves human text on %s', async (channel) => {
     const customer = await whatsappCustomer();
-    expect((await send(reply(customer.partyId, { channel, body }))).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId, { channel, body }))).outcome).toBe('sent');
     expect(providers.messaging.sent.at(-1)?.body).toBe(body);
   });
 
@@ -336,7 +344,7 @@ describe('outbound punctuation at the one gate', () => {
     expect(
       (
         await send(
-          reply(seeded.first.parties.customer, {
+          await reply(seeded.first.parties.customer, {
             sender: 'contractor.message',
             approver: partyActor(seeded.first.parties.contractor),
             channel: 'whatsapp',
@@ -353,7 +361,7 @@ describe('outbound punctuation at the one gate', () => {
     const customer = await whatsappCustomer(seeded.first);
     providers.messaging.failNext('whatsapp', customer.phone, 63003);
     const result = await send(
-      reply(customer.partyId, {
+      await reply(customer.partyId, {
         sender: 'agent.desk',
         approver: agentActor('desk'),
         runId: 'fallback-tone-test',
@@ -372,7 +380,7 @@ describe('outbound punctuation at the one gate', () => {
     expect(
       (
         await send(
-          reply(partyId, {
+          await reply(partyId, {
             sender: 'system.call_bridge',
             approver: systemActor('call_bridge'),
             channel: 'email',
@@ -391,7 +399,7 @@ describe('outbound punctuation at the one gate', () => {
     expect(
       (
         await send(
-          reply(customer.partyId, {
+          await reply(customer.partyId, {
             sender: 'agent.desk',
             approver: agentActor('desk'),
             runId: 'template-tone-test',
@@ -412,7 +420,7 @@ describe('outbound punctuation at the one gate', () => {
 describe('a send that goes', () => {
   it('leaves from the business number, as WhatsApp inside the window, and is on the record before and after the wire', async () => {
     const customer = await whatsappCustomer();
-    const result = await send(reply(customer.partyId, { runId: 'run-1' }));
+    const result = await send(await reply(customer.partyId, { runId: 'run-1' }));
     expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp', fellBack: false });
     if (result.outcome !== 'sent') return;
 
@@ -447,7 +455,7 @@ describe('a send that goes', () => {
 
   it('is sent once however often it is retried with the same key', async () => {
     const customer = await whatsappCustomer();
-    const message = reply(customer.partyId);
+    const message = await reply(customer.partyId);
     const first = await send(message);
     const again = await send(message);
     expect(first.outcome).toBe('sent');
@@ -482,7 +490,7 @@ describe('a send that goes', () => {
       },
     };
     const gas = { kind: 'gas', text: 'We do not work on gas.', kbId: 'kb_gas' };
-    const message = reply(customer.partyId, {
+    const message = await reply(customer.partyId, {
       sender: 'agent.desk',
       approver: agentActor('desk'),
       runId: 'run_lines',
@@ -514,7 +522,7 @@ describe('a send that goes', () => {
 
   it('refuses lines that are not fixed lines, as a caller’s mistake, before anything is recorded', async () => {
     const customer = await whatsappCustomer();
-    const message = reply(customer.partyId, { lines: [{ kind: '', text: 'x', kbId: null }] });
+    const message = await reply(customer.partyId, { lines: [{ kind: '', text: 'x', kbId: null }] });
     expect(await failure(send(message))).toMatch(/a send's lines are fixed lines/);
     expect(wires(customer.phone)).toEqual([]);
   });
@@ -524,21 +532,23 @@ describe('a send that goes', () => {
     const before = await t.admin(`select count(*)::int as n from events where business_id = $1`, [
       seeded.second.businessId,
     ]);
-    await send(reply(customer.partyId));
+    await send(await reply(customer.partyId));
     expect(
       await t.admin(`select count(*)::int as n from events where business_id = $1`, [
         seeded.second.businessId,
       ]),
     ).toEqual(before);
     // The other business cannot send to this party at all: it does not hold them.
-    expect(await failure(send(reply(customer.partyId), seeded.second))).toMatch(
+    expect(await failure(send(await reply(customer.partyId), seeded.second))).toMatch(
       /no party .* in this business/,
     );
   });
 
   it('refuses a caller with no idempotency key', async () => {
     const customer = await whatsappCustomer();
-    expect(await failure(send(reply(customer.partyId, { idempotencyKey: ' ' })))).toMatch(/idempotency key/);
+    expect(await failure(send(await reply(customer.partyId, { idempotencyKey: ' ' })))).toMatch(
+      /idempotency key/,
+    );
     expect(wires(customer.phone)).toEqual([]);
   });
 });
@@ -555,7 +565,10 @@ describe('the sender registry: who may send what', () => {
   it('refuses a sender that is not in the registry, and records the refusal against the party', async () => {
     const customer = await whatsappCustomer();
     const result = await send(
-      reply(customer.partyId, { sender: 'system.made_up' as SenderKey, approver: systemActor('made_up') }),
+      await reply(customer.partyId, {
+        sender: 'system.made_up' as SenderKey,
+        approver: systemActor('made_up'),
+      }),
     );
     expectRefused(result, 'not_registered');
     expect(wires(customer.phone)).toEqual([]);
@@ -577,7 +590,7 @@ describe('the sender registry: who may send what', () => {
       ['desk.human_reply', partyActor(seeded.second.parties.operator)],
     ];
     for (const [sender, approver] of attempts)
-      expectRefused(await send(reply(customer.partyId, { sender, approver })), 'not_permitted');
+      expectRefused(await send(await reply(customer.partyId, { sender, approver })), 'not_permitted');
     expect(wires(customer.phone)).toEqual([]);
   });
 
@@ -590,7 +603,7 @@ describe('the sender registry: who may send what', () => {
       ['system.call_bridge', systemActor('call_bridge')],
     ] as const)
       expect(
-        (await send(reply(customer.partyId, { sender, approver, runId: 'run-1' }))).outcome,
+        (await send(await reply(customer.partyId, { sender, approver, runId: 'run-1' }))).outcome,
         sender,
       ).toBe('sent');
   });
@@ -599,7 +612,9 @@ describe('the sender registry: who may send what', () => {
     const customer = await whatsappCustomer();
     for (const runId of [undefined, '', ' run-1', 'run 1', 'x'.repeat(129)])
       expectRefused(
-        await send(reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId })),
+        await send(
+          await reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId }),
+        ),
         'no_run_id',
       );
     expect(wires(customer.phone)).toEqual([]);
@@ -608,11 +623,14 @@ describe('the sender registry: who may send what', () => {
       Array(5).fill({ sender: 'agent.desk', reason: 'no_run_id', purpose: 'service_reply' }),
     );
     // A person's own words, and the system's, name no run.
-    expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId))).outcome).toBe('sent');
     expect(
       (
         await send(
-          reply(customer.partyId, { sender: 'system.notification', approver: systemActor('notification') }),
+          await reply(customer.partyId, {
+            sender: 'system.notification',
+            approver: systemActor('notification'),
+          }),
         )
       ).outcome,
     ).toBe('sent');
@@ -620,15 +638,15 @@ describe('the sender registry: who may send what', () => {
 
   it('a handyman messages the customer of his own job through the business number, and nobody else’s customer', async () => {
     const contractor = partyActor(seeded.first.parties.contractor);
-    const message = (toPartyId: string) =>
-      reply(toPartyId, {
+    const message = async (toPartyId: string) =>
+      await reply(toPartyId, {
         sender: 'contractor.message',
         approver: contractor,
         channel: 'whatsapp',
         body: 'On my way, about ten minutes.',
       });
 
-    const mine = await send(message(seeded.first.parties.customer));
+    const mine = await send(await message(seeded.first.parties.customer));
     expect(mine).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
     const wire = providers.messaging.sent.at(-1)!;
     // The customer sees the business number. The handyman's own number is never on the wire.
@@ -641,10 +659,10 @@ describe('the sender registry: who may send what', () => {
 
     // Someone whose job he is not on.
     const stranger = await whatsappCustomer();
-    expectRefused(await send(message(stranger.partyId)), 'not_permitted');
+    expectRefused(await send(await message(stranger.partyId)), 'not_permitted');
     // The operator holds no customers.contact_assigned: the capability is asked, not the name of a role.
     expectRefused(
-      await send({ ...message(seeded.first.parties.customer), approver: operator }),
+      await send({ ...(await message(seeded.first.parties.customer)), approver: operator }),
       'not_permitted',
     );
 
@@ -662,7 +680,7 @@ describe('the sender registry: who may send what', () => {
         idempotencyKey: `test:released:${seeded.first.assignmentId}`,
       });
     });
-    expectRefused(await send(message(seeded.first.parties.customer)), 'not_permitted');
+    expectRefused(await send(await message(seeded.first.parties.customer)), 'not_permitted');
   });
 
   it('a switchable sender can be switched off; a person and what a job requires cannot', async () => {
@@ -672,24 +690,31 @@ describe('the sender registry: who may send what', () => {
 
     expectRefused(
       await send(
-        reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
+        await reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
       ),
       'switched_off',
     );
     expect(
       (
         await send(
-          reply(customer.partyId, { sender: 'system.notification', approver: systemActor('notification') }),
+          await reply(customer.partyId, {
+            sender: 'system.notification',
+            approver: systemActor('notification'),
+          }),
         )
       ).outcome,
     ).toBe('sent');
-    expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId))).outcome).toBe('sent');
     // The switch is the first business's alone.
     const elsewhere = await whatsappCustomer(seeded.second);
     expect(
       (
         await send(
-          reply(elsewhere.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
+          await reply(elsewhere.partyId, {
+            sender: 'agent.desk',
+            approver: agentActor('desk'),
+            runId: 'run-1',
+          }),
           seeded.second,
         )
       ).outcome,
@@ -714,10 +739,12 @@ describe('the sender registry: who may send what', () => {
       ['system.notification', systemActor('notification')],
     ] as const)
       expectRefused(
-        await send(reply(customer.partyId, { sender, approver, runId: 'run-1' }), seeded.second),
+        await send(await reply(customer.partyId, { sender, approver, runId: 'run-1' }), seeded.second),
         'person_in_control',
       );
-    expect((await send(reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe(
+      'sent',
+    );
 
     await withBusiness(t.db, seeded.second, (scope) =>
       setConversationControl(scope, {
@@ -729,7 +756,11 @@ describe('the sender registry: who may send what', () => {
     expect(
       (
         await send(
-          reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
+          await reply(customer.partyId, {
+            sender: 'agent.desk',
+            approver: agentActor('desk'),
+            runId: 'run-1',
+          }),
           seeded.second,
         )
       ).outcome,
@@ -767,16 +798,18 @@ describe('the sender registry: who may send what', () => {
       ['system.notification', systemActor('notification')],
     ] as const)
       expectRefused(
-        await send(reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),
+        await send(await reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),
         'person_in_control',
       );
-    expect((await send(reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe(
+      'sent',
+    );
 
     await hold(false);
     expect(
       (
         await send(
-          reply(customer.partyId, {
+          await reply(customer.partyId, {
             sender: 'agent.desk',
             approver: agentActor('desk'),
             runId: 'run-released',
@@ -789,8 +822,12 @@ describe('the sender registry: who may send what', () => {
 });
 
 describe('the opt-out ledger at the gate', () => {
-  const marketing = (toPartyId: string, over: Partial<OutboundMessage> = {}) =>
-    reply(toPartyId, { sender: 'system.lead_followup', approver: systemActor('lead_followup'), ...over });
+  const marketing = async (toPartyId: string, over: Partial<OutboundMessage> = {}) =>
+    await reply(toPartyId, {
+      sender: 'system.lead_followup',
+      approver: systemActor('lead_followup'),
+      ...over,
+    });
   const optOut = (
     who: { partyId: string; identifierId: string },
     scope: 'marketing' | 'all',
@@ -812,7 +849,7 @@ describe('the opt-out ledger at the gate', () => {
       await optOut(customer, scope);
       expectRefused(
         await send(
-          reply(customer.partyId, {
+          await reply(customer.partyId, {
             sender: 'system.opening_invoice',
             approver: systemActor('opening_invoice'),
           }),
@@ -826,7 +863,10 @@ describe('the opt-out ledger at the gate', () => {
   it('a STOP recorded after an opening invoice send also bars its delayed SMS fallback', async () => {
     const customer = await whatsappCustomer();
     const sent = await send(
-      reply(customer.partyId, { sender: 'system.opening_invoice', approver: systemActor('opening_invoice') }),
+      await reply(customer.partyId, {
+        sender: 'system.opening_invoice',
+        approver: systemActor('opening_invoice'),
+      }),
     );
     if (sent.outcome !== 'sent') throw new Error('expected initial send');
     await optOut(customer, 'marketing');
@@ -842,9 +882,9 @@ describe('the opt-out ledger at the gate', () => {
   it('a plain STOP bars marketing and lets a reply to their own enquiry through', async () => {
     const customer = await whatsappCustomer();
     await optOut(customer, 'marketing');
-    const refused = await send(marketing(customer.partyId));
+    const refused = await send(await marketing(customer.partyId));
     expectRefused(refused, 'opted_out');
-    expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+    expect((await send(await reply(customer.partyId))).outcome).toBe('sent');
     expect(wires(customer.phone)).toEqual(['whatsapp']);
     const refusal = (await eventsOf(customer.partyId)).find((e) => e.type === 'send.refused');
     expect(refusal?.payload).toEqual({
@@ -858,14 +898,17 @@ describe('the opt-out ledger at the gate', () => {
   it('a do-not-contact bars everything, a person’s reply included', async () => {
     const customer = await whatsappCustomer();
     await optOut(customer, 'all');
-    expectRefused(await send(reply(customer.partyId)), 'opted_out');
+    expectRefused(await send(await reply(customer.partyId)), 'opted_out');
     expectRefused(
       await send(
-        reply(customer.partyId, { sender: 'system.notification', approver: systemActor('notification') }),
+        await reply(customer.partyId, {
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+        }),
       ),
       'opted_out',
     );
-    expectRefused(await send(marketing(customer.partyId)), 'opted_out');
+    expectRefused(await send(await marketing(customer.partyId)), 'opted_out');
     expect(wires(customer.phone)).toEqual([]);
   });
 
@@ -877,8 +920,8 @@ describe('the opt-out ledger at the gate', () => {
       { kind: 'email', value: email },
     ]);
     await optOut({ partyId, identifierId: await identifierOf(email) }, 'marketing');
-    expectRefused(await send(marketing(partyId, { channel: 'sms' })), 'opted_out');
-    expectRefused(await send(marketing(partyId, { channel: 'email' })), 'opted_out');
+    expectRefused(await send(await marketing(partyId, { channel: 'sms' })), 'opted_out');
+    expectRefused(await send(await marketing(partyId, { channel: 'email' })), 'opted_out');
 
     const other = await typedParty([
       { kind: 'phone_e164', value: mobile() },
@@ -889,7 +932,7 @@ describe('the opt-out ledger at the gate', () => {
       [other],
     );
     await optOut({ partyId: other, identifierId: phoneRow!.id }, 'all');
-    expectRefused(await send(reply(other, { channel: 'email' })), 'opted_out');
+    expectRefused(await send(await reply(other, { channel: 'email' })), 'opted_out');
     expect(providers.email.sent.filter((m) => m.to.startsWith('stop.'))).toEqual([]);
   });
 
@@ -900,9 +943,9 @@ describe('the opt-out ledger at the gate', () => {
       [seeded.first.businessId, seeded.first.contractorPhone],
     );
     await optOut({ partyId: seeded.first.parties.contractor, identifierId: row!.id }, 'all');
-    expectRefused(await send(reply(seeded.first.parties.contractor, { channel: 'sms' })), 'opted_out');
+    expectRefused(await send(await reply(seeded.first.parties.contractor, { channel: 'sms' })), 'opted_out');
     const elsewhere = await send(
-      reply(seeded.second.parties.contractor, {
+      await reply(seeded.second.parties.contractor, {
         channel: 'whatsapp',
         template: { id: '1_contact_generic' },
         approver: partyActor(seeded.second.parties.operator),
@@ -930,13 +973,13 @@ describe('the opt-out ledger at the gate', () => {
         });
       });
     const customer = await whatsappCustomer(business);
-    const benReply = reply(customer.partyId, { approver: partyActor(business.parties.operator) });
+    const benReply = await reply(customer.partyId, { approver: partyActor(business.parties.operator) });
     // Off by default: the follow-up goes on the soft opt-in, as it did before.
-    expect((await send(marketing(customer.partyId), business)).outcome).toBe('sent');
+    expect((await send(await marketing(customer.partyId), business)).outcome).toBe('sent');
 
     await setRequirement(true);
     try {
-      expectRefused(await send(marketing(customer.partyId), business), 'no_marketing_consent');
+      expectRefused(await send(await marketing(customer.partyId), business), 'no_marketing_consent');
       expect((await send(benReply, business)).outcome).toBe('sent');
 
       await withBusiness(t.db, business, (s) =>
@@ -948,7 +991,7 @@ describe('the opt-out ledger at the gate', () => {
         }),
       );
       expect(await withBusiness(t.db, business, (s) => hasMarketingConsent(s, customer.partyId))).toBe(true);
-      expect((await send(marketing(customer.partyId), business)).outcome).toBe('sent');
+      expect((await send(await marketing(customer.partyId), business)).outcome).toBe('sent');
 
       await optOut(customer, 'marketing', business);
       expect(await withBusiness(t.db, business, (s) => hasMarketingConsent(s, customer.partyId))).toBe(false);
@@ -957,7 +1000,7 @@ describe('the opt-out ledger at the gate', () => {
         [customer.identifierId],
       );
       expect(lifted?.lifted_at).not.toBeNull();
-      expectRefused(await send(marketing(customer.partyId), business), 'opted_out');
+      expectRefused(await send(await marketing(customer.partyId), business), 'opted_out');
     } finally {
       await setRequirement(false);
     }
@@ -968,12 +1011,12 @@ describe('the WhatsApp window', () => {
   it('free text outside 24 hours is refused, and is not sent by SMS instead', async () => {
     const customer = await whatsappCustomer();
     const later = new Date(NOW.getTime() + 25 * HOURS);
-    const result = await send(reply(customer.partyId), seeded.first, later);
+    const result = await send(await reply(customer.partyId), seeded.first, later);
     expectRefused(result, 'window_shut');
     expect(wires(customer.phone)).toEqual([]);
     // Just inside it, the same words go.
     expect(
-      (await send(reply(customer.partyId), seeded.first, new Date(NOW.getTime() + 23 * HOURS))).outcome,
+      (await send(await reply(customer.partyId), seeded.first, new Date(NOW.getTime() + 23 * HOURS))).outcome,
     ).toBe('sent');
   });
 
@@ -981,7 +1024,7 @@ describe('the WhatsApp window', () => {
     const customer = await whatsappCustomer();
     const template = { id: 'holding_line_v1', variables: { '1': 'Karen' } };
     const result = await send(
-      reply(customer.partyId, { template, body: 'Hi Karen, your quote is ready.' }),
+      await reply(customer.partyId, { template, body: 'Hi Karen, your quote is ready.' }),
       seeded.first,
       new Date(NOW.getTime() + 72 * HOURS),
     );
@@ -1003,15 +1046,15 @@ describe('the WhatsApp window', () => {
   it('someone who never wrote on WhatsApp cannot receive free text on either channel', async () => {
     const phone = mobile();
     const partyId = await typedParty([{ kind: 'phone_e164', value: phone }]);
-    expectRefused(await send(reply(partyId)), 'window_shut');
-    expectRefused(await send(reply(partyId, { channel: 'sms' })), 'not_permitted');
+    expectRefused(await send(await reply(partyId)), 'window_shut');
+    expectRefused(await send(await reply(partyId, { channel: 'sms' })), 'not_permitted');
     expect(wires(phone)).toEqual([]);
   });
 
   it('the window is the person’s own: a message from someone else does not open it', async () => {
     await whatsappCustomer();
     const quiet = await typedParty([{ kind: 'phone_e164', value: mobile() }]);
-    expectRefused(await send(reply(quiet)), 'window_shut');
+    expectRefused(await send(await reply(quiet)), 'window_shut');
   });
 });
 
@@ -1044,7 +1087,7 @@ describe('which channel a message leaves by', () => {
       "I've arrived.",
       'Which door should I use?',
     ]) {
-      const message = reply(customer.partyId, {
+      const message = await reply(customer.partyId, {
         sender: 'contractor.message',
         approver: partyActor(seeded.first.parties.contractor),
         jobId,
@@ -1073,7 +1116,7 @@ describe('which channel a message leaves by', () => {
   it('a landline does not authorize free-text SMS', async () => {
     const phone = landline();
     const partyId = await typedParty([{ kind: 'phone_e164', value: phone }]);
-    expectRefused(await send(reply(partyId)), 'window_shut');
+    expectRefused(await send(await reply(partyId)), 'window_shut');
     expect(wires(phone)).toEqual([]);
   });
 
@@ -1083,7 +1126,7 @@ describe('which channel a message leaves by', () => {
       await receiveSms(customer.phone);
       providers.messaging.failNext('whatsapp', customer.phone, code);
       const result = await send(
-        reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+        await reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
       );
       expect(result, String(code)).toMatchObject({
         outcome: 'sent',
@@ -1119,7 +1162,7 @@ describe('which channel a message leaves by', () => {
     for (const code of [63007, 63015, 21910]) {
       const customer = await whatsappCustomer();
       providers.messaging.failNext('whatsapp', customer.phone, code);
-      expect(await send(reply(customer.partyId)), String(code)).toMatchObject({
+      expect(await send(await reply(customer.partyId)), String(code)).toMatchObject({
         outcome: 'failed',
         whatsappFailure: 'sender_misconfigured',
       });
@@ -1135,7 +1178,7 @@ describe('which channel a message leaves by', () => {
     ] as const) {
       const customer = await whatsappCustomer();
       providers.messaging.failNext('whatsapp', customer.phone, code);
-      const result = await send(reply(customer.partyId));
+      const result = await send(await reply(customer.partyId));
       expect(result, String(code)).toMatchObject({ outcome: 'failed', whatsappFailure });
       expect(wires(customer.phone)).toEqual([]);
       if (result.outcome !== 'failed') continue;
@@ -1156,7 +1199,7 @@ describe('which channel a message leaves by', () => {
     await receiveSms(customer.phone);
     providers.messaging.failNext('sms', customer.phone, 30006);
     const result = await send(
-      reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+      await reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
     expect(result).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp' });
     if (result.outcome !== 'failed') return;
@@ -1175,7 +1218,7 @@ describe('which channel a message leaves by', () => {
       providers.messaging.lineTypes.set(customer.phone, line);
       providers.messaging.failNext('whatsapp', customer.phone, 63003);
       const result = await send(
-        reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+        await reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
       );
       expect(result, line).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp' });
       expect(wires(customer.phone), line).toEqual([]);
@@ -1194,7 +1237,7 @@ describe('which channel a message leaves by', () => {
     await receiveSms(landlineCustomer.phone);
     providers.messaging.lineTypes.set(landlineCustomer.phone, 'landline');
     const direct = await send(
-      reply(landlineCustomer.partyId, {
+      await reply(landlineCustomer.partyId, {
         sender: 'system.call_bridge',
         approver: systemActor('call_bridge'),
         channel: 'sms',
@@ -1211,7 +1254,7 @@ describe('which channel a message leaves by', () => {
     providers.messaging.lineTypes.set(customer.phone, 'error');
     providers.messaging.failNext('whatsapp', customer.phone, 63003);
     const result = await send(
-      reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+      await reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
     expect(result).toMatchObject({ outcome: 'failed' });
     expect(wires(customer.phone)).toEqual([]);
@@ -1220,7 +1263,7 @@ describe('which channel a message leaves by', () => {
   it('an email goes from the business mailbox, and a person with only an email is emailed', async () => {
     const email = `pat.${serial++}@example.invalid`;
     const partyId = await typedParty([{ kind: 'email', value: email }]);
-    const result = await send(reply(partyId, { subject: 'Your enquiry' }));
+    const result = await send(await reply(partyId, { subject: 'Your enquiry' }));
     expect(result).toMatchObject({ outcome: 'sent', channel: 'email' });
     expect(providers.email.sent.at(-1)).toMatchObject({
       from: `Handy Services <${seeded.first.businessEmail}>`,
@@ -1235,11 +1278,11 @@ describe('which channel a message leaves by', () => {
 
   it('refuses when there is no address to send to, no words, or no business address to send from', async () => {
     const nobody = await typedParty([]);
-    expectRefused(await send(reply(nobody)), 'no_address');
+    expectRefused(await send(await reply(nobody)), 'no_address');
     const emailOnly = await typedParty([{ kind: 'email', value: `only.${serial++}@example.invalid` }]);
-    expectRefused(await send(reply(emailOnly, { channel: 'sms' })), 'no_address');
+    expectRefused(await send(await reply(emailOnly, { channel: 'sms' })), 'no_address');
     const customer = await whatsappCustomer();
-    expectRefused(await send(reply(customer.partyId, { body: '   ' })), 'empty');
+    expectRefused(await send(await reply(customer.partyId, { body: '   ' })), 'empty');
 
     const there = await whatsappCustomer(seeded.second);
     const person = partyActor(seeded.second.parties.operator);
@@ -1247,7 +1290,7 @@ describe('which channel a message leaves by', () => {
       retireSenderIdentity(scope, { channel: 'whatsapp', by: TEST }),
     );
     expectRefused(
-      await send(reply(there.partyId, { approver: person }), seeded.second),
+      await send(await reply(there.partyId, { approver: person }), seeded.second),
       'no_sender_identity',
     );
     expect(wires(there.phone)).toEqual([]);
@@ -1266,7 +1309,7 @@ describe('what the provider reports afterwards', () => {
     const customer = await whatsappCustomer();
     if (smsProven) await receiveSms(customer.phone);
     const result = await send(
-      reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
+      await reply(customer.partyId, { body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
     if (result.outcome !== 'sent') throw new Error('the send did not go');
     return { ...customer, turnId: result.turnId, deliveryId: result.deliveryId! };
@@ -1354,7 +1397,10 @@ describe('what the provider reports afterwards', () => {
     const automatedSent = async () => {
       const customer = await whatsappCustomer();
       const result = await send(
-        reply(customer.partyId, { sender: 'system.lead_followup', approver: systemActor('lead_followup') }),
+        await reply(customer.partyId, {
+          sender: 'system.lead_followup',
+          approver: systemActor('lead_followup'),
+        }),
       );
       if (result.outcome !== 'sent') throw new Error('the send did not go');
       return { ...customer, deliveryId: result.deliveryId! };
@@ -1381,7 +1427,7 @@ describe('what the provider reports afterwards', () => {
     const customer = await whatsappCustomer();
     const jobId = seeded.first.jobId;
     providers.messaging.failNext('whatsapp', customer.phone, 63007);
-    const failed = await send(reply(customer.partyId, { jobId }));
+    const failed = await send(await reply(customer.partyId, { jobId }));
     expect(failed.outcome).toBe('failed');
     if (failed.outcome !== 'failed') return;
     const cardFor = (turnId: string) =>
@@ -1391,12 +1437,12 @@ describe('what the provider reports afterwards', () => {
       );
     expect(await cardFor(failed.turnId)).toEqual([{ refusal: 'sender_misconfigured' }]);
 
-    expect((await send(reply(customer.partyId, { jobId, body: '   ' }))).outcome).toBe('refused');
+    expect((await send(await reply(customer.partyId, { jobId, body: '   ' }))).outcome).toBe('refused');
     expect(await cardFor(failed.turnId)).toHaveLength(1);
 
     // A failed handyman notice also reaches Ben, explicitly identified as his notice.
     const notice = await send(
-      reply(customer.partyId, {
+      await reply(customer.partyId, {
         jobId,
         sender: 'system.handyman_notice',
         approver: systemActor('handyman_notice'),
@@ -1409,13 +1455,13 @@ describe('what the provider reports afterwards', () => {
     const next = await whatsappCustomer();
     await receiveSms(next.phone);
     const sent = await send(
-      reply(next.partyId, { jobId, body: inboundHoldingBody(seeded.first.businessPhone) }),
+      await reply(next.partyId, { jobId, body: inboundHoldingBody(seeded.first.businessPhone) }),
     );
     if (sent.outcome !== 'sent' || !sent.deliveryId) throw new Error(`the send did not go: ${sent.outcome}`);
     expect(await report(sent.deliveryId, 'failed', 63024)).toMatchObject({ outcome: 'fell_back' });
     expect(await cardFor(sent.turnId)).toEqual([]);
 
-    const stayed = await send(reply(next.partyId, { jobId }));
+    const stayed = await send(await reply(next.partyId, { jobId }));
     if (stayed.outcome !== 'sent' || !stayed.deliveryId)
       throw new Error(`the send did not go: ${stayed.outcome}`);
     expect(await report(stayed.deliveryId, 'failed', 63016)).toMatchObject({ outcome: 'failed' });
@@ -1425,7 +1471,7 @@ describe('what the provider reports afterwards', () => {
   it('a message the provider did not take on an enquiry with no job yet reaches Ben, on its conversation', async () => {
     const customer = await whatsappCustomer();
     providers.messaging.failNext('whatsapp', customer.phone, 63007);
-    const failed = await send(reply(customer.partyId));
+    const failed = await send(await reply(customer.partyId));
     expect(failed.outcome).toBe('failed');
     if (failed.outcome !== 'failed') return;
     const cards = await t.admin<{ job_id: string | null; party_id: string; refusal: string }>(
@@ -1467,7 +1513,7 @@ it.each(
       const rejected = await sendMessage(
         t.db,
         seeded.first,
-        reply(customer.partyId, {
+        await reply(customer.partyId, {
           sender,
           channel: 'whatsapp',
           body: inboundHoldingBody(seeded.first.businessPhone),
@@ -1497,7 +1543,7 @@ it.each(
     const result = await sendMessage(
       t.db,
       seeded.first,
-      reply(customer.partyId, {
+      await reply(customer.partyId, {
         sender,
         channel,
         body: inboundHoldingBody(seeded.first.businessPhone),
@@ -1523,7 +1569,7 @@ it('records implicit human-reply takeover in the shared hold and allows release'
     });
     return conversation!.conversationId;
   });
-  expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+  expect((await send(await reply(customer.partyId))).outcome).toBe('sent');
   expect(
     await withBusiness(t.db, seeded.first, (scope) => threadHolds.state(scope, conversationId)),
   ).toMatchObject({ held: true, by: operator, control: 'human' });
@@ -1551,8 +1597,8 @@ it('keeps the agent transfer lock through SMS fallback IO while takeover is queu
   fake.messaging.failNext('whatsapp', customer.phone, 63003);
   const order: string[] = [];
   let takeover: Promise<unknown> | undefined;
-  const lookup = fake.messaging.lineType;
-  fake.messaging.lineType = async (phone) => {
+  const sendSms = fake.messaging.sendSms;
+  fake.messaging.sendSms = async (input) => {
     takeover = withBusiness(t.db, seeded.first, (scope) =>
       takeThread(scope, {
         conversationId: conversation!.conversationId,
@@ -1562,17 +1608,13 @@ it('keeps the agent transfer lock through SMS fallback IO while takeover is queu
     ).then(() => {
       order.push('takeover');
     });
-    return lookup(phone);
-  };
-  const sendSms = fake.messaging.sendSms;
-  fake.messaging.sendSms = async (input) => {
     order.push('provider');
     return sendSms(input);
   };
   const result = await sendMessage(
     t.db,
     seeded.first,
-    reply(customer.partyId, {
+    await reply(customer.partyId, {
       sender: 'agent.desk',
       approver: agentActor('desk'),
       channel: 'whatsapp',

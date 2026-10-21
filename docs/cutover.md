@@ -65,6 +65,56 @@ serialises importer runs. Do not allow normal destination traffic until reconcil
 Keep the final reports with the cutover record; compare counts and opening receivables with the old
 books before switching channel webhooks or reopening payments.
 
+## One-time inbound currentness cutover before real traffic
+
+The approved `legacy-currentness` decision accepts the staged runtime behavior with
+this manual pre-go-live prerequisite. This document does not record that the step
+has been performed. Keep inbound webhooks, consequential queue work, booking and
+payment traffic paused during this review, before switching channels or reopening
+payments. The founder's production-access and switchover approval above still applies.
+
+1. In the authorized business-scoped maintenance context, use the existing read-only
+   `unresolvedAttributionPreflight(scope)` to list unprocessed, unattributed inbound
+   turns lacking trustworthy attribution, nonempty recorded candidates or hold
+   provenance. Include empty-candidate `UNKNOWN` entries. Keep the source turn and
+   conversation IDs in the restricted cutover record, not this repository. Inspect
+   existing routing holds and material recovery cards as well: absence from the
+   UNKNOWN report does not mean an existing hold has been disposed of.
+2. Ben reviews each listed source, its full burst and the actual conversation/job
+   records. Use the existing which-job hold/route/close services and desk actions.
+   A source without a hold must enter the existing hold flow before its routing or
+   closure can be recorded; `holdForWhichJob` accepts the source/burst turn IDs and
+   only job IDs established from that review. Do not guess or backfill arrival
+   candidates, infer all customer jobs, or use the conversation pointer as proof
+   that another job is unaffected. If the affected job context or erased source
+   cannot be established, keep the entry unresolved and do not switch traffic.
+3. Route a held source to the evidenced job through the existing route action, or
+   close its hold after Ben has actually dealt with it. Routing is attribution,
+   not material disposition. For material work routed to a job, its current
+   authorized human owner must record the actual disposition and note through the
+   existing communication recovery or attributed held-message close flow. Resolve
+   each independent scope review separately. Nothing in this step authorizes an
+   automatic send, refund, price change or release of another source's obligation.
+4. For each inventory entry, retain its source/burst IDs, evidenced job context,
+   deciding party and disposition in the restricted cutover record. Cross-reference
+   the existing `turn.held_for_job`, `turn.job_attributed`, `turn.hold_done` and
+   recovery `exception.resolved` records as applicable, including the actual owner's
+   note in the erasable exception row for a material recovery. A routing event or
+   disappearance from the UNKNOWN report alone is insufficient disposition evidence.
+5. Re-run the read-only inventory and review all outstanding holds/recovery cards.
+   Ben signs off that every inventoried source has the required actual disposition;
+   any unresolved entry prevents switchover. Keep this evidence with the final
+   cutover reports before the founder authorizes real traffic.
+
+This is a one-time manual cutover step, not automatic legacy reconciliation or a
+new runtime fence. The UNKNOWN preflight reports evidence gaps and does not block
+consequential actions itself. Recorded authorized candidates protect their bounded
+candidate set; universal future-arrival protection is not established for
+empty-candidate UNKNOWNs, and natural-language recognition remains finite. Do not
+claim that this cutover has occurred from a passing synthetic test or an empty
+UNKNOWN report alone. Individual PR/CI readiness still requires its normal gates;
+distinct combined four-lane journey acceptance remains a separate requirement.
+
 ## Mapping and limitations requiring cutover review
 
 Source timestamps without a time zone are interpreted as UTC wall-clock values, matching the old
@@ -133,10 +183,11 @@ may run it; Stripe and outbound providers must be configured.
 
 Review that list, then repeat with `{"dryRun":false}` for the one-off cutover pass. For a single
 invoice, include `"invoiceId":"<destination invoice uuid>"` in either request. Ben's desk uses these
-same preview and single-invoice actions. Customers with **any live opt-out**, including plain STOP,
+same preview and single-invoice actions. Customers with a **live marketing or all-contact withdrawal**
 are listed as `opted_out`; no payment request or customer notice is made for them. Handle collection
 with the operator. This stricter cutover suppression also applies to their later reminders; ordinary
-job-completion invoices retain their existing delivery rules.
+job-completion invoices retain their existing delivery rules. Call-only preferences do not suppress
+these payment links or text/email notices.
 
 The step recognises opening invoices by their importer event, uses the money package's existing
 balance payment request and stable provider key, and stores the provider reference and
@@ -147,7 +198,7 @@ normal days 7, 14, 21 and 30 from that instant. Day 30 sends nothing. An overdue
 therefore stays overdue in reminder wording. `no_payment_link` clears immediately. If no contact
 channel is available, notice planning raises `undelivered` immediately, including on later reminders;
 failed delivery can also raise it through the normal outbound path. An unpaid linked opening invoice
-whose reminders are suppressed by a live opt-out is on the operator's list from day 7 as
+whose reminders are suppressed by one of these withdrawals is on the operator's list from day 7 as
 `do_not_contact`.
 
 A partial pass is safe to retry. Existing links are never requested again and reminder dedupe keys

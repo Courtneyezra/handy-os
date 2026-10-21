@@ -24,7 +24,19 @@ import { inboundDocumentIds } from './inbound-media';
  */
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { closeFile, openCaseFilesOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
+import {
+  turnWords,
+  closeFile,
+  openCaseFilesOf,
+  saveCaseFile,
+  restrictedScopeReview,
+  requiresScopeReview,
+  scopeReadPending,
+  approvedScopeJobIds,
+  raiseCommunicationRecovery,
+  resolveCommunicationRecovery,
+  type StoredCaseFile,
+} from '@handy-os/desk';
 import { and, asc, eq, exists, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { conversationOf } from './conversations';
 
@@ -50,11 +62,7 @@ export const ENDED_JOB_STAGES = [
   'not_serviceable',
 ] as const satisfies readonly JobStage[];
 
-/** The words of a turn as the desk reads them. A new email's subject is part of what they wrote. */
-export function turnWords(turn: { channel: Channel; subject?: string | null; body: string }): string {
-  const subject = turn.channel === 'email' ? (turn.subject ?? '').trim() : '';
-  return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${turn.body}`.trim() : turn.body;
-}
+export { turnWords } from '@handy-os/desk';
 
 /**
  * The channels whose sender's address proves who wrote a "Book again". A web form's typed address
@@ -123,9 +131,10 @@ export async function openFileOfUnendedJob(
 export async function liveJobsOf(
   scope: BusinessScope,
   customerPartyId: string,
+  includeHuman = false,
 ): Promise<{ jobId: string; contractorPartyId: string }[]> {
   // Ben can take over without removing the job's lead assignment.
-  if ((await conversationOf(scope, customerPartyId))?.control === 'human') return [];
+  if (!includeHuman && (await conversationOf(scope, customerPartyId))?.control === 'human') return [];
   const rows = await scope.tx
     .select({ jobId: jobs.id, contractorPartyId: assignments.contractorPartyId })
     .from(jobs)
@@ -177,6 +186,17 @@ export async function attributeTurnToJob(
   scope: BusinessScope,
   input: { turnId: string; jobId: string; by: Actor; selected?: boolean },
 ): Promise<void> {
+  const hold = await holdOf(scope, input.turnId);
+  const attributionKey = input.selected && hold ? `:hold:${hold.seq}` : '';
+  if (!input.by.startsWith('party:')) {
+    if (await scopeReadPending(scope, input.turnId)) return;
+    if (
+      hold &&
+      !(await holdDone(scope, hold.turnId)) &&
+      (hold.materialReviewRequired || (await requiresScopeReview(scope, hold.turnIds)))
+    )
+      return;
+  }
   const [row] = await scope.tx
     .select({ jobId: turns.jobId, media: turns.media })
     .from(turns)
@@ -197,7 +217,11 @@ export async function attributeTurnToJob(
           and(
             eq(documents.businessId, scope.businessId),
             inArray(documents.id, documentIds),
-            row.jobId ? or(isNull(documents.jobId), eq(documents.jobId, row.jobId)) : isNull(documents.jobId),
+            input.selected
+              ? undefined
+              : row.jobId
+                ? or(isNull(documents.jobId), eq(documents.jobId, row.jobId))
+                : isNull(documents.jobId),
           ),
         )
         .returning({ id: documents.id })
@@ -208,7 +232,7 @@ export async function attributeTurnToJob(
       actor: input.by,
       subjectId: document.id,
       payload: { jobId: input.jobId },
-      idempotencyKey: `document.job_attributed:${document.id}:${input.jobId}`,
+      idempotencyKey: `document.job_attributed:${document.id}:${input.jobId}${attributionKey}`,
       jobId: input.jobId,
     });
   await scope.tx
@@ -220,7 +244,7 @@ export async function attributeTurnToJob(
     actor: input.by,
     subjectId: input.turnId,
     payload: { jobId: input.jobId },
-    idempotencyKey: `turn.job_attributed:${input.turnId}:${input.jobId}`,
+    idempotencyKey: `turn.job_attributed:${input.turnId}:${input.jobId}${attributionKey}`,
     jobId: input.jobId,
   });
 }
@@ -229,9 +253,21 @@ export async function attributeTurnToJob(
 async function holdOf(
   scope: BusinessScope,
   turnId: string,
-): Promise<{ turnId: string; jobIds: string[]; turnIds: string[]; since: Date } | null> {
+): Promise<{
+  turnId: string;
+  jobIds: string[];
+  turnIds: string[];
+  since: Date;
+  seq: number;
+  materialReviewRequired?: boolean;
+} | null> {
   const [row] = await scope.tx
-    .select({ subjectId: events.subjectId, payload: events.payload, occurredAt: events.occurredAt })
+    .select({
+      subjectId: events.subjectId,
+      payload: events.payload,
+      occurredAt: events.occurredAt,
+      seq: events.seq,
+    })
     .from(events)
     .where(
       and(
@@ -240,10 +276,18 @@ async function holdOf(
         sql`${events.payload}->'turnIds' ? ${turnId}`,
       ),
     )
+    .orderBy(sql`${events.seq} desc`)
     .limit(1);
   if (!row) return null;
-  const payload = row.payload as { jobIds: string[]; turnIds: string[] };
-  return { turnId: row.subjectId, jobIds: payload.jobIds, turnIds: payload.turnIds, since: row.occurredAt };
+  const payload = row.payload as { jobIds: string[]; turnIds: string[]; materialReviewRequired?: boolean };
+  return {
+    turnId: row.subjectId,
+    jobIds: payload.jobIds,
+    turnIds: payload.turnIds,
+    since: row.occurredAt,
+    seq: row.seq,
+    materialReviewRequired: payload.materialReviewRequired,
+  };
 }
 
 /** Whether a turn is held for Ben, or was and has been put on a job: either way the desk does not read it. */
@@ -257,17 +301,133 @@ export async function heldForJob(scope: BusinessScope, turnId: string): Promise<
  */
 export async function holdForWhichJob(
   scope: BusinessScope,
-  input: { turnIds: readonly string[]; jobIds: readonly string[]; by: Actor },
-): Promise<void> {
+  input: { turnIds: readonly string[]; jobIds?: readonly string[]; by: Actor },
+): Promise<boolean> {
   const [first] = input.turnIds;
-  if (!first) return;
+  if (!first) return false;
+  const previous = await holdOf(scope, first);
+  if (previous && (await readHeldTurn(scope, first))?.attributedJobId) {
+    const selections = await scope.tx
+      .select({ actor: events.actor })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, previous.turnId),
+          eq(events.type, 'turn.job_attributed'),
+        ),
+      );
+    if (selections.some((row) => row.actor.startsWith('party:'))) return false;
+  }
+  const materialReviewRequired = await requiresScopeReview(scope, input.turnIds);
+  if (previous && !materialReviewRequired) return true;
+  if (previous && (await holdDone(scope, previous.turnId))) return false;
+  if (previous?.materialReviewRequired && input.turnIds.every((id) => previous.turnIds.includes(id))) {
+    const sources = await scope.tx
+      .select({ jobId: turns.jobId, media: turns.media })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, [...input.turnIds])));
+    const ids = sources.flatMap((row) => inboundDocumentIds(row.media));
+    const attached = ids.length
+      ? await scope.tx
+          .select({ id: documents.id })
+          .from(documents)
+          .where(
+            and(
+              eq(documents.businessId, scope.businessId),
+              inArray(documents.id, ids),
+              sql`${documents.jobId} is not null`,
+            ),
+          )
+      : [];
+    if (sources.every((row) => !row.jobId) && !attached.length) return true;
+  }
+  if (!input.jobIds && !materialReviewRequired) return false;
+  let jobIds = [...new Set([...(input.jobIds ?? []), ...(previous?.jobIds ?? [])])];
+  if (materialReviewRequired) {
+    const [source] = await scope.tx
+      .select({ partyId: schema.conversations.partyId })
+      .from(turns)
+      .innerJoin(
+        schema.conversations,
+        and(
+          eq(schema.conversations.businessId, turns.businessId),
+          eq(schema.conversations.id, turns.conversationId),
+        ),
+      )
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, first)));
+    if (!source) return false;
+    const live = await liveJobsOf(scope, source.partyId, true);
+    const multipleJobs = live.length > 1 || jobIds.length > 1;
+    if (!input.jobIds && !multipleJobs) return false;
+    if (multipleJobs) {
+      const approved = await approvedScopeJobIds(scope, first);
+      jobIds = [...new Set([...jobIds, ...live.map((job) => job.jobId), ...approved])];
+    }
+  }
+  const attributed = await scope.tx
+    .select({ id: turns.id, jobId: turns.jobId, media: turns.media })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        inArray(turns.id, [...input.turnIds]),
+        sql`${turns.jobId} is not null`,
+      ),
+    );
+  const mediaRows = await scope.tx
+    .select({ media: turns.media })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, [...input.turnIds])));
+  const documentIds = mediaRows.flatMap((row) => inboundDocumentIds(row.media));
+  if (documentIds.length) {
+    const attached = await scope.tx
+      .select({ id: documents.id, jobId: documents.jobId })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.businessId, scope.businessId),
+          inArray(documents.id, documentIds),
+          sql`${documents.jobId} is not null`,
+        ),
+      );
+    for (const document of attached) {
+      await scope.tx
+        .update(documents)
+        .set({ jobId: null })
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, document.id)));
+      await appendEvent(scope, {
+        type: 'document.job_unattributed',
+        actor: input.by,
+        subjectId: document.id,
+        payload: { jobId: document.jobId! },
+        idempotencyKey: `document.job_unattributed:${first}:${document.id}`,
+      });
+    }
+  }
+  for (const turn of attributed) {
+    await scope.tx
+      .update(turns)
+      .set({ jobId: null })
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id)));
+    await appendEvent(scope, {
+      type: 'turn.job_unattributed',
+      actor: input.by,
+      subjectId: turn.id,
+      payload: { jobId: turn.jobId! },
+      idempotencyKey: `turn.job_unattributed:scope-review:${turn.id}`,
+    });
+  }
   await appendEvent(scope, {
     type: 'turn.held_for_job',
     actor: input.by,
     subjectId: first,
-    payload: { jobIds: [...input.jobIds], turnIds: [...input.turnIds] },
-    idempotencyKey: `turn.held_for_job:${first}`,
+    payload: { jobIds, turnIds: [...input.turnIds], materialReviewRequired },
+    idempotencyKey: previous
+      ? `turn.held_for_job:scope:${first}:${input.turnIds.at(-1)}:${previous.seq}`
+      : `turn.held_for_job:${first}`,
   });
+  return true;
 }
 
 /** Whether Ben has closed the card of the hold its first turn names, without putting it on a job. */
@@ -291,14 +451,44 @@ export async function whichJobHolds(
   scope: BusinessScope,
 ): Promise<{ jobId: string; turnId: string; since: string }[]> {
   const rows = await scope.tx
-    .select({ turnId: events.subjectId, payload: events.payload, occurredAt: events.occurredAt })
+    .select({
+      turnId: events.subjectId,
+      payload: events.payload,
+      occurredAt: events.occurredAt,
+      jobId: turns.jobId,
+    })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
-    .where(
-      and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job'), isNull(turns.jobId)),
-    );
+    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job')))
+    .orderBy(asc(events.seq));
+  const latest = [...new Map(rows.map((row) => [row.turnId, row])).values()];
   const open = [];
-  for (const row of rows) if (!(await holdDone(scope, row.turnId))) open.push(row);
+  for (const row of latest) {
+    if (await holdDone(scope, row.turnId)) continue;
+    if (row.jobId) {
+      const held = await readHeldTurn(scope, row.turnId);
+      if (!held) continue;
+      if (!held.attributedJobId) {
+        open.push({ ...row, payload: { jobIds: held.jobIds } });
+        continue;
+      }
+      const [recovery] = await scope.tx
+        .select({ id: schema.exceptions.id })
+        .from(schema.exceptions)
+        .where(
+          and(
+            eq(schema.exceptions.businessId, scope.businessId),
+            eq(schema.exceptions.publicKey, `held:communication:unresolved_hold:which-job:${row.turnId}`),
+          ),
+        )
+        .limit(1);
+      if (recovery) continue;
+      open.push({ ...row, payload: { jobIds: [row.jobId] } });
+    } else {
+      const held = await readHeldTurn(scope, row.turnId);
+      if (held) open.push({ ...row, payload: { jobIds: held.jobIds } });
+    }
+  }
   return open.flatMap(({ turnId, payload, occurredAt }) =>
     (payload as { jobIds: string[] }).jobIds.map((jobId) => ({
       jobId,
@@ -321,6 +511,8 @@ export async function readHeldTurn(
   turnId: string;
   jobIds: string[];
   liveJobIds: string[];
+  attributedJobId?: string;
+  materialReviewRequired: boolean;
   messages: { id: string; at: Date; channel: string; body: string; photos: number }[];
 } | null> {
   const hold = await holdOf(scope, turnId);
@@ -331,32 +523,73 @@ export async function readHeldTurn(
       at: turns.occurredAt,
       channel: turns.channel,
       body: turns.body,
+      subject: turns.subject,
       media: turns.media,
       jobId: turns.jobId,
     })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, hold.turnIds)))
     .orderBy(asc(turns.occurredAt), asc(turns.id));
-  if (rows.find((row) => row.id === turnId)?.jobId !== null) return null;
+  let attributedJobId = rows.find((row) => row.id === turnId)?.jobId;
+  if (
+    attributedJobId &&
+    (await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
+  ) {
+    const selections = await scope.tx
+      .select({ actor: events.actor })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, turnId),
+          eq(events.type, 'turn.job_attributed'),
+        ),
+      );
+    if (!selections.some((row) => row.actor.startsWith('party:'))) attributedJobId = null;
+  }
+  if (attributedJobId === undefined) return null;
+  const materialReviewRequired =
+    hold.materialReviewRequired ||
+    (await requiresScopeReview(scope, hold.turnIds)) ||
+    (!!attributedJobId &&
+      (await materialReviewForJob(scope, attributedJobId, rows.map(turnWords).join('\n'))));
+  if (
+    attributedJobId &&
+    !materialReviewRequired &&
+    !(await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
+  )
+    return null;
+  const jobIds = attributedJobId
+    ? [attributedJobId]
+    : [
+        ...new Set([
+          ...hold.jobIds,
+          ...(materialReviewRequired && hold.jobIds.length > 1
+            ? await approvedScopeJobIds(scope, turnId)
+            : []),
+        ]),
+      ];
   const live = await scope.tx
     .select({ id: jobs.id })
     .from(jobs)
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        inArray(jobs.id, hold.jobIds),
+        inArray(jobs.id, jobIds),
         inArray(jobs.stage, [...LIVE_JOB_STAGES]),
       ),
     );
   return {
     turnId,
-    jobIds: hold.jobIds,
-    liveJobIds: hold.jobIds.filter((jobId) => live.some((job) => job.id === jobId)),
+    ...(attributedJobId ? { attributedJobId } : {}),
+    materialReviewRequired,
+    jobIds,
+    liveJobIds: (attributedJobId ? [] : jobIds).filter((jobId) => live.some((job) => job.id === jobId)),
     messages: rows.map((row) => ({
       id: row.id,
       at: row.at,
       channel: row.channel,
-      body: row.body,
+      body: turnWords(row),
       photos: inboundDocumentIds(row.media).length,
     })),
   };
@@ -373,46 +606,180 @@ export async function unresolvedJobHolds(scope: BusinessScope, conversationId: s
         eq(events.type, 'turn.held_for_job'),
         eq(turns.conversationId, conversationId),
         eq(turns.channel, channel),
-        isNull(turns.jobId),
       ),
     )
     .orderBy(sql`${events.seq} desc`);
   const held = [];
+  const seen = new Set<string>();
   for (const row of rows) {
+    if (seen.has(row.turnId)) continue;
+    seen.add(row.turnId);
     const item = await readHeldTurn(scope, row.turnId);
-    if (item) held.push({ ...item, turnIds: (row.payload as { turnIds: string[] }).turnIds });
+    if (item && !item.attributedJobId)
+      held.push({ ...item, turnIds: (row.payload as { turnIds: string[] }).turnIds });
   }
   return held;
+}
+
+async function materialReviewForJob(scope: BusinessScope, jobId: string, words: string): Promise<boolean> {
+  const { quoteLines, quoteVersions, quotes } = schema;
+  const titles = await scope.tx
+    .select({ title: quoteLines.description })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(quoteVersions.scopeVersion, jobs.scopeVersion),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+      ),
+    );
+  return (
+    restrictedScopeReview(
+      words,
+      titles.map((row) => row.title),
+    ) !== null
+  );
 }
 
 export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
 
 /**
  * Ben's answer to a held message: its turns, and their documents, go on the job he picked, and the
- * hold no longer waits. A job the hold did not list, or one no longer live, is refused. Nothing is
- * sent to the customer.
+ * routing obligation ends. Material review remains for the current human owner. A job the hold did
+ * not list, or one no longer live, is refused. Nothing is sent to the customer.
  */
 export async function routeHeldTurn(
   scope: BusinessScope,
   input: { turnId: string; jobId: string; by: Actor },
 ): Promise<RouteHeldTurnResult> {
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('no key update');
+  if (!job) return 'not_listed';
+  await scope.tx
+    .select({ id: schema.parties.id })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
+    .for('update');
   const held = await readHeldTurn(scope, input.turnId);
-  if (!held) return 'absent';
+  if (!held || held.attributedJobId) return 'absent';
   if (!held.liveJobIds.includes(input.jobId)) return 'not_listed';
+  if (
+    !input.by.startsWith('party:') &&
+    (held.materialReviewRequired ||
+      (await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))).some(Boolean))
+  )
+    return 'absent';
   for (const message of held.messages)
-    await attributeTurnToJob(scope, { turnId: message.id, jobId: input.jobId, by: input.by });
+    await attributeTurnToJob(scope, { turnId: message.id, jobId: input.jobId, by: input.by, selected: true });
+  if (
+    held.materialReviewRequired ||
+    (await materialReviewForJob(scope, input.jobId, held.messages.map((message) => message.body).join('\n')))
+  ) {
+    const [source] = await scope.tx
+      .select({ conversationId: turns.conversationId })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+    if (source)
+      await raiseCommunicationRecovery(scope, {
+        conversationId: source.conversationId,
+        jobId: input.jobId,
+        turnId: input.turnId,
+        sourceId: `which-job:${input.turnId}`,
+        failureKind: 'unresolved_hold',
+        by: input.by,
+      });
+  }
+  if (input.by.startsWith('party:'))
+    await appendEvent(scope, {
+      type: 'turn.job_attributed',
+      actor: input.by,
+      subjectId: input.turnId,
+      payload: {
+        jobId: input.jobId,
+        scopeReadPending: (
+          await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))
+        ).some(Boolean),
+      },
+      idempotencyKey: `turn.job_attributed:owner:${input.turnId}:${input.jobId}`,
+      jobId: input.jobId,
+    });
   return 'routed';
 }
 
 /**
- * Ben closes a held message's card after answering her himself: the card leaves his queue, and its
- * turns stay on no job. Nothing is sent to the customer.
+ * Closing an unassigned hold leaves its turns on no job. An attributed material hold instead
+ * requires the current owner's disposition note through recovery. Nothing is sent to the customer.
  */
 export async function closeHeldTurn(
   scope: BusinessScope,
-  input: { turnId: string; by: Actor },
+  input: { turnId: string; by: Actor; note?: string },
 ): Promise<'done' | 'absent'> {
-  if (!(await readHeldTurn(scope, input.turnId))) return 'absent';
+  let held = await readHeldTurn(scope, input.turnId);
+  if (!held) return 'absent';
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, held.jobIds)))
+    .orderBy(asc(jobs.id))
+    .for('no key update');
+  const [conversation] = await scope.tx
+    .select({ partyId: schema.conversations.partyId })
+    .from(schema.conversations)
+    .innerJoin(
+      turns,
+      and(
+        eq(turns.businessId, schema.conversations.businessId),
+        eq(turns.conversationId, schema.conversations.id),
+      ),
+    )
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (!conversation) return 'absent';
+  await scope.tx
+    .select({ id: schema.parties.id })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, conversation.partyId)))
+    .for('update');
+  held = await readHeldTurn(scope, input.turnId);
+  if (!held) return 'absent';
+  const [source] = await scope.tx
+    .select({ jobId: turns.jobId, conversationId: turns.conversationId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (source?.jobId) {
+    if (!input.note?.trim()) return 'absent';
+    const recovery = await raiseCommunicationRecovery(scope, {
+      conversationId: source.conversationId,
+      jobId: source.jobId,
+      turnId: input.turnId,
+      sourceId: `which-job:${input.turnId}`,
+      failureKind: 'unresolved_hold',
+      by: input.by,
+    });
+    return (await resolveCommunicationRecovery(scope, {
+      row: recovery,
+      by: input.by,
+      note: input.note,
+      at: new Date(),
+    }))
+      ? 'done'
+      : 'absent';
+  }
   await appendEvent(scope, {
     type: 'turn.hold_done',
     actor: input.by,

@@ -4,7 +4,7 @@
  *
  * The rulings, applied here and nowhere else for this send:
  *
- *   213   A plain STOP does not bar the invoice or its three reminders.
+ *   213   A stored marketing-only withdrawal does not bar the invoice or its three reminders.
  *   214(b) A do-not-contact does not bar the invoice. It does bar the reminders, and the unpaid
  *          invoice is for the operator to see instead.
  *   227   After a stop the invoice goes on one channel, never both: email where there is one,
@@ -32,7 +32,7 @@ export interface InvoiceDeliveryPlan {
   suppression: InvoiceSuppression;
 }
 
-/** The strongest live opt-out. A do-not-contact beats a plain STOP. */
+/** The strongest text/email restriction; call-only preferences do not affect this plan. */
 export function strongestOptOut(scopes: readonly ConsentScope[]): ConsentScope | null {
   if (scopes.includes('all')) return 'all';
   if (scopes.includes('marketing')) return 'marketing';
@@ -59,7 +59,7 @@ export function invoiceDeliveryPlan(
   if (scope === 'all' && send === 'reminder') {
     return { send, email: false, whatsapp: false, suppression: 'do_not_contact' };
   }
-  if (scope) {
+  if (scope && scope !== 'call') {
     return {
       send,
       email: party.email,

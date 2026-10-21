@@ -1,3 +1,4 @@
+import { rethrowObsoleteWork } from '../currentness';
 /**
  * The Quoting specialist. Once a job is scoped it turns the whole thread into quote lines: one for
  * every job the customer described, each with the assumptions and what is not included, and no
@@ -272,6 +273,7 @@ export function quote(
       const out = await quoteThrough(conn, file, turn, party, route, client, deps);
       return { ...out, toolCalls: conn.calls };
     } catch (error) {
+      rethrowObsoleteWork(error);
       const match = error instanceof Error ? error.message : String(error);
       return {
         specialist: 'quoting',
@@ -467,6 +469,12 @@ async function quoteThrough(
     });
     file.job.quoteRef = drafted.quoteId;
     deps.onDrafted?.(drafted);
+    for (const request of file.requests?.filter(
+      (q) => q.turnId === turn.id && q.intent === 'quote_request',
+    ) ?? []) {
+      request.outcome = 'action';
+      request.evidenceId = drafted.versionId;
+    }
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return base({
       proposal: { ...emptyProposal(true) },
@@ -474,6 +482,7 @@ async function quoteThrough(
       note: `quoting: drafted ${drafted.quoteId} for the assigned handyman${fellBack}`,
     });
   } catch (error) {
+    rethrowObsoleteWork(error);
     const match = error instanceof Error ? error.message : String(error);
     return failed(match);
   }

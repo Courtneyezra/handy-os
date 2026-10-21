@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /**
  * The case router at the worker's intake (WP1), wired as the production worker wires it: the
  * pre-filter, SMS and email as non-conversational channels, the decision recorded with its
@@ -10,7 +11,7 @@
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   KNOWN_SUPPLIERS_SETTING,
@@ -126,15 +127,18 @@ async function setting(key: string, value: unknown) {
 }
 
 const sentTo = (to: string) => providers.messaging.sent.filter((m) => m.to === to);
+/** Every model call but the intake's opt-out and channel-preference reading, which reads every inbound turn. */
+const routedCalls = (client: FakeModelClient) =>
+  client.calls.filter((c) => c.system !== COMMUNICATION_SYSTEM);
 const decisionsOn = async (caseFileId: string) =>
   (await withBusiness(t.db, business, (scope) => readDecisionLog(scope, caseFileId)))
-    .filter((entry) => entry.agent === 'router')
+    .filter((entry) => entry.agent === 'router' && entry.action !== 'communication.classified')
     .map((entry) => ({ payload: { agent: entry.agent, action: entry.action, arguments: entry.args } }));
 
 const routingOf = (turnId: string) =>
   t.admin<{ payload: { arguments: Record<string, unknown> }; rationale: string }>(
     `select e.payload, r.rationale from events e join decision_rationales r on r.business_id = e.business_id and r.id = (e.payload->>'decisionId')::uuid
-   where e.subject_id = $1 and e.type = 'router.decided'`,
+   where e.subject_id = $1 and e.type = 'router.decided' and e.payload->>'action' <> 'communication.classified'`,
     [turnId],
   );
 
@@ -147,7 +151,7 @@ describe('the pre-filter at the intake', () => {
     expect(pass.turns).toEqual([
       { turnId: arrived.turnId, outcome: { outcome: 'skipped', reason: 'prefiltered' } },
     ]);
-    expect(client.calls).toEqual([]);
+    expect(routedCalls(client)).toEqual([]);
     expect(sentTo(phone)).toEqual([]);
     expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId))).toBeNull();
   });
@@ -161,7 +165,7 @@ describe('the pre-filter at the intake', () => {
     expect(pass.turns).toEqual([
       { turnId: arrived.turnId, outcome: { outcome: 'skipped', reason: 'prefiltered' } },
     ]);
-    expect(client.calls).toEqual([]);
+    expect(routedCalls(client)).toEqual([]);
     expect(sentTo(phone)).toEqual([]);
   });
 });
@@ -175,7 +179,7 @@ describe('SMS and email are not conversational', () => {
     expect(pass.turns).toEqual([
       { turnId: first.turnId, outcome: { outcome: 'skipped', reason: 'not_conversational' } },
     ]);
-    expect(client.calls).toEqual([]);
+    expect(routedCalls(client)).toEqual([]);
     const [reply, ...more] = sentTo(phone);
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
@@ -222,7 +226,7 @@ describe('SMS and email are not conversational', () => {
     if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
     const client = models();
     await workDeskQueue(t.db, business, worker(client));
-    expect(client.calls).toEqual([]);
+    expect(routedCalls(client)).toEqual([]);
     const sent = providers.email.sent.filter((m) => m.to === address);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.text).toMatch(/we handle enquiries on WhatsApp at/);
@@ -256,7 +260,9 @@ describe('routing a message to a case', () => {
     expect(JSON.stringify(decision!.payload)).not.toMatch(/hinge|cupboard/);
     // The case router read first, the lane router after it.
     expect(
-      client.calls.filter((c) => c.role === 'router').map((c) => c.system === CASE_ROUTER_SYSTEM),
+      routedCalls(client)
+        .filter((c) => c.role === 'router')
+        .map((c) => c.system === CASE_ROUTER_SYSTEM),
     ).toEqual([true, false]);
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
@@ -453,7 +459,7 @@ it('holds SMS on a live job before routing to its handyman', async () => {
     outcome: 'skipped',
     reason: 'not_conversational',
   });
-  expect(client.calls).toEqual([]);
+  expect(routedCalls(client)).toEqual([]);
   expect(
     sentTo(phone)
       .slice(count)
@@ -691,6 +697,9 @@ it.each([
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, partyId),
+          ),
           sender: 'system.case_router',
           approver: systemActor('case_router'),
           toPartyId: partyId,

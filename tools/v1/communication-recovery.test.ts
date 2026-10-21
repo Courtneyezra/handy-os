@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** D1/W4/W5: real worker, durable records and authenticated public desk; all outcomes simulated. */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -6,7 +7,8 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '@handy-os/api';
-import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { FakeModelClient, composerWrites, routerReading, classifiedSource } from '@handy-os/agents/testing';
+import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   deliveryReported,
   receiveMessage,
@@ -28,6 +30,7 @@ import {
   releaseItem,
   saveCaseFile,
 } from '@handy-os/desk';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { createStubAuthProvider } from '@handy-os/identity';
 import {
   DESK_PASS_LEASE_MS,
@@ -35,6 +38,9 @@ import {
   RETRY_BASE_MS,
   runDeskQueue,
   workDeskQueue,
+  createWorker,
+  queueHandlers,
+  createHandymanNotifier,
 } from '@handy-os/worker';
 
 const T0 = new Date('2026-10-15T10:00:00Z');
@@ -130,7 +136,10 @@ it.each([
     const sentBefore = providers.messaging.sent.length;
     const client = failed
       ? new FakeModelClient({
-          router: () => ({ error: 'synthetic provider unavailable' }),
+          router: ({ system }) =>
+            system === COMMUNICATION_SYSTEM
+              ? routerReading({ communication: { kind: 'none', confidence: 1 } })
+              : { error: 'synthetic provider unavailable' },
           specialist: () => ({ error: 'synthetic provider unavailable' }),
           composer: () => ({ error: 'synthetic provider unavailable' }),
         })
@@ -225,6 +234,9 @@ it.each([
         t.db,
         business,
         {
+          preparedThrough: await withBusiness(t.db, business, (scope) =>
+            customerInputSequence(scope, received.partyId),
+          ),
           sender: 'desk.human_reply',
           approver: human,
           toPartyId: received.partyId,
@@ -673,10 +685,16 @@ it('keeps exhausted new enquiries separate from a closed prior case and a distin
 
 it('preserves intentional STOP silence and human-controlled conversations without inventing failure work', async () => {
   at = T0;
-  const client = new FakeModelClient({});
+  const client = new FakeModelClient({
+    router: () => routerReading({ communication: { kind: 'none', confidence: 1 } }),
+  });
   const stop = await inbound('STOP');
   await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  expect(await cards(stop.conversationId)).toEqual([]);
+  expect(await cards(stop.conversationId)).toContainEqual(
+    expect.objectContaining({
+      recovery: expect.objectContaining({ turnId: stop.turnId, failureKind: 'unresolved_hold' }),
+    }),
+  );
   expect(client.calls).toEqual([]);
   const received = await inbound('Are you insured?');
   await withBusiness(t.db, business, (scope) =>
@@ -688,7 +706,7 @@ it('preserves intentional STOP silence and human-controlled conversations withou
     }),
   );
   await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  expect(client.calls).toEqual([]);
+  expect(client.calls.map((call) => call.role)).toEqual(['router']);
   expect(await cards(received.conversationId)).toEqual([]);
 });
 
@@ -699,6 +717,9 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
     t.db,
     business,
     {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, received.partyId),
+      ),
       sender: 'desk.human_reply',
       approver: partyActor(business.parties.operator),
       toPartyId: received.partyId,
@@ -797,11 +818,19 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
   ).toMatchObject({ recoveryState: 'resolved' });
   expect(await cards(received.conversationId)).toEqual([]);
   expect(providers.messaging.sent).toHaveLength(count);
+  // Drain this test's turns. Each is read for opt-outs first (decision 061), so only that reading answers.
   await workDeskQueue(t.db, business, {
     providers,
     now: () => at,
     quietMs: 0,
-    desk: { client: new FakeModelClient({}) },
+    desk: {
+      client: new FakeModelClient({
+        router: ({ system }) =>
+          system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : { error: 'synthetic provider unavailable' },
+      }),
+    },
   });
 });
 
@@ -931,3 +960,238 @@ it('does not turn a desk disposition into a named approver or landlord-rule deci
   expect(stored.file.held.every((item) => item.approver.kind === 'rules')).toBe(true);
   expect(stored.file.releases).toEqual([]);
 });
+
+it.each([
+  ['confirm_opt_out', false],
+  ['decline_opt_out', false],
+  ['confirm_opt_out', true],
+  ['decline_opt_out', true],
+] as const)(
+  'source opt-out review %s survives later input (ownership transfer %s)',
+  async (decision, transfer) => {
+    at = new Date(T0.getTime() + 2_000_000);
+    const source = await inbound('Please stop all contact.');
+    const client = new FakeModelClient({
+      router: ({ system, user }) =>
+        routerReading({
+          communication: {
+            kind: classifiedSource({ system, user })?.endsWith('Please stop all contact.')
+              ? 'all_contact'
+              : 'none',
+            confidence: classifiedSource({ system, user })?.endsWith('Please stop all contact.') ? 0.5 : 1,
+          },
+          intent: 'general_question',
+          asks: [{ intent: 'general_question', words: 'Any update?' }],
+          turnKind: 'question',
+        }),
+      composer: () => composerWrites(''),
+    });
+    const run = () =>
+      workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    await run();
+    const [card] = await cards(source.conversationId);
+    expect(card?.recovery?.communicationReview?.proposedKind).toBe('all_contact');
+    at = new Date(at.getTime() + 10_000);
+    const later = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: source.phone,
+        to: business.businessPhone,
+        body: 'Any update?',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => at },
+    );
+    if (later.outcome !== 'recorded') throw new Error(later.outcome);
+    const before = providers.messaging.sent.length;
+    const waiting = await run();
+    expect(waiting.turns.find((row) => row.turnId === later.turnId)?.outcome.outcome).toBe('waiting');
+    expect(
+      await t.admin(
+        "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
+        [later.turnId],
+      ),
+    ).toEqual([{ status: 'pending' }]);
+    expect(providers.messaging.sent.length).toBe(before);
+    let ownerRevision: string | undefined;
+    if (transfer)
+      await withBusiness(t.db, business, async (scope) => {
+        await setConversationControl(scope, {
+          conversationId: source.conversationId,
+          control: 'desk',
+          by: partyActor(business.parties.owner),
+          at,
+        });
+        await setConversationControl(scope, {
+          conversationId: source.conversationId,
+          control: 'human',
+          by: partyActor(business.parties.owner),
+          at,
+        });
+        ownerRevision = (await conversationControl(scope, source.conversationId)).revision;
+      });
+    const apply = () =>
+      request(resolvePath(card!.id), { resolution: decision, note: 'Synthetic source-message review' });
+    expect((await apply()).status).toBe(200);
+    expect((await apply()).status).toBe(200);
+    const control = await withBusiness(t.db, business, (scope) =>
+      conversationControl(scope, source.conversationId),
+    );
+    if (transfer) expect(control.revision).toBe(ownerRevision);
+    else expect(control.control).toBe(decision === 'decline_opt_out' ? 'desk' : 'human');
+    const result = await run();
+    expect(
+      result.turns.some(
+        (row) => row.outcome.outcome === 'handled' && row.outcome.turnIds.includes(later.turnId),
+      ),
+    ).toBe(true);
+    expect(
+      await t.admin(
+        "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
+        [later.turnId],
+      ),
+    ).toEqual([{ status: 'delivered' }]);
+    const file = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, source.partyId));
+    expect(file?.file.turns.some((turn) => turn.id === later.turnId && turn.body === 'Any update?')).toBe(
+      true,
+    );
+    expect(
+      await t.admin('select scope,recorded_from_turn_id from consents where recorded_from_turn_id=$1', [
+        source.turnId,
+      ]),
+    ).toEqual(decision === 'confirm_opt_out' ? [{ scope: 'all', recorded_from_turn_id: source.turnId }] : []);
+    expect(
+      await t.admin(
+        "select payload from events where subject_id=(select id from exceptions where public_key=$1) and type='exception.resolved'",
+        [card!.id],
+      ),
+    ).toEqual([{ payload: { resolution: 'cleared', communicationDecision: decision } }]);
+    const raw = await t.admin<{ payload: { arguments: { kind: string; confidence: number } } }>(
+      "select payload from events where subject_id=$1 and type='router.decided' and payload->>'action'='communication.classified'",
+      [source.turnId],
+    );
+    expect(raw[0]?.payload.arguments).toMatchObject({ kind: 'all_contact', confidence: 0.5 });
+    if (decision === 'confirm_opt_out' || transfer) expect(providers.messaging.sent.length).toBe(before);
+  },
+);
+
+it('source opt-out reviews retain eligible control until the last related review is declined', async () => {
+  at = new Date(T0.getTime() + 3_000_000);
+  const source = await inbound('Please check whether I asked to stop.');
+  const client = new FakeModelClient({
+    router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
+  });
+  const run = () => workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+  await run();
+  at = new Date(at.getTime() + 10_000);
+  await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: source.phone,
+      to: business.businessPhone,
+      body: 'Another uncertain contact request.',
+      providerMessageId: randomUUID(),
+    },
+    { now: () => at },
+  );
+  await run();
+  const reviews = (await cards(source.conversationId)).filter(
+    (card) => card.recovery?.communicationReview?.requiresConfirmation,
+  );
+  expect(reviews).toHaveLength(2);
+  for (const [index, card] of reviews.entries()) {
+    expect(
+      (
+        await request(resolvePath(card.id), {
+          resolution: 'decline_opt_out',
+          note: 'Synthetic source reviewed separately',
+        })
+      ).status,
+    ).toBe(200);
+    const control = await withBusiness(t.db, business, (scope) =>
+      conversationControl(scope, source.conversationId),
+    );
+    expect(control.control).toBe(index === 0 ? 'human' : 'desk');
+  }
+  expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
+    [],
+  );
+});
+
+it.each(['call_only', 'calls_allowed'] as const)(
+  'Ben confirms %s with a single sourced confirmation obligation',
+  async (kind) => {
+    at = new Date(T0.getTime() + 4_000_000);
+    const source = await inbound(
+      kind === 'call_only' ? 'Would text be better than calls?' : 'Could you call me now?',
+    );
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind, confidence: 0.5 } }),
+      composer: () =>
+        composerWrites(
+          kind === 'call_only'
+            ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
+            : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
+        ),
+    });
+    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    const [card] = await cards(source.conversationId);
+    const decide = () =>
+      request(resolvePath(card!.id), {
+        resolution: 'confirm_opt_out',
+        note: 'Synthetic CALL-only review confirmed',
+      });
+    expect((await decide()).status).toBe(200);
+    expect((await decide()).status).toBe(200);
+    const jobs = await t.admin<{ id: string; payload: { consentId: string } }>(
+      "select id,payload from queue.jobs where business_id=$1 and type='communication.confirm_preference' and payload->>'turnId'=$2",
+      [business.businessId, source.turnId],
+    );
+    expect(jobs).toHaveLength(1);
+    expect(
+      await t.admin('select scope,recorded_from_turn_id from consents where id=$1', [
+        jobs[0]!.payload.consentId,
+      ]),
+    ).toEqual([{ scope: 'call', recorded_from_turn_id: source.turnId }]);
+    const worker = createWorker({
+      db: t.db,
+      clock: () => at,
+      handlers: queueHandlers({
+        db: t.db,
+        providers,
+        comms: { providers },
+        payments: createFakePaymentProvider(),
+        notifier: createHandymanNotifier(t.db, providers),
+        communicationClient: client,
+      }),
+    });
+    const before = providers.messaging.sent.length;
+    await worker.runDue();
+    await worker.runDue();
+    expect(await t.admin('select status from queue.jobs where id=$1', [jobs[0]!.id])).toEqual([
+      { status: 'done' },
+    ]);
+    const result = await t.admin<{
+      payload: { arguments: { consentId: string; outcome: string; reason: string } };
+    }>(
+      "select payload from events where subject_id=$1 and type='router.decided' and payload->>'action'='communication.confirmation'",
+      [source.turnId],
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0]!.payload.arguments).toMatchObject({
+      consentId: jobs[0]!.payload.consentId,
+      outcome: 'sent',
+      reason: 'sent',
+    });
+    expect(providers.messaging.sent.length).toBe(before + 1);
+    expect(providers.messaging.sent.at(-1)?.body).toBe(
+      kind === 'call_only'
+        ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
+        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
+    );
+  },
+);

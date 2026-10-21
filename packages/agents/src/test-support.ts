@@ -22,13 +22,16 @@ export const INTENT_FOR_LANE: Record<BuiltLane, Intent> = {
  * a booking and Service a general question; no lane at all is a turn the router could not classify.
  */
 export function readingFor(...lanes: BuiltLane[]): {
+  communication: { kind: 'none'; confidence: number };
   continuity: 'continue';
   intent: Intent | null;
   asks: Array<{ intent: Intent; words: string }>;
 } {
   const first = lanes[0];
-  if (!first) return { continuity: 'continue', intent: null, asks: [] };
+  const communication = { kind: 'none' as const, confidence: 1 };
+  if (!first) return { communication, continuity: 'continue', intent: null, asks: [] };
   return {
+    communication,
     continuity: 'continue',
     intent: INTENT_FOR_LANE[first],
     asks: lanes.map((l) => ({ intent: INTENT_FOR_LANE[l], words: '' })),

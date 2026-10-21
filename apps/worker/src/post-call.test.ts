@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -454,6 +455,9 @@ describe('Ben call handoff', () => {
           t.db,
           seeded.first,
           {
+            preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+              customerInputSequence(scope, call.customer_party_id),
+            ),
             sender: 'system.call_bridge',
             approver: systemActor('call_bridge'),
             toPartyId: call.customer_party_id,
@@ -549,24 +553,28 @@ describe('Ben call handoff', () => {
   it.each(['desk.human_reply', 'system.lead_followup'] as const)(
     'only a human operator follow-up suppresses the acknowledgement: %s',
     async (sender) => {
-      const call = await inbound();
-      await finish(call);
+      const phone = `+447700900${phoneIndex++}`;
       await receiveMessage(
         t.db,
         seeded.first,
         {
           channel: 'whatsapp',
-          from: call.phone,
+          from: phone,
           to: seeded.first.businessPhone,
-          body: 'Thanks for the call.',
+          body: 'Please call me about the tap.',
           providerMessageId: randomUUID(),
         },
         { now },
       );
+      const call = await inbound(phone);
+      await finish(call);
       const followUp = await sendMessage(
         t.db,
         seeded.first,
         {
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, call.customer_party_id),
+          ),
           sender,
           approver:
             sender === 'desk.human_reply'
@@ -696,6 +704,9 @@ describe('post-call template selection and delivery', () => {
       const broken = createFakeProviders(randomUUID());
       broken.messaging.failNext('whatsapp', call.phone, 63024);
       const input = {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, call.customer_party_id),
+        ),
         sender: 'system.call_bridge' as const,
         approver: systemActor('call_bridge'),
         toPartyId: call.customer_party_id,

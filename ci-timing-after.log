@@ -1,0 +1,9 @@
+
+ RUN  v5.0.3 /home/fleet-max/.no-mistakes/worktrees/1a2a7064898d/01M5F0Y6NACMCS1XRSFWT1Y1MM
+
+
+ Test Files  7 passed (7)
+      Tests  759 passed (759)
+   Start at  13:19:43
+   Duration  482.01s (tests 96%, import 3%, transform 2%)
+

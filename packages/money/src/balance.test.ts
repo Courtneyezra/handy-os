@@ -7,7 +7,7 @@ import net from 'node:net';
 import { inflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { queueSchema, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -1167,18 +1167,35 @@ describe('collecting opening invoices', () => {
         resumeDelivery = resolve;
       });
       let calls = 0;
+      let transported = false;
       providers.email.sendEmail = async () => {
         calls += 1;
-        signalEntered();
-        await resume;
+        transported = true;
         return { id: `pending-test:${invoiceId}` };
       };
+      // Pause settlement after the transport's currentness transaction has released its locks.
+      const db = new Proxy(t.db, {
+        get(target, key) {
+          if (key === 'transaction')
+            return async (...args: Parameters<Database['transaction']>) => {
+              if (transported) {
+                transported = false;
+                signalEntered();
+                await resume;
+              }
+              return target.transaction(...args);
+            };
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
       const gate = { providers, now: () => at };
       let sending: ReturnType<typeof sendMessage> | undefined;
       let message: Parameters<typeof sendMessage>[2] | undefined;
       const pauseDelivery = async (notices: BalanceNotice[]) => {
         const notice = notices.find((item) => item.channel === 'email')!;
         message = {
+          preparedThrough: notice.preparedThrough,
           sender: notice.sender,
           approver: 'system:opening_invoice',
           channel: notice.channel,
@@ -1188,7 +1205,7 @@ describe('collecting opening invoices', () => {
           subject: notice.subject,
           idempotencyKey: notice.idempotencyKey,
         };
-        sending = sendMessage(t.db, seeded.first, message, gate);
+        sending = sendMessage(db, seeded.first, message, gate);
         await Promise.race([
           entered,
           sending.then(() => {

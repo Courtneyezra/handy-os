@@ -3,24 +3,27 @@
  * identifier: E.164 or a lower-case email. Whether a send may go is asked over every address the
  * person is known by, so a stop that arrived on WhatsApp holds for an email and the reverse.
  *
- * The scopes, from handyservices-app `server/opt-out.ts`:
+ * The ledger scopes (customer interpretation policy lives in README.md's message rules):
  *
- *   marketing  a plain STOP or UNSUBSCRIBE. Bars everything the business chose to start. It does not
+ *   marketing  bars everything the business chose to start. It does not
  *              normally bar a reply to the person's own enquiry or a message their job needs
  *              (rulings 196, 213); sender policy is applied by optOutCovers below.
- *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
+ *   all        nothing reaches them, a service reply
  *              included; the one exception is a sender registered to pass it (ruling 214).
+ *   call       bars outbound calls. A newer sourced call permission can lift call-only withdrawals;
+ *              the source-event order, under the customer lock, prevents older readings undoing it.
  *
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
- * a STOP of either scope withdraws it. Whether marketing needs it before a send goes is the business's
+ * a marketing or all-contact withdrawal withdraws it; a call-only preference leaves it intact.
+ * Whether marketing needs it before a send goes is the business's
  * setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by default while
  * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 
 const { consents, partyIdentifiers, settings } = schema;
 
@@ -44,6 +47,60 @@ export interface NewOptOut {
   recordedAt?: Date;
 }
 
+export async function newerCallPreference(
+  scope: BusinessScope,
+  partyId: string,
+  turnId: string,
+  lock = true,
+) {
+  if (lock)
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)))
+      .for('update');
+  const [source] = await scope.tx
+    .select({ seq: schema.events.seq })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, turnId),
+        eq(schema.events.type, 'turn.recorded'),
+      ),
+    );
+  if (!source) throw new TypeError('call preference requires a recorded source');
+  const [newer] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .innerJoin(
+      schema.events,
+      and(
+        eq(schema.events.businessId, consents.businessId),
+        eq(schema.events.subjectId, consents.recordedFromTurnId),
+        eq(schema.events.type, 'turn.recorded'),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.scope, 'call'),
+        gt(schema.events.seq, source.seq),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  return newer;
+}
+
 /**
  * Record that an address asked us to stop. An address already holding a live opt-out of that scope
  * keeps the one it has: nothing is written and `recorded` is false.
@@ -51,11 +108,15 @@ export interface NewOptOut {
 export async function recordOptOut(
   scope: BusinessScope,
   optOut: NewOptOut,
-): Promise<{ consentId: string; recorded: boolean }> {
+): Promise<{ consentId: string; recorded: boolean; obsolete?: boolean }> {
+  if (optOut.scope === 'call' && optOut.turnId) {
+    const newer = await newerCallPreference(scope, optOut.partyId, optOut.turnId);
+    if (newer) return { consentId: newer.id, recorded: false, obsolete: true };
+  }
   if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
     throw new TypeError('recordedAt must be a valid instant');
   const [held] = await scope.tx
-    .select({ id: consents.id })
+    .select({ id: consents.id, turnId: consents.recordedFromTurnId })
     .from(consents)
     .where(
       and(
@@ -66,9 +127,17 @@ export async function recordOptOut(
         isNull(consents.liftedAt),
       ),
     );
-  // A stop of either scope withdraws marketing consent, on every address the person is known by.
-  await withdrawMarketingConsent(scope, { partyId: optOut.partyId, by: optOut.by });
-  if (held) return { consentId: held.id, recorded: false };
+  // Withdraw consent for the affected purpose on every address the person is known by.
+  await withdrawConsent(
+    scope,
+    { partyId: optOut.partyId, by: optOut.by },
+    optOut.scope === 'call' ? 'call' : 'marketing',
+  );
+  if (held) {
+    if (optOut.scope !== 'call' || !optOut.turnId || held.turnId === optOut.turnId)
+      return { consentId: held.id, recorded: false };
+    await liftOptOut(scope, { consentId: held.id, by: optOut.by });
+  }
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
     id: consentId,
@@ -121,6 +190,50 @@ export async function liftOptOut(
   return { lifted: true };
 }
 
+export async function recordCallConsent(
+  scope: BusinessScope,
+  consent: NewMarketingConsent,
+): Promise<{ consentId: string; recorded: boolean; obsolete?: boolean }> {
+  if (!consent.turnId) throw new TypeError('call consent requires a source turn');
+  const newer = await newerCallPreference(scope, consent.partyId, consent.turnId);
+  if (newer) return { consentId: newer.id, recorded: false, obsolete: true };
+  const [prior] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(consents.recordedFromTurnId, consent.turnId),
+        eq(consents.kind, 'consent'),
+        eq(consents.scope, 'call'),
+      ),
+    );
+  if (prior) return { consentId: prior.id, recorded: false };
+  for (const stop of await optOutsOfParty(scope, consent.partyId))
+    if (stop.scope === 'call') await liftOptOut(scope, { consentId: stop.consentId, by: consent.by });
+  await withdrawConsent(scope, { partyId: consent.partyId, by: consent.by }, 'call');
+  const consentId = randomUUID();
+  await scope.tx.insert(consents).values({
+    id: consentId,
+    businessId: scope.businessId,
+    partyIdentifierId: consent.identifierId,
+    kind: 'consent',
+    scope: 'call',
+    channel: consent.channel ?? null,
+    recordedFromTurnId: consent.turnId,
+  });
+  await appendEvent(scope, {
+    type: 'consent.recorded',
+    actor: consent.by,
+    subjectId: consentId,
+    payload: { kind: 'consent', scope: 'call' },
+    idempotencyKey: `consent.recorded:${consentId}`,
+    partyId: consent.partyId,
+    ...(consent.channel ? { channel: consent.channel } : {}),
+  });
+  return { consentId, recorded: true };
+}
+
 /** Every live opt-out on any address the party is known by, oldest first. */
 export async function optOutsOfParty(scope: BusinessScope, partyId: string): Promise<OptOut[]> {
   return scope.tx
@@ -152,14 +265,16 @@ export async function optOutsOfParty(scope: BusinessScope, partyId: string): Pro
 /**
  * Whether a live opt-out of this scope bars a send of this purpose: the one place scope is read
  * against purpose and sender policy. A sender registered to respect every opt-out cannot bypass
- * a stop by using a service-reply purpose or the do-not-contact exception. Otherwise a plain STOP
- * bars marketing only, and a do-not-contact bars service replies unless the sender may pass it.
+ * a withdrawal by using a service-reply purpose or the do-not-contact exception. Call-only scope
+ * applies only to calls; marketing scope bars marketing, and all-contact scope bars service replies
+ * unless the sender may pass it. Incoming-message interpretation is owned by README.md's message rules.
  */
 export function optOutCovers(
   scope: ConsentScope,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean; channel?: Channel } = {},
 ): boolean {
+  if (scope === 'call') return sender.channel === 'call';
   if (sender.respectsEveryOptOut || purpose === 'marketing') return true;
   return scope === 'all' && !sender.passesDoNotContact;
 }
@@ -169,7 +284,7 @@ export async function optOutBarring(
   scope: BusinessScope,
   partyId: string,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean; channel?: Channel } = {},
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
   return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
@@ -235,7 +350,11 @@ export async function recordMarketingConsent(
 }
 
 /** The live marketing consents on any address the party is known by. */
-async function marketingConsentsOf(scope: BusinessScope, partyId: string): Promise<string[]> {
+async function consentsOf(
+  scope: BusinessScope,
+  partyId: string,
+  consentScope: ConsentScope,
+): Promise<string[]> {
   const rows = await scope.tx
     .select({ id: consents.id })
     .from(consents)
@@ -251,7 +370,7 @@ async function marketingConsentsOf(scope: BusinessScope, partyId: string): Promi
         eq(consents.businessId, scope.businessId),
         eq(partyIdentifiers.partyId, partyId),
         eq(consents.kind, 'consent'),
-        eq(consents.scope, 'marketing'),
+        eq(consents.scope, consentScope),
         isNull(consents.liftedAt),
       ),
     );
@@ -263,8 +382,16 @@ export async function withdrawMarketingConsent(
   scope: BusinessScope,
   withdrawal: { partyId: string; by: Actor },
 ): Promise<{ withdrawn: number }> {
+  return withdrawConsent(scope, withdrawal, 'marketing');
+}
+
+async function withdrawConsent(
+  scope: BusinessScope,
+  withdrawal: { partyId: string; by: Actor },
+  consentScope: ConsentScope,
+): Promise<{ withdrawn: number }> {
   let withdrawn = 0;
-  for (const consentId of await marketingConsentsOf(scope, withdrawal.partyId)) {
+  for (const consentId of await consentsOf(scope, withdrawal.partyId, consentScope)) {
     const [row] = await scope.tx
       .update(consents)
       .set({ liftedAt: new Date(), liftedBy: withdrawal.by })
@@ -286,10 +413,10 @@ export async function withdrawMarketingConsent(
   return { withdrawn };
 }
 
-/** Whether the party has live marketing consent and no live stop of any scope. */
+/** Whether the party has live marketing consent and no marketing or all-contact withdrawal. */
 export async function hasMarketingConsent(scope: BusinessScope, partyId: string): Promise<boolean> {
-  if ((await optOutsOfParty(scope, partyId)).length) return false;
-  return (await marketingConsentsOf(scope, partyId)).length > 0;
+  if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return false;
+  return (await consentsOf(scope, partyId, 'marketing')).length > 0;
 }
 
 /** Whether this business makes marketing wait for consent. Off unless the setting is exactly true. */

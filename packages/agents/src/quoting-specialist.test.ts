@@ -8,6 +8,8 @@ import {
   JOB_LIST_QUESTION,
   JOB_LIST_SUBJECT,
   appendTurn,
+  holdItem,
+  releaseItem,
   ask,
   open,
   recordFact,
@@ -25,7 +27,14 @@ import {
   type QuotingLane,
   type QuoteRoute,
 } from './quoting-specialist';
-import { boundedScope, StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+import {
+  boundedScope,
+  RecordingGate,
+  StubDoor,
+  composerWrites,
+  routerReading,
+  scopingReading,
+} from './testing';
 
 const tapLine = {
   title: 'Replace kitchen mixer tap',
@@ -761,4 +770,89 @@ describe('timeframe handoff before matching', () => {
     expect(drafts[0]!.customerTimeframeFact).toEqual(fact.value);
     expect(file.job.quoteRef).toBe('quote-1');
   });
+});
+
+it.each(['reason', 'metadata'] as const)(
+  'resumes legacy quoting after Ben releases a scope review recorded by %s',
+  async (representation) => {
+    const file = fixture('Please quote for my kitchen tap, NG7 2RD.', 'dripping kitchen mixer tap');
+    file.stage = 'ready';
+    const source = file.turns[0]!;
+    file.scopeReviewTurnId = source.id;
+    const held = holdItem(file, {
+      asked: 'Review the corrected tap scope',
+      reason:
+        representation === 'reason'
+          ? `scope_changed:${source.id}: review current work`
+          : 'Review quoted work',
+      approver: { kind: 'human', id: 'ben' },
+      missing: { kind: 'row', name: 'the current scope and quote version' },
+      turnId: source.id,
+    });
+    if (!held.ok) throw Error(held.reason);
+    if (representation === 'metadata')
+      held.value.scopeReview = { jobId: 'job-1', sourceTurnId: source.id, versionIds: ['version-history'] };
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'quote_request',
+          proposedStage: 'ready',
+          asks: [{ intent: 'quote_request', words: 'Please prepare the quote.' }],
+        }),
+      specialist: ({ system }) =>
+        system.includes('lines of a quote') ? tapOnly : scopingReading({ facts: [], answeredSubjects: [] }),
+      composer: () => composerWrites('Thanks, the quote is being prepared.'),
+    });
+    const desk = new Desk({
+      client,
+      quoting,
+      gate: new RecordingGate(),
+      now: () => new Date('2026-10-03T10:10:00Z'),
+    });
+    await desk.handleTurn(file, later(file, 'Please prepare the quote.'));
+    expect(drafts).toHaveLength(0);
+    const released = releaseItem(
+      file,
+      held.value.id,
+      held.value.approver,
+      'The corrected scope has been reconciled.',
+    );
+    expect(released.ok).toBe(true);
+    await desk.handleTurn(file, later(file, 'Please prepare the quote now.'));
+    expect(drafts).toHaveLength(1);
+    expect(file.scopeReviewTurnId).toBe(source.id);
+  },
+);
+
+it('settles a quote chase with the delivered draft-progress receipt', async () => {
+  const file = fixture('Kitchen tap, NG7 2RD.', 'dripping kitchen mixer tap');
+  file.stage = 'ready';
+  file.job.quoteRef = 'quote-existing';
+  const { lane: quoting, drafts } = lane();
+  const desk = new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'chasing_quote',
+          proposedStage: 'ready',
+          asks: [{ intent: 'chasing_quote', words: 'Any news on the quote?' }],
+        }),
+      composer: () => composerWrites('Thanks for checking.'),
+    }),
+    quoting,
+    gate: new RecordingGate(),
+    now: () => new Date('2026-10-03T10:10:00Z'),
+  });
+  const result = await desk.handleTurn(file, later(file, 'Any news on the quote?'));
+  expect(result.delivered).toBe(true);
+  expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain("I've put your quote together.");
+  expect(drafts).toHaveLength(0);
+  expect(file.requests).toEqual([
+    expect.objectContaining({
+      intent: 'chasing_quote',
+      outcome: 'answered',
+      evidenceId: result.landedTurnId,
+    }),
+  ]);
 });

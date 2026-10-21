@@ -1,3 +1,4 @@
+import { customerInputSequence } from '@handy-os/comms';
 /** Production call-first dependencies: Ben's diary and the existing recorded bridge. */
 import type { DeskDeps } from '@handy-os/agents';
 import {
@@ -10,7 +11,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   benOnAJobLineText,
   emergencySafetyAdvice,
@@ -38,6 +39,7 @@ export function callFirst(
   context: BusinessContext,
   bridge: BridgeDeps | undefined,
   now: () => Date,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): NonNullable<DeskDeps['callOffer']> {
   let off = false;
   const read = <T>(fn: Parameters<typeof withBusiness<T>>[2]) => withBusiness(db, context, fn);
@@ -86,7 +88,7 @@ export function callFirst(
           db,
           context,
           { conversationId: stored.conversationId, runId: key, jobId: stored.jobId },
-          { ...bridge, now },
+          { ...bridge, now, assertCurrent },
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
@@ -94,6 +96,7 @@ export function callFirst(
         read(async (scope) => {
           const stored = await loadCaseFile(scope, file.id);
           if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
+          await assertCurrent?.(scope);
           return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId);
         }),
     },
@@ -117,7 +120,9 @@ export async function benMissed(
       .select()
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridgeId)));
-    return found ?? null;
+    return found?.customerPartyId
+      ? { ...found, preparedThrough: await customerInputSequence(scope, found.customerPartyId) }
+      : null;
   });
   if (!row?.runId?.startsWith('ben:') || !row.conversationId || !row.customerPartyId) return;
   if (row.status !== 'assignee_missed' && row.status !== 'failed') return;
@@ -170,6 +175,7 @@ export async function benMissed(
       context,
       {
         sender: 'system.call_bridge',
+        preparedThrough: row.preparedThrough,
         approver: BRIDGE,
         toPartyId: partyId,
         channel: 'whatsapp',

@@ -28,7 +28,7 @@ import {
   requireJobFileLead,
   type ObjectStore,
 } from '@handy-os/orchestration';
-import { QuoteEditRejectedError, StaleQuoteVersionError } from '@handy-os/quoting';
+import { QuoteEditRejectedError, StaleQuoteScopeError, StaleQuoteVersionError } from '@handy-os/quoting';
 import { ZodError } from 'zod';
 import { absoluteObjectUrl } from './object-url';
 
@@ -45,7 +45,7 @@ export interface CommandDeps {
 export function commandFailure(error: unknown): Response | null {
   if (error instanceof PermissionDeniedError) return Response.json({ error: 'forbidden' }, { status: 403 });
   if (error instanceof QuoteEditRejectedError) return Response.json({ error: 'rejected' }, { status: 422 });
-  if (error instanceof StaleQuoteVersionError)
+  if (error instanceof StaleQuoteVersionError || error instanceof StaleQuoteScopeError)
     return Response.json({ error: 'out_of_order' }, { status: 409 });
   if (error instanceof ZodError) return Response.json({ error: 'invalid' }, { status: 400 });
   if (error instanceof TotalBelowPaidError) return Response.json({ error: 'below_paid' }, { status: 409 });

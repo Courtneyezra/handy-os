@@ -88,6 +88,28 @@ binding answers them from `recorded-tools/`. The rules are held in code:
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
+Each routed request has a source-turn/ordinal identity and retains its words, source burst and outcome
+reference in the case record. Held coverage uses identity rather than overlapping fragments; later
+requests may share the existing lane card while retaining their own provenance. The
+[product message rules](../../README.md#notification-and-message-tone) own communication preferences.
+They are sourced before lane selection. Post-draft scope amendments become review holds; the
+[quote writer contract](../quoting/README.md#the-rules) owns version invalidation and pending-only
+review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
+paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
+use scripted readings. Communication classification precedes lane fitting and request registration;
+uncertain communication readings wait for Ben without changing consent. The
+[production queue checks](../../apps/worker/src/desk-currentness.test.ts) retain mixed request sources,
+review ownership and approved quote records through a later turn. Existing opt-out holds require human
+review; a later channel preference never releases them automatically.
+Recognized full-source amendment evidence triggers review even when the router
+omits its hint; uncertainty is read from the full source rather than the model's excerpt. A quantity
+contrast can also match the old quantity and noun phrase on a current quoted line. The worker supplies
+only those line titles for comparison, without exposing a quote-reading model tool.
+The [real-service regressions](../../tools/v1/scope-review-currentness.test.ts) cover omitted hints,
+lossy excerpts, owner disposition and signed payment retries. Semantic extraction can still miss an
+ask or an amendment without a recognized cue or matching quoted quantity contrast. Service/Diary
+query capabilities and cross-case preference transfer are not added here.
+
 ## No model is called by a check
 
 Every test drives the desk through the stub door or a scripted client. No key is read and no
@@ -433,3 +455,57 @@ and confidence survive the case record; [round-trip tests](src/turn/desk-case.te
 [eval binding tests](../../tools/evals/lead.test.ts) cover false, numeric values and low confidence.
 Every inbound desk turn cancels its nudge schedule before deterministic handling or lane routing;
 [desk-turn tests](src/turn/desk-turn.test.ts) cover call acceptance without a subsequent nudge.
+Communication classification runs at worker intake before prefilters, media copying,
+holding replies, job routing or attachment decisions. It uses the existing model
+door and router model with structured kind/confidence, and records the verdict in
+the existing decision log under the source turn's id. Pending sources are read
+in ascending inbound event sequence; Desk reuses their recorded verdicts and the actual preference
+source. The shared consent writer serializes call preferences by customer and rejects older source
+readings after a newer preference is recorded, regardless of worker commit order.
+The [product message rules](../../README.md#notification-and-message-tone) own the carrier-keyword
+boundary and confidence policy. Classification failures
+and low confidence record no consent; the existing recovery queue carries their
+source-linked review, and existing human control suppresses automated replies.
+Human ownership never suppresses consent recording. The existing contact/input
+and queue guards fence late input, scope, case revision and ownership changes.
+
+Production and the communication evaluation CLI use the shared confidence threshold of 0.9,
+explicitly uncalibrated pending guarded live evaluation. Tests and embedded hosts can pass
+`DeskDeps.communicationThreshold`. No SQL migration is added by this slice; the
+PR retains the previously authorized additive CALL-scope migration 0067.
+
+Decision 064 intake coverage and unused regex removal are implemented. Opt-out
+reviews offer scoped Confirm and Decline actions through the exceptions API.
+Only a model-proposed call withdrawal, permission to call again, or all-contact
+withdrawal can be confirmed. Missing scope permits decline, never an inferred
+preference change. Decline restores prior eligible control only while the review
+still owns it and no unrelated holds
+remain. Confirm and Decline decide their source message despite later input or
+control changes; newer ownership is preserved. Later turns wait in the existing
+queue until the review is decided. The resolution event records the decision.
+
+Each newly recorded CALL withdrawal or call permission atomically queues
+`communication.confirm_preference`, deduplicated by its consent row, including Ben-confirmed
+withdrawals. The ordinary
+worker queue runs the existing composer and outbound gate independently of intake
+diversions. The original source, contact revision and scope version fence sends.
+The decision record links the consent, source and actual send receipt or block;
+blocked composition or delivery remains held with its actual reason. Human
+control suppresses automated replies. SMS template and channel-window rules
+remain in force, so a recorded preference does not imply a delivered confirmation.
+Phrase examples are retained in `tools/v1/communication-fixtures.json`; deterministic
+tests exercise explicit structured verdicts and the carrier-keyword boundary.
+Guarded fixture accuracy and M1/M2 live replay, the outer full suite, independent
+review of changed tests and documentation, and CI remain required. No live accuracy
+or full policy acceptance is established by scripted checks. Pending reviews retain human
+control on rollback; historic consent and holds are never lifted automatically.
+
+The confirmation queue type needs no SQL migration or new host setting. Migration
+0067 remains required for CALL consent. Rollback must retain withdrawals and queue
+rows; pause confirmation execution or keep a worker that understands this type
+until pending obligations are disposed. Do not delete data to run older workers.
+
+The development fixture evaluator runs with `pnpm exec tsx tools/v1/communication-eval.ts --live`
+under the existing machine-wide spend guard. It records classifier-only results, raw model
+responses and costs in pence under a new `eval-results/communication-*` directory. It does
+not prove downstream consent, delivery, or the separately required M1/M2 integration replay.

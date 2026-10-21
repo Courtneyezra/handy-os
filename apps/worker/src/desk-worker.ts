@@ -1,13 +1,19 @@
+import { and, asc, eq, inArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
  * A desk is one business's. Its gate is bound to the business it sends for, so a desk can only
  * ever send for the business whose queue it was built to work.
  */
-import { Desk, modelLayer, type DeskDeps, type ModelLayer } from '@handy-os/agents';
+import { Desk, modelLayer, communicationThreshold, type DeskDeps, type ModelLayer } from '@handy-os/agents';
 import {
   reconcilePendingSends,
-  detectOptOut,
+  holdForWhichJob,
+  liveJobsOf,
+  readHeldTurn,
+  routeHeldTurn,
+  attributeTurnToJob,
+  recordClassifiedOptOut,
   sendHoldingReply,
   sendMessage,
   type Providers,
@@ -16,6 +22,11 @@ import {
 } from '@handy-os/comms';
 import {
   loadCaseFile,
+  recordScopeAmendment,
+  scopeReadPending,
+  completeScopeRead,
+  requiresScopeReview,
+  approvedScopeJobIds,
   raiseQuoteReview,
   threadHoldOfParty,
   DEFAULT_FIXED_LINES,
@@ -23,8 +34,9 @@ import {
   type SafetyEmergencyKind,
   type EnquiryLocation,
 } from '@handy-os/desk';
+import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -34,6 +46,9 @@ import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
+import { communicationOf, classifyInboundCommunication } from './communication-intake';
+import { reviewCommunicationScope, routeOf } from './desk-intake';
+import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -48,7 +63,7 @@ export interface DeskWorkerDeps {
    * knowledge base, the fixed lines, the call offer (rulings 250, 258, 259), who is paged or told,
    * and the quoting lane (unset, the worker's own, which drafts through the one price writer).
    */
-  desk?: Omit<DeskDeps, 'gate' | 'detectOptOut' | 'now'>;
+  desk?: Omit<DeskDeps, 'gate' | 'now'>;
   now?: () => Date;
   /** Origin where the existing customer quote link is served. */
   publicBaseUrl?: string;
@@ -73,6 +88,8 @@ export interface DeskWorkerDeps {
   leadAgent?: boolean;
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
   leadNudges?: LeadNudges;
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
+  assertReviewCurrent?: (scope: BusinessScope) => Promise<void>;
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -90,9 +107,105 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
+    scopeReviewLineTitles: (file) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        return stored?.jobId && file.job.quoteRef
+          ? scopeReviewLineTitles(scope, stored.jobId, file.job.quoteRef)
+          : [];
+      }),
     reviewCustomerMedia: true,
+    finishScopeRead: (file, turn, route) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        const ids = turn.burst ?? [turn.id];
+        if (!(await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean))
+          return { holdId: null, handoff: false };
+        if (route.scopeAmendment) await recordScopeAmendment(scope, ids);
+        const selected = (await readHeldTurn(scope, ids[0]!))?.attributedJobId;
+        if (selected) {
+          if (route.fallback) return { holdId: ids[0]!, handoff: false };
+          await completeScopeRead(scope, ids);
+          return { holdId: null, handoff: false };
+        }
+        const material = await requiresScopeReview(scope, ids);
+        if (material || route.fallback) {
+          if (!route.fallback) await completeScopeRead(scope, ids);
+          const jobs = [
+            ...new Set([
+              ...(await liveJobsOf(scope, turn.partyId, true)).map((job) => job.jobId),
+              ...(await approvedScopeJobIds(scope, ids[0]!)),
+            ]),
+          ];
+          await holdForWhichJob(scope, { turnIds: ids, jobIds: jobs, by: systemActor('desk-scope-review') });
+          return { holdId: ids[0]!, handoff: false };
+        }
+        await completeScopeRead(scope, ids);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return { holdId: null, handoff: false };
+        for (const id of ids) {
+          const held = await readHeldTurn(scope, id);
+          if (held && !held.attributedJobId)
+            await routeHeldTurn(scope, {
+              turnId: held.turnId,
+              jobId: stored.jobId,
+              by: systemActor('desk-intake'),
+            });
+          await attributeTurnToJob(scope, {
+            turnId: id,
+            jobId: stored.jobId,
+            by: systemActor('desk-intake'),
+            selected: true,
+          });
+        }
+        const handoff = await routeOf(
+          scope,
+          stored,
+          await liveJobsOf(scope, turn.partyId),
+          ids,
+          deps.leadAgent,
+        );
+        return {
+          holdId: null,
+          handoff: !!handoff && !handoff.pickerFirst,
+          pickerOnly: handoff?.pickerFirst ?? false,
+        };
+      }),
+    holdScopeAmendment: (_file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        const turnIds = turn.burst ?? [turn.id];
+        await recordScopeAmendment(scope, turnIds);
+        return (await holdForWhichJob(scope, { turnIds, by: systemActor('desk-scope-review') }))
+          ? turnIds[0]!
+          : null;
+      }),
+    reviewScopeChange: (file, turn, review) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return;
+        const versions = await reviewQuoteScope(scope, {
+          jobId: stored.jobId,
+          turnId: turn.id,
+          by: systemActor('desk-scope-review'),
+          pendingOnly: review?.pendingOnly,
+        });
+        if (review?.item) {
+          review.item.scopeReview = {
+            jobId: stored.jobId,
+            sourceTurnId: turn.id,
+            versionIds: versions.map((version) => version.id),
+          };
+          review.item.missing.name =
+            versions
+              .map((version) => `quote ${version.quoteId}, version ${version.id}, source ${turn.id}`)
+              .join('; ') || 'the current scope and quote version';
+        }
+      }),
     recordPriceReview: (file, item) =>
       withBusiness(db, context, async (scope) => {
+        await deps.assertCurrent?.(scope);
         const stored = await loadCaseFile(scope, file.id);
         if (!stored) throw new Error('price review needs a durable conversation');
         await raiseQuoteReview(scope, {
@@ -126,22 +239,83 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         context,
         deps.bridge ? { ...deps.bridge, providers: deps.providers } : undefined,
         deps.now ?? (() => new Date()),
+        deps.assertCurrent,
       ),
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
-    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode),
-    gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
+    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode, deps.assertCurrent),
+    gate: createDeskGate(db, context, {
+      providers: deps.providers,
+      now: deps.now,
+      assertCurrent: deps.assertCurrent,
+    }),
     ...(deps.leadAgent
-      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges) }
+      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent) }
       : {}),
     threadHold: async (_file, partyId) =>
       (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
         held: false,
         by: null,
       },
-    detectOptOut: (body) => {
-      const match = detectOptOut(body);
-      return match ? { keyword: match.keyword } : null;
-    },
+    readCommunication: (_file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        const sources = await scope.tx
+          .select({ id: schema.events.subjectId })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.type, 'turn.recorded'),
+              inArray(schema.events.subjectId, turn.burst ?? [turn.id]),
+            ),
+          )
+          .orderBy(asc(schema.events.seq));
+        if (sources.length !== (turn.burst ?? [turn.id]).length) return null;
+        const ids = sources.map((source) => source.id);
+        const reads = await Promise.all(ids.map((id) => communicationOf(scope, id)));
+        if (reads.some((read) => !read)) return null;
+        const preference = reads.findLast(
+          (read) => read?.verdict?.kind === 'call_only' || read?.verdict?.kind === 'calls_allowed',
+        )?.verdict;
+        const previous = preference
+          ? reads.findLastIndex(
+              (read) =>
+                (read?.verdict?.kind === 'call_only' || read?.verdict?.kind === 'calls_allowed') &&
+                read.verdict.kind !== preference.kind,
+            )
+          : -1;
+        const calls = ids.filter(
+          (_id, i) => i > previous && reads[i]?.verdict?.kind === preference?.kind && !!preference,
+        );
+        const verdict = preference
+          ? {
+              ...preference,
+              confidence: Math.min(
+                ...reads
+                  .filter((read, i) => i > previous && read?.verdict?.kind === preference.kind)
+                  .map((read) => read!.verdict!.confidence),
+              ),
+            }
+          : reads.at(-1)!.verdict!;
+        return {
+          verdict,
+          sourceTurnIds: calls,
+          threshold: reads.at(-1)!.threshold,
+          scopeAmendment: reads.some((read) => read?.scopeAmendment),
+          scopeReadPending: (await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean),
+        };
+      }),
+    commitCommunication: (_file, turn, kind) =>
+      withBusiness(db, context, async (scope) => {
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
+        if (kind)
+          return recordClassifiedOptOut(scope, {
+            partyId: turn.partyId,
+            turnIds: [turn.burst?.at(-1) ?? turn.id],
+            kind,
+            at: (deps.now ?? (() => new Date()))(),
+          });
+        return;
+      }),
   });
 }
 
@@ -154,7 +328,16 @@ export async function workDeskQueue(
   const client = deps.desk?.client ?? modelLayer();
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
-  return runDeskQueue(db, context, {
+  const threshold = communicationThreshold(deps.desk?.communicationThreshold);
+  const queueDeps: QueueDeps = {
+    classifyCommunication: (turnId, claim) =>
+      classifyInboundCommunication(db, context, turnId, {
+        client,
+        claim,
+        threshold,
+        now: deps.now ?? (() => new Date()),
+        reviewScope: (scope, id) => reviewCommunicationScope(scope, id, (deps.now ?? (() => new Date()))()),
+      }),
     callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
@@ -162,6 +345,27 @@ export async function workDeskQueue(
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
       }),
+    deskForClaim: (claim, burst) => {
+      const assertCurrent = deskInputGuard(claim, burst);
+      const scoped = deskFor(db, context, {
+        ...deps,
+        assertCurrent,
+        assertReviewCurrent: deskInputGuard(claim, burst, true),
+      });
+      return {
+        handleTurn: async (file, turn, options) => {
+          // An already human-owned snapshot is consumed silently by Desk. Service guards still
+          // reject automated effects; the preflight must not keep that silent turn pending forever.
+          await withBusiness(db, context, (scope) =>
+            file.parties.find((party) => party.personId === turn.partyId)?.control
+              ? claim.assertCurrent(scope)
+              : assertCurrent(scope),
+          );
+          return scoped.handleTurn(file, turn, options);
+        },
+        clockPass: (file) => scoped.clockPass(file),
+      };
+    },
     desk: deskFor(db, context, deps),
     leadAgent: deps.leadAgent,
     now: deps.now,
@@ -177,12 +381,14 @@ export async function workDeskQueue(
             turnId: string,
             kind: 'question' | 'acknowledgement',
             safety?: SafetyEmergencyKind,
+            claim?: DeskClaimGuard,
           ) => {
             await sendMessage(
               db,
               context,
               {
                 sender: 'system.case_router',
+                preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
                 channel: 'whatsapp',
@@ -194,17 +400,26 @@ export async function workDeskQueue(
                       : DEFAULT_FIXED_LINES.escalation_ack,
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
-              { providers: deps.providers, now: deps.now },
+              {
+                providers: deps.providers,
+                now: deps.now,
+                ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+              },
             );
           },
         }
       : {}),
     ...(deps.holdingReply
       ? {
-          holdingReply: async (reply) => {
-            await sendHoldingReply(db, context, reply, { providers: deps.providers, now: deps.now });
+          holdingReply: async (reply, claim) => {
+            await sendHoldingReply(db, context, reply, {
+              providers: deps.providers,
+              now: deps.now,
+              ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+            });
           },
         }
       : {}),
-  });
+  };
+  return runDeskQueue(db, context, queueDeps);
 }
