@@ -1,15 +1,17 @@
 /**
  * The offer, as the first state of the one job page. His pay is the largest thing on it. Then what
  * the job is: where (an area, never a street), the customer's timeframe, how long, what the customer
- * sent, and what is to be done. Accept is the big button; decline is a small link and never the
- * main one.
+ * sent, and what is to be done; then the rest of the offer pack (PRD requirement 16): what Ben heard
+ * on the call, the draft quote's time and materials, and the days that suit his route, each with why.
+ * Accept is the big button; decline is a small link and never the main one.
  */
-import type { JobSheet, OfferCard } from '@handy-os/contracts';
+import type { JobSheet, OfferCard, OfferPackView, OfferRefusalReason } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, HandymanChip, OfferClock } from '@handy-os/ui';
 import { Link } from 'wouter';
+import { ApiFailure } from '../api/client';
 import { offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
-import { plural, sizeWords, workWords } from '../lib/format';
+import { minutesLabel, plural, sizeWords, workWords } from '../lib/format';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Failed, Loading } from '../ui/states';
 
@@ -40,6 +42,60 @@ function mediaOf(sheet: JobSheet): MediaItem[] {
   }));
 }
 
+/** A refusal is an answer: an offer that has closed has no pack, and nothing is wrong. */
+const refusedOutright = (error: unknown) =>
+  error instanceof ApiFailure && error.status >= 400 && error.status < 500;
+
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+
+/** The offer pack beyond the job sheet: no customer name, door, number or price is in it. */
+function OfferPackDetails({ pack }: { pack: OfferPackView }) {
+  return (
+    <>
+      {pack.callSummary && (
+        <Card className="hs-offer-call">
+          <h2>From Ben’s call</h2>
+          <p>{pack.callSummary}</p>
+        </Card>
+      )}
+      {pack.draftQuote.length > 0 && (
+        <Card className="hs-offer-quote">
+          <h2>The draft quote</h2>
+          <ul className="hs-offer-lines" aria-label="Draft quote lines">
+            {pack.draftQuote.map((line, index) => (
+              <li key={index}>
+                <span title={line.description}>{line.description}</span>
+                <em>{minutesLabel(line.minutes)}</em>
+                {line.materials.length > 0 && (
+                  <small>{line.materials.map((m) => `${m.name} × ${m.quantity}`).join(', ')}</small>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {pack.suggestedDays.length > 0 && (
+        <Card className="hs-offer-days">
+          <h2>Days that suit your route</h2>
+          <ul aria-label="Suggested days">
+            {pack.suggestedDays.map((day) => (
+              <li key={day.day}>
+                <b>{dayLabel(day.day)}</b> <span>{day.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
 export function JobOffer({
   offer,
   now,
@@ -51,12 +107,14 @@ export function JobOffer({
   now: Date;
   onAccepted: () => void;
   onDeclined: () => void;
-  onClosed: () => void;
+  onClosed: (reason: OfferRefusalReason) => void;
 }) {
   const { job, distanceMiles } = offer;
   // Read for the photos and the scope. The street address is never shown while he is only offered
   // the job, so the sheet's visit is not read here at all.
   const sheet = useRoute('jobSheet', { jobId: job.jobId });
+  // The rest of the pack: Ben's call summary, the draft quote and the days, each with its route reason.
+  const pack = useRoute('handymanOfferPack', { offerId: offer.offerId });
   const answer = useOfferAnswer(onClosed, (result) => {
     if (result.response === 'accepted') onAccepted();
     else onDeclined();
@@ -174,6 +232,10 @@ export function JobOffer({
             </details>
           )}
         </Card>
+        {pack.data && <OfferPackDetails pack={pack.data} />}
+        {pack.isError && !refusedOutright(pack.error) && (
+          <Failed what="the call summary and the dates" onRetry={() => void pack.refetch()} />
+        )}
       </div>
       <footer className="hs-offer-foot">
         {answer.isError && !offerClosed(answer.error) && (

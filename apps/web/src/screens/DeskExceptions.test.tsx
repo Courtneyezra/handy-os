@@ -208,6 +208,23 @@ describe('the exceptions queue', () => {
     ).toEqual(['Assign a handyman by hand', 'Offer it round again']);
   });
 
+  it('says the offers lapsed unanswered when the third expiry brought the job to him (PRD 15)', async () => {
+    const lapsed = [1, 2, 3].map((rank) => trail(rank, { response: 'timed_out' }));
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unassigned(7, 30, lapsed, 'offers_expired')] }),
+      },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'Offered to 3 handymen; the offers ran out of time unanswered.',
+    );
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(
+      'Too many offers lapsed unanswered, so it came to you 10:30 rather than going round again.',
+    );
+  });
+
   it('says there was nobody to offer a job to, when there was not', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 180, [])] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);

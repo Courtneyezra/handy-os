@@ -17,6 +17,8 @@
  *                                 handyman's text goes from (TECHNICAL-DECISIONS 10). Empty until
  *                                 configured: Ben's calls and all handyman SMS are refused
  *                                 (including quick replies) (PRD 11: pool size is open).
+ *   call.masked_grace_days        how many days a job's masked number keeps relaying after the job
+ *                                 ends. Default 14 (PRD 11: session expiry is open).
  *   call.callback_target_minutes  how soon, in working minutes, Ben's call to a new lead is due.
  *                                 Default 15 (PRD requirement 5).
  *   call.keyterms                 the trade words the speech-to-text engine is told to listen for.
@@ -37,6 +39,8 @@ export const DEFAULT_CUSTOMER_MISSED_TEXT =
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
 /** PRD requirement 5: Ben calls a new lead within 15 minutes in working hours. */
 export const DEFAULT_CALLBACK_TARGET_MINUTES = 15;
+/** How long a job's masked number keeps relaying after the job ends, until a row says otherwise. */
+export const DEFAULT_MASKED_GRACE_DAYS = 14;
 /** The trade vocabulary a call transcript most often gets wrong (TECHNICAL-DECISIONS 12). */
 export const DEFAULT_CALL_KEYTERMS: readonly string[] = [
   'handyman',
@@ -78,6 +82,8 @@ export interface CallSettings {
   voice: string;
   /** The masked number pool, UK mobiles in E.164; empty until configured. */
   poolNumbers: readonly string[];
+  /** Days a job's masked number keeps relaying after the job ends. */
+  maskedGraceDays: number;
   callbackTargetMinutes: number;
   keyterms: readonly string[];
 }
@@ -92,6 +98,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
   poolNumbers: [],
+  maskedGraceDays: DEFAULT_MASKED_GRACE_DAYS,
   callbackTargetMinutes: DEFAULT_CALLBACK_TARGET_MINUTES,
   keyterms: DEFAULT_CALL_KEYTERMS,
 };
@@ -106,6 +113,7 @@ const KEYS = {
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
   poolNumbers: 'call.pool_numbers',
+  maskedGraceDays: 'call.masked_grace_days',
   callbackTargetMinutes: 'call.callback_target_minutes',
   keyterms: 'call.keyterms',
 } as const;
@@ -160,9 +168,16 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     customerMissedText: text(stored.get(KEYS.customerMissedText), DEFAULT_CUSTOMER_MISSED_TEXT, 480),
     voice: typeof voice === 'string' && VOICE.test(voice) ? voice : DEFAULT_CALL_VOICE,
     poolNumbers: poolOf(stored.get(KEYS.poolNumbers)),
+    maskedGraceDays: graceDays(stored.get(KEYS.maskedGraceDays)),
     callbackTargetMinutes: target(stored.get(KEYS.callbackTargetMinutes)),
     keyterms: keytermsOf(stored.get(KEYS.keyterms)),
   };
+}
+
+function graceDays(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 90
+    ? value
+    : DEFAULT_MASKED_GRACE_DAYS;
 }
 
 function target(value: unknown): number {

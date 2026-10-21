@@ -44,7 +44,7 @@ import {
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
-import { poolLineFor } from './pool-lines';
+import { assignedPoolLine } from './pool-lines';
 import { inboundUnopened } from './inbound-media';
 import type { Providers } from './providers/types';
 
@@ -76,6 +76,9 @@ const WINDOW_NOTICE = 'WhatsApp is closed until they message. Messages do not go
 const NO_ADDRESS = 'There is no number for them, so nothing can be sent.';
 const OPTED_OUT = 'They asked not to be contacted.';
 const EMPTY = 'Type a message, or pick a quick one.';
+/** PRD non-negotiable 6: his own number, or anyone else's, never goes to the customer. */
+const PERSONAL_CONTACT =
+  'A personal phone number or email cannot be sent. The customer reaches you through the job’s number.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
 /** Without a pool number, neither free text nor quick replies may go by SMS (PRD requirement 18). */
 const NO_MASKED_LINE =
@@ -490,7 +493,7 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     openFile,
     figures: await quoteFigures(scope, job.id),
     reach: await reachOf(scope, job.customerPartyId, now),
-    maskedLine: await poolLineFor(scope, job.id),
+    maskedLine: await assignedPoolLine(scope, job.id, assignee, now),
   };
 }
 
@@ -567,6 +570,8 @@ function fromGate(result: Exclude<SendResult, { outcome: 'sent' }>): HandymanSen
       return blocked([NO_ADDRESS]);
     case 'empty':
       return blocked([EMPTY]);
+    case 'personal_contact':
+      return blocked([PERSONAL_CONTACT]);
     default:
       return { outcome: 'failed', explanation: FAILED };
   }

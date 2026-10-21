@@ -207,6 +207,40 @@ describe('validateJourney', () => {
     expect(validateJourney(onlyRulings).join('\n')).toMatch(/names nothing to score/);
   });
 
+  it('takes a handyman approval that changes times and materials or asks for what is not his, and the offer checkpoints (WP6)', () => {
+    const j = minimal({ fixture: 'offer-sequence' });
+    beatsOf(j).push({
+      do: 'handyman_approve',
+      lines: [
+        { line: 'tap', minutes: 75, addMaterials: [{ sku: 'MAT-PTFE', quantity: 1 }] },
+        { line: 'shelves', remove: true },
+        { line: 'tap', assumptions: ['No valve'] },
+      ],
+      checkpoints: [
+        {
+          id: 'offers',
+          title: 'One at a time',
+          offersMade: 2,
+          offerOpen: true,
+          handymanHolds: false,
+          approvedByHandyman: false,
+          refusedWithReason: true,
+        },
+      ],
+    });
+    expect(validateJourney(j)).toEqual([]);
+    const bad = minimal();
+    beatsOf(bad).push({
+      do: 'handyman_approve',
+      lines: [{ line: 'tap' }, { line: 'tap', addMaterials: [{ sku: 'MAT-PTFE', quantity: 0 }] }] as never,
+      checkpoints: [{ id: 'o', title: 'Offers', offersMade: -1, offerOpen: 'yes' as never }],
+    });
+    const problems = validateJourney(bad).join('\n');
+    expect(problems).toMatch(/lines must be \[\{ line, minutes\?/);
+    expect(problems).toMatch(/offersMade must be a whole number from 0/);
+    expect(problems).toMatch(/offerOpen must be true or false/);
+  });
+
   it('refuses a checkpoint on a beat that shows the customer nothing, a bad regex and a repeated id', () => {
     const j = minimal();
     beatsOf(j).push({

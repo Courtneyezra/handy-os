@@ -77,6 +77,20 @@ const ESCALATION_WORDS: Record<RouterEscalation, string> = {
 function contextOf(item: ExceptionItem, now: Date): Context {
   switch (item.kind) {
     case 'unassigned':
+      if (item.reason === 'offers_expired')
+        return {
+          happened: (
+            <>
+              <p>
+                Offered to {plural(item.offers.length, 'handyman', 'handymen')}; the offers ran out of time
+                unanswered.
+              </p>
+              <OfferChain offers={item.offers} now={now} />
+            </>
+          ),
+          stopped: `Too many offers lapsed unanswered, so it came to you ${timeLabel(item.since, now)} rather than going round again.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
       return item.reason === 'offers_ran_out'
         ? {
             happened: (

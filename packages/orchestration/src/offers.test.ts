@@ -28,6 +28,7 @@ import {
   OfferNotFoundError,
   OfferStillOpenError,
   offerClockAt,
+  reassignAcceptedJob,
   respondToOffer,
   startOfferChain,
   unassignedJobs,
@@ -110,7 +111,14 @@ describe('offered and accepted', () => {
       first.offerId,
     ]);
     expect(row).toEqual({
-      reasons: { skills: [skill], distanceMiles: 1, firstFreeDay: '2026-10-06', freeDays: 22 },
+      reasons: {
+        skills: [skill],
+        distanceMiles: 1,
+        firstFreeDay: '2026-10-06',
+        freeDays: 22,
+        rating: null,
+        daysSinceLastJob: null,
+      },
       offered_at: NOW,
       response: null,
     });
@@ -306,6 +314,102 @@ describe('declined, or not answered', () => {
         payload: { reason: 'chain_exhausted' },
       },
     ]);
+  });
+});
+
+/** A business setting, as the operator would set it: the row and its event. */
+const setSetting = (key: string, value: unknown) =>
+  inFirst(async (scope) => {
+    const [held] = await scope.tx
+      .select({ id: schema.settings.id })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, key));
+    const id = held?.id ?? randomUUID();
+    if (held) await scope.tx.update(schema.settings).set({ value }).where(eq(schema.settings.id, id));
+    else
+      await scope.tx
+        .insert(schema.settings)
+        .values({ id, businessId: scope.businessId, key, value, changedBy: DESK });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: DESK,
+      subjectId: id,
+      payload: { key },
+      idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
+    });
+  });
+
+/** A job only these handymen can do, nearest first: one a mile further north than the last. */
+async function handymenInARow(count: number) {
+  const skill = newSkill();
+  const handymen: string[] = [];
+  for (let i = 1; i <= count; i++) handymen.push(await handyman({ skills: [skill], base: milesNorth(i) }));
+  return { handymen, jobId: await job({ skills: [skill] }) };
+}
+
+describe('three offers that run out of time go to Ben (PRD requirement 15)', () => {
+  it('the third expiry hands the job to the operator although a fourth handyman fits', async () => {
+    const { handymen, jobId } = await handymenInARow(4);
+    let step = offeredTo(await start(jobId));
+    for (let i = 0; i < 2; i++) {
+      const lapsed = await expire(step.offerId, step.expiresAt);
+      step = offeredTo(lapsed.next);
+    }
+    expect(step).toMatchObject({ contractorPartyId: handymen[2], rank: 3 });
+
+    const third = await expire(step.offerId, step.expiresAt);
+    expect(third).toEqual({ expired: true, next: { outcome: 'escalated', reason: 'expiries_exhausted' } });
+    expect(await t.admin(`select contractor_party_id from offers where job_id = $1`, [jobId])).toHaveLength(
+      3,
+    );
+    expect(await queuedFor(`escalation.notify:${jobId}`)).toEqual([
+      {
+        type: 'escalation.notify',
+        run_at: step.expiresAt,
+        payload: { jobId, reason: 'expiries_exhausted' },
+      },
+    ]);
+    expect(
+      await t.admin(`select kind, reason from exceptions where job_id = $1 and resolved_at is null`, [jobId]),
+    ).toEqual([{ kind: 'unassigned', reason: 'offers_expired' }]);
+    expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual({
+      jobId,
+      escalatedAt: step.expiresAt,
+      offersMade: 3,
+    });
+  });
+
+  it('a decline is not an expiry: it takes three lapsed offers, not three offers', async () => {
+    const { handymen, jobId } = await handymenInARow(5);
+    const first = offeredTo(await start(jobId));
+    const declined = await answer(first.offerId, handymen[0]!, 'declined', minutesAfter(NOW, 2));
+    if (declined.response !== 'declined') throw new Error('expected a decline');
+    let step = offeredTo(declined.next);
+    for (let i = 0; i < 2; i++) step = offeredTo((await expire(step.offerId, step.expiresAt)).next);
+    // One decline and two expiries: the fourth handyman is still asked.
+    expect(step).toMatchObject({ contractorPartyId: handymen[3], rank: 4 });
+    expect((await expire(step.offerId, step.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'expiries_exhausted',
+    });
+  });
+
+  it('Ben offering it round again starts the count again at three', async () => {
+    const { handymen, jobId } = await handymenInARow(4);
+    let step = offeredTo(await start(jobId));
+    for (let i = 0; i < 2; i++) step = offeredTo((await expire(step.offerId, step.expiresAt)).next);
+    expect((await expire(step.offerId, step.expiresAt)).next).toMatchObject({ outcome: 'escalated' });
+
+    const again = offeredTo(await start(jobId, minutesAfter(step.expiresAt, 60)));
+    expect(again).toMatchObject({ contractorPartyId: handymen[3], rank: 4 });
+
+    const other = await handymenInARow(4);
+    let next = offeredTo(await start(other.jobId));
+    for (let i = 0; i < 2; i++) next = offeredTo((await expire(next.offerId, next.expiresAt)).next);
+    expect((await expire(next.offerId, next.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'expiries_exhausted',
+    });
   });
 });
 
@@ -683,5 +787,29 @@ describe('pricing before an offer', () => {
     ).toMatch(/offer_requires_priced_quote/);
     await inFirst((scope) => priceTestJob(scope, jobId));
     expect(await start(jobId)).toMatchObject({ outcome: 'offered' });
+  });
+});
+
+describe('the masked number follows the job’s handyman (PRD requirement 18)', () => {
+  it('his yes opens the job’s session on a pool number, and Ben placing it elsewhere closes it', async () => {
+    await setSetting('call.pool_numbers', ['+447700900941', '+447700900942']);
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    await answer(first.offerId, near, 'accepted');
+    const sessions = () =>
+      t.admin<{ contractor_party_id: string; state: string; closed_reason: string | null }>(
+        `select contractor_party_id, state, closed_reason from masked_sessions where job_id = $1 order by opened_at, state desc`,
+        [jobId],
+      );
+    expect(await sessions()).toEqual([{ contractor_party_id: near, state: 'open', closed_reason: null }]);
+
+    const ben = await who(seeded.first.parties.operator);
+    await inFirst((scope) =>
+      reassignAcceptedJob(scope, { jobId, contractorPartyId: far, by: ben }, minutesAfter(NOW, 10)),
+    );
+    expect(await sessions()).toEqual([
+      { contractor_party_id: near, state: 'closed', closed_reason: 'released' },
+      { contractor_party_id: far, state: 'open', closed_reason: null },
+    ]);
   });
 });

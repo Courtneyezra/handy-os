@@ -449,6 +449,27 @@
       "when": 1792383826940,
       "tag": "0063_guard_lead_job_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792558386933,
+      "tag": "0064_vengeful_lifeguard",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1792558449832,
+      "tag": "0065_futuristic_energizer",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1792558452884,
+      "tag": "0066_guard_masked_sessions",
+      "breakpoints": true
     }
   ]
 }

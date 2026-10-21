@@ -2,15 +2,18 @@
  * The handyman's quote.
  *
  * A read, apart from nothing: approving and editing go through the one price writer. What the
- * handyman is shown is his pay and the steps he may take. A customer price is not in this view.
+ * handyman is shown is his pay, the steps he may take, and, read-only, the rates the quote is priced
+ * at (his pay an hour and the materials markup, PRD requirement 17). A customer price is not in this view.
  * A quote that leaves the steps is raised on the exceptions table, which is the one queue.
  */
 import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
+  profileRates,
   payOf,
   quoteLinkWasSent,
+  type HandymanRatesReader,
   loadPricingSettings,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -63,6 +66,7 @@ export async function quoteForHandyman(
   scope: BusinessScope,
   partyId: string,
   jobId: string,
+  readRates: HandymanRatesReader = profileRates,
 ): Promise<HandymanQuoteView | null> {
   if (!(await isLead(scope, jobId, partyId))) return null;
   const quote = await loadQuoteForJob(scope, jobId);
@@ -74,6 +78,7 @@ export async function quoteForHandyman(
     .from(skus)
     .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)))
     .orderBy(asc(skus.name));
+  const rates = await readRates(scope, current);
   return {
     jobId,
     quoteId: quote.quoteId,
@@ -117,6 +122,11 @@ export async function quoteForHandyman(
       };
     }),
     catalogue,
+    rates: {
+      source: rates.source,
+      materialsMarkupPercent: rates.materialsMarkupPercent,
+      lines: rates.lines,
+    },
   };
 }
 

@@ -730,6 +730,30 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, partyId: parties.customer, channel: 'call' },
     );
 
+    // A pool number the job's customer and handyman reached each other through; the job has ended
+    // and its grace run out, so the session is closed and the number is free to be given again.
+    const maskedSessionId = randomUUID();
+    await tx.insert(s.maskedSessions).values({
+      id: maskedSessionId,
+      businessId,
+      jobId,
+      poolNumber: phone(91),
+      customerPartyId: parties.customer,
+      contractorPartyId: parties.contractor,
+      state: 'closed',
+      openedAt: new Date('2026-10-01T09:00:00Z'),
+      expiresAt: new Date('2026-10-05T12:00:00Z'),
+      closedAt: new Date('2026-10-05T12:00:00Z'),
+      closedReason: 'expired',
+    });
+    await record(
+      'masking.session_opened',
+      maskedSessionId,
+      { jobId, customerPartyId: parties.customer, contractorPartyId: parties.contractor },
+      { jobId },
+    );
+    await record('masking.session_closed', maskedSessionId, { reason: 'expired' }, { jobId });
+
     // The job's money as it stands once the job has run its course: invoiced, paid in two parts, and
     // the handyman's payout due. A registered business accounts on the standard basis (no scheme is
     // set), so the VAT inside each line is a sixth of it; an unregistered one charges none, though the

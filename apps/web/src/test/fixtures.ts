@@ -11,8 +11,10 @@ import {
   type JobSheet,
   type MeView,
   type OfferCard,
+  type OfferPackView,
   type OfferTrail,
   type Role,
+  type UnassignedReason,
 } from '@handy-os/contracts';
 
 /** The moment the tests' clock stands at: 11:00 in Nottingham. */
@@ -88,6 +90,39 @@ export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = 
     { skuCode: 'MAT-PTFE', name: 'PTFE tape' },
     { skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge' },
   ],
+  rates: {
+    source: 'business',
+    materialsMarkupPercent: 15,
+    lines: [{ lineKey: 'line_1', payPencePerHour: 2500 }],
+  },
+  ...over,
+});
+
+/** The offer pack for an offer: Ben's call note, the draft quote and two days with their route reason. */
+export const offerPack = (
+  offerId: string,
+  jobId: string,
+  over: Partial<OfferPackView> = {},
+): OfferPackView => ({
+  offerId,
+  jobId,
+  brief: { title: 'Hang three internal doors', summary: 'Three doors to hang, frames already in.' },
+  callSummary: 'the customer wants three internal doors hung; frames are already in',
+  draftQuote: [
+    {
+      description: 'Hang three internal doors',
+      minutes: 240,
+      materials: [{ name: 'Door hinges', quantity: 6 }],
+    },
+  ],
+  suggestedDays: [
+    {
+      day: '2026-10-07',
+      grouped: true,
+      reason: 'Near your 1 job in Nottingham NG2 that day, about 6 min extra driving',
+    },
+    { day: '2026-10-08', grouped: false, reason: 'A clear day: this would be your first job' },
+  ],
   ...over,
 });
 
@@ -148,7 +183,12 @@ export const sheet = (over: Partial<JobSheet> = {}): JobSheet => ({
   ...over,
 });
 
-export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[]): ExceptionItem => ({
+export const unassigned = (
+  n: number,
+  waitedMinutes: number,
+  offers: OfferTrail[],
+  reason?: UnassignedReason,
+): ExceptionItem => ({
   id: `unassigned:${uuid(n)}`,
   kind: 'unassigned',
   job: job(n, { title: offers.length ? 'Repair the garden fence' : 'Replace a cracked window pane' }),
@@ -156,7 +196,7 @@ export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[
   since: minutesAgo(waitedMinutes),
   urgency: 60,
   assignee: 'desk',
-  reason: offers.length ? 'offers_ran_out' : 'nobody_to_offer',
+  reason: reason ?? (offers.length ? 'offers_ran_out' : 'nobody_to_offer'),
   offers,
   handymen: [{ partyId: uuid(901), name: 'Test Handyman' }],
 });

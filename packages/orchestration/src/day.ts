@@ -1,7 +1,7 @@
 /**
  * The suggested day. `matchJob` still ranks nearest-first. This wraps it: the offer goes to the
- * handyman the job brings closest to his aim, and the dates a customer is shown put a day he is
- * already nearby first.
+ * handyman the job brings closest to his aim, weighed with his rating and how long since he was last
+ * given a job (`rankForOffer`), and the dates a customer is shown put a day he is already nearby first.
  *
  * Diary reads go through the one resolver. It takes booked and held work off a day; work that is
  * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
@@ -18,6 +18,8 @@ import {
   planDay,
   postcodeDistrict,
   rankByAim,
+  rankForOffer,
+  routeFit,
   type DayPlan,
   type DayShape,
   type DayStop,
@@ -79,6 +81,8 @@ interface OpenJob extends JobFacts {
   bookedDays: string[];
   /** The part of each booked day it holds: a half, or the whole `day`. Null when it is not booked. */
   bookedHalf: 'am' | 'pm' | 'day' | null;
+  /** Held while the customer pays, confirmed once paid; null when it is not booked. */
+  bookingStatus?: 'held' | 'confirmed' | null;
 }
 
 interface PackedDay {
@@ -403,7 +407,7 @@ async function loadOpenWork(
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
     const booked = await scope.tx
-      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot })
+      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot, status: bookings.status })
       .from(bookings)
       .where(
         and(
@@ -422,6 +426,7 @@ async function loadOpenWork(
       if (!job) continue;
       job.bookedDays = row.days;
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
+      job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
     }
   }
   for (const job of byJob.values()) {
@@ -515,7 +520,12 @@ export async function routedDayMatch(
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
-  const result = rankByAim(fits).map((item) => item.candidate);
+  // The routed-day order, then rating and fairness weighed against route fit (PRD requirement 15).
+  const result = rankForOffer(rankByAim(fits), (fit) => ({
+    routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
+    rating: fit.candidate.rating ?? null,
+    daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
+  })).map(({ item }) => item.candidate);
   return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 
@@ -547,22 +557,24 @@ async function holderOf(scope: BusinessScope, jobId: string, now: Date): Promise
   return offer?.partyId ?? null;
 }
 
-/**
- * Dates from the diary of the handyman who holds the job, or, for a job nobody holds yet, of the
- * one it would be offered to. Grouped days first. Empty when nobody can take it.
- */
-export async function suggestedDates(
+/** A day his diary can take the job, with what is already on it: the route reason's facts. */
+export interface RoutedDate extends Required<SuggestedDate> {
+  /** Driving the job adds to that day, in minutes. */
+  addedDriveMinutes: number;
+  /** His other jobs packed onto that day. */
+  jobsThatDay: number;
+  /** The areas (town and postcode district, never a door) of those jobs. */
+  areas: string[];
+}
+
+/** The days one handyman's diary can take the job, best first: grouped days first. */
+async function routedDates(
   scope: BusinessScope,
   jobId: string,
+  partyId: string,
   now: Date,
-  options: Pick<DayOptions, 'provider' | 'deadline'> = {},
-): Promise<Required<SuggestedDate>[]> {
-  const deadline = options.deadline ?? routingDeadline();
-  const partyId =
-    (await holderOf(scope, jobId, now)) ??
-    (await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false, deadline }))[0]
-      ?.contractorPartyId;
-  if (!partyId) return [];
+  options: Pick<DayOptions, 'provider' | 'deadline'>,
+): Promise<RoutedDate[]> {
   const settings = await readDayPlanSettings(scope);
   const facts = await loadJobFacts(scope, jobId);
   if (!facts) return [];
@@ -581,26 +593,84 @@ export async function suggestedDates(
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
     persist: false,
-    deadline,
+    deadline: options.deadline ?? routingDeadline(),
   });
   const packed = pack(others, diary, drive, settings, now);
   const used = new Map(packed.map((day) => [day.day, day.used]));
-  const dates: Required<SuggestedDate>[] = [];
+  const dates: RoutedDate[] = [];
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
-    const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
+    const there = packed.find((item) => item.day === day.day)?.jobs ?? [];
+    const score = insertionScore(there.map(toStop), toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
     dates.push({
       day: day.day,
       grouped: score.grouped,
       aimGapPence: score.aimGapPence,
       payPence: score.plan.totalPayPence,
+      addedDriveMinutes: score.addedDriveMinutes,
+      jobsThatDay: there.length,
+      areas: [...new Set(there.map((job) => areaOf(job.town, job.postcode)).filter((a): a is string => !!a))],
     });
   }
   return orderSuggestedDays(dates, settings).sort((a, b) =>
     compareTimeframeDays(candidate.customerTimeframe, a.day, b.day),
   );
+}
+
+/**
+ * Dates from the diary of the handyman who holds the job, or, for a job nobody holds yet, of the
+ * one it would be offered to. Grouped days first. Empty when nobody can take it.
+ */
+export async function suggestedDates(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+  options: Pick<DayOptions, 'provider' | 'deadline'> = {},
+): Promise<Required<SuggestedDate>[]> {
+  const deadline = options.deadline ?? routingDeadline();
+  const partyId =
+    (await holderOf(scope, jobId, now)) ??
+    (await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false, deadline }))[0]
+      ?.contractorPartyId;
+  if (!partyId) return [];
+  const dates = await routedDates(scope, jobId, partyId, now, { ...options, deadline });
+  return dates.map(({ day, grouped, aimGapPence, payPence }) => ({ day, grouped, aimGapPence, payPence }));
+}
+
+/**
+ * The days a handyman who has been offered a job could do it, best first, each with why in route
+ * terms (PRD requirement 16): near work he already has that day, or a day it would start. The straight-
+ * line drive estimate stands in until WP5's routing sidecar answers through the same provider seam.
+ */
+export async function offerDays(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string },
+  now: Date,
+  options: Pick<DayOptions, 'provider' | 'deadline'> = {},
+): Promise<Array<{ day: string; grouped: boolean; reason: string }>> {
+  const dates = await routedDates(scope, input.jobId, input.contractorPartyId, now, options);
+  return dates.slice(0, OFFER_DAYS).map((date) => ({
+    day: date.day,
+    grouped: date.grouped,
+    reason: routeReason(date),
+  }));
+}
+
+/** How many days the offer pack suggests. */
+export const OFFER_DAYS = 3;
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Why a day, in route terms: the jobs already near it, and the driving the job adds. Never a door. */
+export function routeReason(
+  date: Pick<RoutedDate, 'grouped' | 'jobsThatDay' | 'areas' | 'addedDriveMinutes'>,
+): string {
+  const drive = date.addedDriveMinutes > 0 ? `, about ${date.addedDriveMinutes} min extra driving` : '';
+  if (date.jobsThatDay === 0) return 'A clear day: this would be your first job';
+  const where = date.areas.length ? ` in ${date.areas.join(' and ')}` : '';
+  if (date.grouped) return `Near your ${plural(date.jobsThatDay, 'job', 'jobs')}${where} that day${drive}`;
+  return `${plural(date.jobsThatDay, 'other job', 'other jobs')}${where} that day${drive}`;
 }
 
 const clearDay = (day: string, settings: RoutingSettings): SuggestedDayView => ({
@@ -653,6 +723,7 @@ export async function suggestedDay(
         durationMinutes: stop.durationMinutes,
         driveMinutesBefore: stop.driveMinutesBefore,
         payPence: stop.payPence,
+        booking: job.bookingStatus ?? null,
       },
     ];
   });

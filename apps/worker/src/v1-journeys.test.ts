@@ -44,6 +44,10 @@ const PLAYED = [
   'customer-asks-about-a-sent-quote',
   'ben-takes-thread-agent-muted',
   'gate-reopens-on-quoter-questions',
+  'sequential-offers-with-expiry',
+  'third-expiry-reaches-ben',
+  'handyman-edits-times-and-materials-only',
+  'masked-call-and-message-land-on-the-case',
 ];
 
 let t: TestDatabase;

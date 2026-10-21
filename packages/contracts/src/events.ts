@@ -45,6 +45,7 @@ import {
   TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
+  MASKED_SESSION_CLOSE_REASONS,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -142,6 +143,7 @@ export const DOMAIN_TABLES = [
   'erasure_requests',
   'decision_rationales',
   'state_config',
+  'masked_sessions',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -662,6 +664,23 @@ export const EVENT_REGISTRY = {
     subject: 'calls',
     version: 1,
     payload: z.strictObject({ turnId: id, documentId: id.optional() }),
+  },
+  /** A job's customer and handyman are given a pool number to reach each other through (PRD 18). Ids only, never a number. */
+  'masking.session_opened': {
+    subject: 'masked_sessions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, customerPartyId: id, contractorPartyId: id }),
+  },
+  /** The job ended and its grace ran out, or the handyman let it go: the pool number no longer reaches either. */
+  'masking.session_ended': {
+    subject: 'masked_sessions',
+    version: 1,
+    payload: z.strictObject({ expiresAt: z.iso.datetime() }),
+  },
+  'masking.session_closed': {
+    subject: 'masked_sessions',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(MASKED_SESSION_CLOSE_REASONS) }),
   },
   'bridge.opened': {
     subject: 'bridge_calls',

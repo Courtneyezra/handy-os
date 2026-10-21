@@ -137,8 +137,7 @@
   color: var(--slate-400);
   font-size: 14px;
 }
-.hq-expand,
-.hq-bin {
+.hq-expand {
   position: absolute;
   top: 14px;
   z-index: 3;
@@ -146,9 +145,6 @@
 }
 .hq-expand {
   left: 8px;
-}
-.hq-bin {
-  right: 8px;
 }
 .hq-photo-step {
   position: absolute;

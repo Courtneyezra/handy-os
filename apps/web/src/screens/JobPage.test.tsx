@@ -5,7 +5,16 @@ import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { assigned, handymanQuote, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
+import {
+  assigned,
+  handymanQuote,
+  job,
+  meAs,
+  minutesAgo,
+  offerCard,
+  offerPack,
+  sheet,
+} from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
@@ -64,6 +73,7 @@ const offerAnswers = (over: Partial<JobSheet> = {}) => ({
   ...ME,
   ...work(),
   ...answer('jobSheet', sheet({ job: OFFER.job, viewer: 'offered', ...over }), { jobId: JOB }),
+  ...answer('handymanOfferPack', offerPack(OFFER.offerId, JOB), { offerId: OFFER.offerId }),
   ...day([proposed]),
 });
 
@@ -412,6 +422,45 @@ describe('the job page, with an open offer', () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to my work' })).toHaveAttribute('href', '/work');
+  });
+
+  it('shows the offer pack: Ben’s call, the draft quote’s time and materials, and the days with their route reason (PRD 16)', async () => {
+    renderApp({ at, answers: offerAnswers() });
+    const panel = await screen.findByRole('region', { name: 'New job offer' });
+    expect(await within(panel).findByText('From Ben’s call')).toBeInTheDocument();
+    expect(panel).toHaveTextContent('the customer wants three internal doors hung; frames are already in');
+    const lines = within(panel).getByRole('list', { name: 'Draft quote lines' });
+    expect(lines).toHaveTextContent('Hang three internal doors');
+    expect(lines).toHaveTextContent('4h');
+    expect(lines).toHaveTextContent('Door hinges × 6');
+    const days = within(panel).getByRole('list', { name: 'Suggested days' });
+    expect(
+      within(days)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Wed 7 Oct Near your 1 job in Nottingham NG2 that day, about 6 min extra driving',
+      'Thu 8 Oct A clear day: this would be your first job',
+    ]);
+    expect(panel).not.toHaveTextContent(/07700|@/);
+  });
+
+  it('says why a late or second accept was refused: taken, or his time ran out (PRD 16)', async () => {
+    for (const [reason, words] of [
+      ['taken', 'Another handyman has taken this job.'],
+      ['expired', 'Your time to answer ran out, so it has gone to the next handyman.'],
+    ] as const) {
+      const view = renderApp({
+        at,
+        answers: {
+          ...offerAnswers(),
+          [`POST /v1/offers/${OFFER.offerId}/respond`]: refusal(409, 'closed', reason),
+        },
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(words);
+      view.unmount();
+    }
   });
 
   it('says an offer that has run out has gone', async () => {

@@ -428,6 +428,7 @@ describe('the engine’s draft', () => {
 
 describe('the handyman approves or edits', () => {
   const handyman = () => seeded.first.parties.contractor;
+  const operator = () => seeded.first.parties.operator;
 
   it('approves the draft as it stands, in his own name, without a new version', async () => {
     const { versionId, quoteId } = await draftedJob();
@@ -471,7 +472,6 @@ describe('the handyman approves or edits', () => {
               { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
               { skuCode: 'MAT-PTFE', quantity: 2 },
             ],
-            notIncluded: ['making good the tiles'],
           },
         ],
       },
@@ -496,7 +496,6 @@ describe('the handyman approves or edits', () => {
       suggestedPence: 10_875,
       labourPence: 10_900,
       aiLabourPence: 9_000,
-      notIncluded: ['making good the tiles'],
     });
     // 8.99 + 2 x 0.99 at 27%, to the pound.
     expect(tap).toMatchObject({ materialsCostPence: 1_097, materialsPence: 1_400 });
@@ -641,11 +640,65 @@ describe('the handyman approves or edits', () => {
     expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
   });
 
-  it('adds and removes lines: the engine prices an added line; one of free text goes to the operator because nothing estimated it', async () => {
+  it('the handyman changes times and materials only: adding, removing or rewording a line is refused with the reason (PRD 17)', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const attempt = (edit: unknown) =>
+      approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman(), edit });
+    for (const [edit, reason] of [
+      [{ lines: [{ lineKey: 'line_2', remove: true }] }, /to take a line off, ask Ben/],
+      [
+        {
+          lines: [
+            {
+              lineKey: 'extra_1',
+              add: { title: 'Ease the back door', category: 'door_fitting', minutes: 60 },
+            },
+          ],
+        },
+        /to add work, ask Ben/,
+      ],
+      [
+        { lines: [{ lineKey: 'extra_1', add: { skuCode: 'SHELF-FIT-01', unitCount: 3 } }] },
+        /to add work, ask Ben/,
+      ],
+      [
+        { lines: [{ lineKey: 'line_1', assumptions: ['Isolation valve works'] }] },
+        /the wording is the quote’s/,
+      ],
+      [{ lines: [{ lineKey: 'line_1', notIncluded: ['Anything else'] }] }, /the wording is the quote’s/],
+    ] as const) {
+      const refused = attempt(edit);
+      await expect(refused).rejects.toBeInstanceOf(QuoteEditRejectedError);
+      await expect(refused).rejects.toThrow(reason);
+      await expect(
+        previewQuoteEdit(t.db, seeded.first, { versionId, byPartyId: handyman(), edit }),
+      ).rejects.toThrow(reason);
+    }
+    expect(
+      (
+        await t.admin(
+          `select 1 from quote_versions v join quotes q on q.id = v.quote_id where q.job_id = $1`,
+          [jobId],
+        )
+      ).length,
+    ).toBe(1);
+    // A time and the materials in one edit, with the wording sent back unchanged, is his to approve.
+    const base = await version(seeded.first, versionId);
+    const decision = await attempt({
+      lines: [
+        { lineKey: 'line_1', minutes: 75, assumptions: base.lines[0]!.assumptions },
+        { lineKey: 'line_2', materials: [{ skuCode: 'MAT-TV-BRACKET-55', quantity: 2 }] },
+      ],
+    });
+    expect(decision).toMatchObject({ status: 'approved' });
+    expect((await version(seeded.first, decision.versionId)).approvedBy).toBe(`party:${handyman()}`);
+  });
+
+  it('the operator adds and removes lines: the engine prices an added line, of free text or from the catalogue', async () => {
     const { versionId } = await draftedJob();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
-      byPartyId: handyman(),
+      byPartyId: operator(),
       edit: {
         lines: [
           { lineKey: 'line_2', remove: true },
@@ -661,46 +714,36 @@ describe('the handyman approves or edits', () => {
         ],
       },
     });
-    expect(decision.status).toBe('held');
-    // A line nothing estimated has no step to be measured from. The money it adds does not, by itself, hold the quote.
+    // What the operator approves is approved wherever it sits; the free-text line is still outside.
+    expect(decision.status).toBe('approved');
     expect(decision.envelope.breaches.map((b) => b.kind)).toEqual(['no_ai_estimate']);
-    const held = await version(seeded.first, decision.versionId);
+    const approved = await version(seeded.first, decision.versionId);
     expect(
-      held.lines.map((l) => [l.lineKey, l.priceBasis, l.minutes, l.aiMinutes, l.labourPence, l.timeSource]),
+      approved.lines.map((l) => [
+        l.lineKey,
+        l.priceBasis,
+        l.minutes,
+        l.aiMinutes,
+        l.labourPence,
+        l.timeSource,
+      ]),
     ).toEqual([
       ['line_1', 'model', 60, 60, 9_000, 'model'],
       // An hour at the door-fitting reference rate, raised to the minimum margin an hour.
-      ['extra_1', 'reference', 60, null, 6_000, 'handyman'],
+      ['extra_1', 'reference', 60, null, 6_000, 'operator'],
       // Three shelves from the catalogue: 3 x 35, and 3 x 20 minutes plus 15 of setup.
       ['extra_2', 'catalogue', 75, 75, 10_500, 'catalogue'],
     ]);
-    expect(held.lines[1]).toMatchObject({
+    expect(approved.lines[1]).toMatchObject({
       checkThis: true,
-      checkReason: 'added by the handyman, not estimated',
+      checkReason: 'added by the operator, not estimated',
     });
-    expect(held.lines[2]).toMatchObject({
+    expect(approved.lines[2]).toMatchObject({
       skuId: seeded.first.skuIds['SHELF-FIT-01'],
       unitCount: 3,
       floorPence: null,
     });
-  });
-
-  it('a service the handyman adds from the catalogue is measured from its catalogue time: inside the job envelope he approves it himself', async () => {
-    const { versionId } = await draftedJob();
-    const decision = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: handyman(),
-      edit: {
-        lines: [
-          { lineKey: 'line_2', remove: true },
-          { lineKey: 'extra_1', add: { skuCode: 'SHELF-FIT-01', unitCount: 3 } },
-        ],
-      },
-    });
-    expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
-    const approved = await version(seeded.first, decision.versionId);
-    const added = approved.lines.find((l) => l.lineKey === 'extra_1');
-    expect(added).toMatchObject({ priceBasis: 'catalogue', timeSource: 'catalogue' });
+    const added = approved.lines.find((l) => l.lineKey === 'extra_2');
     expect(added?.aiMinutes).toBe(added?.minutes);
     expect(approved.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(approved.totalPence);
   });
@@ -715,7 +758,7 @@ describe('the handyman approves or edits', () => {
     );
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId: drafted.versionId,
-      byPartyId: handyman(),
+      byPartyId: seeded.first.parties.operator,
       edit: {
         lines: [
           { lineKey: 'line_2', remove: true },
@@ -759,9 +802,13 @@ describe('the handyman approves or edits', () => {
     await expect(
       attempt({ lines: [{ lineKey: 'line_1', materials: [{ skuCode: 'MAT-DISCONTINUED', quantity: 1 }] }] }),
     ).rejects.toBeInstanceOf(QuoteEditRejectedError);
-    await expect(attempt({ lines: [{ lineKey: 'x', add: { skuCode: 'OLD-SERVICE-01' } }] })).rejects.toThrow(
-      /cannot price/,
-    );
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId,
+        byPartyId: operator(),
+        edit: { lines: [{ lineKey: 'x', add: { skuCode: 'OLD-SERVICE-01' } }] },
+      }),
+    ).rejects.toThrow(/cannot price/);
     expect(await versions()).toBe(1);
     expect((await version(seeded.first, versionId)).status).toBe('draft');
   });
@@ -1600,14 +1647,19 @@ describe('answered pay snapshots', () => {
           versionId: approved.versionId,
           byPartyId: business.parties.contractor,
           kind,
+          // A quote edit by him changes times only (PRD requirement 17): a time past his steps holds it.
+          // Adding work is extra work.
           edit: {
-            lines: [
-              { lineKey: 'line_1', minutes: 90 },
-              {
-                lineKey: 'patch',
-                add: { title: 'Paint a patch', category: 'painting' as const, minutes: 20 },
-              },
-            ],
+            lines:
+              kind === 'extra_work'
+                ? [
+                    { lineKey: 'line_1', minutes: 90 },
+                    {
+                      lineKey: 'patch',
+                      add: { title: 'Paint a patch', category: 'painting' as const, minutes: 20 },
+                    },
+                  ]
+                : [{ lineKey: 'line_1', minutes: 240 }],
           },
         };
         const preview = await previewQuoteEdit(t.db, business, input);
@@ -1616,7 +1668,8 @@ describe('answered pay snapshots', () => {
         const before = await version(business, held.versionId);
         expect(before.pricing).toMatchObject({ handymanLabourSharePercent: 70 });
         expect(before.lines.find((line) => line.lineKey === 'line_1')!.vatRateBps).toBe(2000);
-        expect(before.lines.find((line) => line.lineKey === 'patch')!.vatRateBps).toBe(0);
+        if (kind === 'extra_work')
+          expect(before.lines.find((line) => line.lineKey === 'patch')!.vatRateBps).toBe(0);
         expect(preview.payPence).toBe(
           handymanPayOf(
             before.lines.filter((line) => line.status !== 'declined'),

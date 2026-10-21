@@ -59,11 +59,13 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `book`                 | The customer uses the quote link: picks a date and pays. With `tier`, `offerDays` and `declineLines`, picks a date tier and leaves lines out; `pay: false` holds without paying (WP7)                                                                                         |
 | `pay_deposit`          | The customer finishes the payment the last `book` started: the deposit confirms the hold (WP7)                                                                                                                                                                                |
 | `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                                                               |
-| `handyman_approve`     | The handyman approves the draft, or edits a line's minutes                                                                                                                                                                                                                    |
+| `handyman_approve`     | The handyman approves the draft, or changes it first: a line's `minutes`, price-list `addMaterials`; `remove` or `assumptions` ask for what is not his and are refused with the reason (PRD 17)                                                                               |
 | `ben_decide`           | The operator approves or declines a quote the handyman's edit held                                                                                                                                                                                                            |
 | `handyman_message`     | The handyman writes to the customer; SMS uses the masked pool path described in [comms](../comms/README.md)                                                                                                                                                                   |
 | `handyman_progress`    | The handyman marks the visit: `on_my_way`, `arrived`, `photo` or `complete`                                                                                                                                                                                                   |
 | `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                                                            |
+| `masked_text`          | The customer or the handyman (`from`) texts the job's masked number from their own phone; the worker relays it (PRD 18)                                                                                                                                                       |
+| `masked_call`          | The customer or the handyman (`from`) rings the job's masked number from their own phone (PRD 18)                                                                                                                                                                             |
 | `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                                                            |
 | `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                                                         |
 | `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                                                         |
@@ -84,6 +86,8 @@ In the worker's V1 door, `run` for `fresh-enquiry-job-pack` repeats worker passe
 up to wall time without moving it backwards. Each wait has a 60-second wall-clock deadline
 and reports the awaited state and journey on timeout. Delayed-offer coverage is in
 [`v1-journeys.test.ts`](../../apps/worker/src/v1-journeys.test.ts).
+`offer-sequence` is a priced job four reachable handymen fit, a mile apart, put to the nearest: the
+WP6 journeys `sequential-offers-with-expiry` and `third-expiry-reaches-ben` play it.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
 uses only `journeys/media/`. Synthetic fixture provenance is in [v1/media/README.md](v1/media/README.md).
 
@@ -136,6 +140,12 @@ operator, saw and when, and nothing else:
 | `dateOptions`                                 | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                           |
 | `quoteVersion`, `quoteDiff`                   | the number of the quote version that stands; whether it says what changed from the one before (WP5)                                                                                   |
 | `threadHeld`                                  | a person holds their thread after the beat, so nothing automated reaches them (PRD.md requirement 11, WP9)                                                                            |
+| `offersMade`, `offerOpen`                     | how many handymen the job has been put to so far; it is in front of one now (PRD 15)                                                                                                  |
+| `handymanHolds`                               | a handyman has taken the job                                                                                                                                                          |
+| `approvedByHandyman`                          | the quote that stands is approved in the assigned handyman's own name                                                                                                                 |
+| `refusedWithReason`                           | what the handyman asked for on the beat was refused, and he was told why (PRD 17)                                                                                                     |
+| `relayedTo`                                   | the beat's text to the job's masked number reached `customer` or `handyman` by SMS from that number with nobody's own number on it, or `nobody` (PRD 18, NN6)                         |
+| `maskedCall`                                  | the beat's call to the masked number rang the other side showing it, both told it is recorded, and the call with its recording is on the job (PRD 18)                                 |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.

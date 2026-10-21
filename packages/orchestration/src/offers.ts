@@ -1,7 +1,8 @@
 /**
  * The offer chain: a job is put to one handyman at a time, best match first. He accepts, declines,
- * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left it
- * goes to the operator.
+ * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left, or
+ * the third offer has run out of time unanswered (PRD requirement 15), it goes
+ * to the operator.
  *
  *   startOfferChain   match the job and make the first offer (or go straight to the operator)
  *   respondToOffer    the handyman's own answer: accepting makes him the job's lead
@@ -30,10 +31,17 @@ import {
   type Actor,
   type EscalationReason,
   type JobStage,
+  type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseUnassigned, resolveException } from '@handy-os/desk';
-import { ensureConversation, setConversationControl, liveJobsOf } from '@handy-os/comms';
+import {
+  closeMaskedSession,
+  ensureConversation,
+  liveJobsOf,
+  openJobMaskedSession,
+  setConversationControl,
+} from '@handy-os/comms';
 import {
   can,
   loadPrincipal,
@@ -199,12 +207,19 @@ const offered = (offer: Offer): ChainStep => ({
   expiresAt: offer.expiresAt,
 });
 
-/** Why this handyman, as kept on the offer: the three things the matcher decided on. */
+const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+
+/** Why this handyman, as kept on the offer: what the matcher decided on. */
 const reasonsFor = (candidate: MatchCandidate) => ({
   skills: candidate.skills,
-  distanceMiles: candidate.distanceMiles === null ? null : Math.round(candidate.distanceMiles * 10) / 10,
+  distanceMiles: candidate.distanceMiles === null ? null : oneDecimal(candidate.distanceMiles),
   firstFreeDay: candidate.firstFreeDay,
   freeDays: candidate.freeDays,
+  rating: candidate.rating ?? null,
+  daysSinceLastJob:
+    candidate.daysSinceLastJob === undefined || candidate.daysSinceLastJob === null
+      ? null
+      : oneDecimal(candidate.daysSinceLastJob),
 });
 
 interface Advance {
@@ -214,6 +229,50 @@ interface Advance {
   /** The offer just answered, which the next one follows. */
   after?: Offer;
   match: JobMatcher;
+}
+
+const UNASSIGNED_BY_REASON: Record<EscalationReason, UnassignedReason> = {
+  chain_exhausted: 'offers_ran_out',
+  no_match: 'nobody_to_offer',
+  expiries_exhausted: 'offers_expired',
+};
+
+/** Hand the job to the operator: the row, its event, his notice and his queue, in the caller's transaction. */
+async function escalate(
+  scope: BusinessScope,
+  job: LockedJob,
+  step: Advance,
+  reason: EscalationReason,
+  made: readonly Offer[],
+): Promise<ChainStep> {
+  const { now } = step;
+  // Already with the operator, and nobody has been offered it since: nothing has changed.
+  const since = job.escalatedToOperatorAt;
+  if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
+  await scope.tx
+    .update(jobs)
+    .set({ escalatedToOperatorAt: now })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+  await appendEvent(scope, {
+    type: 'job.escalated_to_operator',
+    actor: step.by,
+    subjectId: job.id,
+    payload: { reason },
+    idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
+    occurredAt: now,
+    jobId: job.id,
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'escalation.notify',
+      payload: { jobId: job.id, reason },
+      dedupeKey: `escalation.notify:${job.id}:${made.length}`,
+    },
+    now,
+  );
+  await raiseUnassigned(scope, { jobId: job.id, reason: UNASSIGNED_BY_REASON[reason], by: step.by, at: now });
+  return { outcome: 'escalated', reason };
 }
 
 /**
@@ -226,6 +285,13 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
   if (!priced || priced.lines.length === 0) return { outcome: 'stopped' };
   const made = await offersOf(scope, job.id);
+  // Three offers that ran out of time unanswered since it was last with Ben, and it goes to him
+  // whoever else might fit (PRD requirement 15). Declines do not count: declining costs nothing.
+  const since = job.escalatedToOperatorAt;
+  const expiries = made.filter(
+    (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
+  ).length;
+  if (expiries >= 3) return escalate(scope, job, step, 'expiries_exhausted', made);
   const candidates = await step.match(
     scope,
     { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },
@@ -263,41 +329,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
       ? candidates[0]
       : (favourite ?? candidates[0]);
 
-  if (!next) {
-    const reason: EscalationReason = made.length ? 'chain_exhausted' : 'no_match';
-    // Already with the operator, and nobody has been offered it since: nothing has changed.
-    const since = job.escalatedToOperatorAt;
-    if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
-    await scope.tx
-      .update(jobs)
-      .set({ escalatedToOperatorAt: now })
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
-    await appendEvent(scope, {
-      type: 'job.escalated_to_operator',
-      actor: step.by,
-      subjectId: job.id,
-      payload: { reason },
-      idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
-      occurredAt: now,
-      jobId: job.id,
-    });
-    await enqueueJob(
-      scope,
-      {
-        type: 'escalation.notify',
-        payload: { jobId: job.id, reason },
-        dedupeKey: `escalation.notify:${job.id}:${made.length}`,
-      },
-      now,
-    );
-    await raiseUnassigned(scope, {
-      jobId: job.id,
-      reason: reason === 'chain_exhausted' ? 'offers_ran_out' : 'nobody_to_offer',
-      by: step.by,
-      at: now,
-    });
-    return { outcome: 'escalated', reason };
-  }
+  if (!next) return escalate(scope, job, step, made.length ? 'chain_exhausted' : 'no_match', made);
 
   const offer = {
     id: randomUUID(),
@@ -498,6 +530,12 @@ async function assign(
       at: now,
       jobId: input.jobId,
     });
+  // From now the customer and he reach each other through the job's masked number (PRD requirement 18).
+  await openJobMaskedSession(
+    scope,
+    { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by: input.by },
+    now,
+  );
   await enqueueJob(scope, {
     type: 'assignment.review',
     payload: { assignmentId },
@@ -743,6 +781,8 @@ async function releaseLead(
       at: now,
     });
   }
+  // His masked number for the job stops relaying now.
+  if (released.length) await closeMaskedSession(scope, { jobId, reason: 'released', by }, now);
   const [customer] = await scope.tx
     .select({ partyId: jobs.customerPartyId })
     .from(jobs)

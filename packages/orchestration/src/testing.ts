@@ -66,6 +66,8 @@ export interface TestHandyman {
   /** Null for a handyman nobody has placed on the map. */
   base?: LatLng | null;
   radiusMiles?: number;
+  /** The business's rating of him, 1 to 5; unrated unless given. */
+  rating?: number | null;
   /** The weekdays of his standing week, 09:00 to 18:00; Monday to Friday unless given. */
   days?: readonly number[];
   /** When his standing week was vouched for. */
@@ -103,6 +105,7 @@ export async function addTestHandyman(
         accreditations: handyman.accreditations,
         base: handyman.base === undefined ? TEST_CENTRE : handyman.base,
         radiusMiles: handyman.radiusMiles ?? 10,
+        rating: handyman.rating ?? null,
         by: FIXTURE,
       },
       handyman.now,

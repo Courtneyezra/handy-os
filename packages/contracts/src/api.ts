@@ -69,7 +69,11 @@ const minutes = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 
 /** What every refusal answers with. The word says what kind of refusal, never why in detail. */
-export const ApiError = z.object({ error: z.string() });
+export const ApiError = z.object({
+  error: z.string(),
+  /** A refused answer to an offer says why: `taken`, `expired` or `closed`. */
+  reason: z.string().optional(),
+});
 export type ApiError = z.infer<typeof ApiError>;
 
 // ---------------------------------------------------------------- who is asking
@@ -1369,6 +1373,11 @@ export const SuggestedDayStop = z.object({
   /** The drive from the previous job. The first job is 0: the run from home is not part of the day. */
   driveMinutesBefore: minutes,
   payPence: z.number().int().nonnegative(),
+  /**
+   * The customer's booking for it on this day (PRD requirement 19): `held` while they pay the
+   * deposit, `confirmed` once paid. Absent or null when nothing is booked.
+   */
+  booking: z.enum(['held', 'confirmed']).nullable().optional(),
 });
 export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
 
@@ -1500,6 +1509,33 @@ export const OfferRespondResult = z.object({
   jobId: id,
 });
 export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
+
+/** Why an answer to an offer was refused: somebody else has the job, his time ran out, or it closed. */
+export const OFFER_REFUSALS = ['taken', 'expired', 'closed'] as const;
+export type OfferRefusalReason = (typeof OFFER_REFUSALS)[number];
+
+/**
+ * The offer pack (PRD requirement 16): what he sees before he says yes, beside the offer card's pay
+ * and clock and the job sheet's photos. No customer name, door, number or price.
+ */
+export const OfferPackView = z.object({
+  offerId: id,
+  jobId: id,
+  brief: z.object({ title: z.string(), summary: z.string().nullable() }),
+  /** Ben's note of the work from the call, contact details taken out. Null when there was no call. */
+  callSummary: z.string().nullable(),
+  /** The draft quote: the work, its time and its materials. */
+  draftQuote: z.array(
+    z.object({
+      description: z.string(),
+      minutes: z.number().int().nonnegative(),
+      materials: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })),
+    }),
+  ),
+  /** Days his diary could take it, best first, each with its route reason. */
+  suggestedDays: z.array(z.object({ day: z.iso.date(), grouped: z.boolean(), reason: z.string() })),
+});
+export type OfferPackView = z.infer<typeof OfferPackView>;
 
 /**
  * A receipt he added on the day: the material, how many, what he paid, and the receipt photo already
@@ -1636,6 +1672,16 @@ export const HandymanQuoteView = z.object({
   lines: z.array(HandymanQuoteLine),
   /** Price-list materials he may add, by name. No costs. */
   catalogue: z.array(z.object({ skuCode: z.string(), name: z.string() })),
+  /**
+   * The rates the quote is priced at, read-only (PRD requirement 17): his pay an hour for each line's
+   * kind of work and the markup on materials. No edit carries them. `source` is `profile` once his
+   * profile keeps his rates, `business` while they come from the business's pricing settings.
+   */
+  rates: z.object({
+    source: z.enum(['profile', 'business']),
+    materialsMarkupPercent: z.number().nonnegative(),
+    lines: z.array(z.object({ lineKey: z.string(), payPencePerHour: z.number().int().nonnegative() })),
+  }),
 });
 export type HandymanQuoteView = z.infer<typeof HandymanQuoteView>;
 
@@ -1922,7 +1968,13 @@ export const API_ROUTES = {
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
   },
-  /** Accept or decline the offer that is in front of him. */
+  /** The offer pack: the brief, the call summary, the draft quote and the days, for the offer open to him. */
+  handymanOfferPack: {
+    path: '/v1/offers/:offerId/pack',
+    anyOf: ['offers.respond'],
+    response: OfferPackView,
+  },
+  /** Accept or decline the offer that is in front of him. A refusal says why (`OFFER_REFUSALS`). */
   offerRespond: {
     path: '/v1/offers/:offerId/respond',
     method: 'POST',

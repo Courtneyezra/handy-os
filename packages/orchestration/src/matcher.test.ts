@@ -371,6 +371,27 @@ describe('the order, and what is left out of it', () => {
       ),
     ).rejects.toThrow(/radiusMiles/);
   });
+
+  it('carries his rating, 1 to 5, to the candidate, and refuses one outside it (PRD 15)', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], rating: 4.5 });
+    expect((await match(await job({ skills: [skill] })))[0]).toMatchObject({
+      contractorPartyId: who,
+      rating: 4.5,
+      daysSinceLastJob: null,
+    });
+    await expect(
+      inFirst((scope) =>
+        setContractorProfile(scope, {
+          partyId: who,
+          skills: [skill],
+          radiusMiles: 10,
+          rating: 6,
+          by: partyActor(who),
+        }),
+      ),
+    ).rejects.toThrow(/rating/);
+  });
 });
 
 describe('timeframe matching', () => {

@@ -12,6 +12,6 @@
     "@handy-os/db": "workspace:*",
     "drizzle-orm": "^0.45.3",
     "jose": "^6.2.12",
-    "libphonenumber-js": "^1.13.14"
+    "@handy-os/domain": "workspace:*"
   }
 }

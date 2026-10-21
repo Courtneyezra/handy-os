@@ -482,6 +482,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
@@ -562,7 +565,11 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
 
-  packages/domain: {}
+  packages/domain:
+    dependencies:
+      libphonenumber-js:
+        specifier: ^1.13.14
+        version: 1.13.14
 
   packages/evals:
     dependencies:
@@ -588,15 +595,15 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)(@libsql/client@0.18.0)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(pg@8.23.1)
       jose:
         specifier: ^6.2.12
         version: 6.2.12
-      libphonenumber-js:
-        specifier: ^1.13.14
-        version: 1.13.14
 
   packages/money:
     dependencies:

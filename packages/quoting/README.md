@@ -74,19 +74,29 @@ in `apps/api/src/manual-quote.test.ts`.
 
 ## The handyman's envelope
 
-The assigned handyman may change, on his own job's quote:
+The assigned handyman may change, on his own job's quote, two things only (PRD requirement 17):
 
 - a line's **time**
-- a line's **materials**, as items of the price list and quantities
-- the **lines**: remove one, add a piece of work or a service from the catalogue
-- the wording of a line's assumptions and what is not included
+- a line's **materials**, as items of the price list and quantities, or a receipt
+
+The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
+what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
+or a redraft. His labour rate and the materials markup are shown read-only on the quote check
+(`HandymanQuoteView.rates`, read by `profileRates`: the recorded card for rate-card quotes, or the reference engine and business settings for legacy quotes, with VAT and the applicable labour share converted through `handymanPayOf`). Approved versions use their recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
+refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
+version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
+only") and the V1 journey `handyman-edits-times-and-materials-only`.
 
 The engine recalculates. The result is **inside the envelope**, and approved in his name, when every
 line's time is on the step grid of the estimate it is measured from, and at most `handymanMaxSteps`
 steps either way (the default is one). The step table is `timeSteps`: 15 minutes under 2 hours, 30
-minutes from 2 hours through 6 hours, and 1 hour above that. A line of free text he added, or one
-the estimator could not measure, has no estimate and is outside. One step is his even when it moves
-a short line by more than the old 25% band. A time that is not on a step is outside.
+minutes from 2 hours through 6 hours, and 1 hour above that. A line the estimator could not measure
+has no estimate and is outside. One step is his even when it moves a short line by more than the
+old 25% band. A time that is not on a step is outside.
+
+The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
+catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
+is approved wherever it sits.
 
 He may also add or remove price-list materials, and add a material that is not on the list from a
 receipt photo. The receipt is priced from the receipt, flagged for the operator to check afterwards,

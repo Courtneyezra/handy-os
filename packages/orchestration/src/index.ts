@@ -13,7 +13,16 @@
  * apps/worker runs for it is `offerChainWork`. From booked to done is `reportProgress`.
  */
 export { offerChainWork, type OfferChainWork, type QueuedWork } from './clock';
-export { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
+export {
+  offerDays,
+  OFFER_DAYS,
+  routeReason,
+  routedDayMatch,
+  suggestedDates,
+  suggestedDay,
+  ukWallToUtc,
+  type RoutedDate,
+} from './day';
 export { distanceMiles, type LatLng } from './distance';
 export {
   acceptExtraWork,
@@ -73,6 +82,17 @@ export {
   type UnassignedJob,
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
+export {
+  benCallSummary,
+  offerPack,
+  offerRefusal,
+  offerRefusalReason,
+  type CallSummarySource,
+  type OfferDaysSource,
+  type OfferPack,
+  type OfferPackSources,
+  type OfferRefusal,
+} from './offer-pack';
 export { reviewAcceptedAssignment } from './accepted-review';
 export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
 export {

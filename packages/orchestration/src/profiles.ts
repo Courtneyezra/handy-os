@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { MAX_RATING, MIN_RATING } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import type { LatLng } from './distance';
 
@@ -23,6 +24,8 @@ export interface ContractorProfile {
   base?: LatLng | null;
   /** How far from his base he takes work, in miles. */
   radiusMiles: number;
+  /** The business's rating of his work, 1 to 5; null or absent while nobody has rated him. */
+  rating?: number | null;
   by: Actor;
 }
 
@@ -35,6 +38,9 @@ export async function setContractorProfile(
   if (!isUuid(input.partyId)) throw new TypeError('a profile belongs to a party: partyId must be a uuid');
   if (!(Number.isFinite(input.radiusMiles) && input.radiusMiles > 0))
     throw new TypeError('radiusMiles must be more than zero');
+  const rating = input.rating ?? null;
+  if (rating !== null && !(Number.isFinite(rating) && rating >= MIN_RATING && rating <= MAX_RATING))
+    throw new TypeError(`a rating is from ${MIN_RATING} to ${MAX_RATING}`);
   const base = input.base ?? null;
   if (base && !(Math.abs(base.latitude) <= 90 && Math.abs(base.longitude) <= 180))
     throw new TypeError('a base is a latitude from -90 to 90 and a longitude from -180 to 180');
@@ -45,6 +51,7 @@ export async function setContractorProfile(
     baseLatitude: base?.latitude ?? null,
     baseLongitude: base?.longitude ?? null,
     radiusMiles: input.radiusMiles,
+    rating,
     updatedBy: input.by,
     updatedAt: now,
   };

@@ -50,8 +50,11 @@ export const EXCEPTION_KINDS = [
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 
-/** Why a job is unassigned: everyone offered it said no or did not answer, or there was nobody to offer it to. */
-export const UNASSIGNED_REASONS = ['offers_ran_out', 'nobody_to_offer'] as const;
+/**
+ * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
+ * to, or its offers ran out of time unanswered as many times as the business allows.
+ */
+export const UNASSIGNED_REASONS = ['offers_ran_out', 'nobody_to_offer', 'offers_expired'] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
 /**

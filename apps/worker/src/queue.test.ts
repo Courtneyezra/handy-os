@@ -61,6 +61,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,
+    'masked.relay': note,
     'handyman.notify': note,
     'checkout.expire': note,
     'checkout.cancel_payment': note,

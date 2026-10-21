@@ -100,9 +100,21 @@ export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 /**
  * Why a job went to the operator rather than to a handyman. `no_match`: nobody fitted on skills, area
  * and availability. `chain_exhausted`: everyone who fitted was offered it and declined or did not answer.
+ * `expiries_exhausted`: offers ran out of time unanswered as many times as the business allows (three
+ * by default, PRD requirement 15), whoever else might still fit.
  */
-export const ESCALATION_REASONS = ['no_match', 'chain_exhausted'] as const;
+export const ESCALATION_REASONS = ['no_match', 'chain_exhausted', 'expiries_exhausted'] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
+
+/**
+ * A masked session (TECHNICAL-DECISIONS 10): a pool number tied to one job's customer and handyman,
+ * open while they may reach each other through it, closed after (PRD requirement 18).
+ */
+export const MASKED_SESSION_STATES = ['open', 'closed'] as const;
+export type MaskedSessionState = (typeof MASKED_SESSION_STATES)[number];
+/** Why a masked session closed: the handyman let the job go, the job ended and its grace ran out, or it was replaced. */
+export const MASKED_SESSION_CLOSE_REASONS = ['released', 'expired', 'replaced'] as const;
+export type MaskedSessionCloseReason = (typeof MASKED_SESSION_CLOSE_REASONS)[number];
 
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
@@ -207,6 +219,8 @@ export const SEND_REFUSALS = [
   'no_address',
   'no_sender_identity',
   'empty',
+  /** The words carry another person's own number or email address (PRD non-negotiable 6). */
+  'personal_contact',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 

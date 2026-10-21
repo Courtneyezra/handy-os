@@ -62,6 +62,7 @@ import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-me
 import { detectOptOut } from './opt-out-detect';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
+import { maskedSessionAt } from './masked-sessions';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
 const { businesses, calls, documents, turns } = schema;
@@ -98,6 +99,8 @@ export type InboundOutcome =
       /** Photos and videos kept as documents, and attachments of any other kind that were not. */
       documents: number;
       mediaSkipped: number;
+      /** A text to a job's masked number from one side of it: the job, and the side it came from. */
+      masked?: { jobId: string; from: 'customer' | 'handyman' };
     }
   | { outcome: 'duplicate' }
   | { outcome: 'refused'; reason: InboundRefusal }
@@ -188,14 +191,16 @@ interface NewInboundTurn {
   deliveryId: string;
   media?: readonly InboundMedia[];
   at: Date;
+  /** The job it is about, when that is known on arrival: a text or a call to the job's masked number. */
+  jobId?: string | null;
 }
 
 /** Write the turn on the person's conversation, with its documents and its event. */
-async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
+export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
   const { documentIds, unopened, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: null,
+    jobId: turn.jobId ?? null,
     media: turn.media ?? [],
   });
   const turnId = randomUUID();
@@ -212,7 +217,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     media: [...documentIds, ...unopened],
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
-    jobId: null,
+    jobId: turn.jobId ?? null,
     occurredAt: turn.at,
   });
   await appendEvent(scope, {
@@ -229,6 +234,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     occurredAt: turn.at,
     partyId: turn.from.partyId,
     channel: turn.channel,
+    ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
   return {
     turnId,
@@ -298,6 +304,12 @@ export async function receiveMessage(
       at,
       by: INTAKE,
     });
+    // A text to a job's masked number from its customer or its handyman is on that job, and is
+    // relayed to the other side from the same number (TECHNICAL-DECISIONS 10; PRD requirement 18).
+    const session =
+      message.channel === 'sms'
+        ? await maskedSessionAt(scope, { poolNumber: message.to, fromPartyId: from.partyId }, at)
+        : null;
     const turn = await recordInboundTurn(scope, {
       from,
       channel: message.channel,
@@ -306,6 +318,7 @@ export async function receiveMessage(
       // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
       media: message.channel === 'sms' ? [] : (message.media ?? []),
       at,
+      jobId: session?.jobId ?? null,
     });
     const optOut = await recordOptOutIfAsked(scope, {
       text: message.body,
@@ -313,6 +326,14 @@ export async function receiveMessage(
       channel: message.channel,
       turnId: turn.turnId,
     });
+    // STOP is the sender's own opt-out, recorded on their contact above; it is never passed on.
+    if (session && !optOut && message.body.trim())
+      await enqueueJob(scope, {
+        type: 'masked.relay',
+        payload: { turnId: turn.turnId },
+        dedupeKey: `masked.relay:${turn.turnId}`,
+        runAt: at,
+      });
     const smsMedia = message.channel === 'sms' ? (message.media?.length ?? 0) : 0;
     return {
       outcome: 'recorded',
@@ -321,6 +342,7 @@ export async function receiveMessage(
       partyId: from.partyId,
       newParty: from.created,
       optOut,
+      ...(session ? { masked: { jobId: session.jobId, from: session.from } } : {}),
     };
   });
 }

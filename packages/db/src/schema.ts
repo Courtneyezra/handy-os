@@ -72,6 +72,8 @@ import {
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
   LOGIN_PROVIDERS,
+  MASKED_SESSION_CLOSE_REASONS,
+  MASKED_SESSION_STATES,
   MATERIAL_SOURCES,
   MEMBERSHIP_ROLES,
   OBJECTIVE_STATUSES,
@@ -624,6 +626,8 @@ export const contractorProfiles = pgTable(
     baseLongitude: doublePrecision('base_longitude'),
     /** How far from his base he takes work. */
     radiusMiles: doublePrecision('radius_miles').notNull(),
+    /** The business's rating of his work, 1 to 5. Null until somebody rates him: the matcher reads the middle. */
+    rating: doublePrecision('rating'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -633,6 +637,10 @@ export const contractorProfiles = pgTable(
     unique('contractor_profiles_party_key').on(t.businessId, t.partyId),
     isActor('contractor_profiles_updated_by_check', t.updatedBy),
     check('contractor_profiles_radius_check', sql`${t.radiusMiles} > 0`),
+    check(
+      'contractor_profiles_rating_check',
+      sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`,
+    ),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
   ],
 );
@@ -1134,6 +1142,66 @@ export const bridgeCalls = pgTable(
     oneOf('bridge_calls_status_check', t.status, BRIDGE_STATUSES),
     oneOf('bridge_calls_recording_check', t.recording, BRIDGE_RECORDINGS),
     check('bridge_calls_duration_check', sql`${t.durationSeconds} is null or ${t.durationSeconds} >= 0`),
+  ],
+);
+
+/**
+ * A masked session (TECHNICAL-DECISIONS 10, PRD requirement 18): one of the business's pool numbers
+ * tied to one job's customer and its handyman, so each reaches the other through it and never sees
+ * the other's own number. While open, a pool number belongs to a participant once: a text or a call
+ * from him to it names exactly one session. `expires_at` is null while the job is live and set when
+ * it ends; past it, the session no longer relays and is closed before its number is given again.
+ */
+export const maskedSessions = pgTable(
+  'masked_sessions',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    /** The pool number, E.164: the business's own, never a person's. */
+    poolNumber: text('pool_number').notNull(),
+    customerPartyId: uuid('customer_party_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    state: text('state', { enum: MASKED_SESSION_STATES }).notNull(),
+    openedAt: at('opened_at').notNull().defaultNow(),
+    /** When it stops relaying: null while the job is live, the end of its grace once the job is over. */
+    expiresAt: at('expires_at'),
+    closedAt: at('closed_at'),
+    closedReason: text('closed_reason', { enum: MASKED_SESSION_CLOSE_REASONS }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('masked_sessions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'masked_sessions_customer_party_fk',
+      [t.businessId, t.customerPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within(
+      'masked_sessions_contractor_party_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    // A pool number names one open session for each participant: never two for the same person.
+    uniqueIndex('masked_sessions_open_customer_key')
+      .on(t.businessId, t.poolNumber, t.customerPartyId)
+      .where(sql`${t.state} = 'open'`),
+    uniqueIndex('masked_sessions_open_contractor_key')
+      .on(t.businessId, t.poolNumber, t.contractorPartyId)
+      .where(sql`${t.state} = 'open'`),
+    // A job has one open session at a time.
+    uniqueIndex('masked_sessions_open_job_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.state} = 'open'`),
+    oneOf('masked_sessions_state_check', t.state, MASKED_SESSION_STATES),
+    oneOf('masked_sessions_closed_reason_check', t.closedReason, MASKED_SESSION_CLOSE_REASONS),
+    check('masked_sessions_pool_number_check', isE164(t.poolNumber)),
+    check(
+      'masked_sessions_closed_check',
+      sql`(${t.state} = 'closed') = (${t.closedAt} is not null) and (${t.closedAt} is null) = (${t.closedReason} is null)`,
+    ),
+    check('masked_sessions_parties_check', sql`${t.customerPartyId} <> ${t.contractorPartyId}`),
   ],
 );
 

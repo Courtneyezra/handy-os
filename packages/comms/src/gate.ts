@@ -1,4 +1,4 @@
-import { lockContact } from './contact-lock';
+import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
@@ -73,7 +73,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
-import { poolLineFor } from './pool-lines';
+import { carriesSomeoneElsesContact } from './personal-contact';
+import { maskedSessionForJob } from './masked-sessions';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
@@ -291,7 +292,13 @@ export async function sendMessage(
   const now = (deps.now ?? (() => new Date()))();
   const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
   if (!decision.go) return decision.result;
-  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers);
+  const delivery = await guardedDelivery(
+    db,
+    context,
+    decision.plan,
+    deps.providers,
+    deps.now ?? (() => new Date()),
+  );
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
 }
 
@@ -315,6 +322,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   const standing = await conversationOf(scope, message.toPartyId);
   const addressedJobId = message.jobId ?? standing?.jobId;
+  const maskedCustomerHeld =
+    message.sender === 'system.masked_relay' &&
+    (!message.jobId || (await customerContactHeld(scope, message.jobId)));
   await lockContact(scope, message.toPartyId, addressedJobId);
 
   const entry = senderEntry(message.sender);
@@ -339,6 +349,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   if (!entry)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
+  if (maskedCustomerHeld) return refuse('person_in_control', 'Ben has taken over customer contact');
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
@@ -433,6 +444,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   let body = approved?.body ?? message.body.trim();
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
+  // Personal numbers never cross between a handyman and a customer, whoever wrote the words (PRD NN6).
+  if (await carriesSomeoneElsesContact(scope, body, message.toPartyId))
+    return refuse('personal_contact', 'the words carry another person’s own number or email address', {
+      purpose,
+    });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
@@ -478,11 +494,21 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   // A handyman's own words never go by SMS from the business number: only from the job's masked
   // pool number (PRD requirement 18), and with no pool number not by SMS at all.
   const masked =
-    message.sender === 'contractor.message' && requested !== 'email'
-      ? await poolLineFor(scope, message.jobId ?? message.toPartyId)
+    (message.sender === 'contractor.message' || message.sender === 'system.masked_relay') &&
+    requested !== 'email'
+      ? ((await maskedSessionForJob(scope, message.jobId ?? '', now))?.poolNumber ?? null)
       : null;
   if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
     return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
+      channel,
+      purpose,
+    });
+  // A relayed text goes by SMS from the job's own masked number, or not at all.
+  if (
+    message.sender === 'system.masked_relay' &&
+    (requested !== 'sms' || !(await maskedRelayAllowed(scope, message.jobId, message.toPartyId, masked, now)))
+  )
+    return refuse('not_permitted', 'a relayed text goes only by SMS from the job’s masked number', {
       channel,
       purpose,
     });
@@ -640,7 +666,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       postCallFollowup,
       smsFallbackAllowed:
         !!masked ||
-        (smsApproved && (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
+        (message.sender !== 'contractor.message' &&
+          smsApproved &&
+          (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
       entry,
       sender: message.sender,
       from,
@@ -831,20 +859,57 @@ async function remainsUnanswered(scope: BusinessScope, plan: Plan): Promise<bool
   return !inbound;
 }
 
+async function maskedRelayAllowed(
+  scope: BusinessScope,
+  jobId: string | null | undefined,
+  toPartyId: string,
+  from: string | null | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (!jobId || !from) return false;
+  const session = await maskedSessionForJob(scope, jobId, now);
+  if (!session || session.contractorPartyId !== toPartyId || session.poolNumber !== from) return false;
+  const [lead] = await scope.tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.contractorPartyId, toPartyId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .limit(1);
+  return !!lead;
+}
+
 async function guardedDelivery(
   db: Database,
   context: BusinessContext,
   plan: Plan,
   providers: Providers,
+  now: () => Date,
 ): Promise<Delivery> {
-  if (plan.entry.kind === 'agent' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
+  if (
+    plan.sender === 'system.masked_relay' ||
+    plan.entry.kind === 'agent' ||
+    (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
+  )
     return withBusiness(db, context, (scope) =>
-      deliver(plan, providers, () => contactMayDeliver(scope, plan)),
+      deliver(plan, providers, (channel) => contactMayDeliver(scope, plan, now, channel)),
     );
-  return deliver(plan, providers, () => mayDeliver(db, context, plan));
+  return deliver(plan, providers, (channel) => mayDeliver(db, context, plan, now, channel));
 }
 
-async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): Promise<boolean> {
+async function mayDeliver(
+  db: Database,
+  context: BusinessContext,
+  plan: Plan,
+  now: () => Date,
+  channel: MessageChannel,
+): Promise<boolean> {
   if (!plan.postCallFollowup) {
     const authorized = await withBusiness(db, context, async (scope) => {
       await scope.tx
@@ -865,11 +930,36 @@ async function mayDeliver(db: Database, context: BusinessContext, plan: Plan): P
     });
     return authorized;
   }
-  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan));
+  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now, channel));
 }
 
-async function contactMayDeliver(scope: BusinessScope, plan: Plan): Promise<boolean> {
+async function contactMayDeliver(
+  scope: BusinessScope,
+  plan: Plan,
+  now: () => Date,
+  channel: MessageChannel,
+): Promise<boolean> {
+  if (
+    plan.sender === 'system.masked_relay' &&
+    (!plan.jobId || (await customerContactHeld(scope, plan.jobId)))
+  )
+    return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  if (plan.sender === 'contractor.message' && channel === 'sms') {
+    const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
+    if (
+      !session ||
+      session.poolNumber !== plan.from.sms ||
+      session.customerPartyId !== plan.partyId ||
+      plan.approver !== `party:${session.contractorPartyId}`
+    )
+      return false;
+  }
+  if (
+    plan.sender === 'system.masked_relay' &&
+    !(await maskedRelayAllowed(scope, plan.jobId, plan.partyId, plan.from.sms, now()))
+  )
+    return false;
   await scope.tx
     .select({ id: schema.conversations.id })
     .from(schema.conversations)
@@ -975,7 +1065,7 @@ export async function lineTypeOf(providers: Providers, phone: string): Promise<L
 async function deliver(
   plan: Plan,
   providers: Providers,
-  authorized: () => Promise<boolean>,
+  authorized: (channel: MessageChannel) => Promise<boolean>,
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -989,14 +1079,14 @@ async function deliver(
         notMobile: reach.line,
         error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
       };
-    if (!(await authorized())) return null;
+    if (!(await authorized('sms'))) return null;
     return attempt('sms', () =>
       providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
     );
   };
 
   if (plan.channel === 'email') {
-    if (!(await authorized())) return { attempts: [], sent: null };
+    if (!(await authorized('email'))) return { attempts: [], sent: null };
     const tried = await attempt('email', () =>
       providers.email.sendEmail({
         turnId: plan.turnId,
@@ -1018,7 +1108,7 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
-  if (!(await authorized())) return { attempts: [], sent: null };
+  if (!(await authorized('whatsapp'))) return { attempts: [], sent: null };
   const whatsapp = await attempt('whatsapp', () =>
     providers.messaging.sendWhatsApp({
       turnId: plan.turnId,
@@ -1325,7 +1415,7 @@ export async function deliveryReported(
   );
   if (!('plan' in step)) return step;
   const { plan, whatsappFailure, recorded } = step;
-  const delivery = await guardedDelivery(db, context, plan, deps.providers);
+  const delivery = await guardedDelivery(db, context, plan, deps.providers, deps.now ?? (() => new Date()));
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, (scope) =>
     settle(
@@ -1523,7 +1613,7 @@ async function noteReport(
   // settled as evidence and owned for review; it never initiates a new external attempt.
   const plan =
     whatsappFailure && turn.status === 'sent' && turn.deliveryId === report.deliveryId
-      ? await fallbackPlan(scope, turn, whatsappFailure, recorded)
+      ? await fallbackPlan(scope, turn, whatsappFailure, recorded, now)
       : null;
   await scope.tx
     .update(turns)
@@ -1570,6 +1660,7 @@ async function fallbackPlan(
   turn: typeof turns.$inferSelect,
   whatsappFailure: WhatsAppFailure,
   recorded: RecordedSend,
+  now: Date,
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
@@ -1587,7 +1678,9 @@ async function fallbackPlan(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
     );
   const masked =
-    sender === 'contractor.message' && to ? await poolLineFor(scope, turn.jobId ?? to.partyId) : null;
+    sender === 'contractor.message' && turn.jobId
+      ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)
+      : null;
   const sms = await senderIdentityFor(scope, 'sms');
   if (
     !to ||

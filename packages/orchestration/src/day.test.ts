@@ -49,9 +49,15 @@ const handyman = (h: Omit<TestHandyman, 'now'>) => addTestHandyman(t.db, seeded.
 const job = (j: Omit<TestJob, 'customerPartyId'>) =>
   addTestJob(t.db, seeded.first, { ...j, customerPartyId: seeded.first.parties.customer });
 
-async function lead(jobId: string, contractorPartyId: string): Promise<void> {
+async function lead(
+  jobId: string,
+  contractorPartyId: string,
+  /** A job he was given in the past and has since let go: it counts for fairness, not for his day. */
+  given?: { daysAgo: number },
+): Promise<void> {
   await inFirst(async (scope) => {
     const id = randomUUID();
+    const assignedAt = given ? new Date(NOW.getTime() - given.daysAgo * 86_400_000) : NOW;
     await scope.tx.insert(schema.assignments).values({
       id,
       businessId: scope.businessId,
@@ -59,7 +65,8 @@ async function lead(jobId: string, contractorPartyId: string): Promise<void> {
       contractorPartyId,
       offerId: null,
       role: 'lead',
-      assignedAt: NOW,
+      assignedAt,
+      ...(given ? { releasedAt: assignedAt, releasedReason: 'reassigned' } : {}),
     });
     await appendEvent(scope, {
       type: 'assignment.made',
@@ -229,6 +236,59 @@ describe('who the job is offered to', () => {
     expect(step).not.toMatchObject({ contractorPartyId: near });
   });
 
+  it('fairness: of two whose days take it equally, the one given a job longest ago is asked first (PRD 15)', async () => {
+    for (const [first, second] of [
+      [1, 10],
+      [10, 1],
+    ] as const) {
+      const skill = newSkill();
+      const a = await handyman({ skills: [skill], base: milesNorth(1) });
+      const b = await handyman({ skills: [skill], base: milesNorth(1) });
+      const past = await job({ skills: [skill], minutes: 60 });
+      await lead(past, a, { daysAgo: first });
+      await lead(past, b, { daysAgo: second });
+      const jobId = await job({ skills: [skill], minutes: 60 });
+      const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+      const waitedLonger = first > second ? a : b;
+      expect(ranked.map((c) => c.contractorPartyId)[0]).toBe(waitedLonger);
+      expect(ranked.find((c) => c.contractorPartyId === waitedLonger)?.daysSinceLastJob).toBe(10);
+    }
+  });
+
+  it('fairness never overturns a day the job clearly fits better', async () => {
+    const skill = newSkill();
+    const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
+    const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const held = await job({ skills: [skill], minutes: 300, location: milesNorth(0.2) });
+    // He was given the job that fills his day today; the other has never had one.
+    await lead(held, far);
+    const jobId = await job({ skills: [skill], minutes: 60 });
+    const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+    expect(ranked.map((c) => c.contractorPartyId)).toEqual([far, near]);
+  });
+
+  it('rating: of two whose days take it equally, the better rated is asked first, and it is on the offer', async () => {
+    for (const [ratingA, ratingB] of [
+      [2, 5],
+      [5, 2],
+    ] as const) {
+      const skill = newSkill();
+      const a = await handyman({ skills: [skill], base: milesNorth(1), rating: ratingA });
+      const b = await handyman({ skills: [skill], base: milesNorth(1), rating: ratingB });
+      const jobId = await job({ skills: [skill], minutes: 60 });
+      await inFirst((scope) => priceTestJob(scope, jobId));
+      const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
+      const better = ratingA > ratingB ? a : b;
+      expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: better });
+      if (step.outcome !== 'offered') throw new Error('expected an offer');
+      const [offer] = await t.admin<{ reasons: Record<string, unknown> }>(
+        'select reasons from offers where id = $1',
+        [step.offerId],
+      );
+      expect(offer?.reasons).toMatchObject({ rating: 5, daysSinceLastJob: null });
+    }
+  });
+
   it('keeps the nearest handyman when the further day is more than 25 minutes away', async () => {
     const skill = newSkill();
     const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
@@ -276,6 +336,8 @@ describe('his suggested day', () => {
     const day = await inFirst((scope) => suggestedDay(scope, partyId, NOW));
     expect(day.day).toBe('2026-10-08');
     expect(day.stops.map((stop) => stop.jobId)).toEqual([booked]);
+    // His diary says it is booked, not merely accepted (PRD requirement 19).
+    expect(day.stops.map((stop) => stop.booking)).toEqual(['confirmed']);
     expect(day.workMinutes).toBe(180);
 
     // Thursday has an hour of the morning and the afternoon left: a four-hour job still fits beside it.

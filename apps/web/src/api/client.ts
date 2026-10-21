@@ -21,6 +21,8 @@ export class ApiFailure extends Error {
     readonly status: number,
     /** The API's word for the refusal: `unauthenticated`, `forbidden`, `not_found`. */
     readonly code: string,
+    /** Why, where the API says: a refused answer to an offer is `taken`, `expired` or `closed`. */
+    readonly reason?: string,
   ) {
     super(`the API answered ${status} ${code}`);
     this.name = 'ApiFailure';
@@ -87,7 +89,11 @@ export function createApiClient({
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const refusal = ApiError.safeParse(body);
-      throw new ApiFailure(response.status, refusal.success ? refusal.data.error : 'error');
+      throw new ApiFailure(
+        response.status,
+        refusal.success ? refusal.data.error : 'error',
+        refusal.success ? refusal.data.reason : undefined,
+      );
     }
     const answer = API_ROUTES[key].response.safeParse(body);
     if (!answer.success) throw new ApiFailure(0, 'unexpected_answer');

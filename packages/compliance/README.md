@@ -53,6 +53,11 @@ locks before file deletion and again before redaction. Checkout admission shares
 refuses a customer with an unfinished erasure request or an erased contact
 (`apps/api/src/checkout-erasure.test.ts`).
 
+Customer erasure also follows the job's `masked_sessions.customerPartyId` link to turns on that
+job, including relayed copies in the handyman's conversation, and to recordings of calls initiated
+by the handyman. His records on unrelated jobs remain untouched. Proved by
+`apps/api/src/masked-erasure.test.ts`.
+
 Late recordings and transcripts cannot restore an erased party's or call's content: admission and
 storage check the erased state inside their transactions (`packages/comms/src/call-content.ts`,
 `recording-copy.test.ts`, `erasure.test.ts`).

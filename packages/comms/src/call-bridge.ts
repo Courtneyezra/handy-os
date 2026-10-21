@@ -83,7 +83,8 @@ import {
 import { conversationOf, ensureConversation, linkConversationJob } from './conversations';
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
-import { poolLineOf } from './pool-lines';
+import { beginMaskedCall } from './masked-relay';
+import { assignedPoolLine, poolLineOf } from './pool-lines';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
@@ -737,6 +738,8 @@ export async function placeAssignedCall(
       if (!staff && principal.partyId !== lead) return { ok: false, reason: 'forbidden' };
       const line = await businessLine(scope);
       if (!line) return { ok: false, reason: 'no_business_number' };
+      const poolNumber = await assignedPoolLine(scope, job.id, lead, now);
+      if (!poolNumber) return { ok: false, reason: 'no_pool_number' };
       const settings = await loadCallSettings(scope);
       if (!settings.enabled) return { ok: false, reason: 'switched_off' };
       const customerPhone = await phoneOf(scope, job.customerPartyId);
@@ -744,7 +747,8 @@ export async function placeAssignedCall(
       if (await optOutBarring(scope, job.customerPartyId, 'service_reply'))
         return { ok: false, reason: 'do_not_contact' };
       const assigneePhone = await phoneOf(scope, lead);
-      if (!assigneePhone || assigneePhone === line.number) return { ok: false, reason: 'no_assignee_phone' };
+      if (!assigneePhone || assigneePhone === line.number || assigneePhone === poolNumber)
+        return { ok: false, reason: 'no_assignee_phone' };
 
       await closeStale(scope, lead, now, job.id);
       const prior = await bridgeByRun(scope, runId);
@@ -794,7 +798,7 @@ export async function placeAssignedCall(
         jobId: job.id,
         partyId: job.customerPartyId,
       });
-      return { ok: true, duplicate: false, bridgeId, to: assigneePhone, from: line.number };
+      return { ok: true, duplicate: false, bridgeId, to: assigneePhone, from: poolNumber };
     });
   } catch (error) {
     const constraint = constraintText(error);
@@ -1049,8 +1053,12 @@ async function connectCustomer(
   const barred = row.customerPartyId
     ? await optOutBarring(scope, row.customerPartyId, 'service_reply')
     : null;
-  const callerId = isBen(row) ? benLine(settings, row) : line?.number;
-  if (isBen(row) && !callerId) {
+  const callerId = isBen(row)
+    ? benLine(settings, row)
+    : row.jobId
+      ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
+      : null;
+  if (!callerId) {
     await raiseException(scope, {
       kind: 'held',
       reason: 'call_pool_unconfigured',
@@ -1070,6 +1078,7 @@ async function connectCustomer(
     !line ||
     !customerPhone ||
     customerPhone === line.number ||
+    customerPhone === callerId ||
     barred ||
     refusedDial
   ) {
@@ -1110,8 +1119,12 @@ export async function onAssigneeAnswered(
       const settings = await loadCallSettings(scope);
       const line = await businessLine(scope);
       const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
-      const callerId = isBen(row) ? benLine(settings, row) : line?.number;
-      if (isBen(row) && !callerId) {
+      const callerId = isBen(row)
+        ? benLine(settings, row)
+        : row.jobId
+          ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
+          : null;
+      if (!callerId) {
         await raiseException(scope, {
           kind: 'held',
           reason: 'call_pool_unconfigured',
@@ -1125,10 +1138,10 @@ export async function onAssigneeAnswered(
         return HANGUP_TWIML;
       }
       if (
-        !callerId ||
         !line ||
         !customerPhone ||
         customerPhone === line.number ||
+        customerPhone === callerId ||
         !dialAllowed(deps, customerPhone)
       )
         return HANGUP_TWIML;
@@ -1749,6 +1762,15 @@ export async function beginInboundCall(
     const pool = (await loadCallSettings(scope)).poolNumbers;
     const ours = (phone: string | null) => !!phone && (phone === line.number || pool.includes(phone));
     if (!ours(to) || ours(from)) return { kind: 'hangup' as const };
+    // A call to a job's masked number from its customer or its handyman rings the other (WP6).
+    if (to && pool.includes(to)) {
+      const masked = await beginMaskedCall(scope, inbound, {
+        publicBaseUrl: deps.publicBaseUrl,
+        now,
+        ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
+      });
+      if (masked) return { kind: 'twiml' as const, twiml: masked };
+    }
     const existing = inbound.callSid ? await bridgeByParent(scope, inbound.callSid) : null;
     if (existing) {
       const current = await lockBridge(scope, existing.id);
@@ -1826,7 +1848,7 @@ export async function beginInboundCall(
     // or their only open one. Otherwise the case router puts the call on a job from its transcript
     // (PRD requirement 1; the worker's call-case-routing.ts).
     const job = unambiguous ? acceptedJobs[0] : customerJobs.length === 1 ? customerJobs[0] : undefined;
-    const priorLead = unambiguous && job ? job.acceptedContractorPartyId : null;
+    const priorLead = !pool.includes(to!) && unambiguous && job ? job.acceptedContractorPartyId : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;
     await lockBridgeContact(scope, {
@@ -1864,7 +1886,8 @@ export async function beginInboundCall(
       }
     }
 
-    let contractorPartyId = unambiguous && job ? await acceptedLead(scope, job.id) : null;
+    let contractorPartyId =
+      !pool.includes(to!) && unambiguous && job ? await acceptedLead(scope, job.id) : null;
     if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
       contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;

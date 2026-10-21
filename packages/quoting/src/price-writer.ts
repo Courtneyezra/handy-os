@@ -88,6 +88,7 @@ import type { ModelClient } from './model';
 import {
   planEdit,
   UnknownReceiptError,
+  handymanEditLimits,
   validateQuoteEdit,
   type BaseLine,
   type EditPlan,
@@ -1760,6 +1761,11 @@ async function priceEdit(
       position += count;
     }
   }
+  // The handyman checking his quote changes times and materials only (PRD requirement 17).
+  if (editor === 'handyman' && input.kind !== 'extra_work') {
+    const limits = handymanEditLimits(checked.edit, baseLines);
+    if (limits.length) throw new QuoteEditRejectedError(limits);
+  }
   const record = PricingRecord.parse(base.pricing);
   const lead = await liveLeadPartyId(scope, base.jobId);
   const pricedFor = lead ? partyActor(lead) : null;
@@ -1963,9 +1969,9 @@ export async function previewQuoteEdit(
 /**
  * The assigned handyman approves the quote, or changes its inputs and approves the result.
  *
- * He may change a line's time by the fixed steps, the materials on it (from the price list, or a
- * receipt photo priced from the receipt) and the lines themselves. The engine recalculates; he
- * never sets a customer price. Inside the steps the result is approved in his name. Outside them
+ * He may change a line's time by the fixed steps and the materials on it (from the price list, or a
+ * receipt photo priced from the receipt); the lines and their wording are the quote's (PRD
+ * requirement 17, `handymanEditLimits`). The engine recalculates; he never sets a customer price. Inside the steps the result is approved in his name. Outside them
  * the result is stored unsent as a held version and becomes an exception for the operator, while
  * the version that stood goes on standing. A receipt does not itself hold the quote.
  *

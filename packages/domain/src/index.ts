@@ -57,6 +57,13 @@ export {
   type CompletionPhoto,
   type CompletionSignOff,
 } from './completion-gate';
+export {
+  carriesDirectContact,
+  findContactDetails,
+  withoutContactDetails,
+  type ContactDetail,
+  type ContactDetailKind,
+} from './contact-details';
 export { depositFor } from './deposit';
 export {
   checkFlexChoice,
@@ -85,6 +92,17 @@ export {
   type Urgency,
 } from './guardrails';
 export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
+export {
+  FAIRNESS_HORIZON_DAYS,
+  MAX_RATING,
+  MIN_RATING,
+  offerRankScore,
+  rankForOffer,
+  ROUTE_AIM_SHARE,
+  routeFit,
+  type OfferRankInput,
+  type OfferRankScore,
+} from './offer-rank';
 export { formatPence, roundToWholePounds } from './money';
 export { handymanPayPence } from './pay';
 export {
@@ -180,3 +198,5 @@ export {
   type LadderMetrics,
   type LadderVerdict,
 } from './ladder';
+
+export { normalisePhoneCandidate, isDramaNumber } from './phone';

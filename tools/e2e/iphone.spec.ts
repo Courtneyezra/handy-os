@@ -203,6 +203,16 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
     'No changes to the openings.',
   );
   await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  // The quote editor (PRD requirement 17): time and materials change, the lines and their wording do
+  // not, and his rate and the materials markup are shown read-only.
+  const doorsLine = page.getByRole('region', { name: /: Hang three internal doors$/ });
+  await expect(doorsLine.getByLabel('Rates for Hang three internal doors')).toContainText(
+    /Your pay £\d+\.\d{2} an hour · materials markup \d+% · .*not changed here/,
+  );
+  await expect(page.getByRole('button', { name: /remove .* from the quote/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /add (a )?line|add work/i })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /assumption|not included|rate|markup/i })).toHaveCount(0);
+  await shot(page, info, 'quote-editor-times-and-materials-only');
   await page.getByRole('button', { name: 'More time', exact: true }).tap();
   await page.getByRole('button', { name: 'Less time', exact: true }).tap();
   await page.getByRole('button', { name: 'Edit materials for Hang three internal doors' }).tap();

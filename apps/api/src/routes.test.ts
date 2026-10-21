@@ -44,7 +44,7 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
+import { beginInboundCall, onAssigneeStatus, openJobMaskedSession } from '@handy-os/comms';
 import {
   setTestSetting,
   createFakeProviders,
@@ -234,6 +234,8 @@ describe('every route under /v1', () => {
       ['handymanQuote', 'customer'],
       ['offerRespond', 'operator'],
       ['offerRespond', 'customer'],
+      ['handymanOfferPack', 'operator'],
+      ['handymanOfferPack', 'customer'],
       ['jobReceipt', 'operator'],
       ['jobReceipt', 'customer'],
       ['deskBrief', 'handyman'],
@@ -1568,6 +1570,17 @@ describe('POST /v1/jobs/:jobId/calls', () => {
   });
 
   it('lets the assigned handyman place the call, and the desk rings that handyman too', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      openJobMaskedSession(
+        scope,
+        {
+          jobId: seeded.first.jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          by: systemActor('test'),
+        },
+        NOW,
+      ),
+    );
     expect((await post(seeded.first.jobId, { as: 'customer' })).status).toBe(403);
     expect((await post(seeded.first.jobId, { as: 'operator', configured: false })).status).toBe(503);
     expect(await (await post(seeded.first.jobId, { as: 'operator', configured: false })).json()).toEqual({
@@ -1581,7 +1594,7 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect(body.status).toBe('ringing_assignee');
     expect(voice.placed.at(-1)).toMatchObject({
       to: seeded.first.contractorPhone,
-      from: seeded.first.businessPhone,
+      from: '+447700900996',
     });
     await release(body.bridgeId);
 
@@ -1952,6 +1965,25 @@ describe('the handyman’s quote', () => {
     expect(codes).toContain('MAT-PTFE');
     expect(codes).not.toContain('MAT-DISCONTINUED');
     expect(JSON.stringify(quote)).not.toMatch(PRICE_LEAK);
+    expect(quote.rates).toMatchObject({ source: 'business', materialsMarkupPercent: 27 });
+    expect(quote.rates.lines.map((line) => line.lineKey).sort()).toEqual(
+      quote.lines.map((l) => l.lineKey).sort(),
+    );
+    expect(quote.rates.lines.map((line) => line.payPencePerHour)).toEqual([4667, 3600]);
+  });
+
+  it('shows legacy hourly pay and markup consistently with its pricing engine', async () => {
+    await setTestSetting(t.db, seeded.first, 'pricing.setup_minutes', 0);
+    await setTestSetting(t.db, seeded.first, 'pricing.cleanup_minutes', 0);
+    try {
+      const { jobId } = await freshDraft();
+      const quote = await read('handymanQuote', { as: 'handyman', jobId });
+      expect(quote.rates.lines[0]!.payPencePerHour).toBe(3800);
+      expect(quote.rates.materialsMarkupPercent).toBe(27);
+    } finally {
+      await setTestSetting(t.db, seeded.first, 'pricing.setup_minutes', 15);
+      await setTestSetting(t.db, seeded.first, 'pricing.cleanup_minutes', 15);
+    }
   });
 
   it('answers 404 when he is not the lead, and when the job is not his to see', async () => {
@@ -2689,7 +2721,7 @@ describe('POST /v1/offers/:offerId/respond', () => {
       body: { response: 'accepted' },
     });
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'closed' });
+    expect(await response.json()).toEqual({ error: 'closed', reason: 'expired' });
 
     const [offer] = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx
@@ -2708,6 +2740,46 @@ describe('POST /v1/offers/:offerId/respond', () => {
         ),
     );
     expect(assigned).toEqual([]);
+  });
+
+  it('his own second yes is answered as before, and changes nothing', async () => {
+    const offered = await offeredJob();
+    await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId });
+    const again = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'accepted' },
+    });
+    // His own yes, again: answered as before, nothing changed.
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ response: 'accepted', changed: false });
+    const declined = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'declined' },
+    });
+    expect(declined.status).toBe(200);
+  });
+
+  it('serves the offer pack to the handyman it is open to, and to nobody else (PRD 16)', async () => {
+    const offered = await offeredJob();
+    const asked = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+    });
+    expect(asked.status).toBe(200);
+    const pack = API_ROUTES.handymanOfferPack.response.parse(await asked.json());
+    expect(pack).toMatchObject({ offerId: offered.offerId, jobId: offered.jobId, callSummary: null });
+    expect(pack.draftQuote.length).toBeGreaterThan(0);
+    expect(JSON.stringify(pack)).not.toMatch(PRICE_LEAK);
+    const foreign = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'other',
+    });
+    expect(foreign.status).toBe(404);
+    await command('offerRespond', { response: 'declined' }, { as: 'handyman', offerId: offered.offerId });
+    const closed = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
+      as: 'handyman',
+    });
+    expect(closed.status).toBe(409);
   });
 
   it('hides an offer that is not his, and refuses a body that is not an answer', async () => {

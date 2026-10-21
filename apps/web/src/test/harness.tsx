@@ -29,7 +29,8 @@ if (!HTMLDialogElement.prototype.showModal) {
 afterEach(cleanup);
 
 /** A refusal, as the API words one. */
-export const refusal = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
+export const refusal = (status: number, error: string, reason?: string) =>
+  new Response(JSON.stringify(reason ? { error, reason } : { error }), { status });
 
 /** What the API answers, by path: a body the contract promises, or a refusal. An unlisted path is a 404. */
 export type Answers = Record<string, unknown>;

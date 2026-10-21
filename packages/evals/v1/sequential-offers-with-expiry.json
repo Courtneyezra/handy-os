@@ -1,0 +1,74 @@
+{
+  "id": "sequential-offers-with-expiry",
+  "title": "The job is offered to one handyman at a time, and an unanswered offer moves on after thirty working minutes",
+  "kind": "regression",
+  "fixture": "offer-sequence",
+  "persona": {
+    "name": "Alex Fenwick",
+    "about": "An invented homeowner in Nottingham whose priced job four handymen could do.",
+    "style": "Does not write in this journey."
+  },
+  "note": "PRD requirement 15 and section 5 step 6: one handyman at a time, best fit first, a 30-minute expiry counted in working hours. The nearest handyman lets his offer run; at 29 minutes it is still his, at 31 it has gone to the next, who takes it. Nothing reaches Ben.",
+  "stages": [
+    {
+      "id": "one-at-a-time",
+      "title": "One open offer at a time, moving on when the time runs out",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "first-offer",
+              "title": "The job is in front of one handyman, and nobody holds it yet",
+              "offersMade": 1,
+              "offerOpen": true,
+              "handymanHolds": false,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 29 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-his",
+              "title": "At 29 minutes the offer is still his and nobody else has been asked",
+              "offersMade": 1,
+              "offerOpen": true,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 2 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "next-handyman",
+              "title": "Past thirty minutes it has gone to the next handyman, still one at a time",
+              "offersMade": 2,
+              "offerOpen": true,
+              "handymanHolds": false,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "handyman_respond", "response": "accepted" },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "taken",
+              "title": "The second handyman takes the job; nobody else is asked and nothing waits on Ben",
+              "offersMade": 2,
+              "offerOpen": false,
+              "handymanHolds": true,
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

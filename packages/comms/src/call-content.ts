@@ -5,7 +5,7 @@ export async function callContentAllowed(
   scope: BusinessScope,
   call: Pick<typeof schema.calls.$inferSelect, 'id' | 'partyId' | 'turnId' | 'providerCallId'>,
 ): Promise<boolean> {
-  const { bridgeCalls, parties, turns } = schema;
+  const { bridgeCalls, parties, turns, maskedSessions } = schema;
   const bridgeWhere = and(
     eq(bridgeCalls.businessId, scope.businessId),
     or(
@@ -15,11 +15,23 @@ export async function callContentAllowed(
     ),
   );
   const bridges = await scope.tx.select().from(bridgeCalls).where(bridgeWhere);
+  const masked = call.turnId
+    ? await scope.tx
+        .select({ customerPartyId: maskedSessions.customerPartyId })
+        .from(turns)
+        .innerJoin(
+          maskedSessions,
+          and(eq(maskedSessions.businessId, turns.businessId), eq(maskedSessions.jobId, turns.jobId)),
+        )
+        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
+    : [];
   const partyIds = [
     ...new Set(
-      [call.partyId, ...bridges.map((bridge) => bridge.customerPartyId)].filter(
-        (id): id is string => id !== null,
-      ),
+      [
+        call.partyId,
+        ...bridges.map((bridge) => bridge.customerPartyId),
+        ...masked.map((session) => session.customerPartyId),
+      ].filter((id): id is string => id !== null),
     ),
   ];
   if (partyIds.length) {

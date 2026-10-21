@@ -86,12 +86,7 @@ describe('checking a quote', () => {
     const answers = { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) };
     const first = renderApp({ at: `/jobs/${JOB}/quote`, answers });
     await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
-    );
-    expect(
-      screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h' })).toBeInTheDocument();
     first.unmount();
     Object.assign(
       answers,
@@ -104,9 +99,6 @@ describe('checking a quote', () => {
     renderApp({ at: `/jobs/${JOB}/quote`, answers });
     await screen.findByText('This quote has gone to the customer.');
     await review();
-    expect(
-      screen.queryByRole('button', { name: 'Undo removal of Replace the tap cartridge' }),
-    ).not.toBeInTheDocument();
     expect(screen.getByLabelText('Your quote')).toHaveTextContent('Replace the tap cartridge');
     expect(screen.getByLabelText('Your quote')).toHaveTextContent('45 min');
     expect(localStorage.length).toBe(0);
@@ -215,43 +207,27 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
   });
 
-  it('removes a line through the existing decision route, and can undo before sending', async () => {
+  it('changes times and materials only: no control adds, removes or rewords a line, and his rates are read-only (PRD 17)', async () => {
     const quote = handymanQuote(JOB);
-    const other = { ...quote.lines[0]!, lineKey: 'line_2', description: 'Patch a wall' };
-    const { calls } = renderApp({
+    renderApp({
       at: `/jobs/${JOB}/quote`,
-      answers: {
-        ...ME,
-        ...answer('handymanQuote', { ...quote, lines: [...quote.lines, other] }, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
-        ...answer(
-          'handymanQuoteDecision',
-          { status: 'approved', payPence: 5000, sent: true },
-          { jobId: JOB },
-        ),
-      },
+      answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) },
     });
-    await userEvent.click(
-      await screen.findByRole('button', {
-        name: 'Not needed: remove Replace the tap cartridge from the quote',
-      }),
-    );
-    expect(screen.getByRole('group', { name: 'Patch a wall: 45m' })).toBeInTheDocument();
-    await review();
-    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }));
-    expect(screen.queryByText('Removed: Replace the tap cartridge')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
-    );
-    await review();
-    await sendQuote();
-    expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
+    const line = await screen.findByRole('region', { name: 'Line 1 of 1: Replace the tap cartridge' });
+    expect(within(line).getByRole('button', { name: 'More time' })).toBeEnabled();
     expect(
-      calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`)?.body,
-    ).toEqual({ versionId: quote.versionId, lines: [{ lineKey: 'line_1', remove: true }] });
+      within(line).getByRole('button', { name: 'Edit materials for Replace the tap cartridge' }),
+    ).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /remove .* from the quote/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add (a )?line|add work/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /assumption|not included/i })).not.toBeInTheDocument();
+    expect(within(line).getByLabelText('Rates for Replace the tap cartridge')).toHaveTextContent(
+      'Your pay £25.00 an hour · materials markup 15% · set by Handy, not changed here',
+    );
+    expect(screen.queryByRole('spinbutton', { name: /rate|markup/i })).not.toBeInTheDocument();
   });
-  it('restores edited drafts in original order after undoing multiple removals', async () => {
+
+  it('sends only the lines whose time or materials changed', async () => {
     const quote = handymanQuote(JOB);
     const other = { ...quote.lines[0]!, lineKey: 'line_2', description: 'Patch a wall' };
     const { calls } = renderApp({
@@ -267,26 +243,16 @@ describe('checking a quote', () => {
         ),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await userEvent.click((await screen.findAllByRole('button', { name: 'More time' }))[0]!);
     await materials();
     await userEvent.click(screen.getByRole('button', { name: 'More Tap cartridge' }));
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Not needed: remove Patch a wall from the quote' }),
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Patch a wall' }));
+    await review();
     expect(
       within(screen.getByLabelText('Your quote'))
         .getAllByRole('button')
         .map((button) => button.textContent),
     ).toEqual(['Replace the tap cartridgeTap cartridge × 21h', 'Patch a wallTap cartridge × 145 min']);
-    await linePage();
-    expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h' })).toBeInTheDocument();
-    await review();
     await sendQuote();
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     expect(

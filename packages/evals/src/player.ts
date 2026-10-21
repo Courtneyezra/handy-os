@@ -89,6 +89,20 @@ export interface BeatObservation {
   jobLines?: number;
   /** What a date tier took off what the customer is charged, in pence, when the door looks (WP7). */
   tierDiscountPence?: number;
+  /** How many handymen the job has been put to, when the door looks. */
+  offersMade?: number;
+  /** The job is in front of a handyman now, when the door looks. */
+  offerOpen?: boolean;
+  /** A handyman holds the job, when the door looks. */
+  handymanHolds?: boolean;
+  /** The quote that stands is approved in the assigned handyman's name, when the door looks. */
+  approvedByHandyman?: boolean;
+  /** The handyman's request on this beat was refused with a reason he was given, when the door looks. */
+  refusedWithReason?: boolean;
+  /** Who the beat's text to the job's masked number reached from that number, when the door looks. */
+  relayedTo?: 'customer' | 'handyman' | 'nobody';
+  /** The beat's call to the job's masked number rang the other side from it, recorded and on the job. */
+  maskedCall?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -410,6 +424,42 @@ export function scoreCheckpoint(
         `the brief and the follow-up took ${observed.afterCallSeconds}s after the call ended, past ${checkpoint.afterCallWithinSeconds}s`,
       );
   }
+  if (checkpoint.offersMade !== undefined && observed.offersMade !== checkpoint.offersMade)
+    fail(
+      `the job was put to ${observed.offersMade ?? 'an unknown number of'} handymen, wanted ${checkpoint.offersMade}`,
+    );
+  if (checkpoint.offerOpen !== undefined && observed.offerOpen !== checkpoint.offerOpen)
+    fail(checkpoint.offerOpen ? 'the job is in front of nobody' : 'the job is still in front of a handyman');
+  if (checkpoint.handymanHolds !== undefined && observed.handymanHolds !== checkpoint.handymanHolds)
+    fail(checkpoint.handymanHolds ? 'no handyman holds the job' : 'a handyman holds the job');
+  if (
+    checkpoint.approvedByHandyman !== undefined &&
+    observed.approvedByHandyman !== checkpoint.approvedByHandyman
+  )
+    fail(
+      checkpoint.approvedByHandyman
+        ? 'the quote that stands is not approved in the handyman’s name'
+        : 'the quote that stands is approved in the handyman’s name',
+    );
+  if (
+    checkpoint.refusedWithReason !== undefined &&
+    observed.refusedWithReason !== checkpoint.refusedWithReason
+  )
+    fail(
+      checkpoint.refusedWithReason
+        ? 'the handyman’s request was not refused with a reason'
+        : 'the handyman’s request was refused',
+    );
+  if (checkpoint.relayedTo !== undefined && observed.relayedTo !== checkpoint.relayedTo)
+    fail(
+      `the text to the job’s masked number reached ${observed.relayedTo ?? 'an unknown side'}, wanted ${checkpoint.relayedTo}`,
+    );
+  if (checkpoint.maskedCall !== undefined && observed.maskedCall !== checkpoint.maskedCall)
+    fail(
+      checkpoint.maskedCall
+        ? 'the call to the job’s masked number did not reach the other side from it, recorded and on the job'
+        : 'the call to the job’s masked number was bridged',
+    );
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');
   if (checkpoint.offerPackReady !== undefined && observed.offerPackReady !== checkpoint.offerPackReady)

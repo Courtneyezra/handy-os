@@ -1,0 +1,2 @@
+ALTER TABLE "contractor_profiles" ADD COLUMN "rating" double precision;--> statement-breakpoint
+ALTER TABLE "contractor_profiles" ADD CONSTRAINT "contractor_profiles_rating_check" CHECK ("contractor_profiles"."rating" is null or ("contractor_profiles"."rating" >= 1 and "contractor_profiles"."rating" <= 5));

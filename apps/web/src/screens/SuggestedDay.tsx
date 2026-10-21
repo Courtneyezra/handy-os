@@ -107,7 +107,11 @@ export function SuggestedDay() {
                     ? movedOn
                       ? { tone: 's' as const, text: 'Moved on' }
                       : { tone: 'a' as const, text: 'Offer' }
-                    : { tone: 'g' as const, text: 'Accepted' },
+                    : stop.booking === 'held'
+                      ? { tone: 'a' as const, text: 'Held' }
+                      : stop.booking === 'confirmed'
+                        ? { tone: 'g' as const, text: 'Booked' }
+                        : { tone: 'g' as const, text: 'Accepted' },
                 open: stop.state === 'offer' && !movedOn,
               };
             })}
