@@ -109,7 +109,7 @@ export function restrictedScopeReview(
     /^\+?[\d ()-]+$/.test(value) ||
     /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(value) ||
     (/\b(?:sur)?name\b/i.test(field) &&
-      /^[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*(?:\s+[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*){0,3}$/u.test(
+      /^[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*(?:\s+[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*){0,3}$/u.test(
         value,
       ) &&
       !scopeEvidence.test(value) &&
