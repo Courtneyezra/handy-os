@@ -3,6 +3,10 @@ import { restrictedScopeReview } from './requests';
 
 describe('restrictedScopeReview with contact details', () => {
   it.each([
+    'Please update the quote for the blind fitting with my new phone number.',
+    'Please change the job for the second door to my new email address: sam@example.invalid.',
+    'Please correct the booking with my new name: Sam Rivers.',
+    'The mobile number on the job has changed to +447700900123.',
     'Please update the quote with my new phone number.',
     'Please update the quote with my new phone number, 07700 900123.',
     'Update the quote with my new mobile number please',
@@ -19,6 +23,10 @@ describe('restrictedScopeReview with contact details', () => {
   });
 
   it.each([
+    ['Please update the quote to include a second door and my new phone number.', 'explicit'],
+    ['Please change the job to include another socket and my new email address.', 'explicit'],
+    ['Please revise the quote with my new phone number and a second door.', 'explicit'],
+    ['The phone number on the quote is wrong and the wall is tiled, not plaster.', 'uncertain'],
     ['Please update the quote.', 'explicit'],
     ['Please update the quote with two blinds instead of one.', 'explicit'],
     ['Please update the quote with my new phone number and add a second blind.', 'explicit'],
