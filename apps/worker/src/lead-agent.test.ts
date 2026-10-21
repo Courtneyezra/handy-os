@@ -78,6 +78,7 @@ const readsEveryTurn = (call: { system: string }) =>
 /** The calls the lead agent itself made. */
 const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role !== 'router');
 
+/**
  * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
  * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
  */
