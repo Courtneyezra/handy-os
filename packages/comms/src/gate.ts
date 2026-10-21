@@ -217,7 +217,15 @@ export type SendResult =
       /** The fixed lines they carried. */
       lines: SendLine[];
     }
-  | { outcome: 'refused'; reason: SendRefusal; detail: string; duplicate?: true }
+  | {
+      outcome: 'refused';
+      reason: SendRefusal;
+      detail: string;
+      duplicate?: true;
+      turnId?: string;
+      attempts?: SendAttempt[];
+      whatsappFailure?: WhatsAppFailure;
+    }
   | {
       outcome: 'failed';
       turnId: string;
@@ -321,6 +329,7 @@ export async function sendMessage(
         }
       }
     : undefined;
+  const completed: SendAttempt[] = [];
   let delivery: Delivery;
   try {
     delivery = await guardedDelivery(
@@ -330,6 +339,7 @@ export async function sendMessage(
       deps.providers,
       deps.now ?? (() => new Date()),
       transportGuard,
+      completed,
     );
   } catch (error) {
     if (guardRejected) {
@@ -342,8 +352,18 @@ export async function sendMessage(
         decision.plan.superseded = await withBusiness(db, context, (scope) =>
           hasNewerInbound(scope, decision.plan.conversationId, decision.plan.inboundSequence!),
         );
+      const whatsapp = completed.find((attempt) => attempt.channel === 'whatsapp' && !attempt.ok);
       const result = await withBusiness(db, context, (scope) =>
-        settle(scope, decision.plan, { attempts: [], sent: null }, now),
+        settle(
+          scope,
+          decision.plan,
+          {
+            attempts: completed,
+            sent: null,
+            ...(whatsapp ? { whatsappFailure: whatsappFailureOf(whatsapp.code ?? null) } : {}),
+          },
+          now,
+        ),
       );
       if (decision.plan.superseded) return result;
     }
@@ -1015,7 +1035,13 @@ async function guardedDelivery(
   providers: Providers,
   now: () => Date,
   assertCurrent?: GateDeps['assertCurrent'],
+  completed: SendAttempt[] = [],
 ): Promise<Delivery> {
+  const track = async (send: () => Promise<SendAttempt>) => {
+    const tried = await send();
+    completed.push(tried);
+    return tried;
+  };
   if (
     plan.sender === 'system.masked_relay' ||
     assertCurrent ||
@@ -1026,11 +1052,11 @@ async function guardedDelivery(
   )
     return deliver(plan, providers, (send, channel) =>
       withBusiness(db, context, async (scope) =>
-        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? send() : null,
+        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send) : null,
       ),
     );
   return deliver(plan, providers, async (send, channel) =>
-    (await mayDeliver(db, context, plan, now, channel)) ? send() : null,
+    (await mayDeliver(db, context, plan, now, channel)) ? track(send) : null,
   );
 }
 
@@ -1488,7 +1514,7 @@ async function settle(
       channel,
       ...about,
     });
-    if (plan.superseded && delivery.attempts.length === 0) {
+    if (plan.superseded) {
       const recorded = await recordedSend(scope, plan.turnId);
       if (!recorded.idempotencyKey) throw new Error('superseded intent has no send key');
       await appendEvent(scope, {
@@ -1499,7 +1525,12 @@ async function settle(
         idempotencyKey: refusedKey(recorded.idempotencyKey),
         ...about,
       });
-      return { outcome: 'refused', reason: 'superseded', detail: 'new customer input superseded this reply' };
+      return {
+        outcome: 'refused',
+        reason: 'superseded',
+        detail: 'new customer input superseded this reply',
+        ...(delivery.attempts.length ? { turnId: plan.turnId, attempts: delivery.attempts, ...failure } : {}),
+      };
     }
     await noteUndelivered(scope, {
       jobId: plan.jobId,

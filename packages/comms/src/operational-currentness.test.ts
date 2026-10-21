@@ -8,7 +8,7 @@ import {
 } from '@handy-os/db/testing';
 import { schema, appendEvent } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { systemActor, inboundHoldingBody } from '@handy-os/contracts';
+import { systemActor, inboundHoldingBody, PREFERENCE_CONFIRMATIONS } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { receiveMessage } from './inbound';
 import { sendMessage, type OutboundMessage } from './gate';
@@ -274,3 +274,68 @@ it('does not supersede a contractor notice after contractor input', async () => 
   expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({ outcome: 'sent' });
   expect(providers.messaging.sent).toHaveLength(1);
 });
+
+it.each([false, true])(
+  'retains the WhatsApp rejection when fallback is superseded (throwing guard: %s)',
+  async (throwing) => {
+    const source = await input('Please call me instead.');
+    const providers = createFakeProviders(randomUUID());
+    providers.messaging.failNext('whatsapp', business.customerPhone, 63024);
+    let corrected = false;
+    providers.messaging.lineType = async () => {
+      await input('Actually, text me instead.', 'sms');
+      corrected = true;
+      return 'mobile';
+    };
+    const message: OutboundMessage = {
+      sender: 'system.preference_confirmation',
+      approver: systemActor('preference_confirmation'),
+      toPartyId: source.partyId,
+      channel: 'whatsapp',
+      body: PREFERENCE_CONFIRMATIONS.call_only,
+      lines: [{ kind: 'preference_confirmation', text: PREFERENCE_CONFIRMATIONS.call_only, kbId: null }],
+      preparedThrough: source.turnId,
+      idempotencyKey: randomUUID(),
+    };
+    const result = await sendMessage(db.db, business, message, {
+      providers,
+      now,
+      ...(throwing
+        ? {
+            assertCurrent: async () => {
+              if (corrected) throw Object.assign(new Error('Newer input'), { code: 'stale_desk_input' });
+            },
+          }
+        : {}),
+    });
+    expect(corrected).toBe(true);
+    expect(result).toMatchObject({
+      outcome: 'refused',
+      reason: 'superseded',
+      whatsappFailure: 'not_on_whatsapp',
+      attempts: [{ channel: 'whatsapp', ok: false, code: 63024 }],
+    });
+    if (result.outcome !== 'refused' || !result.turnId) throw Error('Missing superseded turn receipt');
+    expect(result.attempts).toHaveLength(1);
+    expect(providers.messaging.sent).toHaveLength(0);
+    expect(
+      await db.admin("select payload from events where subject_id=$1 and type='turn.send_failed'", [
+        result.turnId,
+      ]),
+    ).toEqual([
+      {
+        payload: expect.objectContaining({
+          channel: 'whatsapp',
+          providerCodes: [63024],
+          whatsappFailure: 'not_on_whatsapp',
+        }),
+      },
+    ]);
+    expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({
+      outcome: 'refused',
+      reason: 'superseded',
+      duplicate: true,
+    });
+    expect(providers.messaging.sent).toHaveLength(0);
+  },
+);
