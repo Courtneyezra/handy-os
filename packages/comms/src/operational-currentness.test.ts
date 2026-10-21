@@ -6,12 +6,12 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { schema, appendEvent } from '@handy-os/db';
+import { schema, appendEvent, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { systemActor, inboundHoldingBody, PREFERENCE_CONFIRMATIONS } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { receiveMessage } from './inbound';
-import { sendMessage, type OutboundMessage } from './gate';
+import { sendMessage, sendResultOf, type OutboundMessage } from './gate';
 import { sendHoldingReply } from './inbound-holding';
 import { createFakeProviders } from './providers/fakes';
 
@@ -331,9 +331,22 @@ it.each([false, true])(
         }),
       },
     ]);
-    expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({
-      outcome: 'refused',
-      reason: 'superseded',
+    expect(
+      await withBusiness(db.db, business, (scope) => sendResultOf(scope, message.idempotencyKey)),
+    ).toEqual({
+      ...result,
+      duplicate: true,
+    });
+    expect(
+      await sendMessage(db.db, business, message, {
+        providers,
+        now,
+        assertCurrent: async () => {
+          throw Error('Expired worker claim');
+        },
+      }),
+    ).toEqual({
+      ...result,
       duplicate: true,
     });
     expect(providers.messaging.sent).toHaveLength(0);

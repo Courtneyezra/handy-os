@@ -825,6 +825,23 @@ async function decide(
 }
 
 /** What the record already says about a send with this key, or null when it is new. */
+function supersededAttempts(
+  turnId: string,
+  failure: {
+    channel: MessageChannel;
+    providerCodes: number[];
+    whatsappFailure?: WhatsAppFailure;
+  },
+) {
+  return failure.channel === 'whatsapp' && failure.whatsappFailure
+    ? {
+        turnId,
+        whatsappFailure: failure.whatsappFailure,
+        attempts: [{ channel: 'whatsapp' as const, ok: false, code: failure.providerCodes[0] ?? null }],
+      }
+    : {};
+}
+
 export async function sendResultOf(scope: BusinessScope, key: string): Promise<SendResult | null> {
   const [prior] = await scope.tx
     .select({ type: events.type, subjectId: events.subjectId, payload: events.payload })
@@ -840,6 +857,46 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
   if (!prior) return null;
   if (prior.type === 'send.refused') {
     const reason = (prior.payload as { reason: SendRefusal }).reason;
+    if (reason === 'superseded') {
+      const [failed] = await scope.tx
+        .select({ turnId: events.subjectId, payload: events.payload })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'turn.send_failed'),
+            inArray(
+              events.subjectId,
+              scope.tx
+                .select({ id: events.subjectId })
+                .from(events)
+                .where(
+                  and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, recordedKey(key))),
+                ),
+            ),
+          ),
+        )
+        .orderBy(desc(events.seq))
+        .limit(1);
+      if (failed) {
+        const receipt = supersededAttempts(
+          failed.turnId,
+          failed.payload as {
+            channel: MessageChannel;
+            providerCodes: number[];
+            whatsappFailure?: WhatsAppFailure;
+          },
+        );
+        if ('turnId' in receipt)
+          return {
+            outcome: 'refused',
+            reason,
+            detail: 'new customer input superseded this reply',
+            ...receipt,
+            duplicate: true,
+          };
+      }
+    }
     return { outcome: 'refused', reason, detail: 'this send was already refused', duplicate: true };
   }
   const [turn] = await scope.tx
@@ -1529,7 +1586,11 @@ async function settle(
         outcome: 'refused',
         reason: 'superseded',
         detail: 'new customer input superseded this reply',
-        ...(delivery.attempts.length ? { turnId: plan.turnId, attempts: delivery.attempts, ...failure } : {}),
+        ...supersededAttempts(plan.turnId, {
+          channel,
+          providerCodes: codesOf(delivery.attempts),
+          ...failure,
+        }),
       };
     }
     await noteUndelivered(scope, {
