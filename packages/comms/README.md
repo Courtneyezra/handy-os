@@ -143,3 +143,5 @@ checks ownership alongside the customer-facing approved figures.
 Masked-session allocation locks shared participants in a consistent order before reading reservations, so concurrent jobs use distinct free numbers. Proved by `src/masked-sessions-contention.test.ts` for both a shared customer and a shared handyman (PRD 18).
 
 Assigned calls and the handyman thread require the job’s live session number; a sessionless pool callback stays with Ben. Relay membership is checked under the job lock at the gate and again through provider delivery. Proved by `src/masked-relay.test.ts` (assigned calls and relay authority), `src/call-bridge.test.ts`, and the `handyman-calls-through-bridge` journey (PRD 18).
+
+Ben’s takeover of the customer conversation stops masked calls and relays in both directions under the contact lock, while their call and turn records remain on the job. Contractor SMS rechecks the live session and planned pool number after mobile lookup, including both WhatsApp fallback paths. Proved by `src/masked-authority.test.ts` (PRD 18 and non-negotiable 7).

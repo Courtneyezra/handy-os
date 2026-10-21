@@ -47,6 +47,7 @@ import {
   openMaskedSession,
   type MaskedSession,
 } from './masked-sessions';
+import { customerContactHeld } from './contact-lock';
 import { poolLineOf } from './pool-lines';
 
 const { calls, jobs, partyIdentifiers, turns } = schema;
@@ -208,11 +209,7 @@ export async function beginMaskedCall(
   if (!caller) return null;
   const initial = await maskedSessionAt(scope, { poolNumber: to, fromPartyId: caller.partyId }, deps.now);
   if (!initial) return null;
-  await scope.tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, initial.jobId)))
-    .for('no key update');
+  const held = await customerContactHeld(scope, initial.jobId);
   const session = await maskedSessionAt(scope, { poolNumber: to, fromPartyId: caller.partyId }, deps.now);
   if (!session || session.id !== initial.id) return null;
   const settings = await loadCallSettings(scope);
@@ -267,6 +264,7 @@ export async function beginMaskedCall(
   // A handyman does not ring a customer who has asked not to be contacted; nobody rings a number
   // the deployment may not dial.
   if (
+    held ||
     !settings.enabled ||
     !other ||
     (deps.dialAllowed && !deps.dialAllowed(other)) ||

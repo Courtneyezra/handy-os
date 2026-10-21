@@ -1,4 +1,4 @@
-import { lockContact } from './contact-lock';
+import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { takeThread, withoutDashPunctuation } from '@handy-os/desk';
@@ -322,6 +322,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   const standing = await conversationOf(scope, message.toPartyId);
   const addressedJobId = message.jobId ?? standing?.jobId;
+  const maskedCustomerHeld =
+    message.sender === 'system.masked_relay' &&
+    (!message.jobId || (await customerContactHeld(scope, message.jobId)));
   await lockContact(scope, message.toPartyId, addressedJobId);
 
   const entry = senderEntry(message.sender);
@@ -346,6 +349,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   if (!entry)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
+  if (maskedCustomerHeld) return refuse('person_in_control', 'Ben has taken over customer contact');
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
@@ -894,12 +898,18 @@ async function guardedDelivery(
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
     return withBusiness(db, context, (scope) =>
-      deliver(plan, providers, () => contactMayDeliver(scope, plan, now())),
+      deliver(plan, providers, (channel) => contactMayDeliver(scope, plan, now, channel)),
     );
-  return deliver(plan, providers, () => mayDeliver(db, context, plan, now()));
+  return deliver(plan, providers, (channel) => mayDeliver(db, context, plan, now, channel));
 }
 
-async function mayDeliver(db: Database, context: BusinessContext, plan: Plan, now: Date): Promise<boolean> {
+async function mayDeliver(
+  db: Database,
+  context: BusinessContext,
+  plan: Plan,
+  now: () => Date,
+  channel: MessageChannel,
+): Promise<boolean> {
   if (!plan.postCallFollowup) {
     const authorized = await withBusiness(db, context, async (scope) => {
       await scope.tx
@@ -920,14 +930,34 @@ async function mayDeliver(db: Database, context: BusinessContext, plan: Plan, no
     });
     return authorized;
   }
-  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now));
+  return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now, channel));
 }
 
-async function contactMayDeliver(scope: BusinessScope, plan: Plan, now: Date): Promise<boolean> {
-  await lockContact(scope, plan.partyId, plan.jobId);
+async function contactMayDeliver(
+  scope: BusinessScope,
+  plan: Plan,
+  now: () => Date,
+  channel: MessageChannel,
+): Promise<boolean> {
   if (
     plan.sender === 'system.masked_relay' &&
-    !(await maskedRelayAllowed(scope, plan.jobId, plan.partyId, plan.from.sms, now))
+    (!plan.jobId || (await customerContactHeld(scope, plan.jobId)))
+  )
+    return false;
+  await lockContact(scope, plan.partyId, plan.jobId);
+  if (plan.sender === 'contractor.message' && channel === 'sms') {
+    const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
+    if (
+      !session ||
+      session.poolNumber !== plan.from.sms ||
+      session.customerPartyId !== plan.partyId ||
+      plan.approver !== `party:${session.contractorPartyId}`
+    )
+      return false;
+  }
+  if (
+    plan.sender === 'system.masked_relay' &&
+    !(await maskedRelayAllowed(scope, plan.jobId, plan.partyId, plan.from.sms, now()))
   )
     return false;
   await scope.tx
@@ -1035,7 +1065,7 @@ export async function lineTypeOf(providers: Providers, phone: string): Promise<L
 async function deliver(
   plan: Plan,
   providers: Providers,
-  authorized: () => Promise<boolean>,
+  authorized: (channel: MessageChannel) => Promise<boolean>,
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -1049,14 +1079,14 @@ async function deliver(
         notMobile: reach.line,
         error: `the number is not a mobile (${reach.line}), so no SMS was sent`,
       };
-    if (!(await authorized())) return null;
+    if (!(await authorized('sms'))) return null;
     return attempt('sms', () =>
       providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
     );
   };
 
   if (plan.channel === 'email') {
-    if (!(await authorized())) return { attempts: [], sent: null };
+    if (!(await authorized('email'))) return { attempts: [], sent: null };
     const tried = await attempt('email', () =>
       providers.email.sendEmail({
         turnId: plan.turnId,
@@ -1078,7 +1108,7 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
-  if (!(await authorized())) return { attempts: [], sent: null };
+  if (!(await authorized('whatsapp'))) return { attempts: [], sent: null };
   const whatsapp = await attempt('whatsapp', () =>
     providers.messaging.sendWhatsApp({
       turnId: plan.turnId,
