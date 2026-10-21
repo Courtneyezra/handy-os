@@ -31,10 +31,11 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
+import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
 import type { IntakeOutcome } from './desk-intake';
 
 const ACTOR = systemActor('call_bridge');
@@ -128,8 +129,31 @@ export async function handleCallTurn(
       handedAt: deps.now().toISOString(),
     });
     const saved = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+    // The input and ownership the read starts from: the desk turn's guard holds the commits to them.
+    const [latest] = await scope.tx
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .innerJoin(
+        schema.events,
+        and(
+          eq(schema.events.businessId, schema.turns.businessId),
+          eq(schema.events.subjectId, schema.turns.id),
+          eq(schema.events.type, 'turn.recorded'),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, saved.conversationId),
+          eq(schema.turns.direction, 'inbound'),
+        ),
+      )
+      .orderBy(desc(schema.events.seq))
+      .limit(1);
     return {
       held: saved,
+      seen: latest?.id ?? turnId,
+      contactRevision: (await conversationControl(scope, saved.conversationId)).revision,
       bridge,
       holder,
       transcript: turn.body,
@@ -142,6 +166,18 @@ export async function handleCallTurn(
   let { held } = prepared;
   const { bridge, holder } = prepared;
   const runId = `post-call:${bridge.id}`;
+  // Ben may already own the conversation; a takeover during the read changes its revision.
+  const assertCurrent = contactInputGuard(
+    deps.claim ?? { assertCurrent: async () => {} },
+    {
+      partyId: held.partyId,
+      conversationId: held.conversationId,
+      jobId: held.jobId,
+      seen: [prepared.seen],
+      contactRevision: prepared.contactRevision,
+    },
+    true,
+  );
   try {
     const cached = factFor(held.file, keyFor(bridge.id));
     let facts: BenCallFacts | null =
@@ -215,7 +251,7 @@ export async function handleCallTurn(
         failures: [],
       });
     held = await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
+      await assertCurrent(scope);
       if (clear && facts)
         await confirmPartyName(scope, {
           partyId: held.partyId,
@@ -227,7 +263,7 @@ export async function handleCallTurn(
     });
     if ((!clear && !prepared.voicemail) || !facts) {
       await withBusiness(db, context, async (scope) => {
-        await deps.claim?.assertCurrent(scope);
+        await assertCurrent(scope);
         await raiseException(scope, {
           kind: 'held',
           reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
@@ -297,7 +333,7 @@ export async function handleCallTurn(
     if (sent && (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed'))
       throw new Error('post-call acknowledgement not confirmed');
     await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
+      await assertCurrent(scope);
       if (held.jobId)
         await scope.tx
           .select({ id: schema.jobs.id })
@@ -396,6 +432,18 @@ export async function handleCallTurn(
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {
+    // Newer input or a takeover superseded the read: let go, and the call is read again after it.
+    if (error instanceof StaleDeskInputError) {
+      await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        const current = await loadCaseFile(scope, held.file.id);
+        if (current?.file.waits?.some((w) => w.holder === holder)) {
+          current.file.waits = current.file.waits.filter((w) => w.holder !== holder);
+          await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });
+        }
+      });
+      return { outcome: 'waiting', until: deps.now() };
+    }
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
       await raiseException(scope, {

@@ -1,4 +1,4 @@
-import { customerInputSequence } from './inbound-currentness';
+import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
@@ -81,7 +81,12 @@ import {
   screenTwiml,
   voicemailTwiml,
 } from './call-twiml';
-import { conversationOf, ensureConversation, linkConversationJob } from './conversations';
+import {
+  conversationControl,
+  conversationOf,
+  ensureConversation,
+  linkConversationJob,
+} from './conversations';
 import { lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { beginMaskedCall } from './masked-relay';
@@ -98,6 +103,7 @@ const {
   conversations,
   calls,
   documents,
+  events,
   jobs,
   objectives,
   offers,
@@ -306,6 +312,35 @@ async function bridgeByParent(scope: BusinessScope, sid: string): Promise<Bridge
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.parentCallSid, sid)))
     .limit(1);
   return row ?? null;
+}
+
+/** A Ben call the system placed: the desk's call-now with its retry, and a booked callback. Ben's own call is his. */
+function systemBenCall(row: Pick<Bridge, 'runId'>): boolean {
+  return !!row.runId && (row.runId.startsWith('ben:desk:') || row.runId.startsWith('ben:callback:'));
+}
+
+/**
+ * The desk's currentness rule for a call the system placed for Ben: a takeover, or customer input
+ * recorded after the bridge opened, supersedes it, so the customer is not dialled on it.
+ */
+export async function benCallSuperseded(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'id' | 'runId' | 'conversationId'>,
+): Promise<boolean> {
+  if (!row.conversationId || !systemBenCall(row)) return false;
+  if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
+  const [opened] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.id),
+        eq(events.type, 'bridge.opened'),
+      ),
+    )
+    .limit(1);
+  return !opened || (await hasNewerInbound(scope, row.conversationId, opened.seq));
 }
 
 function priorCallResult(
@@ -1109,6 +1144,7 @@ async function connectCustomer(
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }
   const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
+  const superseded = isBen(row) && (await benCallSuperseded(scope, row));
   if (
     !settings.enabled ||
     !line ||
@@ -1116,15 +1152,18 @@ async function connectCustomer(
     customerPhone === line.number ||
     customerPhone === callerId ||
     barred ||
+    superseded ||
     refusedDial
   ) {
     const error = !settings.enabled
       ? 'switched_off'
       : barred
         ? 'do_not_contact'
-        : refusedDial
-          ? 'not_allowed'
-          : 'no_customer_phone';
+        : superseded
+          ? 'superseded'
+          : refusedDial
+            ? 'not_allowed'
+            : 'no_customer_phone';
     await advance(scope, row, ['ringing_assignee'], 'refused', { error }, now);
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }

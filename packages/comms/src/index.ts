@@ -23,6 +23,7 @@ export {
   placeBenCall,
   benBusy,
   benRetryRun,
+  benCallSuperseded,
   type AssigneeAnswer,
   type BridgeDeps,
   type BridgeLegStatus,

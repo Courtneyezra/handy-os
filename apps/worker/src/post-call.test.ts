@@ -27,7 +27,7 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { factFor, isReady, listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from '@handy-os/desk';
 import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { loadPrincipal } from '@handy-os/identity';
@@ -665,6 +665,79 @@ describe('Ben call handoff', () => {
         (e) => e.key === `call_fit:${call.id}`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('input and ownership that land during the post-call read', () => {
+  it.each([
+    ['a correction', 'clear'],
+    ['a correction', 'uncertain'],
+    ['a takeover', 'clear'],
+    ['a takeover', 'uncertain'],
+  ] as const)('%s wins over a %s reading', async (what, fit) => {
+    const call = await inbound();
+    await finish(call);
+    const [row] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id = $1', [
+      call.id,
+    ]);
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const model = new FakeModelClient({
+      specialist: async () => {
+        started();
+        await paused;
+        return fit === 'clear' ? reading : { ...reading, facts: { ...facts, fit }, fitEvidence: '' };
+      },
+    });
+    const read = handleCallTurn(t.db, seeded.first, row!.turn_id, { client: model, providers, now });
+    await entered;
+    if (what === 'a correction')
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'sms',
+          from: call.phone,
+          to: seeded.first.businessPhone,
+          body: 'Sorry, my name is Sam, not Alex.',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+    else {
+      const held = await file(call);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        takeThread(scope, {
+          conversationId: held!.conversationId,
+          by: partyActor(seeded.first.parties.operator),
+          idempotencyKey: randomUUID(),
+          at,
+        }),
+      );
+    }
+    resume();
+    expect(await read).toEqual({ outcome: 'waiting', until: at });
+    const held = await file(call);
+    expect(factFor(held!.file, 'customer_name')).toBeNull();
+    expect(held?.file.stage).not.toBe('scoping');
+    expect(held?.file.waits ?? []).toEqual([]);
+    const [party] = await t.admin<{ display_name: string | null }>(
+      'select display_name from parties where id = $1',
+      [call.customer_party_id],
+    );
+    expect(party?.display_name).not.toBe('Alex');
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((e) =>
+        [`call_fit:${call.id}`, `call_handoff:${call.id}`].includes(e.key),
+      ),
+    ).toEqual([]);
+    expect(sent(call)).toEqual([]);
   });
 });
 
