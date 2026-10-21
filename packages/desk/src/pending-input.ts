@@ -5,9 +5,14 @@ import { restrictedScopeReview, turnWords } from './requests';
 import { recordAgentDecision } from './decision-log';
 
 export async function approvedScopeJobIds(scope: BusinessScope, turnId: string): Promise<string[]> {
+  return (await approvedScopeJobs(scope, [turnId])).map((row) => row.id);
+}
+
+async function approvedScopeJobs(scope: BusinessScope, turnIds: readonly string[]) {
+  if (!turnIds.length) return [];
   const { turns, conversations, jobs, quotes, quoteVersions } = schema;
   const rows = await scope.tx
-    .select({ id: jobs.id })
+    .select({ id: jobs.id, turnId: turns.id })
     .from(turns)
     .innerJoin(
       conversations,
@@ -20,7 +25,7 @@ export async function approvedScopeJobIds(scope: BusinessScope, turnId: string):
     .where(
       and(
         eq(turns.businessId, scope.businessId),
-        eq(turns.id, turnId),
+        inArray(turns.id, [...turnIds]),
         exists(
           scope.tx
             .select({ id: quotes.id })
@@ -40,7 +45,7 @@ export async function approvedScopeJobIds(scope: BusinessScope, turnId: string):
         ),
       ),
     );
-  return rows.map((row) => row.id);
+  return rows;
 }
 
 export async function scopeReadPending(scope: BusinessScope, turnId: string): Promise<boolean> {
@@ -217,14 +222,36 @@ export async function hasPendingQuoteInput(
   const holdRows = await scope.tx
     .select({ id: events.subjectId, payload: events.payload })
     .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job')))
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.held_for_job'),
+        eq(conversations.partyId, job.customerPartyId),
+      ),
+    )
     .orderBy(asc(events.seq));
   const holds = [...new Map(holdRows.map((row) => [row.id, row])).values()];
   const done = await scope.tx
     .select({ id: events.subjectId })
     .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.hold_done')));
-  const heldIds = holds.flatMap((hold) => (hold.payload as { turnIds: string[] }).turnIds);
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.hold_done'),
+        inArray(
+          events.subjectId,
+          holds.map((hold) => hold.id),
+        ),
+      ),
+    );
+  const doneIds = new Set(done.map((row) => row.id));
+  const openHolds = holds.filter((hold) => !doneIds.has(hold.id));
+  const heldIds = openHolds.flatMap((hold) => (hold.payload as { turnIds: string[] }).turnIds);
   const heldTurns = heldIds.length
     ? await scope.tx
         .select({ id: turns.id, jobId: turns.jobId })
@@ -234,22 +261,107 @@ export async function hasPendingQuoteInput(
   const selections = await scope.tx
     .select({ turnId: events.subjectId, actor: events.actor })
     .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.job_attributed')));
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.job_attributed'),
+        inArray(
+          events.subjectId,
+          openHolds.map((hold) => hold.id),
+        ),
+      ),
+    );
   const ownerSelections = new Set(
     selections.filter((row) => row.actor.startsWith('party:')).map((row) => row.turnId),
   );
+  const activeInbound = inbound.filter((input) => {
+    const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
+    return !hold || !doneIds.has(hold.id);
+  });
+  const evidenceIds = [...new Set([...heldIds, ...activeInbound.map((input) => input.id)])];
+  const sources = evidenceIds.length
+    ? await scope.tx
+        .select({ id: turns.id, channel: turns.channel, subject: turns.subject, body: turns.body })
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, evidenceIds)))
+        .orderBy(asc(turns.occurredAt), asc(turns.id))
+    : [];
+  const readings = evidenceIds.length
+    ? await scope.tx
+        .select({ id: events.subjectId, type: events.type, payload: events.payload })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.subjectId, evidenceIds),
+            inArray(events.type, ['turn.recorded', 'router.decided']),
+          ),
+        )
+    : [];
+  const amendments = new Set(
+    readings
+      .filter(
+        (row) =>
+          row.type === 'router.decided' &&
+          (row.payload as { arguments?: { scopeAmendment?: boolean } }).arguments?.scopeAmendment === true,
+      )
+      .map((row) => row.id),
+  );
+  const required = new Set(
+    readings
+      .filter(
+        (row) =>
+          row.type === 'turn.recorded' &&
+          (row.payload as { scopeReadersRequired?: boolean }).scopeReadersRequired === true,
+      )
+      .map((row) => row.id),
+  );
+  const completed = new Set(
+    readings
+      .filter(
+        (row) =>
+          (row.payload as { arguments?: { scopeReadComplete?: boolean } }).arguments?.scopeReadComplete ===
+          true,
+      )
+      .map((row) => row.id),
+  );
   const materialHolds = new Set<string>();
-  const scopeJobIds = new Map<string, string[]>();
-  for (const hold of holds) {
-    const payload = hold.payload as { jobIds: string[]; turnIds: string[]; materialReviewRequired?: boolean };
-    if (payload.materialReviewRequired || (await requiresScopeReview(scope, payload.turnIds))) {
+  for (const hold of openHolds) {
+    const payload = hold.payload as { turnIds: string[]; materialReviewRequired?: boolean };
+    if (
+      payload.materialReviewRequired ||
+      payload.turnIds.some((id) => amendments.has(id)) ||
+      restrictedScopeReview(
+        sources
+          .filter((row) => payload.turnIds.includes(row.id))
+          .map(turnWords)
+          .join('\n'),
+      ) !== null
+    )
       materialHolds.add(hold.id);
-      if (payload.jobIds.length > 1) scopeJobIds.set(hold.id, await approvedScopeJobIds(scope, hold.id));
-    }
+  }
+  const pendingInputs = activeInbound.filter((input) => required.has(input.id) && !completed.has(input.id));
+  const materialScopeIds = new Set(
+    openHolds
+      .filter(
+        (hold) => materialHolds.has(hold.id) && (hold.payload as { jobIds: string[] }).jobIds.length > 1,
+      )
+      .map((hold) => hold.id),
+  );
+  const scopeJobs = await approvedScopeJobs(scope, [
+    ...new Set([...materialScopeIds, ...pendingInputs.map((input) => input.id)]),
+  ]);
+  const scopeJobIds = new Map<string, string[]>();
+  const pendingJobIds = new Map<string, string[]>();
+  for (const row of scopeJobs) {
+    const ids = pendingJobIds.get(row.turnId) ?? [];
+    ids.push(row.id);
+    pendingJobIds.set(row.turnId, ids);
+    if (materialScopeIds.has(row.turnId)) scopeJobIds.set(row.turnId, ids);
   }
   if (
     holds.some((hold) => {
-      if (!materialHolds.has(hold.id) || done.some((closed) => closed.id === hold.id)) return false;
+      if (!materialHolds.has(hold.id) || doneIds.has(hold.id)) return false;
       const payload = hold.payload as { jobIds: string[]; turnIds: string[] };
       const attributed = heldTurns.find((turn) => turn.id === hold.id)?.jobId;
       return attributed
@@ -258,16 +370,13 @@ export async function hasPendingQuoteInput(
     })
   )
     return true;
-  const scopeReadsDone = new Set<string>();
-  const pendingJobIds = new Map<string, string[]>();
-  for (const input of inbound) {
-    if (!(await scopeReadPending(scope, input.id))) scopeReadsDone.add(input.id);
-    else pendingJobIds.set(input.id, await approvedScopeJobIds(scope, input.id));
-  }
+  const scopeReadsDone = new Set(
+    inbound.filter((input) => !required.has(input.id) || completed.has(input.id)).map((input) => input.id),
+  );
   return inbound.some((input) => {
     const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
     if (hold) {
-      if (done.some((closed) => closed.id === hold.id)) return false;
+      if (doneIds.has(hold.id)) return false;
       if (input.jobId) {
         if (!scopeReadsDone.has(input.id) && !ownerSelections.has(hold.id))
           return (

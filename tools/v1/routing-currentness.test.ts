@@ -41,6 +41,96 @@ import {
 // Migrate once per file, then give each case a fresh database and two-business seed.
 // Replaying all migrations inside the test consumed most of its 30-second budget.
 let baseline: Blob;
+it('does not load scope evidence for closed holds or other customers', async () => {
+  const queries: unknown[][] = [];
+  const t = await createTestDatabase((_query, params) => queries.push(params));
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample');
+    const A = await seedQuoteFixture(t.db, business, { handyman });
+    const check = async () => {
+      queries.length = 0;
+      const pending = await withBusiness(t.db, business, (scope) =>
+        hasPendingQuoteInput(scope, A.jobId, A.versionId),
+      );
+      return { pending, count: queries.length, params: queries.flat() };
+    };
+    const before = await check();
+    expect(before.pending).toBe(false);
+    const foreignIds: string[] = [];
+    const closedIds: string[] = [];
+    await withBusiness(t.db, business, async (scope) => {
+      const by = systemActor('fixture');
+      const conversationId = randomUUID();
+      await scope.tx.insert(schema.conversations).values({
+        id: conversationId,
+        businessId: scope.businessId,
+        partyId: business.parties.operator,
+      });
+      await appendEvent(scope, {
+        type: 'conversation.opened',
+        subjectId: conversationId,
+        actor: by,
+        payload: { partyId: business.parties.operator },
+        idempotencyKey: conversationId,
+      });
+      for (const closed of [false, true]) {
+        for (const ownCustomer of [false, true]) {
+          if (ownCustomer && !closed) continue;
+          for (let i = 0; i < 8; i++) {
+            const id = randomUUID();
+            (ownCustomer ? closedIds : foreignIds).push(id);
+            const conversation = ownCustomer ? business.conversationId : conversationId;
+            await scope.tx.insert(schema.turns).values({
+              id,
+              businessId: scope.businessId,
+              conversationId: conversation,
+              direction: 'inbound',
+              channel: 'sms',
+              status: 'received',
+              body: 'Which visit is this?',
+              retentionClass: 'conversation',
+            });
+            await appendEvent(scope, {
+              type: 'turn.recorded',
+              subjectId: id,
+              actor: by,
+              payload: {
+                conversationId: conversation,
+                direction: 'inbound',
+                channel: 'sms',
+                scopeReadersRequired: true,
+              },
+              idempotencyKey: id,
+            });
+            await appendEvent(scope, {
+              type: 'turn.held_for_job',
+              subjectId: id,
+              actor: by,
+              payload: { turnIds: [id], jobIds: [A.jobId] },
+              idempotencyKey: `hold:${id}`,
+            });
+            if (closed)
+              await appendEvent(scope, {
+                type: 'turn.hold_done',
+                subjectId: id,
+                actor: by,
+                payload: {},
+                idempotencyKey: `done:${id}`,
+              });
+          }
+        }
+      }
+    });
+    const after = await check();
+    expect(after.pending).toBe(false);
+    expect(after.count).toBe(before.count);
+    expect(after.params.filter((param) => foreignIds.includes(String(param)))).toHaveLength(0);
+    expect(after.params.filter((param) => closedIds.includes(String(param)))).toHaveLength(8);
+  } finally {
+    await t.close();
+  }
+});
 beforeAll(async () => {
   const client = new PGlite();
   try {
@@ -51,9 +141,11 @@ beforeAll(async () => {
   }
 });
 
-async function createTestDatabase(): Promise<TestDatabase> {
+async function createTestDatabase(
+  logQuery?: (query: string, params: unknown[]) => void,
+): Promise<TestDatabase> {
   const client = new PGlite({ loadDataDir: baseline });
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema, logger: logQuery ? { logQuery } : undefined });
   return {
     db,
     admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
