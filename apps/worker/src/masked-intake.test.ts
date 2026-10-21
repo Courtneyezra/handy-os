@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { openJobMaskedSession, receiveMessage, relayMaskedTurn, type HoldingReply } from '@handy-os/comms';
+import {
+  endMaskedSession,
+  openJobMaskedSession,
+  receiveMessage,
+  relayMaskedTurn,
+  type HoldingReply,
+} from '@handy-os/comms';
 import { createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -12,6 +18,8 @@ import {
 } from '@handy-os/db/testing';
 import { openEnquiryJob, type DeskLike } from '@handy-os/desk';
 import { addIdentifier, createParty } from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { queueHandlers } from './handlers';
 import { handleInboundTurn } from './desk-intake';
 
 let t: TestDatabase;
@@ -37,11 +45,13 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 it.each([
-  ['customer', false],
-  ['customer', true],
-  ['handyman', false],
-  ['handyman', true],
-] as const)('keeps masked %s SMS out of desk intake, relay first: %s', async (side, relayFirst) => {
+  ['customer', false, false],
+  ['customer', true, false],
+  ['handyman', false, false],
+  ['handyman', true, false],
+  ['customer', false, true],
+  ['handyman', false, true],
+] as const)('keeps masked %s SMS out of desk intake, relay first: %s', async (side, relayFirst, expires) => {
   const phone = `+447700900${serial++}`;
   const fixture = await withBusiness(t.db, business, async (scope) => {
     const customer = await createParty(scope, {
@@ -57,15 +67,13 @@ it.each([
     });
     const { jobId } = await openEnquiryJob(scope, { customerPartyId: customer, by: BY });
     const id = randomUUID();
-    await scope.tx
-      .insert(schema.assignments)
-      .values({
-        id,
-        businessId: scope.businessId,
-        jobId,
-        contractorPartyId: business.parties.contractor,
-        role: 'lead',
-      });
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+    });
     await appendEvent(scope, {
       type: 'assignment.made',
       actor: BY,
@@ -94,6 +102,41 @@ it.each([
     { now: () => NOW },
   );
   if (inbound.outcome !== 'recorded') throw new Error('expected recorded SMS');
+  if (expires) {
+    await withBusiness(t.db, business, (scope) =>
+      endMaskedSession(scope, { jobId: fixture.jobId, graceDays: 1, by: BY }, NOW),
+    );
+    let clock = NOW;
+    const advancing = createFakeProviders(randomUUID());
+    let lookups = 0;
+    advancing.messaging.lineType = async () => {
+      lookups++;
+      clock = new Date(NOW.getTime() + 2 * 86400000);
+      return 'mobile';
+    };
+    const handlers = queueHandlers({
+      db: t.db,
+      notifier: { offerMade: async () => {}, jobUnassigned: async () => {} },
+      payments: createFakePaymentProvider(),
+      comms: { providers: advancing, now: () => clock },
+    });
+    await handlers['masked.relay'](
+      {
+        id: randomUUID(),
+        businessId: business.businessId,
+        type: 'masked.relay',
+        payload: { turnId: inbound.turnId },
+        attempt: 1,
+      },
+      NOW,
+    );
+    expect(lookups).toBeGreaterThan(0);
+    expect(advancing.messaging.sent).toEqual([]);
+    expect(await t.admin('select job_id from turns where id = $1', [inbound.turnId])).toEqual([
+      { job_id: fixture.jobId },
+    ]);
+    return;
+  }
   const holding: HoldingReply[] = [];
   const intake = () =>
     handleInboundTurn(t.db, business, inbound.turnId, {

@@ -141,7 +141,7 @@ describe('the offer pack (PRD requirement 16)', () => {
     }
   });
 
-  it.each(['12 elm grove', '12 ELM GROVE', '12 eLm GrOvE'])(
+  it.each(['12 elm grove', '12 ELM GROVE', '12 eLm GrOvE', '00447700900123', '0044 7700 900123'])(
     'removes %s from every offer-pack text field',
     async (address) => {
       const { nearBy, jobId, offerId } = await offeredJob();
@@ -190,7 +190,11 @@ describe('the offer pack (PRD requirement 16)', () => {
           pack.callSummary,
           pack.draftQuote[0]!.description,
           pack.draftQuote[0]!.materials[0]!.name,
-        ]).toEqual(Array(5).fill('repair gate at [address removed], NG5'));
+        ]).toEqual(
+          Array(5).fill(
+            `repair gate at ${address.startsWith('00') ? '[number removed]' : '[address removed]'}, NG5`,
+          ),
+        );
       } finally {
         reader.mockRestore();
       }

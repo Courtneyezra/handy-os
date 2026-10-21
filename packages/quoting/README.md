@@ -82,8 +82,7 @@ The assigned handyman may change, on his own job's quote, two things only (PRD r
 The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
 what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
 or a redraft. His labour rate and the materials markup are shown read-only on the quote check
-(`HandymanQuoteView.rates`, read by `profileRates`: his own rate card when he has one, else the
-business default's, with the quote's stored card, VAT and labour-share snapshot converted through `handymanPayOf`; a £42 customer hourly rate at 20% VAT and 70% share shows £25.00 pay, proved by `rates.test.ts`) and are never in an edit: a body with a price in it is
+(`HandymanQuoteView.rates`, read by `profileRates`: the recorded card for rate-card quotes, or the reference engine and business settings for legacy quotes, with VAT and the applicable labour share converted through `handymanPayOf`; a £42 customer hourly rate at 20% VAT and 70% share shows £25.00 pay, proved by `rates.test.ts`) and are never in an edit: a body with a price in it is
 refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
 version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
 only") and the V1 journey `handyman-edits-times-and-materials-only`.

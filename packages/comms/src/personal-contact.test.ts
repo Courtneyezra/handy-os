@@ -60,6 +60,8 @@ describe('personal numbers never cross (PRD non-negotiable 6)', () => {
     for (const number of [
       seeded.first.contractorPhone,
       spoken(seeded.first.contractorPhone),
+      `00${seeded.first.contractorPhone.slice(1)}`,
+      `0044 ${national.slice(1, 5)} ${national.slice(5)}`,
       `(${national.slice(0, 5)}) ${national.slice(5)}`,
       `${national.slice(0, 5)}.${national.slice(5, 8)}.${national.slice(8)}`,
     ]) {

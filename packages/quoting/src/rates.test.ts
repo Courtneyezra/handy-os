@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { setTestSetting } from '@handy-os/comms/testing';
-import { createParty } from '@handy-os/identity';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -10,7 +9,6 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { setHandymanRateCard } from './rate-cards';
-import { setQuotingSetting } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { profileRates } from './rates';
 import { handymanPayOf } from './pay';
@@ -26,34 +24,23 @@ afterAll(() => t.close());
 const BY = systemActor('test');
 
 describe('his rates on the quote check (PRD requirement 17)', () => {
-  it('uses the business default card without a profile, then shows his own labour pay after VAT', async () => {
+  it('uses legacy reference pricing and business markup despite a personal card', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       const version = (await loadQuoteVersion(scope, seeded.first.quoteVersionId))!;
-      const handyman = seeded.first.parties.vatContractor;
-      version.pricing = { handymanLabourSharePercent: 70 };
-      await setQuotingSetting(
-        scope,
-        'quoting.rate_card',
-        { hourlyPence: 4800, minimumChargePence: 6000, materialsMarkupBps: 2000 },
-        BY,
-      );
-      const before = await profileRates(scope, handyman, version);
-      expect(before).toEqual({
+      version.pricing = {};
+      version.lines = version.lines.slice(0, 1).map((line) => ({
+        ...line,
+        priceBasis: 'model',
+        aiLabourPence: 9000,
+        aiMinutes: 60,
+        allowanceMinutes: 0,
+        vatRateBps: 2000,
+      }));
+      const rates = await profileRates(scope, version);
+      expect(rates).toEqual({
         source: 'business',
-        materialsMarkupPercent: 20,
-        lines: version.lines.map((line) => ({ lineKey: line.lineKey, payPencePerHour: 2800 })),
-      });
-      await setHandymanRateCard(scope, {
-        partyId: handyman,
-        hourlyPence: 4200,
-        minimumChargePence: 6000,
-        materialsMarkupBps: 1500,
-        by: BY,
-      });
-      expect(await profileRates(scope, handyman, version)).toEqual({
-        source: 'profile',
-        materialsMarkupPercent: 15,
-        lines: version.lines.map((line) => ({ lineKey: line.lineKey, payPencePerHour: 2500 })),
+        materialsMarkupPercent: 27,
+        lines: [{ lineKey: version.lines[0]!.lineKey, payPencePerHour: 3800 }],
       });
     });
   });
@@ -76,7 +63,7 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
         materialsMarkupBps: 3000,
         by: BY,
       });
-      const rates = await profileRates(scope, handyman, version);
+      const rates = await profileRates(scope, version);
       expect(rates.materialsMarkupPercent).toBe(15);
       expect(rates.lines.map((line) => line.payPencePerHour)).toEqual([2500, 2900]);
       const priced = priceLinesAtRateCard(
@@ -109,12 +96,7 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
         rateCard: { hourlyPence: 4200, minimumChargePence: 6000, materialsMarkupBps: 1500 },
         handymanLabourSharePercent: 70,
       };
-      const handyman = await createParty(scope, {
-        displayName: 'Invented Handyman',
-        createdFrom: 'staff',
-        by: BY,
-      });
-      const rates = await profileRates(scope, handyman, version);
+      const rates = await profileRates(scope, version);
       expect(rates.source).toBe('business');
       expect(rates.materialsMarkupPercent).toBe(15);
       expect(rates.lines.every((line) => line.payPencePerHour === 2500)).toBe(true);

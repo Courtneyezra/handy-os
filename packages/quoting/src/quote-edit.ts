@@ -275,7 +275,9 @@ const sameMaterials = (a: readonly PricedMaterial[], b: readonly MaterialRequest
 const sameWords = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
-function labourBasisOf(line: BaseLine): LabourBasis {
+export function labourBasisOf(
+  line: Pick<BaseLine, 'priceBasis' | 'labourPence' | 'aiLabourPence' | 'aiMinutes' | 'allowanceMinutes'>,
+): LabourBasis {
   if (line.priceBasis === 'catalogue' || line.priceBasis === 'fixed_tier')
     return { kind: 'held', basis: line.priceBasis, labourPence: line.labourPence };
   if (line.priceBasis === 'reference' || line.aiLabourPence == null || line.aiMinutes == null)

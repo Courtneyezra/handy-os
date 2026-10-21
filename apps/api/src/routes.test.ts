@@ -54,7 +54,7 @@ import {
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftQuoteFromIntake, quoteLink, setHandymanRateCard } from '@handy-os/quoting';
+import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -1965,34 +1965,24 @@ describe('the handyman’s quote', () => {
     expect(codes).toContain('MAT-PTFE');
     expect(codes).not.toContain('MAT-DISCONTINUED');
     expect(JSON.stringify(quote)).not.toMatch(PRICE_LEAK);
-    // His rate an hour and the materials markup, read-only, from his rate card (PRD 17).
-    expect(quote.rates).toMatchObject({ source: 'profile', materialsMarkupPercent: 15 });
+    expect(quote.rates).toMatchObject({ source: 'business', materialsMarkupPercent: 27 });
     expect(quote.rates.lines.map((line) => line.lineKey).sort()).toEqual(
       quote.lines.map((l) => l.lineKey).sort(),
     );
-    expect(quote.rates.lines.every((line) => line.payPencePerHour === 1900)).toBe(true);
+    expect(quote.rates.lines.map((line) => line.payPencePerHour)).toEqual([3500, 3600]);
   });
 
-  it('shows £25.00 hourly pay for a £42 card with 20% VAT and a 70% labour share', async () => {
-    const setCard = (hourlyPence: number) =>
-      withBusiness(t.db, seeded.first, (scope) =>
-        setHandymanRateCard(scope, {
-          partyId: seeded.first.parties.contractor,
-          hourlyPence,
-          minimumChargePence: 6000,
-          materialsMarkupBps: 1500,
-          by: systemActor('test'),
-        }),
-      );
-    await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 70);
-    await setCard(4200);
+  it('shows legacy hourly pay and markup consistently with its pricing engine', async () => {
+    await setTestSetting(t.db, seeded.first, 'pricing.setup_minutes', 0);
+    await setTestSetting(t.db, seeded.first, 'pricing.cleanup_minutes', 0);
     try {
-      const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
-      expect(quote.rates.lines.every((line) => line.payPencePerHour === 2500)).toBe(true);
-      expect(quote.rates.materialsMarkupPercent).toBe(15);
+      const { jobId } = await freshDraft();
+      const quote = await read('handymanQuote', { as: 'handyman', jobId });
+      expect(quote.rates.lines[0]!.payPencePerHour).toBe(3800);
+      expect(quote.rates.materialsMarkupPercent).toBe(27);
     } finally {
-      await setCard(4500);
-      await setTestSetting(t.db, seeded.first, 'pricing.handyman_labour_share_percent', 50);
+      await setTestSetting(t.db, seeded.first, 'pricing.setup_minutes', 15);
+      await setTestSetting(t.db, seeded.first, 'pricing.cleanup_minutes', 15);
     }
   });
 

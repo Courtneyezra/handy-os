@@ -15,14 +15,18 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     expect(carriesDirectContact('Two panels, 6ft, about 1.8m high, on Tuesday at 9')).toBe(false);
   });
 
-  it.each(['(07700) 900123', '07700.900.123', '(01632) 960123', '01632.960.123'])(
-    'detects and removes formatted phone %s',
-    (number) => {
-      expect(findContactDetails(`Call ${number} please`)).toEqual([{ kind: 'phone', text: number }]);
-      expect(carriesDirectContact(`Call ${number} please`)).toBe(true);
-      expect(withoutContactDetails(`Call ${number} please`)).toBe('Call [number removed] please');
-    },
-  );
+  it.each([
+    '00447700900123',
+    '0044 7700 900123',
+    '(07700) 900123',
+    '07700.900.123',
+    '(01632) 960123',
+    '01632.960.123',
+  ])('detects and removes formatted phone %s', (number) => {
+    expect(findContactDetails(`Call ${number} please`)).toEqual([{ kind: 'phone', text: number }]);
+    expect(carriesDirectContact(`Call ${number} please`)).toBe(true);
+    expect(withoutContactDetails(`Call ${number} please`)).toBe('Call [number removed] please');
+  });
 
   it('takes the details out: numbers and addresses marked, a full postcode cut to its area, names to the customer', () => {
     expect(
