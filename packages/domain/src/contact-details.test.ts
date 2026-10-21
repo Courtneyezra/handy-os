@@ -65,6 +65,10 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     },
   );
 
+  it('redacts an email containing phone-shaped digits as a complete email', () => {
+    expect(withoutContactDetails('Email 07700900123@example.invalid')).toBe('Email [email removed]');
+  });
+
   it('reports each kind it found', () => {
     expect(findContactDetails('Robin on 07700 900123, NG5 1AB', ['Robin']).map((d) => d.kind)).toEqual([
       'phone',

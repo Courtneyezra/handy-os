@@ -10,9 +10,31 @@
  * Proved by packages/domain/src/contact-details.test.ts.
  */
 
-/** A UK number in national or +44 form, or any other international number, spaced or not. */
-const PHONE =
-  /(?:(?:\+44|\b0044)[\s().-]*[1-9](?:[\s().-]*\d){9}(?!\d)|\(?\b0[1-9](?:[\s().-]*\d){9}(?!\d)\)?|(?:\+|\b00)(?!44)\d[\d\s().-]{7,17}\d)/g;
+import { normalisePhoneCandidate } from './phone';
+
+const PHONE_RUN = /\+?[\d\s().-]+/g;
+
+function phoneSpans(text: string): Array<{ start: number; end: number }> {
+  const candidates: Array<{ start: number; end: number }> = [];
+  for (const run of text.matchAll(PHONE_RUN)) {
+    const value = run[0];
+    for (let start = 0; start < value.length; start++) {
+      if (!/[\d+(]/.test(value[start]!) || (start > 0 && /\d/.test(value[start - 1]!))) continue;
+      for (let end = value.length; end > start; end--) {
+        if (!/[\d)]/.test(value[end - 1]!) || (end < value.length && /\d/.test(value[end]!))) continue;
+        const candidate = value.slice(start, end);
+        if (!normalisePhoneCandidate(candidate)) continue;
+        candidates.push({ start: run.index + start, end: run.index + end });
+      }
+    }
+  }
+  const spans: Array<{ start: number; end: number }> = [];
+  for (const candidate of candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start))
+    if (!spans.some((span) => candidate.start < span.end && candidate.end > span.start))
+      spans.push(candidate);
+  return spans.sort((a, b) => a.start - b.start);
+}
+
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 /** A full UK postcode: outward code, then the inward code. The outward code alone is an area. */
 const POSTCODE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/gi;
@@ -46,7 +68,7 @@ export function findContactDetails(text: string, names: readonly string[] = []):
   const all = (kind: ContactDetailKind, pattern: RegExp) => {
     for (const match of text.matchAll(pattern)) found.push({ kind, text: match[0] });
   };
-  all('phone', PHONE);
+  for (const span of phoneSpans(text)) found.push({ kind: 'phone', text: text.slice(span.start, span.end) });
   all('email', EMAIL);
   all('postcode', POSTCODE);
   all('street_address', STREET);
@@ -64,9 +86,11 @@ export const carriesDirectContact = (text: string): boolean =>
  * full postcode is cut to its area, and a person's name becomes "the customer".
  */
 export function withoutContactDetails(text: string, names: readonly string[] = []): string {
-  const out = text
-    .replace(EMAIL, '[email removed]')
-    .replace(PHONE, '[number removed]')
+  const emailsRemoved = text.replace(EMAIL, '[email removed]');
+  let phonesRemoved = emailsRemoved;
+  for (const span of phoneSpans(emailsRemoved).reverse())
+    phonesRemoved = phonesRemoved.slice(0, span.start) + '[number removed]' + phonesRemoved.slice(span.end);
+  const out = phonesRemoved
     .replace(STREET, '[address removed]')
     .replace(POSTCODE, (_match, outward: string) => outward.toUpperCase());
   const named = namePattern(names);

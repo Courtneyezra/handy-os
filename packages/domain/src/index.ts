@@ -198,3 +198,5 @@ export {
   type LadderMetrics,
   type LadderVerdict,
 } from './ladder';
+
+export { normalisePhoneCandidate, isDramaNumber } from './phone';

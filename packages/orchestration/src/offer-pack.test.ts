@@ -7,8 +7,10 @@
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
-import { ensureConversation } from '@handy-os/comms';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { ensureConversation, sendMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { findContactDetails } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -18,7 +20,7 @@ import {
 } from '@handy-os/db/testing';
 import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { loadPrincipal, type Principal } from '@handy-os/identity';
+import { addIdentifier, parsePhone, loadPrincipal, type Principal } from '@handy-os/identity';
 import * as quoting from '@handy-os/quoting';
 import { offerPack, offerRefusalReason } from './offer-pack';
 import { expireOffer, respondToOffer, startOfferChain, OfferClosedError, OfferNotFoundError } from './offers';
@@ -29,6 +31,15 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    for (const value of ['+447700900123', '+441159960123', '+441632960123'])
+      await addIdentifier(scope, {
+        partyId: seeded.first.parties.contractor,
+        address: { kind: 'phone_e164', value },
+        source: 'staff',
+        by: systemActor('test'),
+      });
+  });
 });
 afterAll(() => t.close());
 
@@ -195,6 +206,73 @@ describe('the offer pack (PRD requirement 16)', () => {
             `repair gate at ${address.startsWith('00') ? '[number removed]' : '[address removed]'}, NG5`,
           ),
         );
+      } finally {
+        reader.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    ['+447700900123', '+447700900123', '[number removed]'],
+    ['07700 900123', '+447700900123', '[number removed]'],
+    ['07700900123', '+447700900123', '[number removed]'],
+    ['+44 7700 900123', '+447700900123', '[number removed]'],
+    ['+44 (0)7700 900123', '+447700900123', '[number removed]'],
+    ['0044 (0)7700 900123', '+447700900123', '[number removed]'],
+    ['00447700900123', '+447700900123', '[number removed]'],
+    ['0044 7700 900123', '+447700900123', '[number removed]'],
+    ['447700900123@c.us', '+447700900123', '[number removed]@c.us'],
+    ['whatsapp:+447700900123', '+447700900123', 'whatsapp:[number removed]'],
+    ['\u202a+44 7700 900123\u202c', '+447700900123', '\u202a[number removed]\u202c'],
+    ['(07700) 900-123', '+447700900123', '[number removed]'],
+    ['(07700) 900123', '+447700900123', '[number removed]'],
+    ['07700.900.123', '+447700900123', '[number removed]'],
+    ['0115 996 0123', '+441159960123', '[number removed]'],
+    ['01632 960123', '+441632960123', '[number removed]'],
+    ['07700900123 10 minutes', '+447700900123', '[number removed] 10 minutes'],
+    ['07700 900123 10 minutes', '+447700900123', '[number removed] 10 minutes'],
+    ['+447700900123 10 minutes', '+447700900123', '[number removed] 10 minutes'],
+    ['ring 07700 900123, 2 doors down', '+447700900123', 'ring [number removed], 2 doors down'],
+    ['£120.50', null, '£120.50'],
+    ['06-10-2026', null, '06-10-2026'],
+    ['NG5 1AB', null, 'NG5'],
+    ['10 minutes', null, '10 minutes'],
+  ] as const)(
+    'detects, blocks and redacts phone spellings consistently: %s',
+    async (words, canonical, redacted) => {
+      const detected = findContactDetails(words).filter((detail) => detail.kind === 'phone');
+      expect(detected.map((detail) => parsePhone(detail.text))).toEqual(canonical ? [canonical] : []);
+      const providers = createFakeProviders(randomUUID());
+      const sent = await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'desk.human_reply',
+          approver: partyActor(seeded.first.parties.operator),
+          toPartyId: seeded.first.parties.customer,
+          body: words,
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => NOW },
+      );
+      if (canonical) {
+        expect(sent).toMatchObject({ outcome: 'refused', reason: 'personal_contact' });
+        expect(providers.messaging.sent).toEqual([]);
+      } else expect(sent).not.toMatchObject({ reason: 'personal_contact' });
+      const { nearBy, jobId, offerId } = await offeredJob();
+      await benNoted(jobId, words);
+      const quotes = await inFirst((scope) => quoting.loadCurrentQuoteVersions(scope, [jobId]));
+      const line = quotes.get(jobId)!.lines[0]!;
+      line.description = words;
+      line.materials = [{ skuId: null, skuCode: null, name: words, quantity: 1, unitCostPence: 100 }];
+      const reader = vi.spyOn(quoting, 'loadCurrentQuoteVersions').mockResolvedValueOnce(quotes);
+      try {
+        const pack = await inFirst((scope) => offerPack(scope, { offerId, by: nearBy }, NOW));
+        expect([
+          pack.callSummary,
+          pack.draftQuote[0]!.description,
+          pack.draftQuote[0]!.materials[0]!.name,
+        ]).toEqual(Array(3).fill(redacted));
       } finally {
         reader.mockRestore();
       }
