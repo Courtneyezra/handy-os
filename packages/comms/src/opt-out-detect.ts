@@ -8,6 +8,6 @@ export interface OptOutMatch {
 }
 
 export function detectOptOut(text: string | null | undefined): OptOutMatch | null {
-  const keyword = (text ?? '').trim().toLowerCase().replace(/[.!]$/, '');
+  const keyword = (text ?? '').trim().toLowerCase();
   return keyword === 'stop' || keyword === 'unsubscribe' ? { scope: 'all', keyword, rule: 'exact' } : null;
 }

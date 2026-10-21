@@ -824,3 +824,35 @@ it.each(['reason', 'metadata'] as const)(
     expect(file.scopeReviewTurnId).toBe(source.id);
   },
 );
+
+it('settles a quote chase with the delivered draft-progress receipt', async () => {
+  const file = fixture('Kitchen tap, NG7 2RD.', 'dripping kitchen mixer tap');
+  file.stage = 'ready';
+  file.job.quoteRef = 'quote-existing';
+  const { lane: quoting, drafts } = lane();
+  const desk = new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'chasing_quote',
+          proposedStage: 'ready',
+          asks: [{ intent: 'chasing_quote', words: 'Any news on the quote?' }],
+        }),
+      composer: () => composerWrites('Thanks for checking.'),
+    }),
+    quoting,
+    gate: new RecordingGate(),
+    now: () => new Date('2026-10-03T10:10:00Z'),
+  });
+  const result = await desk.handleTurn(file, later(file, 'Any news on the quote?'));
+  expect(result.delivered).toBe(true);
+  expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain("I've put your quote together.");
+  expect(drafts).toHaveLength(0);
+  expect(file.requests).toEqual([
+    expect.objectContaining({
+      intent: 'chasing_quote',
+      outcome: 'answered',
+      evidenceId: result.landedTurnId,
+    }),
+  ]);
+});

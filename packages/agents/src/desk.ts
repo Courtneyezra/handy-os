@@ -3146,6 +3146,16 @@ export class Desk implements DeskLike {
       );
     // What went: on a redelivered turn, the words and lines an earlier attempt sent, as the gate recorded them.
     const went = sent.lines;
+    for (const request of requests.filter((request) => request.outcome === 'unresolved')) {
+      if (
+        (['quote_request', 'chasing_quote'].includes(request.intent) &&
+          went.some((line) => line.kind === 'quote_progress')) ||
+        (request.intent === 'regulated_work' && went.some((line) => line.kind === 'gas'))
+      ) {
+        request.outcome = 'answered';
+        request.evidenceId = sent.turnId;
+      }
+    }
     const answerLine = ctx.offerAnswerLine;
     if (answerLine && went.some((l) => l.kind === answerLine.kind)) ctx.offerAnswerLine = null;
 

@@ -576,6 +576,13 @@ describe('the business’s own lines', () => {
     expect(file.held).toHaveLength(0);
     expect(door.notices).toHaveLength(1);
     expect(door.notices[0]).toMatchObject({ kind: 'regulated_work', lineSent: true });
+    expect(file.requests).toEqual([
+      expect.objectContaining({
+        intent: 'regulated_work',
+        outcome: 'answered',
+        evidenceId: result.landedTurnId,
+      }),
+    ]);
     expect(file.facts.some((f) => f.key === REGULATED_NOTICE_FACT)).toBe(true);
   });
 });

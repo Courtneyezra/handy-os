@@ -188,10 +188,7 @@ async function main() {
     };
     const client = guardedClient(capture, guard, keep);
     if (freemem() < 3 * 1024 ** 3) throw new Error('At least 3 GiB free memory required at model boundary');
-    const report = await evaluateCommunication(
-      client,
-      communicationThreshold(Number(process.env.COMMS_COMMUNICATION_THRESHOLD ?? 0.9)),
-    );
+    const report = await evaluateCommunication(client);
     status = report.errorsOrInvalid.count
       ? 'incomplete'
       : report.rows.every((row) => row.kindCorrect && row.policyCorrect)

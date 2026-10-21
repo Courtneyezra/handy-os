@@ -952,8 +952,7 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
-  model interpretation, ignoring case, surrounding whitespace and at most one trailing full stop or
-  exclamation mark. The model reads every other message for communication preferences with a
+  model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; uncertain readings wait for Ben without changing consent. "I'll come back next
   month" means one acknowledgement and no chase.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles

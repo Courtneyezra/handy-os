@@ -469,11 +469,10 @@ source-linked review, and existing human control suppresses automated replies.
 Human ownership never suppresses consent recording. The existing contact/input
 and queue guards fence late input, scope, case revision and ownership changes.
 
-The production host reads `COMMS_COMMUNICATION_THRESHOLD` at startup and validates
-that it is finite, greater than zero and at most one. The default 0.9 is explicitly
-uncalibrated pending guarded live evaluation. Tests and embedded hosts can pass
+Production and the communication evaluation CLI use the shared confidence threshold of 0.9,
+explicitly uncalibrated pending guarded live evaluation. Tests and embedded hosts can pass
 `DeskDeps.communicationThreshold`. No SQL migration is added by this slice; the
-PR retains the previously authorized additive CALL-scope migration 0064.
+PR retains the previously authorized additive CALL-scope migration 0067.
 
 Decision 064 intake coverage and unused regex removal are implemented. Opt-out
 reviews offer scoped Confirm and Decline actions through the exceptions API.
@@ -502,7 +501,7 @@ or full policy acceptance is established by scripted checks. Pending reviews ret
 control on rollback; historic consent and holds are never lifted automatically.
 
 The confirmation queue type needs no SQL migration or new host setting. Migration
-0064 remains required for CALL consent. Rollback must retain withdrawals and queue
+0067 remains required for CALL consent. Rollback must retain withdrawals and queue
 rows; pause confirmation execution or keep a worker that understands this type
 until pending obligations are disposed. Do not delete data to run older workers.
 
