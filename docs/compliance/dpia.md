@@ -80,9 +80,9 @@ Retention stays off until the business enables it after review of this assessmen
   including an open payable checkout, prevents erasure. The
   [compliance rules](../../packages/compliance/README.md#rules-and-what-proves-them) own the command,
   permission, exclusions and verification evidence. Staff and handyman requests need adviser review.
-- **Objection to marketing.** A STOP of any kind bars marketing and withdraws marketing consent.
-  Marketing consent is a flag of its own, separate from service contact; whether marketing waits for
-  it is a business setting, off while the quiet-enquiry follow-up relies on the soft opt-in.
+- **Objection to marketing.** The [compliance rules](../../packages/compliance/README.md#rules-and-what-proves-them)
+  own marketing consent; the [communication preference policy](../../README.md#notification-and-message-tone)
+  owns interpretation of withdrawals and call-only preferences.
 - **Access and rectification** are handled by hand from the desk in this release.
 
 ## Open before sign-off

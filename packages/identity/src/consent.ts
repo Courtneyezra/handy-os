@@ -15,7 +15,8 @@
  *
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
- * a STOP of either scope withdraws it. Whether marketing needs it before a send goes is the business's
+ * a marketing or all-contact withdrawal withdraws it; a call-only preference leaves it intact.
+ * Whether marketing needs it before a send goes is the business's
  * setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by default while
  * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
@@ -126,7 +127,7 @@ export async function recordOptOut(
         isNull(consents.liftedAt),
       ),
     );
-  // A stop of either scope withdraws marketing consent, on every address the person is known by.
+  // Withdraw consent for the affected purpose on every address the person is known by.
   await withdrawConsent(
     scope,
     { partyId: optOut.partyId, by: optOut.by },
@@ -411,7 +412,7 @@ async function withdrawConsent(
   return { withdrawn };
 }
 
-/** Whether the party has live marketing consent and no live stop of any scope. */
+/** Whether the party has live marketing consent and no marketing or all-contact withdrawal. */
 export async function hasMarketingConsent(scope: BusinessScope, partyId: string): Promise<boolean> {
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return false;
   return (await consentsOf(scope, partyId, 'marketing')).length > 0;
