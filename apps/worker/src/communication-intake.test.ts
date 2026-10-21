@@ -412,7 +412,7 @@ it('classifies an attachment before media review can divert it', async () => {
 });
 
 it('bypasses the model for an exact carrier keyword even with production intake enabled', async () => {
-  const source = await inbound('sms', 'STOP!');
+  const source = await inbound('sms', 'STOP');
   const client = new FakeModelClient({
     router: () => {
       throw new Error('model must not run');
@@ -424,6 +424,25 @@ it('bypasses the model for an exact carrier keyword even with production intake 
     { scope: 'all', channel: 'sms', recorded_from_turn_id: source.turnId },
   ]);
 });
+
+it.each(['STOP!', 'Unsubscribe.'])(
+  'classifies punctuated %s and holds uncertain consent',
+  async (body) => {
+    const source = await inbound('sms', body);
+    const client = clientFor('all_contact', 0.5);
+    await run(client, { holdingReply: true, caseRouter: true });
+    expect(client.calls).toHaveLength(1);
+    expect(client.calls[0]?.user).toContain(body);
+    expect(await consents(source.partyId)).toEqual([]);
+    expect(
+      (await withBusiness(db.db, business, listOpenExceptions)).find(
+        (card) => card.conversationId === source.conversationId,
+      )?.context,
+    ).toMatchObject({
+      recovery: { communicationReview: { requiresConfirmation: true, sourceTurnIds: [source.turnId] } },
+    });
+  },
+);
 
 it('does not turn lost queue custody into an opt-out review', async () => {
   const source = await inbound('whatsapp', 'Please check this.');

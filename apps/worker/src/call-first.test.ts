@@ -946,13 +946,35 @@ describe('production call-first', () => {
 });
 
 describe('model communication boundary round 1', () => {
-  it.each(['STOP!', 'unsubscribe.'])('records exact %s without a model call', async (text) => {
+  it.each(['STOP', ' unsubscribe '])('records exact %s without a model call', async (text) => {
     const phone = `+447700900${n++}`;
     await work(models());
     const source = await write(phone, text);
     const client = models();
     await work(client);
     expect(client.calls).toEqual([]);
+    expect(
+      await t.admin(
+        'select scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+        [source.partyId],
+      ),
+    ).toEqual([{ scope: 'all', channel: 'whatsapp', recorded_from_turn_id: source.turnId }]);
+  });
+
+  it.each(['STOP!', 'unsubscribe.'])('reads punctuated %s through the model', async (text) => {
+    const phone = `+447700900${n++}`;
+    await work(models());
+    const source = await write(phone, text);
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          communication: { kind: 'all_contact', confidence: 0.98 },
+          asks: [{ intent: 'change_of_details', words: text, preference: true }],
+        }),
+    });
+    await work(client);
+    expect(client.calls).toHaveLength(1);
+    expect(client.calls[0]?.user).toContain(text);
     expect(
       await t.admin(
         'select scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',

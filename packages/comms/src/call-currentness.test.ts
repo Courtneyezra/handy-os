@@ -19,6 +19,7 @@ import {
   onAssigneeStatus,
   beginInboundCall,
 } from './call-bridge';
+import { openMaskedSession } from './masked-sessions';
 import { setTestSetting } from './test-settings';
 import { createFakeVoiceProvider } from './providers/voice-fakes';
 
@@ -29,6 +30,17 @@ beforeEach(async () => {
   seeded = await seedTestBusinesses(t.db);
   await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900996']);
   await withBusiness(t.db, seeded.first, async (scope) => {
+    await openMaskedSession(
+      scope,
+      {
+        jobId: seeded.first.jobId,
+        customerPartyId: seeded.first.parties.customer,
+        contractorPartyId: seeded.first.parties.contractor,
+        pool: ['+447700900996'],
+        by: systemActor('test'),
+      },
+      new Date('2026-10-06T10:00:00Z'),
+    );
     const id = randomUUID();
     await scope.tx.insert(schema.settings).values({
       id,

@@ -1,3 +1,4 @@
+import { openMaskedSession } from './masked-sessions';
 import { customerInputSequence } from './inbound-currentness';
 /**
  * The assigned handyman messaging the customer through the business number.
@@ -759,7 +760,22 @@ it.each(['person', 'automated'] as const)(
   'delayed SMS fallback after unrelated customer input respects the %s sender',
   async (kind) => {
     const customer = await wroteOnWhatsApp();
-    await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    const fallbackPool = '+447700900998';
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [fallbackPool]);
+    if (kind === 'person')
+      await withBusiness(t.db, business(), (scope) =>
+        openMaskedSession(
+          scope,
+          {
+            jobId: customer.jobId,
+            customerPartyId: customer.partyId,
+            contractorPartyId: contractor(),
+            pool: [fallbackPool],
+            by: TEST,
+          },
+          openedAt,
+        ),
+      );
     const body =
       kind === 'person'
         ? 'Morning, the isolator is under the sink.'
@@ -809,7 +825,7 @@ it.each(['person', 'automated'] as const)(
     expect(wiresTo(customer.phone).map((message) => message.channel)).toEqual(
       kind === 'person' ? ['whatsapp', 'sms'] : ['whatsapp'],
     );
-    if (kind === 'person') expect(wiresTo(customer.phone).at(-1)).toMatchObject({ from: POOL, body });
+    if (kind === 'person') expect(wiresTo(customer.phone).at(-1)).toMatchObject({ from: fallbackPool, body });
     expect(await report()).toMatchObject({ outcome: 'unchanged' });
     expect(wiresTo(customer.phone)).toHaveLength(kind === 'person' ? 2 : 1);
   },

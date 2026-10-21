@@ -268,7 +268,8 @@ export async function beginMaskedCall(
     !settings.enabled ||
     !other ||
     (deps.dialAllowed && !deps.dialAllowed(other)) ||
-    (session.from === 'handyman' && (await optOutBarring(scope, otherPartyId, 'service_reply')))
+    (session.from === 'handyman' &&
+      (await optOutBarring(scope, otherPartyId, 'service_reply', { channel: 'call' })))
   )
     return sayThenHangup(settings.voice, REFUSED_LINE);
 

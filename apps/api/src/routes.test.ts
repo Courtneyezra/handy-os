@@ -2864,7 +2864,7 @@ describe('POST /v1/offers/:offerId/respond', () => {
           body: { response: 'accepted' },
         });
         expect(response.status).toBe(409);
-        expect(await response.json()).toEqual({ error: 'closed' });
+        expect(await response.json()).toEqual({ error: 'closed', reason: 'closed' });
         expect(
           await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
             seeded.first.businessId,

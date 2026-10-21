@@ -21,6 +21,7 @@ import { beginInboundCall, placeAssignedCall, onAssigneeAnswered, onAssigneeStat
 import { sendMessage, deliveryReported } from './gate';
 import { closeMaskedSession } from './masked-sessions';
 import { receiveMessage } from './inbound';
+import { recordClassifiedOptOut } from './classified-opt-out';
 import {
   beginMaskedCall,
   endJobMaskedSession,
@@ -580,38 +581,62 @@ describe('a call to the masked number (PRD requirement 18)', () => {
     expect(await maskedCallNotice(t.db, business())).toContain('<Say');
   });
 
-  it('from the handyman rings the customer showing the job’s number, unless she asked not to be contacted', async () => {
-    const job = await placedJob();
-    const twiml = await inFirst((scope) =>
-      beginMaskedCall(
-        scope,
-        {
-          callSid: `CA${randomUUID().replace(/-/g, '')}`,
-          from: business().contractorPhone,
-          to: job.session.poolNumber,
-        },
-        { publicBaseUrl: BASE, now },
-      ),
-    );
-    expect(twiml).toContain(`callerId="${job.session.poolNumber}"`);
-    expect(twiml).toContain(`>${job.phone}</Number>`);
-    expect(twiml).not.toContain(business().contractorPhone);
+  it.each(['all_contact', 'call_only'] as const)(
+    'from the handyman rings the customer showing the job’s number, unless she asked not to be contacted (%s)',
+    async (kind) => {
+      const job = await placedJob();
+      const twiml = await inFirst((scope) =>
+        beginMaskedCall(
+          scope,
+          {
+            callSid: `CA${randomUUID().replace(/-/g, '')}`,
+            from: business().contractorPhone,
+            to: job.session.poolNumber,
+          },
+          { publicBaseUrl: BASE, now },
+        ),
+      );
+      expect(twiml).toContain(`callerId="${job.session.poolNumber}"`);
+      expect(twiml).toContain(`>${job.phone}</Number>`);
+      expect(twiml).not.toContain(business().contractorPhone);
 
-    await text(job.phone, job.session.poolNumber, 'STOP ALL');
-    const refused = await inFirst((scope) =>
-      beginMaskedCall(
-        scope,
+      const withdrawal = await receiveMessage(
+        t.db,
+        business(),
         {
-          callSid: `CA${randomUUID().replace(/-/g, '')}`,
-          from: business().contractorPhone,
+          channel: 'sms',
+          from: job.phone,
           to: job.session.poolNumber,
+          body: kind === 'all_contact' ? 'STOP' : 'Text only please',
+          providerMessageId: randomUUID(),
         },
-        { publicBaseUrl: BASE, now },
-      ),
-    );
-    expect(refused).toContain('<Hangup/>');
-    expect(refused).not.toContain('<Dial');
-  });
+        { now: () => now },
+      );
+      if (withdrawal.outcome !== 'recorded') throw new Error(withdrawal.outcome);
+      if (kind === 'call_only')
+        await inFirst((scope) =>
+          recordClassifiedOptOut(scope, {
+            partyId: withdrawal.partyId,
+            turnIds: [withdrawal.turnId],
+            kind,
+            at: now,
+          }),
+        );
+      const refused = await inFirst((scope) =>
+        beginMaskedCall(
+          scope,
+          {
+            callSid: `CA${randomUUID().replace(/-/g, '')}`,
+            from: business().contractorPhone,
+            to: job.session.poolNumber,
+          },
+          { publicBaseUrl: BASE, now },
+        ),
+      );
+      expect(refused).toContain('<Hangup/>');
+      expect(refused).not.toContain('<Dial');
+    },
+  );
 
   it('from someone outside the session is the business’s call, not bridged to either side', async () => {
     const job = await placedJob();
