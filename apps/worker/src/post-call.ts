@@ -190,6 +190,7 @@ export async function handleCallTurn(
     true,
   );
   try {
+    await withBusiness(db, context, assertCurrent);
     const cached = factFor(held.file, keyFor(bridge.id));
     let facts: BenCallFacts | null =
       prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
@@ -452,7 +453,7 @@ export async function handleCallTurn(
           await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });
         }
       });
-      return { outcome: 'waiting', until: deps.now() };
+      return { outcome: 'skipped', reason: 'call' };
     }
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);

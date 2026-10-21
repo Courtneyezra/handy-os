@@ -329,7 +329,9 @@ export async function benCallSuperseded(
 ): Promise<boolean> {
   if (!row.conversationId || !systemBenCall(row)) return false;
   if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
-  const callbackId = row.runId?.startsWith('ben:callback:') ? row.runId.slice('ben:callback:'.length) : null;
+  const callbackId = row.runId?.startsWith('ben:callback:')
+    ? row.runId.slice('ben:callback:'.length).replace(/:retry$/, '')
+    : null;
   const [opened] = await scope.tx
     .select({ seq: events.seq })
     .from(events)

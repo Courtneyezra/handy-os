@@ -146,20 +146,25 @@ describe('while Ben’s leg rings', () => {
 });
 
 describe('before Ben is rung again', () => {
-  it.each(each)('%s after a missed call-now stops the retry', async (what) => {
-    const ben = await ringBen(`desk:${randomUUID()}:call_now`);
-    const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
-    await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
-    await interruptions[what]();
-    await benMissed(t.db, business, ben.bridgeId, deps(), now);
-    expect(voice.placed).toHaveLength(1);
-    expect(
-      await t.admin('select id from bridge_calls where business_id = $1 and run_id like $2', [
-        business.businessId,
-        '%:retry',
-      ]),
-    ).toEqual([]);
-  });
+  it.each(each.flatMap((what) => ['desk', 'callback'].map((kind) => [what, kind] as const)))(
+    '%s after a missed %s call stops the retry',
+    async (what, kind) => {
+      const ben = await ringBen(
+        kind === 'desk' ? `desk:${randomUUID()}:call_now` : `callback:${randomUUID()}`,
+      );
+      const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
+      await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
+      await interruptions[what]();
+      await benMissed(t.db, business, ben.bridgeId, deps(), now);
+      expect(voice.placed).toHaveLength(1);
+      expect(
+        await t.admin('select id from bridge_calls where business_id = $1 and run_id like $2', [
+          business.businessId,
+          '%:retry',
+        ]),
+      ).toEqual([]);
+    },
+  );
 
   it('a missed call-now with nothing new is retried', async () => {
     const ben = await ringBen(`desk:${randomUUID()}:call_now`);
@@ -169,6 +174,44 @@ describe('before Ben is rung again', () => {
     expect(voice.placed).toHaveLength(2);
     expect(voice.placed.at(-1)).toMatchObject({ to: BEN });
   });
+
+  it.each([null, ...each])(
+    '%s on a booked callback retry decides whether the customer connects',
+    async (what) => {
+      const ben = await ringBen(`callback:${randomUUID()}`);
+      await onAssigneeStatus(
+        t.db,
+        business,
+        ben.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        deps(),
+      );
+      await benMissed(t.db, business, ben.bridgeId, deps(), now);
+      expect(voice.placed).toHaveLength(2);
+      const [retry] = await t.admin<{ id: string; parent_call_sid: string }>(
+        'select id, parent_call_sid from bridge_calls where business_id = $1 and run_id like $2',
+        [business.businessId, '%:retry'],
+      );
+      expect(
+        await onAssigneeAnswered(
+          t.db,
+          business,
+          retry!.id,
+          { answeredBy: 'human', callSid: retry!.parent_call_sid },
+          deps(),
+        ),
+      ).toContain('Press 1 to connect.');
+      if (what) await interruptions[what]();
+      const answer = await onBridgeAccepted(t.db, business, retry!.id, '1', deps());
+      if (what) {
+        expect(answer).toContain('<Hangup/>');
+        expect(answer).not.toContain(business.customerPhone);
+        expect(await status(retry!.id)).toEqual({ status: 'refused', error: 'superseded' });
+      } else {
+        expect(answer).toContain(business.customerPhone);
+      }
+    },
+  );
 
   it.each([null, ...each])('%s before a booked callback is due decides whether Ben is rung', async (what) => {
     const [slot] = await withBusiness(t.db, business, (scope) => nextCallbackSlots(scope, at));

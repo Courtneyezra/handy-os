@@ -688,8 +688,10 @@ describe('input and ownership that land during the post-call read', () => {
     const paused = new Promise<void>((resolve) => {
       resume = resolve;
     });
+    let reads = 0;
     const model = new FakeModelClient({
       specialist: async () => {
+        reads++;
         started();
         await paused;
         return fit === 'clear' ? reading : { ...reading, facts: { ...facts, fit }, fitEvidence: '' };
@@ -722,10 +724,11 @@ describe('input and ownership that land during the post-call read', () => {
       );
     }
     resume();
-    expect(await read).toEqual({ outcome: 'waiting', until: at });
+    expect(await read).toEqual({ outcome: 'skipped', reason: 'call' });
     expect(await handleCallTurn(t.db, seeded.first, row!.turn_id, { client: model, providers, now })).toEqual(
-      { outcome: 'waiting', until: at },
+      { outcome: 'skipped', reason: 'call' },
     );
+    expect(reads).toBe(1);
     const held = await file(call);
     expect(factFor(held!.file, 'customer_name')).toBeNull();
     expect(held?.file.stage).not.toBe('scoping');
