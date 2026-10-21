@@ -20,6 +20,15 @@ The conversation record, and everything that keeps a reply safe without calling 
 
 Tracing now belongs to [@handy-os/telemetry](../telemetry/README.md).
 
+`restrictedScopeReview` in `src/requests.ts` excludes recognized contact-only amendments to a
+quote, job or booking from scope review, including “Please update the quote with my new phone
+number.” Qualified contact fields and whole-clause value checks distinguish these from changes to
+the work; a bare “number” is not a contact field. Name values accept lowercase, accented letters,
+apostrophes and hyphens after a name field, subject to the work-word checks. A sentence with mixed
+contact and work amendments retains its scope-review evidence rather than dropping its contact
+clause. The [classifier regressions](src/requests.test.ts) own the wording examples; the
+[quote writer contract](../quoting/README.md#the-rules) owns the consequences of scope review.
+
 `transitionJobStage` in `src/transition.ts` owns stage writes, validating moves through
 `@handy-os/domain` before writing the row and `job.stage_changed` in the caller's transaction.
 [Transition tests](src/transition.test.ts) prove refusals leave no write and retries are idempotent;

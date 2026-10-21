@@ -543,6 +543,7 @@ it.each([
   'Stop messaging me. Please withdraw all the work.',
   'Stop messaging me. There are two blinds, not one.',
   'Stop messaging me. The wall is tiled, not plaster.',
+  'Please update the quote with my new phone number and remove the blind fitting.',
 ])('M4 reviews sourced amendments with authoritative records: %s', async (text) => {
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
@@ -761,8 +762,12 @@ it.each(['sent', 'unknown', 'pending'] as const)(
   },
 );
 
-it.each(['Does the quote include fitting into tiles?', 'Does fitting through brick change the quote?'])(
-  'unchanged inclusion question preserves authoritative quote and approvals: %s',
+it.each([
+  'Does the quote include fitting into tiles?',
+  'Does fitting through brick change the quote?',
+  'Please update the quote with my new phone number.',
+])(
+  'an unchanged question or contact detail preserves authoritative quote and approvals: %s',
   async (text) => {
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
@@ -825,6 +830,9 @@ it.each([
   ['stopped', 'Thanks for your help.', false],
   ['human', 'Does the quote include fitting into tiles?', false],
   ['stopped', 'The dog is asleep.', false],
+  ['human', 'Please update the quote with my new phone number.', true],
+  ['human', 'Please update the quote with my new email address.', false],
+  ['stopped', 'Please update the quote with my new phone number.', false],
 ] as const)('restricted scope matrix %s / %s / approved=%s', async (mode, text, approved) => {
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');

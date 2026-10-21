@@ -445,6 +445,8 @@ it.each([
   'What surface did you allow for?',
   'Does the quote include fitting into tiles?',
   'Does fitting through brick change the quote?',
+  'Please update the quote with my new phone number.',
+  'Please change the quote to my new email, sam@example.invalid.',
 ])('an informational after-quote question leaves scope current: %s', async (text) => {
   const file = quoted('Please quote for one blind.');
   const turn = inbound(file, text);

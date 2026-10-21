@@ -103,9 +103,43 @@ export function restrictedScopeReview(
   text: string,
   quotedLineTitles: readonly string[] = [],
 ): 'explicit' | 'uncertain' | 'clarify' | null {
+  const contactField = String.raw`(?:(?:my|our|the|a)\s+)?(?:(?:new|updated|correct|right|current|full|first|last)\s+)*(?:(?:phone|mobile|telephone|landline|contact)\s+(?:number|no)|e-?mail(?:\s+address)?|(?:sur)?name|contact\s+details)`;
+  const contactValue = (value: string | undefined, field = ''): boolean =>
+    !value ||
+    /^\+?[\d ()-]+$/.test(value) ||
+    /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(value) ||
+    (/\b(?:sur)?name\b/i.test(field) &&
+      /^[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*(?:\s+[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*){0,3}$/u.test(value) &&
+      !scopeEvidence.test(value) &&
+      !/\b(?:and|but|with|to|add|include|cancel|withdraw|remove|drop|replace|change|update|amend|revise|correct|instead|door|socket|repair|fitting|quantity|materials?)\b/i.test(
+        value,
+      ));
+  const contactOnly = (clause: string, followingValue?: string): boolean => {
+    const part = clause
+      .trim()
+      .replace(/^(?:actually|instead)[,:]?\s*/i, '')
+      .replace(/^[,\s]*(?:(?:and|but)\s+)?/i, '')
+      .replace(/\s+please$/i, '');
+    const command = new RegExp(
+      String.raw`^(?:please\s+)?(?:update|change|amend|revise|correct)\s+(?:the|my|our|this)\s+(?:quote|job|booking)(?:\s+for\s+the\s+[a-z]+(?:\s+[a-z]+)*?)?\s+(?:with|to)\s+(${contactField})(?:\s*:\s*|\s+)?(.*)$`,
+      'i',
+    ).exec(part);
+    const statement = new RegExp(
+      String.raw`^(${contactField})\s+on\s+(?:the|my|our|this)\s+(?:quote|job|booking)\s+(?:is\s+(?:wrong|incorrect|changed)|has\s+changed)(?:\s*(?::|,?\s+(?:it\s+is|to))\s*(.*))?$`,
+      'i',
+    ).exec(part);
+    return (
+      (command !== null &&
+        (!followingValue || !command[2]) &&
+        contactValue(command[2] || followingValue, command[1])) ||
+      (statement !== null &&
+        (!followingValue || !statement[2]) &&
+        contactValue(statement[2] || followingValue, statement[1]))
+    );
+  };
   const scopeEvidence =
     /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface|measurements?)\b/i;
-  const statements = text.split(/[.?!;\n]+/).flatMap((statement) => {
+  const statements = text.split(/[?!;\n]+|\.(?=\s|$)/).flatMap((statement) => {
     const normalized = statement
       .trim()
       .replace(
@@ -129,7 +163,15 @@ export function restrictedScopeReview(
       start = boundary.index + boundary[0].length;
     }
     clauses.push(normalized.slice(start));
-    return clauses;
+    return clauses.some((clause) => contactOnly(clause)) &&
+      clauses.every(
+        (clause, index) =>
+          contactOnly(clause) ||
+          contactValue(clause.trim().replace(/^it\s+is\s+/i, '')) ||
+          (index > 0 && contactOnly(clauses[index - 1]!, clause.trim().replace(/^it\s+is\s+/i, ''))),
+      )
+      ? []
+      : clauses;
   });
   for (const statement of statements) {
     const correctionCue = /^(?:actually|instead)\b/i.test(statement.trim());
