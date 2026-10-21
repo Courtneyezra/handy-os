@@ -10,13 +10,14 @@
  * Proved by packages/domain/src/contact-details.test.ts.
  */
 
-import { normalisePhoneCandidate } from './phone';
+import { normalisePhoneCandidate, normalisePhoneText } from './phone';
 
 const PHONE_RUN = /\+?[\d\s().-]+/g;
 
 function phoneSpans(text: string): Array<{ start: number; end: number }> {
   const candidates: Array<{ start: number; end: number }> = [];
-  for (const run of text.matchAll(PHONE_RUN)) {
+  const normalised = normalisePhoneText(text);
+  for (const run of normalised.value.matchAll(PHONE_RUN)) {
     const value = run[0];
     for (let start = 0; start < value.length; start++) {
       if (!/[\d+(]/.test(value[start]!) || (start > 0 && /\d/.test(value[start - 1]!))) continue;
@@ -24,7 +25,10 @@ function phoneSpans(text: string): Array<{ start: number; end: number }> {
         if (!/[\d)]/.test(value[end - 1]!) || (end < value.length && /\d/.test(value[end]!))) continue;
         const candidate = value.slice(start, end);
         if (!normalisePhoneCandidate(candidate)) continue;
-        candidates.push({ start: run.index + start, end: run.index + end });
+        candidates.push({
+          start: normalised.offsets[run.index + start]!,
+          end: normalised.offsets[run.index + end - 1]! + 1,
+        });
       }
     }
   }

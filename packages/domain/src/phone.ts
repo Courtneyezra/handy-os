@@ -13,8 +13,21 @@ export function isDramaNumber(e164: string): boolean {
   );
 }
 
+const PHONE_FORMATTING =
+  /[\s\p{White_Space}\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+
+export function normalisePhoneText(raw: string): { value: string; offsets: number[] } {
+  let value = '';
+  const offsets: number[] = [];
+  for (let index = 0; index < raw.length; index++) {
+    value += PHONE_FORMATTING.test(raw[index]!) ? ' ' : raw[index]!;
+    offsets.push(index);
+  }
+  return { value, offsets };
+}
+
 function undecorate(raw: string): string {
-  return (raw.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').split('@')[0] ?? '')
+  return (normalisePhoneText(raw).value.split('@')[0] ?? '')
     .trim()
     .replace(/^whatsapp:/i, '')
     .trim();

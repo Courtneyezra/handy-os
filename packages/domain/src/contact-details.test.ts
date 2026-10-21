@@ -69,6 +69,19 @@ describe('contact details in words (PRD non-negotiable 6, requirement 16)', () =
     expect(withoutContactDetails('Email 07700900123@example.invalid')).toBe('Email [email removed]');
   });
 
+  it('redacts original Unicode spans without shifting surrounding text', () => {
+    const first = '+44 7700\u200b900123';
+    const second = '07700\u2060900124';
+    const words = `Before ${first}, then ${second} 10 minutes later.`;
+    expect(findContactDetails(words)).toEqual([
+      { kind: 'phone', text: first },
+      { kind: 'phone', text: second },
+    ]);
+    expect(withoutContactDetails(words)).toBe(
+      'Before [number removed], then [number removed] 10 minutes later.',
+    );
+  });
+
   it('reports each kind it found', () => {
     expect(findContactDetails('Robin on 07700 900123, NG5 1AB', ['Robin']).map((d) => d.kind)).toEqual([
       'phone',
