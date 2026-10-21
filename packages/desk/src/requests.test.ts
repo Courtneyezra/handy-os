@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { restrictedScopeReview } from './requests';
+
+describe('restrictedScopeReview with contact details', () => {
+  it.each([
+    'Please update the quote with my new phone number.',
+    'Please update the quote with my new phone number, 07700 900123.',
+    'Update the quote with my new mobile number please',
+    'Can you update the quote with my new email address?',
+    'Please change the quote to my new email, sam@example.invalid.',
+    'Please amend the quote with my new name.',
+    'Please update my phone number on the quote.',
+    'The phone number on the quote is wrong, it is +447700900123.',
+    'The name on the quote is incorrect. It should be Sam Rivers.',
+    'Update the quote with my contact details: +441632960001.',
+    'Please revise the job with my new number',
+  ])('leaves the quoted work unchanged: %s', (text) => {
+    expect(restrictedScopeReview(text)).toBeNull();
+  });
+
+  it.each([
+    ['Please update the quote.', 'explicit'],
+    ['Please update the quote with two blinds instead of one.', 'explicit'],
+    ['Please update the quote with my new phone number and add a second blind.', 'explicit'],
+    ['Please update the quote with my new phone number and remove the tap.', 'explicit'],
+    ['Please update the quote with my new phone number and cancel the job.', 'explicit'],
+    ['My phone number has changed. Please remove the blind fitting from the quote.', 'explicit'],
+    ['Please cancel the job and email me.', 'explicit'],
+    ['Please update the quote and my phone number, the wall is tiled, not plaster.', 'explicit'],
+    ['I gave the wrong measurements, my new number is 07700 900123.', 'uncertain'],
+  ] as const)('still treats a change to the work as one: %s', (text, outcome) => {
+    expect(restrictedScopeReview(text)).toBe(outcome);
+  });
+});

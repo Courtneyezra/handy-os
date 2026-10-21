@@ -99,6 +99,26 @@ function quotedQuantityChanged(text: string, lineTitles: readonly string[]): boo
   return false;
 }
 
+/** A customer's own contact field: a phone number, an email address, a name, contact details. */
+const contactField =
+  /\b(?:(?:phone|mobile|telephone|landline)\s+(?:number|no)|e-?mail\s+address|contact\s+(?:number|details?)|(?:my|our|the|a|new)\s+(?:(?:new|updated|correct|right|different|other|current|full|first|last|mobile|phone|telephone|contact)\s+)*(?:number|e-?mail|(?:sur)?name|phone|mobile)|(?:my|our)\s+details)\b/i;
+
+/** Work evidence beyond the quote or job it is on: what a contact-only clause never mentions. */
+const workEvidence = /\b(?:work|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface|measurements?)\b/i;
+
+/**
+ * A clause that changes only who the customer is or how to reach them, though it names the quote:
+ * "Please update the quote with my new phone number." Its sentence names no work, and the clause
+ * withdraws nothing, so the quoted work is unchanged.
+ */
+function contactOnly(clause: string, sentence: string): boolean {
+  return (
+    contactField.test(clause) &&
+    !workEvidence.test(sentence) &&
+    !/\b(?:cancel|withdraw|remove|drop|replace)\b|\b(?:no\s+longer|don['’]t|do\s+not)\s+want\b/i.test(clause)
+  );
+}
+
 export function restrictedScopeReview(
   text: string,
   quotedLineTitles: readonly string[] = [],
@@ -129,7 +149,7 @@ export function restrictedScopeReview(
       start = boundary.index + boundary[0].length;
     }
     clauses.push(normalized.slice(start));
-    return clauses;
+    return clauses.filter((clause) => !contactOnly(clause, normalized));
   });
   for (const statement of statements) {
     const correctionCue = /^(?:actually|instead)\b/i.test(statement.trim());
