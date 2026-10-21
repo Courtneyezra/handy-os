@@ -253,7 +253,7 @@ export async function ringCallback(
   const due = await withBusiness(db, context, (scope) => dueCallback(scope, exceptionId, now()));
   if (!due) return;
   if (bridge?.voice) {
-    // Ben took the conversation over: the callback is his to make, so it stays on his desk.
+    // New input or an ownership change since booking leaves the callback on Ben's desk.
     const assertCurrent = async (scope: BusinessScope) => {
       if (
         await benCallSuperseded(scope, {

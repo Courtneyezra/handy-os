@@ -321,7 +321,8 @@ function systemBenCall(row: Pick<Bridge, 'runId'>): boolean {
 
 /**
  * The desk's currentness rule for a call the system placed for Ben: a takeover, or customer input
- * recorded after the bridge opened, supersedes it, so the customer is not dialled on it.
+ * recorded after authorization, supersedes it, so the customer is not dialled on it. Callbacks
+ * retain the booking exception's boundary through retries; call-now uses the bridge opening.
  */
 export async function benCallSuperseded(
   scope: BusinessScope,
