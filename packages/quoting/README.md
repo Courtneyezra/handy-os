@@ -233,8 +233,10 @@ agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `qu
 ## VAT
 
 Each quote line records the rate it was priced under (`vat_rate_bps`): the standard rate when the
-business is registered, none when it is not. The price is what the customer pays, so the VAT is
-inside it. `packages/money` takes the accepted quote's lines from here; it prices nothing.
+business is registered, none when it is not. Revisions retain answered lines' original rates,
+including in the pay preview; only new lines use the current rate. Proved by
+`src/price-writer.test.ts`. The price is what the customer pays, so the VAT is inside it.
+`packages/money` takes the accepted quote's lines from here; it prices nothing.
 
 ## Tests
 
