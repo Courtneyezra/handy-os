@@ -103,14 +103,18 @@ export function restrictedScopeReview(
   text: string,
   quotedLineTitles: readonly string[] = [],
 ): 'explicit' | 'uncertain' | 'clarify' | null {
-  const contactField = String.raw`(?:(?:my|our|the|a)\s+)?(?:(?:new|updated|correct|right|current|full|first|last)\s+)*(?:(?:phone|mobile|telephone|landline|contact)\s+(?:number|no)|e-?mail(?:\s+address)?|(?:sur)?name|contact\s+details|number)`;
+  const contactField = String.raw`(?:(?:my|our|the|a)\s+)?(?:(?:new|updated|correct|right|current|full|first|last)\s+)*(?:(?:phone|mobile|telephone|landline|contact)\s+(?:number|no)|e-?mail(?:\s+address)?|(?:sur)?name|contact\s+details)`;
   const contactValue = (value: string | undefined): boolean =>
     !value ||
     /^\+?[\d ()-]+$/.test(value) ||
     /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(value) ||
     /^[A-Z][a-z]+(?:[ '-][A-Z][a-z]+){0,3}$/.test(value);
   const contactOnly = (clause: string): boolean => {
-    const part = clause.trim().replace(/\s+please$/i, '');
+    const part = clause
+      .trim()
+      .replace(/^(?:actually|instead)[,:]?\s*/i, '')
+      .replace(/^[,\s]*(?:(?:and|but)\s+)?/i, '')
+      .replace(/\s+please$/i, '');
     const command = new RegExp(
       String.raw`^(?:please\s+)?(?:update|change|amend|revise|correct)\s+(?:the|my|our|this)\s+(?:quote|job|booking)(?:\s+for\s+the\s+[a-z]+(?:\s+[a-z]+)*?)?\s+(?:with|to)\s+${contactField}(?:\s*:\s*|\s+)?(.*)$`,
       'i',
@@ -149,7 +153,12 @@ export function restrictedScopeReview(
       start = boundary.index + boundary[0].length;
     }
     clauses.push(normalized.slice(start));
-    return clauses.filter((clause) => !contactOnly(clause));
+    return clauses.some(contactOnly) &&
+      clauses.every(
+        (clause) => contactOnly(clause) || contactValue(clause.trim().replace(/^it\s+is\s+/i, '')),
+      )
+      ? []
+      : clauses;
   });
   for (const statement of statements) {
     const correctionCue = /^(?:actually|instead)\b/i.test(statement.trim());
