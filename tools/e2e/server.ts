@@ -3,7 +3,12 @@ import { seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
-import { seedDashboardFixtures, seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import {
+  offerFlexDays,
+  seedDashboardFixtures,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+} from '@handy-os/api/testing';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -26,6 +31,30 @@ const business = (await seedTestBusinesses(database.db)).first;
 const dashboard = await seedDashboardFixtures(database.db, business, now());
 const handyman = await seedFixtureHandyman(database.db, business, 'Sam Sample', now());
 const quote = await seedQuoteFixture(database.db, business, { handyman });
+// WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
+// tiers, whose customer answers each line and picks a tier.
+const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example', now());
+const choice = await seedQuoteFixture(database.db, business, {
+  handyman: chooser,
+  choice: {
+    explanation:
+      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+    now: now(),
+  },
+});
+await offerFlexDays(
+  database.db,
+  business,
+  choice,
+  {
+    flex: [
+      { date: '2026-10-09', routeReason: 'Already nearby that morning' },
+      { date: '2026-10-08', routeReason: 'On his way back from a job' },
+      { date: '2026-10-12', routeReason: 'First job of his day' },
+    ],
+  },
+  now(),
+);
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
@@ -56,10 +85,13 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
+/** Where each payment returns to: the quote page that started it. */
+const returns = new Map<string, string>();
 const payments = {
   ...fake,
   async requestPayment(request: Parameters<typeof fake.requestPayment>[0]) {
     const payment = await fake.requestPayment(request);
+    if (request.returnUrl) returns.set(payment.reference, new URL(request.returnUrl).pathname);
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
 };
@@ -114,7 +146,7 @@ const server = serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, quote, draft, dashboard });
+      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(
@@ -169,7 +201,7 @@ const server = serve({
         }),
       );
       if (!response.ok) return response;
-      return Response.redirect(`${origin}/quote/${quote.token}`, 303);
+      return Response.redirect(`${origin}${returns.get(reference) ?? `/quote/${quote.token}`}`, 303);
     }
     return app.fetch(request);
   },

@@ -159,8 +159,9 @@ describe('the lead agent on the desk', () => {
       'send_message',
       'turn.replied',
     ]);
-    // The lanes, the specialists and the composer do not run.
-    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead']);
+    // The lanes, the scoping specialist and the composer do not run; the brief's extraction pass
+    // does, unanswered by this script, so the loop's own brief stands.
+    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
@@ -618,7 +619,8 @@ describe('the lead agent on the desk', () => {
       expect(bookSlot).not.toHaveBeenCalled();
       expect(accepted.file.callOffer?.state).toBe('offered');
       expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
-      expect(door.models.calls).toHaveLength(2);
+      // The first message's two rounds and its extraction; the acceptance calls no model.
+      expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     },
   );
 
@@ -662,7 +664,7 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
     expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
-    expect(door.models.calls).toHaveLength(2);
+    expect(door.models.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
   });
 

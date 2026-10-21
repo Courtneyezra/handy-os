@@ -14,6 +14,10 @@
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
  *               instead of sending it; at `auto` it goes as it always has.
+ *   brief       on a scoping turn that did not escalate, the extraction pass (`extract.ts`) reads the
+ *               whole thread again and records the brief through `update_brief`, last. Ready moves
+ *               are rechecked; extraction never adds one. The next inbound loop can advance a
+ *               newly completed brief.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -56,6 +60,7 @@ import {
   type LeadToolCall,
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
+import { extractBrief, extractionDue } from './extract';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
@@ -318,6 +323,48 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
+  // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
+  const recordBrief = async () => {
+    const escalated = ctx.effects.some((e) => e.kind === 'escalate');
+    if (!extractionDue(leadCase, config.tools, input.trigger, escalated)) return;
+    const described = new Map<string, string>();
+    for (const call of toolCalls) {
+      const read =
+        call.name === 'analyse_media' && !call.refused ? (call.result as Record<string, unknown>) : null;
+      if (typeof read?.media_id === 'string' && typeof read.description === 'string')
+        described.set(read.media_id, read.description);
+    }
+    const extraction = await extractBrief({
+      leadCase,
+      client: input.client,
+      ports: input.ports,
+      context: input.context,
+      described,
+      ...(input.model ? { model: input.model } : {}),
+    }).catch((error: unknown) => ({
+      args: null,
+      calls: [],
+      gaps: [],
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    calls.push(...extraction.calls);
+    if (extraction.args) {
+      toolCalls.push(await runLeadTool('update_brief', { ...extraction.args }, config.tools, ctx));
+      if (ctx.effects.some((effect) => effect.kind === 'transition' && effect.to === 'ready')) {
+        const gate = ctx.ports.gate!(leadCase.brief, leadCase);
+        if (!gate.pass) {
+          ctx.effects = ctx.effects.filter((effect) => effect.kind !== 'transition' || effect.to !== 'ready');
+          for (const call of toolCalls) {
+            if (call.name === 'transition' && call.args.to_stage === 'ready' && !call.refused) {
+              call.refused = `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`;
+              call.result = null;
+            }
+          }
+        }
+      }
+    }
+  };
+
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
@@ -347,13 +394,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (res.error) return finish('error', 'silent', 'the model failed', res.error);
     if (!res.toolUses.length) {
       if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
-      return finish(
-        toolCalls.length >= config.toolBudget ? 'budget' : 'answered',
-        res.output.outcome,
-        res.output.rationale,
-        null,
-        res.output.declined,
-      );
+      const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
+      await recordBrief();
+      return finish(exit, res.output.outcome, res.output.rationale, null, res.output.declined);
     }
     const results: AgentToolResult[] = [];
     for (const use of res.toolUses) {
@@ -372,5 +415,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     messages.push({ role: 'assistant', text: res.text, toolUses: res.toolUses });
     messages.push({ role: 'tool_results', results });
   }
+  await recordBrief();
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }

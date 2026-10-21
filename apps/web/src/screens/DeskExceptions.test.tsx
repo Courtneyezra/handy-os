@@ -247,11 +247,13 @@ describe('the exceptions queue', () => {
     expect(within(extra!).getByRole('button', { name: 'Keep the quote as it was' })).toBeInTheDocument();
   });
 
-  it('tells Ben to open unimported email attachments in the inbox', async () => {
+  it('tells Ben to open email attachments that were not imported in the inbox', async () => {
     const item = { ...held, reason: 'email_attachment_inbox' };
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
-    expect(part(card!, 'What happened')).toHaveTextContent('attachment received by email, open in the inbox');
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'attachment received by email that was not imported, open in the inbox',
+    );
     expect(part(card!, 'Why it stopped')).toHaveTextContent('The customer’s message is still handled.');
     expect(card).toHaveTextContent('Mark it done after reviewing the attachment');
   });

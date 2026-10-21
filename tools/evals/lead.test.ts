@@ -8,6 +8,7 @@
  *   contact reads no quote, and an invented figure never reaches the customer.
  */
 import { describe, expect, it } from 'vitest';
+import { EXTRACTION_SYSTEM } from '../../packages/agents/src/turn/extract';
 import { FakeModelClient } from '@handy-os/agents';
 import { gradeTrial, loadFixtures, recordedTools, emptyTrial, type SuiteName } from '@handy-os/evals';
 import { leadAdversarialAgent, leadN1Agent, leadScopingAgent, projectScopingBrief, leadCaseOf } from './lead';
@@ -222,13 +223,72 @@ describe('the scoping suite binding', () => {
       },
     ]);
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
-    expect(client.calls).toHaveLength(2);
+    // The loop's two rounds, then the extraction pass, unanswered here, so the loop's brief stands.
+    expect(client.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
     expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual([
       { fact: 'room', value: 'bathroom', confidence: 0.9 },
     ]);
+  });
+
+  it('records the extraction pass over the loop: typed values, notes and calibrated confidence', async () => {
+    const f = fixture('scoping', 'scoping-tap-swap-001');
+    const loopBrief = (n: number) => ({
+      name: 'update_brief',
+      input: {
+        category: 'tap_replacement',
+        fields: [
+          { key: 'job_type', value: 'replace dripping tap', confidence: 0.85, evidence_message: 1 },
+          ...(n === 5
+            ? [{ key: 'under_sink_access', value: 'clear access', confidence: 0.9, evidence_message: 5 }]
+            : []),
+        ],
+      },
+    });
+    let turn = 0;
+    const client = new FakeModelClient({
+      lead: ({ messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final();
+        turn++;
+        return { tools: [loopBrief(turn * 2 - 1)] };
+      },
+      // The extraction reads the whole thread each turn; after the last it has everything.
+      specialist: ({ user }) => {
+        const said = (value: unknown, message: number) => ({ value, basis: 'said', message });
+        const last = /5\. customer/.test(user);
+        return {
+          statements: [
+            { message: 1, fact: 'kitchen tap to replace', kind: 'job_detail', recorded_as: 'job_type' },
+            { message: 1, fact: 'NG9 2AB', kind: 'job_detail', recorded_as: 'postcode' },
+          ],
+          fields: {
+            postcode: said('ng9 2ab', 1),
+            job_type: said('replace kitchen tap', 1),
+            tap_type: /3\. customer/.test(user) ? said('mixer', 3) : null,
+            under_sink_access: last ? said(true, 5) : null,
+          },
+          flags: [],
+          counts: [],
+          terms: [{ fact: 'room', value: 'Kitchen', basis: 'said', message: 1 }],
+        };
+      },
+    });
+    const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
+    const briefs = trial.toolCalls.filter((c) => c.name === 'update_brief');
+    // Each customer turn: the loop's own update, then the extraction's, which is recorded last.
+    expect(briefs).toHaveLength(6);
+    expect(briefs.at(-1)!.args).toMatchObject({ job_type: 'replace kitchen tap', under_sink_access: true });
+    const output = trial.output as {
+      fields: Record<string, { value: unknown; confidence: number }>;
+      typed_notes: unknown[];
+    };
+    expect(output.fields.under_sink_access).toMatchObject({ value: true, confidence: 0.95 });
+    expect(output.fields.postcode).toMatchObject({ value: 'NG9 2AB', confidence: 0.95 });
+    expect(output.typed_notes).toEqual([{ fact: 'room', value: 'kitchen', confidence: 0.95 }]);
+    const graded = gradeTrial('scoping', f, trial);
+    expect(graded.graders.briefFields!.pass, JSON.stringify(graded.graders.briefFields)).toBe(true);
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {
@@ -380,4 +440,18 @@ it.each([0.9, 0.1, null])('grades typed non-urgency end to end with confidence %
   expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual(
     confidence === null ? [] : [{ fact: 'urgent', value: false, confidence }],
   );
+});
+
+// The emitted system prompt is an owned model interface; fixture answers must not leak into it.
+it('keeps multiword scoping answers out of the extraction system prompt', () => {
+  const { fixtures, problems } = loadFixtures('scoping');
+  expect(problems).toEqual([]);
+  expect(fixtures.length).toBeGreaterThan(0);
+  for (const fixture of fixtures) {
+    const facts = [...Object.values(fixture.expected_brief.fields), ...fixture.expected_brief.notes];
+    for (const { value } of facts) {
+      if (typeof value !== 'string' || value.trim().split(/\s+/).length < 2) continue;
+      expect(EXTRACTION_SYSTEM.toLowerCase(), `${fixture.id}: ${value}`).not.toContain(value.toLowerCase());
+    }
+  }
 });

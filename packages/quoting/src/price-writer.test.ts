@@ -25,6 +25,7 @@ import {
   acceptOfferedQuote,
   approveOrEditQuote,
   decideHeldQuote,
+  decideQuoteLines,
   declineOfferedQuote,
   JobNotFoundError,
   previewQuoteEdit,
@@ -32,7 +33,7 @@ import {
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
 } from './price-writer';
-import { handymanPayOf } from './pay';
+import { handymanPayOf, payOf } from './pay';
 import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { draftQuoteFromIntake } from './route';
 import { loadPricingSettings, pricingSettingKey, type PricingSettings } from './settings';
@@ -132,13 +133,18 @@ async function setPricingSetting<K extends keyof PricingSettings>(
 ) {
   await withBusiness(t.db, business, async (scope) => {
     const id = randomUUID();
-    await scope.tx
+    const [setting] = await scope.tx
       .insert(schema.settings)
-      .values({ id, businessId: scope.businessId, key: pricingSettingKey(name), value, changedBy: TEST });
+      .values({ id, businessId: scope.businessId, key: pricingSettingKey(name), value, changedBy: TEST })
+      .onConflictDoUpdate({
+        target: [schema.settings.businessId, schema.settings.key],
+        set: { value, changedBy: TEST },
+      })
+      .returning({ id: schema.settings.id });
     await appendEvent(scope, {
       type: 'setting.changed',
       actor: TEST,
-      subjectId: id,
+      subjectId: setting!.id,
       payload: { key: pricingSettingKey(name) },
       idempotencyKey: `test:setting:${id}`,
     });
@@ -1565,4 +1571,78 @@ describe('sending the approved quote', () => {
     expect(providers.email.sent).toHaveLength(0);
     expect(providers.messaging.sent).toHaveLength(1);
   });
+});
+
+describe('answered pay snapshots', () => {
+  it.each(['extra_work', 'quote_edit'] as const)(
+    'preserves share and VAT through held %s approval',
+    async (kind) => {
+      const business = seeded.first;
+      const initial = (await withBusiness(t.db, business, loadPricingSettings)).settings;
+      try {
+        await setPricingSetting(business, 'handymanLabourSharePercent', 70);
+        await setPricingSetting(business, 'vatStandardRateBps', 2000);
+        const drafted = await draftedJob();
+        const approved = await approveOrEditQuote(t.db, business, {
+          versionId: drafted.versionId,
+          byPartyId: business.parties.contractor,
+        });
+        await withBusiness(t.db, business, (scope) =>
+          decideQuoteLines(scope, {
+            versionId: approved.versionId,
+            declined: ['line_2'],
+            by: partyActor(business.parties.customer),
+          }),
+        );
+        await setPricingSetting(business, 'handymanLabourSharePercent', 60);
+        await setPricingSetting(business, 'vatStandardRateBps', 0);
+        const input = {
+          versionId: approved.versionId,
+          byPartyId: business.parties.contractor,
+          kind,
+          edit: {
+            lines: [
+              { lineKey: 'line_1', minutes: 90 },
+              {
+                lineKey: 'patch',
+                add: { title: 'Paint a patch', category: 'painting' as const, minutes: 20 },
+              },
+            ],
+          },
+        };
+        const preview = await previewQuoteEdit(t.db, business, input);
+        const held = await approveOrEditQuote(t.db, business, input);
+        expect(held.status).toBe('held');
+        const before = await version(business, held.versionId);
+        expect(before.pricing).toMatchObject({ handymanLabourSharePercent: 70 });
+        expect(before.lines.find((line) => line.lineKey === 'line_1')!.vatRateBps).toBe(2000);
+        expect(before.lines.find((line) => line.lineKey === 'patch')!.vatRateBps).toBe(0);
+        expect(preview.payPence).toBe(
+          handymanPayOf(
+            before.lines.filter((line) => line.status !== 'declined'),
+            70,
+          ),
+        );
+        const decided = await decideHeldQuote(t.db, business, {
+          versionId: held.versionId,
+          byPartyId: business.parties.operator,
+          decision: 'approve',
+        });
+        expect(decided.status).toBe(kind === 'extra_work' ? 'offered' : 'approved');
+        const after = await version(business, decided.versionId);
+        expect(after.pricing).toMatchObject({ handymanLabourSharePercent: 70 });
+        expect(payOf(after, 60)).toBe(preview.payPence);
+        if (kind === 'extra_work') {
+          await acceptOfferedQuote(t.db, business, {
+            versionId: after.id,
+            byPartyId: business.parties.customer,
+          });
+          expect(payOf(await version(business, after.id), 60)).toBe(preview.payPence);
+        }
+      } finally {
+        await setPricingSetting(business, 'handymanLabourSharePercent', initial.handymanLabourSharePercent);
+        await setPricingSetting(business, 'vatStandardRateBps', initial.vatStandardRateBps);
+      }
+    },
+  );
 });

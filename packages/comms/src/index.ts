@@ -189,6 +189,8 @@ export * from './recording-copy';
 
 export {
   createTwilioCustomerMediaProvider,
+  createResendCustomerMediaProvider,
+  createCustomerMediaProvider,
   storeCustomerTurnMedia,
   inboundDocumentIds,
   inboundUnopened,

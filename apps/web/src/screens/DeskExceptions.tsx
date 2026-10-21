@@ -412,8 +412,9 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         };
       if (item.reason === 'email_attachment_inbox')
         return {
-          happened: <p>attachment received by email, open in the inbox</p>,
-          stopped: 'Email attachments are not imported in V1. The customer’s message is still handled.',
+          happened: <p>attachment received by email that was not imported, open in the inbox</p>,
+          stopped:
+            'Photos and videos are imported; this one was too large, too many, or not a photo or video. The customer’s message is still handled.',
           options: ['Open the email in the inbox', 'Mark it done after reviewing the attachment'],
         };
       if (item.reason === 'which_job' && item.turnId)

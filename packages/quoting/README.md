@@ -111,6 +111,12 @@ job-total envelope. Inside his time steps the result is an `offered` version; ou
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
 
+Answered lines retain their answers and agreed charge, including the paid date-tier discount,
+through the shared version-building boundary. Answered lines cannot be removed or have their
+materials changed; extra work is added as new lines. Declined work stays outside the total,
+invoice, pay and tasks; only new work is priced. Accepting the offer accepts its new lines.
+Proved by `apps/api/src/quote-choice.test.ts` and `src/decide-quote-lines.test.ts` (PRD 20–21).
+
 An unassigned job's scoped draft queues `offer.start` in the same transaction, except for an
 agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). The worker starts
 the existing offer chain (`startDraftOfferChain`); acceptance queues the current draft's approval
@@ -164,8 +170,16 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
   with the version, whether he approves it as it stands, edits it, or the operator approves it from
-  his queue. Customer acceptance and decline commands are deferred to WP7. Each approval writes a
-  `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+  his queue. Each approval writes a `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+- **The customer answers each line once (WP7).** `decideQuoteLines` takes the approved version's
+  lines to `accepted`, or `declined` for the lines left out, each with its `quote.line_status_set`
+  event, in the caller's transaction. Revisions preserve recorded answers; newly added lines can
+  still be answered once. The same answers again write nothing; different ones, a line
+  the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
+  handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
+  `keptTierPrice`: the tier's stored discount off their total, or the tier's stored price when every
+  line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
+  `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.
@@ -219,8 +233,10 @@ agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `qu
 ## VAT
 
 Each quote line records the rate it was priced under (`vat_rate_bps`): the standard rate when the
-business is registered, none when it is not. The price is what the customer pays, so the VAT is
-inside it. `packages/money` takes the accepted quote's lines from here; it prices nothing.
+business is registered, none when it is not. Revisions retain answered lines' original rates,
+including in the pay preview; only new lines use the current rate. Proved by
+`src/price-writer.test.ts`. The price is what the customer pays, so the VAT is inside it.
+`packages/money` takes the accepted quote's lines from here; it prices nothing.
 
 ## Tests
 

@@ -1,6 +1,8 @@
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { z } from 'zod';
 
+export const RE_BRIEF_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
+
 export const briefPostalAddress = PostalAddress.extend({
   line2: PostalAddress.shape.line2.unwrap().nullable().optional(),
 });
@@ -12,13 +14,15 @@ export const typedBriefNote = z.strictObject({
   evidence_message: z.number().int(),
 });
 
+export type BriefFieldKind = 'listed' | 'number' | 'boolean' | 'words';
+
 // The taxonomy supplies keys and enums; these non-enum properties have scalar values.
-function fieldValue(key: string, values?: readonly string[]): z.ZodType {
-  if (values) return z.enum(values as [string, ...string[]]);
+export function briefFieldKind(key: string, values?: readonly string[]): BriefFieldKind {
+  if (values) return 'listed';
   if (
     ['shelf_count', 'panel_count', 'panel_height_ft', 'board_count', 'tv_size_in', 'item_count'].includes(key)
   )
-    return z.number();
+    return 'number';
   if (
     [
       'under_sink_access',
@@ -33,7 +37,16 @@ function fieldValue(key: string, values?: readonly string[]): z.ZodType {
       'wall_fixing',
     ].includes(key)
   )
-    return z.boolean();
+    return 'boolean';
+  return 'words';
+}
+
+export function fieldValue(key: string, values?: readonly string[]): z.ZodType {
+  if (key === 'postcode') return z.string().regex(RE_BRIEF_POSTCODE);
+  const kind = briefFieldKind(key, values);
+  if (kind === 'listed') return z.enum(values as [string, ...string[]]);
+  if (kind === 'number') return z.number();
+  if (kind === 'boolean') return z.boolean();
   return z.string();
 }
 
@@ -51,7 +64,7 @@ export function briefInputSchema(category: string | null, reopened: readonly str
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const fact = (value: z.ZodType) =>
     z.strictObject({ value, confidence: z.number().min(0).max(1), evidence_message: z.number().int() });
-  const fields: Record<string, z.ZodType> = { postcode: fact(z.string()).nullable().optional() };
+  const fields: Record<string, z.ZodType> = { postcode: fact(fieldValue('postcode')).nullable().optional() };
   for (const field of entry?.fields ?? [])
     fields[field.key] = fact(fieldValue(field.key, field.values)).nullable().optional();
   for (const key of reopened)

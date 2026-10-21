@@ -58,6 +58,7 @@ import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
+import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
@@ -358,11 +359,22 @@ function emailText(email: ReceivedEmail): string {
 
 function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: number } {
   const media: InboundMedia[] = [];
+  let kept = 0;
   let skipped = 0;
   for (const a of email.attachments) {
     if (/^image\//i.test(a.contentType) && a.inline && a.size < MIN_INLINE_IMAGE_BYTES) continue;
-    if (!mediaKind(a.contentType) || media.length >= MAX_EMAIL_MEDIA) skipped += 1;
-    else media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });
+    const kind = mediaKind(a.contentType);
+    // Other kinds go through as unopened, like WhatsApp's; too many or too large are counted only.
+    if (
+      kind &&
+      (kept >= MAX_EMAIL_MEDIA ||
+        a.size > (kind === 'customer_photo' ? MAX_CUSTOMER_PHOTO_BYTES : MAX_CUSTOMER_VIDEO_BYTES))
+    )
+      skipped += 1;
+    else {
+      if (kind) kept += 1;
+      media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });
+    }
   }
   return { media, skipped };
 }
@@ -414,7 +426,7 @@ export async function receiveEmail(
       media,
       at,
     });
-    if (media.length || skipped)
+    if (turn.mediaSkipped + skipped)
       await raiseException(scope, {
         kind: 'held',
         key: `held:email_attachment_inbox:${turn.turnId}`,

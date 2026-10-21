@@ -75,7 +75,8 @@ describe('the lead turn loop', () => {
     ]);
     // Words never reach the decision log: the reply's length does.
     expect(result.decisions[1]!.arguments).toEqual({ chars: result.reply!.text.length });
-    expect(result.calls).toHaveLength(3);
+    // Three rounds of the loop, then the extraction pass, which this script does not answer.
+    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
     // The refusal went back to the model as the tool's result.
     const third = client.calls[2]!;
     expect(third.user).toMatch(/one reply per turn/);
@@ -98,7 +99,7 @@ describe('the lead turn loop', () => {
     const result = await turn(client, { config });
     expect(result.exit).toBe('budget');
     expect(result.toolCalls).toHaveLength(2);
-    expect(client.calls.length).toBeLessThanOrEqual(3);
+    expect(client.calls.filter((c) => c.role === 'lead').length).toBeLessThanOrEqual(3);
   });
 
   it('asks for the closing answer with no tool once the budget is spent, so a refusal is kept', async () => {
@@ -309,7 +310,7 @@ describe('a safety emergency', () => {
     expect(first.reply?.text).toBe(SAFETY_LINES.gas);
     const client = scripted([]);
     await turn(client, { leadCase: leadCase({ thread: answered }), ports: ports([]) });
-    expect(client.calls).toHaveLength(1);
+    expect(client.calls.map((call) => call.role)).toEqual(['lead', 'specialist']);
   });
 
   it('is not read on a nudge, which answers no new message', async () => {

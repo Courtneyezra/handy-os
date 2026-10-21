@@ -314,7 +314,9 @@ invoice collection and its stricter opt-out rules are owned by
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
 - The production desk derives the handyman's pay from his approved quote, preserving its labour
-  share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
+  share rather than applying a later pricing setting. Revisions with answered lines retain that
+  share through handyman and operator approval, including held extra work; proved by
+  `packages/quoting/src/price-writer.test.ts`. Checked day receipts are reimbursed at cost.
   Ben's **Owed money** queue (`/desk/payouts`) lists jobs at `verifying`, `done` or `closed` whose
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
   jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card

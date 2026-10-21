@@ -83,6 +83,12 @@ export interface BeatObservation {
   };
   /** A person holds the customer's thread after the beat, when the door looks. */
   threadHeld?: boolean;
+  /** A place is held for the customer while they pay, not yet booked, when the door looks (WP7). */
+  held?: boolean;
+  /** How many of the quote's lines make the job, when the door looks (WP7). */
+  jobLines?: number;
+  /** What a date tier took off what the customer is charged, in pence, when the door looks (WP7). */
+  tierDiscountPence?: number;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -431,6 +437,19 @@ export function scoreCheckpoint(
       fail(`the quote that stands is version ${seen.versionNo}, wanted ${checkpoint.quoteVersion}`);
     if (checkpoint.quoteDiff !== undefined && seen.diff !== checkpoint.quoteDiff)
       fail(checkpoint.quoteDiff ? 'the quote does not say what changed' : 'the quote says something changed');
+  }
+  if (checkpoint.held !== undefined && observed.held !== checkpoint.held)
+    fail(checkpoint.held ? 'no place is held for them' : 'a place is still held for them');
+  if (checkpoint.jobLines !== undefined && observed.jobLines !== checkpoint.jobLines)
+    fail(`the job is ${observed.jobLines ?? 'an unknown number of'} lines, wanted ${checkpoint.jobLines}`);
+  if (checkpoint.tierDiscount !== undefined) {
+    if (observed.tierDiscountPence === undefined) fail('the door did not look at what they are charged');
+    else if (checkpoint.tierDiscount !== observed.tierDiscountPence > 0)
+      fail(
+        checkpoint.tierDiscount
+          ? 'they are charged the full price'
+          : 'they are charged less than the full price',
+      );
   }
   return failures;
 }

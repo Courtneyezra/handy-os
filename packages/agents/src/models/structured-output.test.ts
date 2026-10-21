@@ -20,6 +20,8 @@ import { specialistOutputSchema, kbPickSchema } from '../scoping-specialist';
 import { intakeOutputSchema } from '../quoting-specialist';
 import { composerOutputSchema } from '../composer';
 import { callReadingSchema } from '../call-reading';
+import { categoryPickSchema, extractionSchema } from '../turn/extract';
+import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { AnthropicModelClient } from './layer';
 import { structuredBody } from './gateway';
 import { providerToolDefinition } from './provider-tools';
@@ -51,6 +53,8 @@ const outputs: Record<string, z.ZodType> = {
   price: PriceLinesAnswer,
   polish: PolishAnswer,
   proposal: ProposalSummaryAnswer,
+  briefCategory: categoryPickSchema,
+  ...Object.fromEntries(GATE_TAXONOMY.categories.map((c) => [`brief:${c.id}`, extractionSchema(c.id)])),
 };
 
 type ParseRequest = {
