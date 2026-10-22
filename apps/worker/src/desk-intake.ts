@@ -46,7 +46,9 @@ import {
   setConversationControl,
   heldForJob,
   readHeldTurn,
+  holdBeforeJoins,
   holdForWhichJob,
+  joinWhichJobHold,
   unresolvedJobHolds,
   routeHeldTurn,
   linkConversationJob,
@@ -85,8 +87,10 @@ import {
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
+  joinEscalation,
   raiseEscalation,
   open,
+  openConversationEscalation,
   openCaseFilesOf,
   openEnquiryJob,
   partyOf,
@@ -677,7 +681,9 @@ async function prepare(
     const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
       hold.turnIds.includes(row.id),
     );
-    const decisionTurnId = pending?.turnIds.at(-1);
+    // A hold later bursts joined is answered as it was raised: its reply is the first burst's, sent once.
+    const raised = pending ? await holdBeforeJoins(scope, pending.turnId) : null;
+    const decisionTurnId = (raised ?? pending?.turnIds)?.at(-1);
     const classification = decisionTurnId ? await recordedRouting(scope, decisionTurnId) : null;
     if (pending && decisionTurnId && classification?.attachment === 'ambiguous') {
       const held = classification.escalations.length
@@ -841,7 +847,34 @@ async function prepare(
       };
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
-      await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
+      const turnIds = burst.map((t) => t.id);
+      const safety = classification.escalations.length
+        ? safetyEmergencyIn(burst.map(turnWords).join('\n'))?.kind
+        : undefined;
+      // The customer was told when the conversation's escalation opened; until Ben closes it, a later
+      // message that names no one case waits with the one he has, on his one card, without the
+      // acknowledgement again, as a case's own escalation does (desk.ts). A complaint and a safety
+      // emergency still go.
+      if (classification.escalations.length && !safety && !classification.escalations.includes('complaint')) {
+        const card = await openConversationEscalation(scope, row.conversationId);
+        const heldTurnId = card?.context.turnId;
+        if (
+          card &&
+          heldTurnId &&
+          !turnIds.includes(heldTurnId) &&
+          (await joinWhichJobHold(scope, { heldTurnId, turnIds, jobIds, by: DESK_INTAKE }))
+        ) {
+          const joined = await joinEscalation(scope, {
+            key: card.key,
+            escalations: classification.escalations,
+            turnId: burst.at(-1)!.id,
+            by: DESK_INTAKE,
+            at: now,
+          });
+          if (joined) return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
+        }
+      }
+      await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
       if (classification.escalations.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
@@ -852,12 +885,9 @@ async function prepare(
           by: DESK_INTAKE,
           at: now,
         });
-      const safety = classification.escalations.length
-        ? safetyEmergencyIn(burst.map(turnWords).join('\n'))?.kind
-        : undefined;
       return {
         go: false,
-        outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
+        outcome: { outcome: 'held_for_job', turnIds, jobIds },
         routerReply: {
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,

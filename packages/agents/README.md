@@ -433,14 +433,22 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
   for its kind, through the desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   other escalated turns get `escalation_ack`. The worker's own router reply, for an
-  escalated message that names no one case, makes the same choice. Each puts a
+  escalated message that names no one case, sends the fixed safety line for a safety emergency and
+  `escalation_ack` otherwise, including for a complaint. Each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
   [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
   hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
-  safety line still goes. Proved by the worker's `case-routing.test.ts` ("while the case has an
-  escalation open…").
+  safety line still goes. Between several open cases, while the conversation's escalation card is
+  open and its message still waits for a job, a later escalated message that names no one case joins
+  the same hold and card without another acknowledgement. The card names the latest message and
+  retains the highest urgency and its original raised time. A complaint or safety emergency gets
+  its reply and a separate card instead. Once Ben closes the card, the next ambiguous escalation
+  gets a fresh card and acknowledgement. Retries reuse the original burst's reply and send key.
+  Proved by
+  the worker's `case-routing.test.ts` ("while the case has an escalation open…", "while an ambiguous
+  escalation is open…").
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

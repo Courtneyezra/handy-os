@@ -155,9 +155,11 @@ service, credential or network is needed.
 
 The router records one decision and erasable rationale before selecting a case, recording `ask`,
 or stopping a non-customer message; a retry reuses it. The staged which-job question is defined in
-[WP1 and WP3](../../docs/handover/WORK-PACKAGES.md). Escalated ambiguous messages get only the
-acknowledgement and Ben's card. A clarification selects the case for both the answer and the held
-message and media. Proved by `src/case-routing.test.ts`.
+[WP1 and WP3](../../docs/handover/WORK-PACKAGES.md). The
+[agents guide](../../packages/agents/README.md#the-case-router-wp1) owns ambiguous escalation
+replies and joining later messages to an open card without repeating the acknowledgement.
+A clarification selects the case for both the
+answer and the held message and media. Proved by `src/case-routing.test.ts`.
 
 The V1 scripted router uses the open cases in its emitted input: follow-ups attach, explicit new
 work opens a case, and several cases require content or a clarification
