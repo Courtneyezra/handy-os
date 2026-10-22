@@ -3,7 +3,7 @@
   "title": "A scoped job's drafted quote reaches the handyman it is offered to, with Pick a Day, Flex and Relax dates and why each suits his route",
   "kind": "regression",
   "tags": ["quote", "flex", "handyman"],
-  "note": "WP5 done-when (docs/handover/WORK-PACKAGES.md): the draft carries time, materials, open questions and the three date tiers, each with suggested days and a route reason from a invented vroom-express-shaped answer; capturing a real VROOM response remains a follow-up; no price or date reaches the customer before the handyman approves (PRD requirements 13, 16 and 21; non-negotiable 3).",
+  "note": "WP5 done-when (docs/handover/WORK-PACKAGES.md): the draft carries time, materials, open questions and the three date tiers, each with suggested days and a route reason from a recorded vroom-express answer (VROOM v1.15.0) to invented inputs; no price or date reaches the customer before the handyman approves (PRD requirements 13, 16 and 21; non-negotiable 3).",
   "fixture": "scoped-job",
   "persona": {
     "name": "Priya Hartley",

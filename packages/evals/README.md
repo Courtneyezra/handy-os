@@ -373,7 +373,8 @@ The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
 `handyman-clarifies-and-redraft` (WP5), are played by `apps/worker/src/quote-agent-journeys.test.ts`:
 a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
 offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
-gate, with every suggested day measured by a invented vroom-express-shaped answer.
+gate, with every suggested day measured by a recorded vroom-express answer
+(`apps/worker/src/fixtures/vroom-quote-journeys.json`).
 
 The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
 `goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
@@ -442,7 +443,6 @@ a postcode does not supply a separate locality. Invented locations fail across t
 scoping set while the explicit Bramcote location remains supported
 (`src/graders/graders.test.ts`); fixture labels still pass `src/fixtures.test.ts`.
 
-Capturing a real VROOM response from invented inputs remains a follow-up.
 The ops history marks a run incomplete unless the export includes its expected case count and every
 case has distinct trials 1 through k. A page cap does not invalidate fully fetched runs; a run
 missing its own cases or trials is incomplete, with no pass rate shown in the latest run or trend (`src/eval-history.test.ts`, WP9).

@@ -119,9 +119,10 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
 
 Proved by the journeys `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft`
 (`packages/evals/v1`, fixture `scoped-job`). `src/quote-agent-journeys.test.ts` plays both through
-this lane, the queue, the price writer and the outbound gate, with a scripted model and a invented
-vroom-express-shaped answer (`src/fixtures/vroom-quote-journeys.json`). It also checks that every suggested day
-was measured by the sidecar.
+this lane, the queue, the price writer and the outbound gate, with a scripted model and recorded
+sidecar responses. It also checks that every suggested day was measured by the sidecar. See the
+[recording guide](../../deploy/vroom/README.md#recorded-answers-for-the-tests) for the fixtures and
+how to re-record them.
 
 ## Telemetry
 
@@ -191,8 +192,6 @@ precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` pr
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
 customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.
-
-Capturing a real VROOM response from invented inputs remains a follow-up.
 
 For queued Flex regeneration and inherited-day revalidation, see the
 [quoting contract](../../packages/quoting/README.md#the-quote-agents-draft-wp5).

@@ -1,371 +1,926 @@
 {
-  "provenance": "invented",
-  "created_on": "2026-10-19",
-  "note": "Capturing a real VROOM response remains a follow-up. Invented vroom-express-shaped answers for the WP5 journeys (quote-agent-journeys.test.ts): one handyman who works Mondays and Wednesdays from the middle of Nottingham, a job about 8 minutes' drive away (the estimate matrix, 480 seconds each way), and no other work in his diary. A window is one problem: two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts), his day as it stands, which has no jobs and so no route, and his day with the new job. Keyed by vehicle count and the job's service seconds: 4 vehicles is Flex's seven days (two working days), 8 is the fourteen days of Pick a Day and Relax (four); 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25.",
-  "responses": {
-    "4x5400": {
-      "request_shape": {
-        "vehicles": 4,
-        "jobs": 2,
-        "service": 5400
-      },
-      "response": {
-        "code": 0,
-        "summary": {
-          "cost": 1920,
-          "duration": 1920,
-          "service": 10800,
-          "unassigned": 0
-        },
-        "unassigned": [],
-        "routes": [
+  "provenance": "recorded",
+  "recorded_on": "2026-10-22",
+  "engine": {
+    "vroom": "v1.15.0 (VROOM-Project/vroom 43dd7d0b8b560431eb555bf335cf4797eb7343c4), built from source without Docker",
+    "vroom_express": "v0.12.0 (VROOM-Project/vroom-express 5475901e60ec13ed9eec6cc87c811206a779eb03)",
+    "config": "deploy/vroom/config.yml",
+    "sidecar": "vroom-express on 127.0.0.1:3000; build and run steps in deploy/vroom/README.md"
+  },
+  "capture": "node tools/vroom-record.mjs http://127.0.0.1:3000 apps/worker/src/fixtures/vroom-quote-journeys.json (sidecar built and run as deploy/vroom/README.md says), then prettier --write on this file",
+  "note": "Real vroom-express answers to the problems the WP5 journeys (quote-agent-journeys.test.ts) send. The inputs are invented: one made-up handyman who works Mondays and Wednesdays, a job 480 seconds' drive from his base each way (the estimate matrix), and no other work in his diary, sent as matrix indices and seconds, never a place or a person. A window is one problem, two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts): his day as it stands, which has no jobs and so no route, and his day with the new job. Flex's seven days hold two working days (4 vehicles); the fourteen days of Pick a Day and Relax hold four (8). 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25. The tests answer only a request that is exactly one of these.",
+  "exchanges": [
+    {
+      "name": "pick-a-day-and-relax-fourteen-days-5400s",
+      "request": {
+        "vehicles": [
           {
-            "vehicle": 1,
-            "cost": 960,
-            "duration": 960,
-            "service": 5400,
-            "steps": [
-              {
-                "type": "start",
-                "arrival": 0,
-                "duration": 0
-              },
-              {
-                "type": "job",
-                "job": 1000,
-                "arrival": 480,
-                "duration": 480
-              },
-              {
-                "type": "end",
-                "arrival": 6360,
-                "duration": 960
-              }
-            ]
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
           },
           {
-            "vehicle": 3,
-            "cost": 960,
-            "duration": 960,
-            "service": 5400,
-            "steps": [
-              {
-                "type": "start",
-                "arrival": 0,
-                "duration": 0
-              },
-              {
-                "type": "job",
-                "job": 3000,
-                "arrival": 480,
-                "duration": 480
-              },
-              {
-                "type": "end",
-                "arrival": 6360,
-                "duration": 960
-              }
-            ]
-          }
-        ]
-      }
-    },
-    "4x8100": {
-      "request_shape": {
-        "vehicles": 4,
-        "jobs": 2,
-        "service": 8100
-      },
-      "response": {
-        "code": 0,
-        "summary": {
-          "cost": 1920,
-          "duration": 1920,
-          "service": 16200,
-          "unassigned": 0
-        },
-        "unassigned": [],
-        "routes": [
-          {
-            "vehicle": 1,
-            "cost": 960,
-            "duration": 960,
-            "service": 8100,
-            "steps": [
-              {
-                "type": "start",
-                "arrival": 0,
-                "duration": 0
-              },
-              {
-                "type": "job",
-                "job": 1000,
-                "arrival": 480,
-                "duration": 480
-              },
-              {
-                "type": "end",
-                "arrival": 9060,
-                "duration": 960
-              }
-            ]
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
           },
           {
-            "vehicle": 3,
-            "cost": 960,
-            "duration": 960,
-            "service": 8100,
-            "steps": [
-              {
-                "type": "start",
-                "arrival": 0,
-                "duration": 0
-              },
-              {
-                "type": "job",
-                "job": 3000,
-                "arrival": 480,
-                "duration": 480
-              },
-              {
-                "type": "end",
-                "arrival": 9060,
-                "duration": 960
-              }
+            "id": 2,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [2]
+          },
+          {
+            "id": 3,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [3]
+          },
+          {
+            "id": 4,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [4]
+          },
+          {
+            "id": 5,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [5]
+          },
+          {
+            "id": 6,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [6]
+          },
+          {
+            "id": 7,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [7]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [1],
+            "time_windows": [[32400, 41400]]
+          },
+          {
+            "id": 3000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [3],
+            "time_windows": [[32400, 41400]]
+          },
+          {
+            "id": 5000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [5],
+            "time_windows": [[32400, 41400]]
+          },
+          {
+            "id": 7000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [7],
+            "time_windows": [[32400, 41400]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
             ]
           }
-        ]
-      }
-    },
-    "8x5400": {
-      "request_shape": {
-        "vehicles": 8,
-        "jobs": 4,
-        "service": 5400
+        }
       },
       "response": {
         "code": 0,
         "summary": {
           "cost": 3840,
-          "duration": 3840,
+          "routes": 4,
+          "unassigned": 0,
+          "setup": 0,
           "service": 21600,
-          "unassigned": 0
+          "duration": 3840,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 6,
+            "routing": 0
+          }
         },
         "unassigned": [],
         "routes": [
           {
             "vehicle": 1,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
                 "job": 1000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 6360,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 3,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 3000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
                 "job": 3000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 6360,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 5,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 5000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
                 "job": 5000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 6360,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 7,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 7000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
                 "job": 7000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 6360,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           }
         ]
       }
     },
-    "8x8100": {
-      "request_shape": {
-        "vehicles": 8,
-        "jobs": 4,
-        "service": 8100
+    {
+      "name": "flex-seven-days-5400s",
+      "request": {
+        "vehicles": [
+          {
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
+          },
+          {
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
+          },
+          {
+            "id": 2,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [2]
+          },
+          {
+            "id": 3,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [3]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [1],
+            "time_windows": [[32400, 41400]]
+          },
+          {
+            "id": 3000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [3],
+            "time_windows": [[32400, 41400]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
+            ]
+          }
+        }
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 1920,
+          "routes": 2,
+          "unassigned": 0,
+          "setup": 0,
+          "service": 10800,
+          "duration": 1920,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 4,
+            "routing": 0
+          }
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "setup": 0,
+            "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
+                "job": 1000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "setup": 0,
+            "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 3000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
+                "job": 3000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "pick-a-day-and-relax-fourteen-days-8100s",
+      "request": {
+        "vehicles": [
+          {
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
+          },
+          {
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
+          },
+          {
+            "id": 2,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [2]
+          },
+          {
+            "id": 3,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [3]
+          },
+          {
+            "id": 4,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [4]
+          },
+          {
+            "id": 5,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [5]
+          },
+          {
+            "id": 6,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [6]
+          },
+          {
+            "id": 7,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [7]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [1],
+            "time_windows": [[32400, 38700]]
+          },
+          {
+            "id": 3000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [3],
+            "time_windows": [[32400, 38700]]
+          },
+          {
+            "id": 5000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [5],
+            "time_windows": [[32400, 38700]]
+          },
+          {
+            "id": 7000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [7],
+            "time_windows": [[32400, 38700]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
+            ]
+          }
+        }
       },
       "response": {
         "code": 0,
         "summary": {
           "cost": 3840,
-          "duration": 3840,
+          "routes": 4,
+          "unassigned": 0,
+          "setup": 0,
           "service": 32400,
-          "unassigned": 0
+          "duration": 3840,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 6,
+            "routing": 0
+          }
         },
         "unassigned": [],
         "routes": [
           {
             "vehicle": 1,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
                 "job": 1000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 9060,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 3,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 3000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
                 "job": 3000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 9060,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 5,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 5000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
                 "job": 5000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 9060,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
               }
-            ]
+            ],
+            "violations": []
           },
           {
             "vehicle": 7,
             "cost": 960,
-            "duration": 960,
+            "setup": 0,
             "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
             "steps": [
               {
                 "type": "start",
-                "arrival": 0,
-                "duration": 0
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
               },
               {
                 "type": "job",
+                "location_index": 1,
+                "id": 7000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
                 "job": 7000,
-                "arrival": 480,
-                "duration": 480
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
               },
               {
                 "type": "end",
-                "arrival": 9060,
-                "duration": 960
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
               }
+            ],
+            "violations": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "flex-seven-days-8100s",
+      "request": {
+        "vehicles": [
+          {
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
+          },
+          {
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
+          },
+          {
+            "id": 2,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [2]
+          },
+          {
+            "id": 3,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [3]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [1],
+            "time_windows": [[32400, 38700]]
+          },
+          {
+            "id": 3000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [3],
+            "time_windows": [[32400, 38700]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
             ]
+          }
+        }
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 1920,
+          "routes": 2,
+          "unassigned": 0,
+          "setup": 0,
+          "service": 16200,
+          "duration": 1920,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 3,
+            "routing": 0
+          }
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "setup": 0,
+            "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
+                "job": 1000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          },
+          {
+            "vehicle": 3,
+            "cost": 960,
+            "setup": 0,
+            "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 3000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
+                "job": 3000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
           }
         ]
       }
     }
-  }
+  ]
 }
