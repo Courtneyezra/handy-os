@@ -625,6 +625,58 @@ describe('case attachment controls intake', () => {
     expect(cards).toHaveLength(2);
   });
 
+  it('a complaint between two cases still gets an acknowledgement and its own card while an ambiguous escalation is open', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const count = sentTo(phone).length;
+    const ambiguous = await writesIn(phone, 'I want them doing together please');
+    await workDeskQueue(
+      t.db,
+      business,
+      worker(models(() => reading({ intent: 'unclear', confidence: 0.3 }))),
+    );
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+      );
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    expect((await cardsOf()).map((e) => e.key)).toEqual([`escalation:${ambiguous.turnId}`]);
+
+    const complaint = await writesIn(phone, 'I want to complain about your last visit');
+    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'complaint' }))));
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, DEFAULT_FIXED_LINES.escalation_ack]);
+    const cards = await cardsOf();
+    expect(cards).toHaveLength(2);
+    expect(cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: `escalation:${ambiguous.turnId}`,
+          context: expect.objectContaining({
+            turnId: ambiguous.turnId,
+            escalations: ['low_confidence'],
+          }),
+        }),
+        expect.objectContaining({
+          key: `escalation:${complaint.turnId}`,
+          context: expect.objectContaining({ turnId: complaint.turnId, escalations: ['complaint'] }),
+        }),
+      ]),
+    );
+  });
+
   it('acknowledges a complaint beside new work without scoping or composing', async () => {
     const phone = mobile();
     const client = models(() => reading({ intent: 'complaint' }));
