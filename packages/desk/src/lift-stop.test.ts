@@ -19,6 +19,8 @@ import { allContactStops, liftStop } from './lift-stop';
 
 const BY = systemActor('test-fixture');
 const AT = new Date('2026-10-22T09:00:00Z');
+/** Drama-range mobiles, one per invented person. */
+const PHONES = ['', '+447700900701', '+447700900702', '+447700900703'];
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -34,7 +36,7 @@ const stoppedPerson = (n: number) =>
     const partyId = await createParty(scope, { displayName: 'Ivy Test', createdFrom: 'staff', by: BY });
     const phone = await addIdentifier(scope, {
       partyId,
-      address: { kind: 'phone_e164', value: `+44770090070${n}` },
+      address: { kind: 'phone_e164', value: PHONES[n]! },
       source: 'staff',
       by: BY,
     });
