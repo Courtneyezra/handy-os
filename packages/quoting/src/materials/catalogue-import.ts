@@ -5,7 +5,8 @@
  *
  * An item is found again by its supplier and item number. A new one is added under the code
  * `<PREFIX>-<item number>`; one already there has its trade cost and provenance refreshed, and the
- * time the supplier stood behind the price moves on. Either way a `sku.priced` event names the run,
+ * time the supplier stood behind the price moves on. Older captures leave the stored item unchanged
+ * and emit no price event. For accepted items a `sku.priced` event names the run,
  * so the price history is the event record. Nothing is deleted: an item the supplier stops listing
  * simply goes stale, and the quote agent stops seeing it (`materials.stale_after_days`).
  *

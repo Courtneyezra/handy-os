@@ -43,9 +43,9 @@ export interface ScrewfixImportResult extends ImportRunResult {
 }
 
 /**
- * Search every seed keyword the sourcing routes to Screwfix and bring what comes back onto the
- * price list. A keyword whose search fails is counted and the rest carry on; when every one fails
- * the run is recorded as failed and the price list is left as it was.
+ * Search routed seed keywords within a two-minute budget and import the returned items. Failed
+ * and unsearched keywords are counted separately; if every attempted search fails, the run is
+ * recorded as failed without changing prices. A supplied claim fences the write transaction.
  */
 export async function runScrewfixImport(
   db: Database,
