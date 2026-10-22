@@ -1093,6 +1093,7 @@ export const QuoteDateTier = z.object({
   chooser: z.enum(DATE_TIER_CHOOSERS),
   /** Off the price, in basis points. Pick a Day's is 0. */
   discountBps: z.number().int().min(0).max(10_000),
+  discountLabel: z.string(),
   /** How many days the customer may offer: one, unless the route picks among them. */
   maxDates: z.number().int().min(1),
   /** The days the job may land in, from the first bookable day. */

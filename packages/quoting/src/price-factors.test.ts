@@ -19,8 +19,22 @@ import {
 import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import type { FlexOptions } from './flex-options';
 import { payOf } from './pay';
-import { approveOrEditQuote, draftAgentQuote, type AgentDraftInput } from './price-writer';
-import { loadPriceFactors, QuotingSettingError, setQuotingSetting } from './quote-agent-settings';
+import {
+  approveOrEditQuote,
+  decideQuoteLines,
+  draftAgentQuote,
+  reissueQuote,
+  retainQuoteFlexDays,
+  setQuoteFlexDays,
+  type AgentDraftInput,
+} from './price-writer';
+import { recordQuoteOpened } from './quote-links';
+import {
+  DEFAULT_FLEX_CONFIG,
+  loadPriceFactors,
+  QuotingSettingError,
+  setQuotingSetting,
+} from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import type { RecordedPriceFactor } from './rate-card-pricing';
 import { setHandymanRateCard } from './rate-cards';
@@ -366,5 +380,110 @@ describe('the price factors on a quote agent draft', () => {
           setQuotingSetting(scope, 'quoting.price_card', card as never, TEST),
         ).rejects.toBeInstanceOf(QuotingSettingError);
     });
+  });
+
+  it('replays preserved work, reissue uplifts and refreshed date tiers from their persisted records', async () => {
+    const business = seeded.second;
+    const assertReplay = (v: Awaited<ReturnType<typeof version>>) => {
+      const entries = priced(v);
+      expect(replayPriceFactors(recordOf(v).factorBasis, entries).totalPence).toBe(v.totalPence);
+      expect(entries.reduce((sum, entry) => sum + entry.effectPence, 0)).toBe(v.totalPence);
+      expect(recordOf(v).factors.find((entry) => entry.name === 'date_tier')).toMatchObject({
+        options: (v.flexOptions as FlexOptions).tiers.map((option) => ({
+          tier: option.tier,
+          effectPence: option.discountPence === 0 ? 0 : -option.discountPence,
+          label: option.discountLabel,
+        })),
+      });
+    };
+    const jobId = await newJob(business);
+    const drafted = await draftAgentQuote(t.db, business, draftInput(business, jobId));
+    await approveOrEditQuote(t.db, business, {
+      versionId: drafted.versionId,
+      byPartyId: business.parties.contractor,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      decideQuoteLines(scope, { versionId: drafted.versionId, declined: [], by: TEST }),
+    );
+    const base = await version(business, drafted.versionId);
+    const extra = await approveOrEditQuote(t.db, business, {
+      versionId: base.id,
+      byPartyId: business.parties.contractor,
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          { lineKey: 'line-3', add: { title: 'Fit a second shelf', category: 'shelving', minutes: 30 } },
+        ],
+      },
+    });
+    const extraVersion = await version(business, extra.versionId);
+    expect(extra.status).toBe('offered');
+    expect(extraVersion.totalPence).toBeGreaterThan(base.totalPence);
+    expect(recordOf(extraVersion).factorBasis.adjustments).toEqual(
+      base.lines.map((line) => ({
+        name: 'carried_forward',
+        version: 1,
+        priorVersionId: base.id,
+        lineKey: line.lineKey,
+        amountPence: line.linePence,
+      })),
+    );
+    assertReplay(extraVersion);
+
+    const reissueJobId = await newJob(business);
+    const reissueDraft = await draftAgentQuote(t.db, business, draftInput(business, reissueJobId));
+    await approveOrEditQuote(t.db, business, {
+      versionId: reissueDraft.versionId,
+      byPartyId: business.parties.contractor,
+    });
+    const approved = await version(business, reissueDraft.versionId);
+    const opened = new Date('2026-11-04T10:00:00Z');
+    await withBusiness(t.db, business, (scope) => recordQuoteOpened(scope, approved, opened));
+    const reissued = await reissueQuote(
+      t.db,
+      business,
+      { versionId: approved.id, by: TEST },
+      new Date(opened.getTime() + 49 * 3600000),
+    );
+    const uplifted = await version(business, reissued.versionId);
+    expect(reissued.kind).toBe('uplift');
+    expect(uplifted.totalPence).toBeGreaterThan(approved.totalPence);
+    expect(recordOf(uplifted).factorBasis.adjustments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'reissue_uplift', priorVersionId: approved.id }),
+      ]),
+    );
+    assertReplay(uplifted);
+
+    const refreshInput = {
+      versionId: uplifted.id,
+      pricedFor: uplifted.pricedFor!,
+      minutes: uplifted.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+      days: {},
+    };
+    for (const [refresh, discountBps] of [
+      [setQuoteFlexDays, 500],
+      [retainQuoteFlexDays, 750],
+    ] as const) {
+      await withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(
+          scope,
+          'quoting.flex_tiers',
+          {
+            ...DEFAULT_FLEX_CONFIG,
+            tiers: DEFAULT_FLEX_CONFIG.tiers.map((rule) =>
+              rule.tier === 'flex' ? { ...rule, discountBps } : rule,
+            ),
+          },
+          TEST,
+        ),
+      );
+      expect(await refresh(t.db, business, refreshInput)).toBe(true);
+      const refreshed = await version(business, uplifted.id);
+      expect(
+        (refreshed.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!.discountBps,
+      ).toBe(discountBps);
+      assertReplay(refreshed);
+    }
   });
 });

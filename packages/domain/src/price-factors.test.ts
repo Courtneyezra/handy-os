@@ -255,6 +255,29 @@ describe('the price factors', () => {
     ).toThrow(PriceFactorVersionError);
   });
 
+  it('replays carried work and uplifts with balanced lines and versioned entries', () => {
+    const basis = priceFactorBasis([TAP], CARD, NO_PRICE_FACTORS, NO_FACTOR_INPUTS);
+    basis.adjustments = [
+      { name: 'carried_forward', version: 1, priorVersionId: 'previous', lineKey: 'kept', amountPence: 6750 },
+      { name: 'reissue_uplift', version: 1, priorVersionId: 'previous', lineKey: TAP.key, amountPence: 350 },
+      { name: 'reissue_uplift', version: 1, priorVersionId: 'previous', lineKey: 'kept', amountPence: 350 },
+    ];
+    const price = replayPriceFactors(JSON.parse(JSON.stringify(basis)));
+    expect(price.totalPence).toBe(
+      priceWithFactors([TAP], CARD, NO_PRICE_FACTORS, NO_FACTOR_INPUTS).totalPence + 7450,
+    );
+    expect(price.lines.reduce((sum, line) => sum + line.totalPence, 0)).toBe(price.totalPence);
+    expect(price.entries.reduce((sum, entry) => sum + entry.effectPence, 0)).toBe(price.totalPence);
+    for (const [index, line] of price.lines.entries())
+      expect(price.entries.reduce((sum, entry) => sum + entry.perLinePence[index]!, 0)).toBe(line.totalPence);
+    expect(replayPriceFactors(basis, price.entries)).toEqual(price);
+    for (const adjustment of basis.adjustments) {
+      adjustment.version = 2;
+      expect(() => replayPriceFactors(basis)).toThrow(PriceFactorVersionError);
+      adjustment.version = 1;
+    }
+  });
+
   it('move the Flex and Relax discounts with the diary within their bounds, and never Pick a Day', () => {
     const tiers = [
       { tier: 'pick_a_day', discountBps: 0 },

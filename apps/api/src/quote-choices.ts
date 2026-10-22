@@ -42,6 +42,7 @@ export interface DateTierRule {
   summary: string;
   chooser: 'exact_date' | 'up_to_dates' | 'business_picks';
   discountBps: number;
+  discountLabel: string;
   maxDates: number;
   windowDays: number;
   /** How far ahead, from the first bookable day, the tier's days reach. */
@@ -140,6 +141,7 @@ export const recordedQuoteChoices: QuoteChoices = {
       summary: option.summary,
       chooser: option.chooser,
       discountBps: option.discountBps,
+      discountLabel: option.discountLabel,
       maxDates: option.maxDates,
       windowDays: option.windowDays,
       horizonDays: option.horizonDays,

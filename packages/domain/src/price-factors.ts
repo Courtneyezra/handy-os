@@ -59,7 +59,9 @@ export type PriceFactorEntryName =
   | 'rate_card_labour'
   | 'area_rate'
   | 'materials_markup'
-  | 'minimum_charge';
+  | 'minimum_charge'
+  | 'carried_forward'
+  | 'reissue_uplift';
 
 export type PriceFactorStage =
   'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
@@ -81,6 +83,8 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   whole_pounds: 1,
   tier_capacity: 1,
   date_tier: 1,
+  carried_forward: 1,
+  reissue_uplift: 1,
 };
 
 /** What kind of account the job is booked under: a contract relationship, never a guess. */
@@ -303,6 +307,13 @@ export interface PriceFactorBasis {
   config: PriceFactorsConfig;
   inputs: PriceFactorInputs;
   lines: FactorLineInput[];
+  adjustments?: Array<{
+    name: 'carried_forward' | 'reissue_uplift';
+    version: number;
+    priorVersionId: string;
+    lineKey: string;
+    amountPence: number;
+  }>;
 }
 
 export class PriceFactorVersionError extends Error {
@@ -663,7 +674,44 @@ export function replayPriceFactors(
   for (const entry of entries)
     if (PRICE_FACTOR_VERSIONS[entry.name] !== entry.version)
       throw new PriceFactorVersionError(entry.name, entry.version);
-  return priceWithFactors(basis.lines, basis.card, basis.config, basis.inputs);
+  const price = priceWithFactors(basis.lines, basis.card, basis.config, basis.inputs);
+  for (const adjustment of basis.adjustments ?? []) {
+    if (PRICE_FACTOR_VERSIONS[adjustment.name] !== adjustment.version)
+      throw new PriceFactorVersionError(adjustment.name, adjustment.version);
+    let line = price.lines.find((item) => item.key === adjustment.lineKey);
+    if (!line) {
+      line = {
+        key: adjustment.lineKey,
+        baseLabourPence: 0,
+        labourPence: 0,
+        materialsCostPence: 0,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        totalPence: 0,
+      };
+      price.lines.push(line);
+    }
+    line.adjustmentPence += adjustment.amountPence;
+    line.totalPence += adjustment.amountPence;
+    price.totalPence += adjustment.amountPence;
+    price.entries.push({
+      name: adjustment.name,
+      version: adjustment.version,
+      stage: 'protection',
+      appliesTo: 'total',
+      inputs: {
+        priorVersionId: adjustment.priorVersionId,
+        lineKey: adjustment.lineKey,
+        amountPence: adjustment.amountPence,
+      },
+      effectPence: adjustment.amountPence,
+      perLinePence: price.lines.map((item) => (item.key === adjustment.lineKey ? adjustment.amountPence : 0)),
+      label: adjustment.name === 'carried_forward' ? 'Carried forward' : 'Reissue uplift',
+    });
+  }
+  for (const entry of price.entries)
+    while (entry.perLinePence.length < price.lines.length) entry.perLinePence.push(0);
+  return price;
 }
 
 /**

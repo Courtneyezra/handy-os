@@ -166,6 +166,9 @@ describe('the quote page with line answers and date tiers', () => {
     ]);
     expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
     const [pickADay, flex, relax] = quote.dateTiers;
+    expect(pickADay!.discountLabel).toBe('');
+    expect(flex!.discountLabel).toBe('−10% on labour');
+    expect(relax!.discountLabel).toBe('−15% on labour');
     // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off the labour, to the pound.
     const version = await withBusiness(
       t.db,

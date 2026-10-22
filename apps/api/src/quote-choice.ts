@@ -168,6 +168,7 @@ export async function tiersOnPage(
       summary: rule.summary,
       chooser: rule.chooser,
       discountBps: rule.discountBps,
+      discountLabel: rule.discountLabel,
       maxDates: rule.maxDates,
       windowDays: rule.windowDays,
       confirmNoticeHours: rule.confirmNoticeHours,
