@@ -25,7 +25,6 @@ import {
 import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
-  contentWords,
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
@@ -147,16 +146,6 @@ export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
 export function jobListSettled(leadCase: Pick<LeadCase, 'brief' | 'thread'>): boolean {
   if (briefJobs(leadCase).length < 2) return true;
   return jobListConfirmed(leadCase.thread);
-}
-
-/** Whether two questions ask the same thing: most of their content words in common. */
-export function sameQuestion(a: string, b: string): boolean {
-  const x = contentWords(a);
-  const y = contentWords(b);
-  if (!x.size || !y.size) return false;
-  let common = 0;
-  for (const w of x) if (y.has(w)) common++;
-  return common / Math.min(x.size, y.size) >= 0.75;
 }
 
 /** The weekday a diary date falls on, in words. */
@@ -676,7 +665,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
     for (const q of scoped) {
-      const waiting = open.find((o) => sameAsk(q, o.text));
+      const waiting = open.find((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? '')));
       if (!waiting) continue;
       if (!reminder)
         return refuse(
@@ -685,7 +674,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
     const repeat = questions.find(
-      (q) => !open.some((o) => sameAsk(q, o.text)) && asked.some((a) => sameQuestion(q, a)),
+      (q) =>
+        !open.some((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? ''))) &&
+        asked.some((a) => sameAsk(q, a, String(c.brief.fields.job_type?.value ?? ''))),
     );
     if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
     if (c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && open.length && RE_QUOTE_PROMISE.test(text))

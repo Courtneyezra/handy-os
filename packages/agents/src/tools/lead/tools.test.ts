@@ -7,7 +7,8 @@ import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import { figuresIn, questionsIn, sameQuestion } from './tools';
+import { figuresIn, questionsIn } from './tools';
+import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
@@ -835,8 +836,8 @@ describe('reading words', () => {
   it('reads figures in pence, questions by sentence, and the same question asked twice', () => {
     expect(figuresIn('£95 and a £25.50 deposit, or 120 quid')).toEqual([9500, 2550, 12000]);
     expect(questionsIn('Thanks. Is it a mixer? Can you send a photo?')).toHaveLength(2);
-    expect(sameQuestion('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?')).toBe(true);
-    expect(sameQuestion('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
+    expect(sameAsk('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?')).toBe(true);
+    expect(sameAsk('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
   });
 });
 

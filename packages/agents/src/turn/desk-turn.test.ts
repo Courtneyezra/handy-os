@@ -668,6 +668,7 @@ describe('the lead agent on the desk', () => {
                 name: 'update_brief',
                 input: {
                   category: 'tap_replacement',
+                  settled_questions: asked ? ['q2.1'] : [],
                   fields: [
                     { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
                     { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
@@ -936,6 +937,7 @@ describe('the lead agent on the desk', () => {
       name: 'update_brief',
       input: {
         category: 'odd_jobs',
+        settled_questions: ['q2.1', 'q4.1'],
         fields: [{ key: 'job_type', value: jobs, confidence: 0.9, evidence_message: 3 }],
       },
     };

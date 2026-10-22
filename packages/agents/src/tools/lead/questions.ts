@@ -8,9 +8,6 @@
  * invitation aside. A later question that asks the same thing again is a reminder of the first, not
  * a question of its own. A question is settled when:
  *
- *   answered  a yes or no immediately after a single question, an explicit supply statement,
- *             or a postcode given in reply to a postcode question;
- *   listed    for "is that everything?", the customer saying that is all or naming more work;
  *   marked    the agent marked it settled (`update_brief`'s `settled_questions`), which the case
  *             record keeps (`LeadCase.settledQuestions`) for every later turn.
  *
@@ -38,17 +35,8 @@ export const RE_REMINDER =
 export const RE_QUOTE_PROMISE =
   /\b(?:quote|price)s?\b[^.?!]{0,40}\b(?:follows?|following|on (?:its|the) way|coming|will be (?:with you|sent|ready)|shortly|soon)\b|\b(?:send|get|have) (?:you |over )?(?:the|your|a) (?:quote|price)\b/i;
 
-/** A short reply that answers a yes-or-no question, or says the customer cannot. */
-const RE_YES_NO =
-  /^\s*(?:yes|yeah|yep|yup|yes please|no|nope|nah|no thanks|sure|not sure|no idea|(?:i )?don['\u2019]?t know|ok(?:ay)?|correct|that['’]?s (?:right|correct|all|it|everything)|just (?:those|these|that|the two|both)|nothing else)\b/i;
-
-/** An opener any reply answers. */
-const RE_OPENER =
-  /\b(?:how can (?:we|i) help|what can (?:we|i) do for you|(?:anything|what) (?:else )?(?:we|i) can help(?: you)? with)\b/i;
-
-/** The customer answering "is that everything?": that is all, or more work. */
 const RE_JOB_LIST_ANSWER =
-  /\b(?:that['’]?s (?:all|everything|it)|that is (?:all|everything|it)|just (?:those|these|the two|both|that)|nothing else|(?:also|as well|one more|another (?:job|thing))\b)/i;
+  /^\s*(?:(?:yes[, ]+)?that(?:['’]s| is) (?:all|everything)|nothing else)[.! ]*(?:thanks|thank you)?[.! ]*$/i;
 
 /** One word for supplying something, so "will you supply" meets "have you got" and "do you need us to provide". */
 const RE_SUPPLY_WORDS =
@@ -56,17 +44,20 @@ const RE_SUPPLY_WORDS =
 
 /** The words a question is about, with every way of saying "supply" as one. */
 export function askWords(text: string): Set<string> {
-  return contentWords(text.replace(RE_SUPPLY_WORDS, ' supply '));
+  return contentWords(text.replace(/\bhow many\b/gi, ' count ').replace(RE_SUPPLY_WORDS, ' supply '));
 }
 
-/** Whether two questions ask the same thing, in the same words or new ones: most of their subject in common. */
-export function sameAsk(a: string, b: string): boolean {
-  const x = askWords(a);
-  const y = askWords(b);
+const subjectWords = (text: string, job: string) => {
+  const items = askWords(job);
+  return new Set([...askWords(text)].filter((word) => !items.has(word)));
+};
+
+export function sameAsk(a: string, b: string, job = ''): boolean {
+  const x = subjectWords(a, job);
+  const y = subjectWords(b, job);
   if (!x.size || !y.size) return false;
-  let common = 0;
-  for (const w of x) if (y.has(w)) common++;
-  return common / Math.min(x.size, y.size) >= 0.75;
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return [...short].every((word) => long.has(word));
 }
 
 const RE_COMPOUND_ASK =
@@ -84,18 +75,21 @@ export function openQuestionsOf(
   isInvitation: (q: string) => boolean,
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
+  const job = String(c.brief.fields.job_type?.value ?? '');
+  const facts = [...Object.entries(c.brief.fields), ...Object.entries(c.brief.notes ?? {})];
   let open: OpenQuestion[] = [];
   let lastAsked: OpenQuestion[] = [];
-  let firstReply = true;
   let singleAsk = false;
   for (const m of c.thread) {
     if (m.from === 'agent') {
       lastAsked = [];
-      firstReply = true;
       const questions = scopingQuestions(m.text, isInvitation);
-      singleAsk = questions.length === 1 && !RE_COMPOUND_ASK.test(questions[0]!);
+      singleAsk =
+        questions.length === 1 &&
+        sentencesOf(m.text).filter(isQuestion).length === 1 &&
+        !RE_COMPOUND_ASK.test(questions[0]!);
       questions.forEach((text, i) => {
-        const again = open.find((q) => sameAsk(text, q.text));
+        const again = open.find((q) => sameAsk(text, q.text, job));
         if (again) {
           again.asked++;
           lastAsked.push(again);
@@ -107,46 +101,26 @@ export function openQuestionsOf(
       });
       continue;
     }
-    if (m.from !== 'customer') continue;
-    const answered = new Set<OpenQuestion>();
-    if (
-      singleAsk &&
-      lastAsked.length === 1 &&
-      !isQuestion(m.text) &&
-      RE_YES_NO.test(m.text) &&
-      (firstReply || [...askWords(lastAsked[0]!.text)].some((word) => askWords(m.text).has(word)))
-    )
-      for (const q of lastAsked) answered.add(q);
-    for (const q of open) {
-      if (RE_COMPOUND_ASK.test(q.text)) continue;
-      if (RE_OPENER.test(q.text)) answered.add(q);
-      const supplied = /^\s*i (?:will supply|will provide|am supplying|am providing)\s+(.+?)[.!]?$/i.exec(
-        m.text,
-      );
-      const item = /\b(?:supply|supplying|provide|providing)\s+(.+?)[?]?$/i.exec(q.text);
-      if (singleAsk && lastAsked[0] === q && supplied && item && !isQuestion(m.text)) {
-        const askedItem = contentWords(item[1]!);
-        const suppliedItem = contentWords(supplied[1]!);
-        if (
-          askedItem.size &&
-          askedItem.size === suppliedItem.size &&
-          [...askedItem].every((word) => suppliedItem.has(word))
-        )
-          answered.add(q);
-      }
-      if (/\bpostcode\b/i.test(q.text) && /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(m.text))
-        answered.add(q);
+    if (!['customer', 'call', 'ben'].includes(m.from)) continue;
+    open = open.filter((q) => {
       if (
+        m.from === 'customer' &&
         singleAsk &&
         lastAsked[0] === q &&
-        !isQuestion(m.text) &&
+        !RE_COMPOUND_ASK.test(q.text) &&
         RE_JOB_LIST_QUESTION.test(q.text) &&
         RE_JOB_LIST_ANSWER.test(m.text)
       )
-        answered.add(q);
-    }
-    open = open.filter((q) => !answered.has(q));
-    firstReply = false;
+        return false;
+      if (RE_COMPOUND_ASK.test(q.text)) return true;
+      const subject = subjectWords(q.text, job);
+      if (!subject.size) return true;
+      return !facts.some(([key, fact]) => {
+        if (fact.evidence !== m.n || m.n <= q.message || key === 'job_type') return false;
+        const words = askWords(`${key.replace(/_/g, ' ')} ${String(fact.value)}`);
+        return [...subject].some((word) => words.has(word));
+      });
+    });
   }
   return open.filter((q) => !settled.has(q.id));
 }
