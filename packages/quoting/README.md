@@ -217,7 +217,10 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
     applies to, its inputs, its effect, its effect on each line, the version of the settings it ran
     at), the date tiers among them, and `pricing.factorBasis`, which prices it again
-    (`replayPriceFactors`). A handyman's edit is priced on the same basis.
+    (`replayPriceFactors`). A handyman's edit is priced on the same basis. Carried-forward amounts
+    record the prior version and line key; reissue uplifts are separate adjustments, so replay
+    reproduces the stored total. Per-line effects follow stored line order, including zero positions
+    for declined lines.
   - The handyman's own card (his `contractor_rate_cards` row, or `quoting.rate_card`) is
     `pricing.payRateCard`: his pay is its hourly rate on the time kept (`payOf`), never the price.
     A different assignee moves the pay card, not the price. A version priced before the price card
@@ -245,7 +248,7 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
   handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
-  `keptTierPrice`: the tier's stored discount off their labour, or the tier's stored price when every
+  `keptTierPrice`: the tier's discount on its recorded basis (see date tiers below), or its stored price when every
   line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
@@ -259,13 +262,20 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
   - its rule: who picks the day, the window, and how many days the customer may offer;
-  - its total at the tier's discount, which is on labour only and shown as "−10% on labour"
-    (`discountLabel`, call C6a), rounded to the pound when `roundToWholePounds` is enabled
+  - its total at the tier's discount, with an explicit `discountBasis`: new quotes use `labour`
+    and show "−10% on labour" (`discountLabel`, call C6a), rounded to the pound when `roundToWholePounds` is enabled
     (a tier that takes nothing off keeps the full total), and the deposit on that total;
   - on a version priced with the tier-capacity hook on, the Flex and Relax discounts moved within
     their published bounds by the diary as the draft read it (Pick a Day never moves);
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 
+  Legacy options without a labour basis retain their whole-price discount and bare percentage
+  label. Edits, extra work and reissues inherit that basis. Partial acceptance and recomputed legacy
+  options round the discounted total to pence first, then to whole pounds when configured; labour
+  options round the labour discount to pence before subtracting it. Checkout allocates a legacy
+  discount over line gross amounts, and a labour discount over labour.
+
+  Date-only refreshes preserve every stored tier price, discount and basis, changing only days.
   Duration edits and both reissues first filter inherited days through the scheduling resolver,
   then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
   day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
@@ -348,7 +358,8 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   next run; loss of the lease prevents that transaction from committing.
 - **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
   engine's `pricing.materials_margin_percent` and the default rate card's `materialsMarkupBps`
-  (`quoting.rate_card`). A handyman's own rate card can override it (PRD requirement 17).
+  (`quoting.rate_card`) for legacy rate-card pricing. Quote-agent drafts use the price card
+  described [above](#the-quote-agents-draft-wp5); a handyman's card does not set their customer markup.
 - **The seed keywords** (`materials-seed.json`) are a draft for the captain's review. The list holds
   keywords by job category, each with its group. A business can replace it through
   `materials.seed_keywords`.

@@ -42,7 +42,7 @@ export interface FlexOption {
   popular: boolean;
   totalPence: number;
   discountPence: number;
-  /** How the discount is shown: "−10% on labour"; empty at full price. */
+  /** Customer label, qualified by the recorded basis; empty at full price. */
   discountLabel: string;
   discountBasis?: 'labour' | 'total';
   depositPence: number;
@@ -56,8 +56,8 @@ export interface FlexOptions {
 }
 
 /**
- * The tiers' prices for a version. The discount is on labour only (call C6a): the labour is the total
- * less the materials at their markup, so its share of the job's adjustments is discounted with it.
+ * The tiers' prices on the explicitly supplied basis. Labour includes its share of job adjustments;
+ * legacy successors keep the whole-price basis rather than changing an existing offer.
  */
 export function flexOptionsFor(
   config: FlexConfig,
@@ -165,7 +165,7 @@ export function flexDiscountBasisOf(stored: unknown): 'labour' | 'total' {
 
 /**
  * What the lines a customer keeps cost at a tier (WP7, PRD requirements 20 and 21): the tier's
- * discount, as stored on the version, off the kept lines' labour, rounded as the config rounds. All
+ * discount on its recorded basis, rounded as the config rounds. All
  * lines kept, it is the tier's own stored price, so the page charges what the quote showed.
  */
 export function keptTierPrice(
@@ -220,7 +220,7 @@ export function flexConfigForPricing(
 }
 
 /**
- * The date tier's entry on a version's price record: the customer's choice, on labour only, with
+ * The date tier's entry on a version's price record: the customer's choice on its stored basis, with
  * each tier's effect and label. It moves nothing until the customer chooses, so its effect is 0.
  */
 export function dateTierEntry(

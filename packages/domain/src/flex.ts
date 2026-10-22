@@ -1,7 +1,7 @@
 /**
  * The date tiers' arithmetic and rules (WP5, PRD requirement 21): Pick a Day at full price, Flex and
  * Relax at a discount for leaving the day to the route. The discount is on labour only, never on
- * materials, and is shown as "−10% on labour" (call C6a, 22 Oct 2026): materials carry only their
+ * materials for new quotes, and is shown as "−10% on labour" (call C6a, 22 Oct 2026): materials carry only their
  * markup, so a discount on them would sell them at about cost. The values are config
  * (`packages/quoting/flex-tiers.json`), ported from the old app's three-tier flex booking; the
  * discount is computed here, deterministically, and stored only by the one price writer. No model
@@ -67,7 +67,8 @@ export function tierDiscountLabel(discountBps: number): string {
 
 /**
  * Each tier's price for a quote whose total is `totalPence`, of which `labourPence` is labour (its
- * share of the job's adjustments included). The discount is on that labour only.
+ * share of the job's adjustments included). The explicit legacy `total` basis preserves the original
+ * discounted-total rounding; the default discounts labour only.
  */
 export function flexTierPrices(
   config: FlexConfig,
