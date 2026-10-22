@@ -242,6 +242,7 @@ describe('the V1 journeys', () => {
         'call-first-lead-reaches-chat-scoping',
         'ben-manual-quote-to-deposit',
         'ben-takes-thread-agent-muted-releases',
+        'ben-marks-case-scoped',
         'accepted-offer-contact-and-review',
         'cold-window-handyman-notice',
         'cold-window-handyman-notice-held-for-ben',

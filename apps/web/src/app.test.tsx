@@ -92,7 +92,7 @@ describe('Ben', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'All jobs']);
+    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs']);
     expect(within(mainNav()).getByRole('link', { name: 'Needs you' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -102,7 +102,7 @@ describe('Ben', () => {
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Needs you', 'Owed money', 'All jobs']);
+    ).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs']);
   });
 
   it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
@@ -157,7 +157,7 @@ describe('the founder', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
     expect(path()).toBe('/founder');
-    expect(navLabels()).toEqual(['The week', 'Needs you', 'Owed money', 'All jobs']);
+    expect(navLabels()).toEqual(['The week', 'Needs you', 'Owed money', 'Erasure', 'All jobs']);
   });
 });
 
@@ -165,7 +165,7 @@ describe('office staff', () => {
   it('keeps the desk and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Needs you' });
-    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'All jobs']);
+    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs']);
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });
