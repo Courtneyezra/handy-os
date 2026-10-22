@@ -9,7 +9,7 @@ import { JOB_LIST_SUBJECT, ledgerEntry } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
-import { gateBriefOf, leadCaseOf } from './desk-case';
+import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
@@ -74,6 +74,56 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it('coalesces revised facts to their final value and evidence in the turn', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'What needs doing?', template: null } }] },
+      final(),
+    ]);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'I need some work doing' });
+    const since = file.facts.length;
+    const { messages, byTurn } = leadThreadOf(file);
+    for (const [value, evidence] of [
+      ['A', 1],
+      ['B', 1],
+      ['A', 2],
+    ] as const) {
+      expect(
+        recordLeadBrief(
+          file,
+          {
+            category: value,
+            fields: {
+              job_type: { value, evidence, confidence: 0.9 },
+              postcode: { value, evidence, confidence: 0.9 },
+            },
+            notes: { detail: { value, evidence, confidence: 0.9 } },
+          },
+          messages,
+          (n) => [...byTurn].find(([, message]) => message === n)?.[0] ?? null,
+          {},
+          since,
+        ),
+      ).toEqual([]);
+    }
+    const facts = file.facts.slice(since);
+    expect(facts.map((f) => [f.key, f.value])).toEqual([
+      ['job_type', 'A'],
+      ['location', 'A'],
+      ['brief_note:detail', 'A'],
+      ['category', 'A'],
+    ]);
+    expect(file.job).toMatchObject({ type: 'A', location: 'A' });
+    expect(
+      facts
+        .filter((f) => f.key !== 'category')
+        .every(
+          (f) =>
+            f.source.kind === 'thread' &&
+            f.source.turnId === [...byTurn].find(([, message]) => message === 2)?.[0],
+        ),
+    ).toBe(true);
+  });
+
   it('records a delivered postcode question as clarification of the quote request', async () => {
     const { door } = leadDoor(
       [

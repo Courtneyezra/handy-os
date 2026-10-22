@@ -224,14 +224,13 @@ below names the test or journey that proves it.
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply, never one asked before, within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
-  [`questions.ts`](src/tools/lead/questions.ts)) asked again only once and only as a reminder, no
+  [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes, no scoping question is still being asked (a validated optional call
   invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed for Ben to approve at the
-  ladder's launch level; every other move a person's or a payment's. A turn writes a fact's key
-  and value to the case record once, however many brief updates repeat it. Proved by
+  ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water

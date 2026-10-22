@@ -280,19 +280,15 @@ export function recordLeadBrief(
         return refused.push(`${key}: invalid structured fact`);
       }
     }
-    const written = file.facts
-      .slice(since)
-      .find((f) => f.key === key && f.value === value.trim() && f.by === LEAD_FACT_BY);
-    if (written) {
-      written.confidence = Math.max(written.confidence ?? 0, Math.min(1, Math.max(0, confidence)));
-      return 0;
-    }
     const kept = recordFact(
       file,
       { key, value, source: { kind: 'thread', turnId }, by: LEAD_FACT_BY, confidence },
       deps,
     );
     if (!kept.ok) refused.push(`${key}: ${kept.reason}`);
+    else
+      for (let i = file.facts.length - 2; i >= since; i--)
+        if (file.facts[i]!.key === key && file.facts[i]!.by === LEAD_FACT_BY) file.facts.splice(i, 1);
     return 0;
   };
   for (const [key, field] of Object.entries(brief.fields))

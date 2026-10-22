@@ -35,6 +35,22 @@ describe('the questions still open', () => {
     ]);
   });
 
+  it('retains ambiguous questions after partial answers, counterquestions and overlapping facts', () => {
+    for (const reply of ["Yes, that's everything", 'Can you supply it?']) {
+      expect(
+        open({
+          thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
+          brief: {
+            ...odd('replace toilet seat; hang picture'),
+            notes: {
+              supply: { value: 'supply', confidence: 0.9, evidence: 5 },
+            },
+          },
+        }),
+      ).toContain('Will you be supplying the new toilet seat?');
+    }
+  });
+
   it('settles a question answered by a yes or a no straight after it, or by "not sure"', () => {
     for (const reply of ['Yes that is all', 'No, nothing else', 'Not sure to be honest'])
       expect(
@@ -88,10 +104,10 @@ describe('the questions still open', () => {
       ).not.toContain('Is that everything?');
   });
 
-  it('settles every question a call came after, and every one the agent marked', () => {
+  it('keeps questions open after unrelated calls, and settles ones the agent marked', () => {
     expect(
-      open({ thread: [...bench, { n: 6, from: 'call', text: 'Call notes', at: null, media: [] }] }),
-    ).toEqual([]);
+      open({ thread: [...bench, { n: 6, from: 'call', text: 'We discussed parking', at: null, media: [] }] }),
+    ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
     expect(
       open({ thread: bench, brief: odd('replace toilet seat; hang picture'), settledQuestions: ['q4.1'] }),
     ).toEqual(['Will you be supplying the new toilet seat?']);
@@ -151,6 +167,9 @@ describe('the guards over open questions', () => {
     expect(await send('Great, both on one visit. We will send you the quote soon.')).toMatch(
       /the quote cannot follow yet/,
     );
+    expect(
+      await send('The quote will follow. Just checking, will you be supplying the new toilet seat?'),
+    ).toMatch(/the quote cannot follow yet/);
     // Asking the open question, as a reminder, is what it should do instead.
     expect(
       await send(
@@ -164,7 +183,7 @@ describe('the guards over open questions', () => {
     expect(await send('Lovely, the quote will follow.', benchCase(), 'scoped')).toBeUndefined();
   });
 
-  it('refuses an open question asked again as if new, and lets one reminder through', async () => {
+  it('refuses an open question asked again as if new, and lets labelled reminders through', async () => {
     expect(await send('Do you have the new toilet seat already, or should we supply one?')).toMatch(
       /was asked already in message 4 .* never ask it again as if it were new/,
     );
@@ -185,9 +204,9 @@ describe('the guards over open questions', () => {
         { n: 7, from: 'customer', text: 'when can you come', at: null, media: [] },
       ],
     });
-    expect(await send('Just checking again, are you supplying the new toilet seat?', reminded)).toMatch(
-      /asked and reminded already/,
-    );
+    expect(
+      await send('Just checking again, are you supplying the new toilet seat?', reminded),
+    ).toBeUndefined();
   });
 
   it('keeps the case out of ready while a question is open, until it is marked settled', async () => {

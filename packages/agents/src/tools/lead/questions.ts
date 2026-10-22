@@ -8,12 +8,9 @@
  * invitation aside. A later question that asks the same thing again is a reminder of the first, not
  * a question of its own. A question is settled when:
  *
- *   answered  a later customer message replies to it in words: a yes or a no straight after it, words
- *             of its own subject (its distinctive words, the job's own words aside), or a brief fact
- *             recorded from a later message whose name or value carries its subject; an opener
- *             ("how can we help?") is answered by whatever they say next;
+ *   answered  a yes or no immediately after a single question, an explicit supply statement,
+ *             or a postcode given in reply to a postcode question;
  *   listed    for "is that everything?", the customer saying that is all or naming more work;
- *   called    a call came after it: the call covered it;
  *   marked    the agent marked it settled (`update_brief`'s `settled_questions`), which the case
  *             record keeps (`LeadCase.settledQuestions`) for every later turn.
  *
@@ -84,20 +81,6 @@ export function openQuestionsOf(
   isInvitation: (q: string) => boolean,
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
-  const jobWords = askWords(
-    typeof c.brief.fields.job_type?.value === 'string' ? c.brief.fields.job_type.value : '',
-  );
-  const facts = [...Object.entries(c.brief.fields), ...Object.entries(c.brief.notes ?? {})];
-  const subject = (q: OpenQuestion) => {
-    const all = askWords(q.text);
-    const distinct = new Set([...all].filter((w) => !jobWords.has(w)));
-    return distinct.size ? distinct : all;
-  };
-  const meets = (words: Set<string>, text: string) => {
-    const other = askWords(text);
-    for (const w of words) if (other.has(w)) return true;
-    return false;
-  };
   let open: OpenQuestion[] = [];
   let lastAsked: OpenQuestion[] = [];
   let firstReply = true;
@@ -118,22 +101,31 @@ export function openQuestionsOf(
       });
       continue;
     }
-    if (m.from === 'call') {
-      open = [];
-      continue;
-    }
     if (m.from !== 'customer') continue;
     const answered = new Set<OpenQuestion>();
-    if (firstReply && RE_YES_NO.test(m.text)) for (const q of lastAsked) answered.add(q);
+    if (
+      lastAsked.length === 1 &&
+      !isQuestion(m.text) &&
+      RE_YES_NO.test(m.text) &&
+      (firstReply || [...askWords(lastAsked[0]!.text)].some((word) => askWords(m.text).has(word)))
+    )
+      for (const q of lastAsked) answered.add(q);
     for (const q of open) {
-      if (RE_OPENER.test(q.text) || meets(subject(q), m.text)) answered.add(q);
+      if (RE_OPENER.test(q.text)) answered.add(q);
+      if (
+        lastAsked.length === 1 &&
+        lastAsked[0] === q &&
+        !isQuestion(m.text) &&
+        /\b(?:supply|supplying|provide|providing)\b/i.test(q.text) &&
+        /\bi (?:have bought|already bought|will supply|will provide|am supplying|am providing)\b/i.test(
+          m.text,
+        )
+      )
+        answered.add(q);
+      if (/\bpostcode\b/i.test(q.text) && /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(m.text))
+        answered.add(q);
       if (RE_JOB_LIST_QUESTION.test(q.text) && RE_JOB_LIST_ANSWER.test(m.text)) answered.add(q);
     }
-    for (const [key, fact] of facts)
-      if (fact.evidence === m.n)
-        for (const q of open)
-          if (q.message < m.n && meets(subject(q), `${key.replace(/_/g, ' ')} ${String(fact.value)}`))
-            answered.add(q);
     open = open.filter((q) => !answered.has(q));
     firstReply = false;
   }

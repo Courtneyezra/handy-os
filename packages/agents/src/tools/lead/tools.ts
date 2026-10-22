@@ -682,23 +682,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         return refuse(
           `"${q}" was asked already in message ${waiting.message} ("${waiting.text}") and the customer has not answered it: never ask it again as if it were new; if it still matters most, say it is a reminder ("Just checking, ..."), otherwise ask something else`,
         );
-      if (waiting.asked > 1)
-        return refuse(
-          `"${waiting.text}" has been asked and reminded already: ask something else, or offer a call`,
-        );
     }
     const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
     const repeat = questions.find(
       (q) => !open.some((o) => sameAsk(q, o.text)) && asked.some((a) => sameQuestion(q, a)),
     );
     if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
-    if (
-      c.state === 'chat_scoping' &&
-      ctx.trigger !== 'scoped' &&
-      open.length &&
-      !scoped.length &&
-      RE_QUOTE_PROMISE.test(text)
-    )
+    if (c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && open.length && RE_QUOTE_PROMISE.test(text))
       return refuse(
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
       );
