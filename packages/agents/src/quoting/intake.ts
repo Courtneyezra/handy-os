@@ -23,7 +23,6 @@ import { jobListConfirmed, jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
-  excludedWorkMatch,
   regulatedMatch,
   ask,
   reopenAnswers,
@@ -49,8 +48,7 @@ import { laneSharedContext } from '../tools/shared-server';
 import { frozenCopy } from '../tools/servers';
 
 /** A `missing` label saying the work is not the quote's: withdrawn or excluded. */
-const RE_NOT_A_LINE =
-  /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped|gas|asbestos|excluded)\b/i;
+const RE_WITHDRAWN = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped)\b/i;
 
 const RE_EXCLUDED_WORK = /^(?:gas or asbestos|excluded):\s*\S/i;
 
@@ -99,31 +97,30 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
   };
 }
 
-function missingCoversWork(missing: string, work: string): boolean {
-  if (!RE_NOT_A_LINE.test(missing)) return false;
-  return lineCovers({ title: missing, detail: null }, work);
-}
-
-function withoutExcludedWork(out: IntakeOutput, named: readonly string[] = []): IntakeOutput {
-  const missing = [
-    ...new Set([
-      ...out.missing,
-      ...[...named, ...out.lines.map((line) => line.title)]
-        .filter((work) => excludedWorkMatch(work))
-        .map((work) => `${regulatedMatch(work) ? 'gas or asbestos' : 'excluded'}: ${work}`),
-    ]),
-  ];
-  const excluded = missing.filter((missing) => RE_EXCLUDED_WORK.test(missing));
+function withoutRegulatedWork(out: IntakeOutput, named: readonly string[] = []): IntakeOutput {
   return {
     ...out,
-    missing,
-    lines: out.lines.filter((line) => !excluded.some((work) => missingCoversWork(work, line.title))),
+    missing: [
+      ...new Set([
+        ...out.missing,
+        ...[...named, ...out.lines.map((line) => line.title)]
+          .filter((work) => regulatedMatch(work))
+          .map((work) => `gas or asbestos: ${work}`),
+      ]),
+    ],
+    lines: out.lines.filter((line) => !regulatedMatch(line.title)),
   };
 }
 
 function uncoveredWork(named: readonly string[], out: IntakeOutput): string[] {
-  return uncoveredJobs(named, out.lines).filter(
-    (job) => !out.missing.some((missing) => missingCoversWork(missing, job)),
+  return uncoveredJobs(
+    named.filter((job) => !regulatedMatch(job)),
+    out.lines,
+  ).filter(
+    (job) =>
+      !out.missing.some(
+        (missing) => RE_WITHDRAWN.test(missing) && lineCovers({ title: missing, detail: null }, job),
+      ),
   );
 }
 
@@ -132,7 +129,7 @@ const INTAKE_SYSTEM = [
   'lines: one per piece of eligible work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
-  'Gas work (a boiler, a combi, a gas hob, fire or appliance), asbestos, electrical installation and other regulated or structural work are never a line: we do not take them on. Respect work the desk has declined or recorded as excluded, including exclusions in the brief notes. Quote only the other work they asked for; artex is work we do.',
+  'Gas and asbestos work are never a line. A boiler cupboard, casing or box is joinery and remains ours. If the desk or your reading suggests other work might be excluded, name it in missing as excluded for the assigned handyman to decide; never silently drop it. Quote the eligible work beside it; artex is work we do.',
   'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>", "gas or asbestos: <the work>" for gas or asbestos, or "excluded: <the work>" for other excluded work. Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
 ].join('\n');
@@ -244,7 +241,11 @@ function stillSending(file: CaseFile, turn: Turn, route: QuoteRoute): boolean {
   );
 }
 
-function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): IntakeLine[] {
+function toIntakeLines(
+  lines: IntakeOutput['lines'],
+  added: readonly string[],
+  review: string | null,
+): IntakeLine[] {
   const out: IntakeLine[] = lines.map((l, i) => {
     const qty = l.qty > 1 ? `Quantity: ${l.qty}.` : '';
     const detail = [l.detail, qty].filter(Boolean).join(' ').trim();
@@ -253,8 +254,9 @@ function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): 
       title: l.title,
       detail: detail || null,
       category: l.category,
-      assumptions: l.assumptions,
+      assumptions: review ? [...l.assumptions, review] : l.assumptions,
       notIncluded: l.notIncluded,
+      ...(review ? { addedFromThread: true } : {}),
     };
   });
   for (const title of added) {
@@ -263,7 +265,7 @@ function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): 
       title,
       detail: null,
       category: null,
-      assumptions: [],
+      assumptions: review ? [review] : [],
       notIncluded: [],
       addedFromThread: true,
     });
@@ -416,7 +418,7 @@ async function quoteThrough(
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
   const named = await jobsFromTool(conn, file);
-  let out = withoutExcludedWork(clampIntake(res.output), named);
+  let out = withoutRegulatedWork(clampIntake(res.output), named);
   if (
     !priceRequested &&
     jobList === 'not_asked' &&
@@ -440,7 +442,7 @@ async function quoteThrough(
   if (uncovered.length) {
     const again = [
       user,
-      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title or detail of the line that already covers it. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Excluded work is never a line.`,
+      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title or detail of the line that already covers it. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
     ].join('\n');
     const retry = await client.structured({
       role: 'specialist',
@@ -454,13 +456,13 @@ async function quoteThrough(
     calls.push(retry.record);
     if (retry.output) {
       const second = clampIntake(retry.output);
-      const merged = withoutExcludedWork({
+      const merged = withoutRegulatedWork({
         ...second,
         missing: [...new Set([...out.missing, ...second.missing])],
         lines: [...second.lines, ...lostLines(out.lines, second.lines)],
       });
       const still = uncoveredWork(named, merged);
-      out = withoutExcludedWork({
+      out = withoutRegulatedWork({
         ...(still.length <= uncovered.length ? merged : out),
         missing: merged.missing,
       });
@@ -469,7 +471,14 @@ async function quoteThrough(
   }
   const added = uncovered.map(lineTitleFor);
   const assessedLines = recordedScope(file)?.assessment.lines ?? [];
-  const intakeLines = toIntakeLines(out.lines, added);
+  const uncertain = out.missing.filter((missing) => {
+    if (!RE_EXCLUDED_WORK.test(missing)) return false;
+    return !regulatedMatch(missing.replace(/^[^:]+:\s*/, ''));
+  });
+  const review = uncertain.length
+    ? `The desk read possibly excluded work; the assigned handyman must decide: ${uncertain.join('; ')}`
+    : null;
+  const intakeLines = toIntakeLines(out.lines, added, review);
   const matches = intakeLines.map((line) => {
     const words = jobWords(line.title);
     return assessedLines.filter((supported) => {

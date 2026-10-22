@@ -19,16 +19,6 @@ export function regulatedMatch(text: string): string | null {
   return m ? m[0] : null;
 }
 
-export function excludedWorkMatch(text: string): string | null {
-  const regulated = regulatedMatch(text);
-  if (regulated) return regulated;
-  const electrical =
-    /\b(?:electrical\s+installations?|rewir(?:e|es|ing)|(?:install(?:ation|ing|ed)?|fit(?:ting|ted)?|add(?:ing|ed)?|mov(?:e|ing|ed)|relocat(?:e|ing|ed)|replac(?:e|ing|ed))\b[^.?!;\n]{0,60}\b(?:sockets?|power\s+points?|wiring|circuits?|consumer\s+units?|fuse\s+(?:boxes|box|boards?))|(?:sockets?|power\s+points?|wiring|circuits?|consumer\s+units?|fuse\s+(?:boxes|box|boards?))\b[^.?!;\n]{0,60}\b(?:installation|rewiring|install(?:ing|ed)?|fit(?:ting|ted)?|add(?:ing|ed)?|mov(?:e|ing|ed)|relocat(?:e|ing|ed)|replac(?:e|ing|ed)))\b/i.exec(
-      text,
-    );
-  return electrical ? electrical[0] : null;
-}
-
 /**
  * The regulated work that is not gas: asbestos, and nothing else (answer 169). Every match here is a
  * regulated match too. The gas fixed line would name the wrong work and send them to the wrong trade,

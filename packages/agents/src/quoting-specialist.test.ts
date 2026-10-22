@@ -305,7 +305,7 @@ describe('every job the thread named is a line of the quote', () => {
   });
 
   it.each(['fallback', 'first_line', 'retry_line', 'retained_line'])(
-    'keeps an excluded socket installation out of the picture quote: %s',
+    'flags a possibly excluded socket for the handyman: %s',
     async (scenario) => {
       const picture = { ...gateLine, title: 'Hang a picture', detail: null };
       const socket = { ...gateLine, title: 'Install a new socket', detail: null };
@@ -338,19 +338,24 @@ describe('every job the thread named is a line of the quote', () => {
       expect(result.error).toBeNull();
       expect(drafts).toHaveLength(1);
       expect(drafts[0]!.lines.map((line) => line.title)).toEqual(
-        ['first_line', 'retained_line'].includes(scenario)
-          ? ['Hang a picture', 'Assemble wardrobe']
-          : ['Hang a picture'],
+        expect.arrayContaining([
+          'Hang a picture',
+          'Install a new socket',
+          ...(['first_line', 'retained_line'].includes(scenario) ? ['Assemble wardrobe'] : []),
+        ]),
       );
-      expect(drafts[0]!.added).toBeUndefined();
-      expect(reads).toBe(['fallback', 'retry_line'].includes(scenario) ? 1 : 2);
+      const socketLine = drafts[0]!.lines.find((line) => line.title === 'Install a new socket')!;
+      expect(socketLine.addedFromThread).toBe(true);
+      expect(socketLine.assumptions).toEqual(
+        expect.arrayContaining([expect.stringContaining('possibly excluded work')]),
+      );
+      expect(reads).toBe(2);
     },
   );
 
   it.each([
     ['gas or asbestos: remove gas boiler', 'Remove gas boiler'],
     ['gas or asbestos: remove asbestos', 'Remove asbestos'],
-    ['excluded: structural wall removal', 'Structural wall removal'],
   ])('keeps the exclusion label working: %s', async (missing, title) => {
     const picture = { ...gateLine, title: 'Hang a picture', detail: null };
     const file = fixture(`Please quote to hang a picture and ${title}, NG9 2AB`, `hang a picture; ${title}`);
@@ -368,23 +373,23 @@ describe('every job the thread named is a line of the quote', () => {
   it.each([true, false])(
     'keeps eligible work beside an excluded item (model includes it: %s)',
     async (included) => {
-      const cupboard = { ...gateLine, title: 'Fit kitchen shelf', detail: 'beside the gas boiler cupboard' };
+      const cupboard = { ...gateLine, title: 'Paint boiler cupboard', detail: 'joinery' };
       const socket = { ...gateLine, title: 'Hang picture', detail: 'above the new socket' };
       const file = fixture(
-        'Please quote to fit a kitchen shelf and hang a picture, but not remove the gas boiler or install a socket, NG9 2AB',
-        'fit kitchen shelf; hang picture',
+        'Please quote to paint the boiler cupboard and hang a picture and remove the gas boiler, NG9 2AB',
+        'paint boiler cupboard; hang picture; remove gas boiler',
       );
       const client = new FakeModelClient({
         specialist: () => ({
           lines: included ? [cupboard, socket] : [socket],
-          missing: ['gas or asbestos: remove gas boiler', 'excluded: install a new socket'],
+          missing: ['gas or asbestos: remove gas boiler'],
         }),
       });
       const { lane: quoting, drafts } = lane();
       const result = await draft(file, client, quoting);
       expect(result.error).toBeNull();
       expect(drafts[0]!.lines.map((line) => line.title)).toEqual(
-        included ? ['Fit kitchen shelf', 'Hang picture'] : ['Hang picture', 'Fit kitchen shelf'],
+        included ? ['Paint boiler cupboard', 'Hang picture'] : ['Hang picture', 'Paint boiler cupboard'],
       );
     },
   );
@@ -392,7 +397,7 @@ describe('every job the thread named is a line of the quote', () => {
   it.each([
     ['install outdoor socket', 'excluded: install a new socket'],
     ['remove internal structural wall', 'excluded: structural wall removal'],
-  ])('matches qualified work to its exclusion: %s', async (work, exclusion) => {
+  ])('flags model-excluded qualified work for a person: %s', async (work, exclusion) => {
     const picture = { ...gateLine, title: 'Hang picture', detail: null };
     const file = fixture(`Please quote to hang picture and ${work}, NG9 2AB`, `hang picture; ${work}`);
     const client = new FakeModelClient({
@@ -402,34 +407,37 @@ describe('every job the thread named is a line of the quote', () => {
     const result = await draft(file, client, quoting);
     expect(result.error).toBeNull();
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]!.lines.map((line) => line.title)).toEqual(['Hang picture']);
-    expect(drafts[0]!.added).toBeUndefined();
+    expect(drafts[0]!.lines.map((line) => line.title)).toEqual([
+      'Hang picture',
+      work[0]!.toUpperCase() + work.slice(1),
+    ]);
+    expect(drafts[0]!.lines[1]!.addedFromThread).toBe(true);
+    expect(drafts[0]!.lines[1]!.assumptions).toEqual(
+      expect.arrayContaining([expect.stringContaining('possibly excluded work')]),
+    );
   });
 
-  it.each([
-    'install outdoor socket',
-    'outdoor socket installation',
-    'rewire kitchen',
-    'remove gas boiler',
-    'remove asbestos',
-  ])('never restores lexicon-excluded work without a model exclusion: %s', async (work) => {
-    const picture = { ...gateLine, title: 'Hang picture', detail: null };
-    const file = fixture(`Please quote to hang picture and ${work}, NG9 2AB`, `hang picture; ${work}`);
-    const client = new FakeModelClient({ specialist: () => ({ lines: [picture], missing: [] }) });
-    const { lane: quoting, drafts } = lane();
-    const result = await draft(file, client, quoting);
-    expect(result.error).toBeNull();
-    expect(drafts).toHaveLength(1);
-    expect(drafts[0]!.lines.map((line) => line.title)).toEqual(['Hang picture']);
-    expect(drafts[0]!.added).toBeUndefined();
-  });
+  it.each(['remove gas boiler', 'remove asbestos'])(
+    'never restores lexicon-excluded work without a model exclusion: %s',
+    async (work) => {
+      const picture = { ...gateLine, title: 'Hang picture', detail: null };
+      const file = fixture(`Please quote to hang picture and ${work}, NG9 2AB`, `hang picture; ${work}`);
+      const client = new FakeModelClient({ specialist: () => ({ lines: [picture], missing: [] }) });
+      const { lane: quoting, drafts } = lane();
+      const result = await draft(file, client, quoting);
+      expect(result.error).toBeNull();
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0]!.lines.map((line) => line.title)).toEqual(['Hang picture']);
+      expect(drafts[0]!.added).toBeUndefined();
+    },
+  );
 
   it('does not draft when every requested line is excluded', async () => {
-    const file = fixture('Please quote to install a new socket, NG9 2AB', 'install a new socket');
+    const file = fixture('Please quote to remove a gas boiler, NG9 2AB', 'remove gas boiler');
     const client = new FakeModelClient({
       specialist: () => ({
-        lines: [{ ...gateLine, title: 'Install a new socket', detail: null }],
-        missing: ['excluded: install a new socket'],
+        lines: [{ ...gateLine, title: 'Remove gas boiler', detail: null }],
+        missing: ['gas or asbestos: remove gas boiler'],
       }),
     });
     const { lane: quoting, drafts } = lane();
