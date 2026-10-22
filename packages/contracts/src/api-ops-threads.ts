@@ -26,7 +26,7 @@ export const ThreadView = z.object({
   partyId: z.uuid(),
   /**
    * Their all-contact stop, when one is live: every address it is on, which a lift must name in
-   * full (ruling 131). Null when nothing stops messages reaching them.
+   * full (ruling 131). Null when no all-contact stop is live; other holds can still prevent sends.
    */
   stop: z
     .object({

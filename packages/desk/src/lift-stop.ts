@@ -2,10 +2,12 @@
  * Lifting a person's all-contact stop by hand (ruling 131, "only fully named"). A STOP sent by
  * mistake, or a stop the desk read into words that were not one, is otherwise undone only in the
  * database. The lift names the person and every address a live all-contact stop is on; one left
- * unnamed is reported and nothing is lifted. Each stop is lifted through the ledger's `liftOptOut`
+ * unnamed is reported and nothing is lifted. Each stop is lifted through identity's `liftOptOut`
  * with a closed reason word on its event. The desk's stop holds on the person's open files are then
  * released, the stop's review card is closed, and the thread goes back to whoever had it before the
- * stop, unless someone has changed it since. Proved by `lift-stop.test.ts` and the journey
+ * stop only if control is unchanged, nobody holds the thread, and no holds or open exceptions
+ * remain. Confirmed uncertain readings use their resolved review history; unconfirmed readings
+ * keep their confirm-or-decline card. Proved by `lift-stop.test.ts` and the journey
  * `ben-lifts-a-stop-messages-flow-again`.
  */
 import { EXCEPTION_CONTEXT, partyActor, type StopLiftReason } from '@handy-os/contracts';

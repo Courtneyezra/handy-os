@@ -21,7 +21,7 @@ const demos: readonly [string, Role][] = [
 
 /**
  * The demo handyman's phone, from `STAGING_TEST_HANDYMAN_PHONE`, so masked messaging can be tried
- * from a consenting tester's handset. Absent, the demo handyman has no phone. A number that is not
+ * from a consenting tester's handset. Absent, no phone is added or removed. A number that is not
  * one of `STAGING_ALLOWED_PHONES` is refused before anything is written.
  */
 function testHandymanPhone(config: ProductionConfig, env: Record<string, string | undefined>) {
