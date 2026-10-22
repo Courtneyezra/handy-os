@@ -5,11 +5,20 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
   workers: 2,
-  timeout: 180_000,
+  // The longest journey takes about 20 seconds in CI. A stuck one fails at its own timeout with its
+  // name, and a stuck tap, wait or page load fails sooner, naming its locator or address.
+  timeout: 90_000,
+  globalTimeout: 600_000,
   expect: { timeout: 15_000 },
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: webOrigin, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  use: {
+    baseURL: webOrigin,
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
   projects: [
     { name: 'iphone-webkit', use: { ...devices['iPhone 15'], browserName: 'webkit' } },
     {
@@ -26,7 +35,7 @@ export default defineConfig({
     {
       command: 'pnpm exec tsx tools/e2e/server.ts',
       url: `${apiOrigin}/__e2e/fixture`,
-      timeout: 180_000,
+      timeout: 120_000,
     },
     {
       command: 'pnpm exec vite --config tools/e2e/vite.config.ts',

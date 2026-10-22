@@ -79,7 +79,12 @@ jobs:
   iphone:
     name: iPhone Safari browser journeys
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Playwright's image carries WebKit and every system library it needs. Installing them with
+    # `playwright install --with-deps` fetched 117 MB of packages from the Ubuntu mirror on every
+    # run, and a slow mirror held the job until it was cancelled before any journey started. The
+    # tag is the locked @playwright/test version; tools/e2e/ci-image.test.ts fails when they differ.
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -88,8 +93,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps webkit
+        timeout-minutes: 5
+      # A stuck journey fails at its own timeout with its name (playwright.config.ts); this bounds
+      # the whole lane, servers included.
       - run: pnpm e2e:iphone
+        timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
