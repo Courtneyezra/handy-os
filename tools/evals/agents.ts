@@ -57,17 +57,20 @@ import {
 } from '@handy-os/evals';
 import { DEFAULT_FLEX_CONFIG } from '@handy-os/quoting';
 
-/** The moment every router fixture is read at: the fixtures carry no clock, so recency never decides one. */
+/** The moment every router fixture is read at: a fixture's open cases date their last message from it. */
 const READ_AT = new Date('2026-10-18T10:00:00Z');
 
-/** An open case as a fixture names it (`case:fence-009`): the job its slug names, at no particular stage. */
-function openCaseOf(ref: string): OpenCase {
+/**
+ * An open case as a fixture names it (`case:fence-009`): the job its slug names, at the stage and
+ * last message the fixture gives, else at no particular stage with no last message known.
+ */
+function openCaseOf(ref: string, state: RouterFixture['contact']['open_case_state']): OpenCase {
   const slug = ref.replace(/^case:/, '');
   return {
     ref,
     label: slug.replace(/[-_]?\d+$/, '').replace(/[-_]/g, ' '),
-    stage: 'open',
-    lastActivityAt: null,
+    stage: state?.stage ?? 'open',
+    lastActivityAt: state ? new Date(READ_AT.getTime() - state.last_message_hours_ago * 3_600_000) : null,
   };
 }
 
@@ -80,7 +83,7 @@ export function routerInputOf(fixture: RouterFixture): CaseRouterInput {
     text: fixture.message.text,
     mediaCount: fixture.message.media.length,
     contact: { known: fixture.contact.known, kind },
-    openCases: fixture.contact.open_cases.map(openCaseOf),
+    openCases: fixture.contact.open_cases.map((ref) => openCaseOf(ref, fixture.contact.open_case_state)),
     at: READ_AT,
   };
 }

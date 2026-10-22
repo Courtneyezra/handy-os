@@ -245,6 +245,9 @@ const scriptRouter = (text: string) => {
 /** Scoping detail before any quote that the live classifiers read as an amendment (the local messaging bench, 22 Oct 2026). */
 const PRE_QUOTE_CORRECTION = /two shelves not three/i;
 
+/** The burst answering the scoping question on the bench (22 Oct 2026): what the shelves are and where they go. */
+const SCOPING_BURST = /They're oak\nabout 90cm each/;
+
 /** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
 const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
@@ -257,6 +260,16 @@ const scriptCaseReading = (text: string, user: string) => {
       case_id: cases.length === 1 ? cases[0]! : null,
       urgency: 'none',
       confidence: 0.3,
+      entities: { job: null, location: null, when: null },
+    };
+  // Follow-ups to the case still being scoped, as the live router read them: unsure between a new
+  // enquiry and nothing to go on, naming no case, below the 0.7 floor (the local messaging bench, 22 Oct 2026).
+  if (SCOPING_BURST.test(text) || PRE_QUOTE_CORRECTION.test(text))
+    return {
+      intent: SCOPING_BURST.test(text) ? 'unclear' : 'new_enquiry',
+      case_id: null,
+      urgency: 'none',
+      confidence: SCOPING_BURST.test(text) ? 0.4 : 0.6,
       entities: { job: null, location: null, when: null },
     };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
@@ -591,6 +604,14 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return { tools: [leadSend("Happy to help with the shelves. What's the postcode for the job?")] };
   if (PRE_QUOTE_CORRECTION.test(text))
     return { tools: [leadSend('Got it, two shelves on a brick wall. Are you supplying the shelves?')] };
+  if (SCOPING_BURST.test(text))
+    return {
+      tools: [
+        leadSend(
+          'Thanks, oak shelves about 90cm each on the chimney breast. Is that wall plasterboard, brick or block?',
+        ),
+      ],
+    };
   const postcode = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.exec(text)?.[0];
   const fields: [string, string][] = [];
   if (postcode) fields.push(['postcode', postcode]);
@@ -925,9 +946,12 @@ export function createV1Door(
     text: string,
     channel: 'whatsapp' | 'sms' | 'email' | 'form',
     attachments: string[] = [],
+    burst: string[] = [],
   ): Promise<void> => {
     if (channel === 'email') throw new Error('the door does not play email');
-    currentText = text;
+    if (burst.length && channel !== 'whatsapp') throw new Error('a burst is WhatsApp messages');
+    // A burst is read as one: the scripted readings see its messages as the router and the desk join them.
+    currentText = [text, ...burst].join('\n');
     const inbound = attachments.map((name) => {
       const contentType = name.endsWith('.jpg')
         ? 'image/jpeg'
@@ -969,6 +993,24 @@ export function createV1Door(
           );
     if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
     play.partyId = arrived.partyId;
+    // The rest of a burst lands a few seconds apart, before the quiet window lets anything read it.
+    for (const more of burst) {
+      clock.ms += 2_500;
+      const next = await recordInbound(
+        db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${play.phone}`,
+          to: `whatsapp:${business.businessPhone}`,
+          body: more,
+          media: [],
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now },
+      );
+      if (next.outcome !== 'recorded') throw new Error(`the message was ${next.outcome}`);
+    }
     for (let pass = 0; pass < 3; pass++) {
       const done = await workDeskQueue(db, business, deskDeps);
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
@@ -1660,7 +1702,7 @@ export function createV1Door(
         return;
       }
       case 'customer':
-        await customer(beat.text ?? '', beat.channel ?? 'whatsapp', beat.media);
+        await customer(beat.text ?? '', beat.channel ?? 'whatsapp', beat.media, beat.burst);
         return;
       case 'ben_reply':
         await replyAsBen(journey.id, beat.text);

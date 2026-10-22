@@ -9,7 +9,8 @@
  *                   entities (`./reading.ts`)
  *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
  *                   raise the reading; an urgent reading of ordinary fence damage is held at none; a
- *                   greeting and nothing else from someone with no open case is a first contact
+ *                   greeting and nothing else from someone with no open case is a first contact; a
+ *                   message to the only open case while it is still being scoped carries on with it
  *                   (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
  *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
@@ -30,7 +31,14 @@ import type { ModelCallRecord } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase } from './attach';
-import { caseBelts, contentFreeGreeting, higherUrgency, ordinaryFenceDamage, type CaseBelts } from './belts';
+import {
+  caseBelts,
+  contentFreeGreeting,
+  higherUrgency,
+  ordinaryFenceDamage,
+  scopingContinuation,
+  type CaseBelts,
+} from './belts';
 import { escalationsOf } from './escalate';
 import { readCase, type CaseReading, type CaseRouterInput } from './reading';
 
@@ -41,6 +49,7 @@ export {
   higherUrgency,
   ordinaryFenceDamage,
   safetyEmergencyIn,
+  scopingContinuation,
   type CaseBelts,
 } from './belts';
 export { escalationsOf, type EscalationInput } from './escalate';
@@ -85,6 +94,12 @@ export interface CaseRoute {
    * contact, read in code whatever the model's confidence. It gets the greeting line and opens no case.
    */
   greeting: boolean;
+  /**
+   * A message on WhatsApp to the only open case while it is still being scoped, read below the floor
+   * with nothing else in it for Ben (`scopingContinuation`): it carries on with that case, read in code
+   * whatever the model's confidence, and the desk answers it there.
+   */
+  continuation: boolean;
   /** The pre-filter stopped it before the model; null when it reached the model. */
   prefiltered: Prefiltered | null;
   belts: CaseBelts;
@@ -150,6 +165,7 @@ async function readRoute(
       escalations: [],
       ask: false,
       greeting: false,
+      continuation: false,
       prefiltered: stopped,
       belts: NO_BELTS,
       call: null,
@@ -172,6 +188,8 @@ async function readRoute(
       : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
   const confidence = reading?.confidence ?? 0;
+  const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
+  const forBen = raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal;
   // A greeting alone on WhatsApp from someone with no open case is a first contact, however unsure
   // the reading. A web form is a lead whatever its message says, and is never answered this way.
   const greeting =
@@ -179,24 +197,46 @@ async function readRoute(
     input.channel === 'whatsapp' &&
     !input.openCases.length &&
     !!contentFreeGreeting(input.text, input.mediaCount) &&
-    !(raisedToComplaint || belts.urgency || belts.safety || belts.legal);
+    !forBen;
+  // A message on WhatsApp that can only be about the one case still being scoped carries on with it,
+  // however unsure the reading: a sure reading attaches by the rules as they stand. Anything a person
+  // must see first (a complaint, safety, legal or urgent words, or a reading of a complaint or of
+  // urgency) and a failed reading go to Ben as before.
+  const continuing =
+    customer &&
+    !!reading &&
+    confidence < floor &&
+    input.channel === 'whatsapp' &&
+    !forBen &&
+    intent !== 'complaint' &&
+    urgency === 'none'
+      ? scopingContinuation(input.openCases, input.at)
+      : null;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
-  const beltDecided =
-    customer && (raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal || greeting);
-  const toHuman = confidence < (options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE) && !beltDecided;
-  const attached = attachCase({
-    intent: toHuman ? 'unclear' : intent,
-    readCaseId: reading?.case_id ?? null,
-    text: input.text,
-    openCases: input.openCases,
-    at: input.at,
-  });
+  const beltDecided = customer && (forBen || greeting || !!continuing);
+  const toHuman = confidence < floor && !beltDecided;
+  // A continuation is the enquiry still being scoped, on the case it carries on with.
+  const routed: RouterIntent = continuing ? 'new_enquiry' : intent;
+  const attached = continuing
+    ? { caseId: continuing.ref, attachment: 'only_open' as const }
+    : attachCase({
+        intent: toHuman ? 'unclear' : intent,
+        readCaseId: reading?.case_id ?? null,
+        text: input.text,
+        openCases: input.openCases,
+        at: input.at,
+      });
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
-  const escalations = escalationsOf({ intent, urgency, toHuman, belts: customer ? belts : NO_BELTS });
+  const escalations = escalationsOf({
+    intent: routed,
+    urgency,
+    toHuman,
+    belts: customer ? belts : NO_BELTS,
+  });
   return {
-    intent,
+    intent: routed,
     caseId: attached.caseId,
     attachment: attached.attachment,
     urgency,
@@ -206,6 +246,7 @@ async function readRoute(
     escalations,
     ask: attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
+    continuation: !!continuing,
     prefiltered: null,
     belts,
     call,

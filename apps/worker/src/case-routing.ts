@@ -228,6 +228,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     escalated: route.escalations.length > 0,
     ...(route.escalations.length ? { escalations: route.escalations.join('.') } : {}),
     ...(route.greeting ? { greeting: true } : {}),
+    ...(route.continuation ? { continuation: true } : {}),
   };
 }
 

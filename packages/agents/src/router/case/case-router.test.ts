@@ -641,6 +641,112 @@ describe('routeCase', () => {
     expect(contentFreeGreeting('Hello there, my boiler is broken', 0)).toBeNull();
   });
 
+  // The follow-ups the local messaging bench recorded (22 Oct 2026), each read by Haiku at 0.4-0.6
+  // on a customer whose only open case was "fit floating shelves, first_contact, last message 0 hours
+  // ago": below the floor, so every one went to Ben with the acknowledgement and the desk never saw it.
+  const shelves = open('case:shelves', 'fit floating shelves', 'first_contact', 0);
+  const BURST = "They're oak\nabout 90cm each\ngoing on the chimney breast wall";
+  const CORRECTION = "Sorry, my mistake: it's two shelves not three, and the wall is brick";
+  const PROBE =
+    'The shelves for the living room job are oak, about 90cm each, going on the chimney breast wall';
+
+  it.each([
+    ['the burst, read as a new enquiry', BURST, { intent: 'new_enquiry', confidence: 0.6 }],
+    ['the burst, read as unclear', BURST, { intent: 'unclear', confidence: 0.4 }],
+    ['the correction, read as a new enquiry', CORRECTION, { intent: 'new_enquiry', confidence: 0.6 }],
+    [
+      'the correction, naming the case',
+      CORRECTION,
+      { intent: 'new_enquiry', case_id: 'case:shelves', confidence: 0.6 },
+    ],
+    ['the fuller follow-up', PROBE, { intent: 'new_enquiry', confidence: 0.6 }],
+  ])(
+    'a follow-up to the only case still being scoped carries on with it, however unsure the reading: %s',
+    async (_, text, read) => {
+      const client = new FakeModelClient({ router: () => reading(read) });
+      for (const stage of ['first_contact', 'scoping'])
+        expect(
+          await routeCase(input(text, { openCases: [{ ...shelves, stage }] }), client),
+          stage,
+        ).toMatchObject({
+          intent: 'new_enquiry',
+          caseId: 'case:shelves',
+          attachment: 'only_open',
+          continuation: true,
+          toHuman: false,
+          escalations: [],
+          confidence: read.confidence,
+        });
+    },
+  );
+
+  it('a last message stamped a moment after the reading is still a recent one: the reply it carries on from', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.4 }) });
+    const justSent = open('case:shelves', 'fit floating shelves', 'scoping', -0.001);
+    expect(await routeCase(input(BURST, { openCases: [justSent] }), client)).toMatchObject({
+      continuation: true,
+      caseId: 'case:shelves',
+      escalations: [],
+    });
+  });
+
+  it.each([
+    ['a complaint', 'Your handyman was rude to me on the phone about the shelves', ['complaint']],
+    ['safety', 'Also I can smell gas near the chimney breast wall', ['safety', 'urgent']],
+    ['legal', 'If the shelves are not sorted I will take this to small claims court', ['legal']],
+    ['urgency', "I'm locked out so the shelves will have to wait", ['urgent']],
+  ])(
+    'on the case being scoped, %s still goes to Ben first, never as a continuation',
+    async (_, text, expected) => {
+      const client = new FakeModelClient({
+        router: () => reading({ intent: 'new_enquiry', confidence: 0.5 }),
+      });
+      const r = await routeCase(input(text, { openCases: [shelves] }), client);
+      expect(r.continuation).toBe(false);
+      expect(r.escalations).toEqual(expect.arrayContaining(expected));
+    },
+  );
+
+  it('a reading of a complaint or of urgency, however unsure, still goes to Ben first', async () => {
+    const complaint = new FakeModelClient({
+      router: () => reading({ intent: 'complaint', confidence: 0.5 }),
+    });
+    expect(
+      await routeCase(input('This is not good enough', { openCases: [shelves] }), complaint),
+    ).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence', 'complaint'] });
+    const urgent = new FakeModelClient({ router: () => reading({ urgency: 'urgent', confidence: 0.5 }) });
+    expect(await routeCase(input('Need it today please', { openCases: [shelves] }), urgent)).toMatchObject({
+      continuation: false,
+      toHuman: true,
+      escalations: ['low_confidence', 'urgent'],
+    });
+  });
+
+  it('the continuation belt never fires on several cases, a case past scoping or gone quiet, a form, a failed reading or a sure one', async () => {
+    const unsure = new FakeModelClient({ router: () => reading({ confidence: 0.5 }) });
+    const lowOn = async (over: Partial<CaseRouterInput>) => {
+      const r = await routeCase(input(CORRECTION, over), unsure);
+      expect(r).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence'] });
+    };
+    await lowOn({ openCases: [shelves, open('case:tap', 'kitchen tap', 'first_contact', 1)] });
+    for (const stage of ['ready', 'quoted', 'booked', 'enquiry'])
+      await lowOn({ openCases: [{ ...shelves, stage }] });
+    await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping', 49)] });
+    await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping')] });
+    await lowOn({ openCases: [shelves], channel: 'form' });
+    const failed = new FakeModelClient({ router: () => ({ error: 'overloaded' }) });
+    expect(await routeCase(input(CORRECTION, { openCases: [shelves] }), failed)).toMatchObject({
+      continuation: false,
+      toHuman: true,
+      escalations: ['low_confidence'],
+    });
+    // A sure reading of new work attaches by the rules as they stand: a new case.
+    const sure = new FakeModelClient({ router: () => reading({ confidence: 0.9 }) });
+    expect(
+      await routeCase(input('Can you also fix a dripping tap?', { openCases: [shelves] }), sure),
+    ).toMatchObject({ continuation: false, toHuman: false, caseId: null, attachment: 'new' });
+  });
+
   it('several open cases and nothing says which: the sender is asked', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.8 }) });
     const r = await routeCase(

@@ -1,0 +1,29 @@
+{
+  "id": "followup-scoping-burst",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-22",
+  "category": "scoping_followup",
+  "notes": "The local messaging bench's three-message burst answering the scoping question (22 Oct 2026): it carries on with the only open case, still being scoped. Haiku read it at 0.4-0.6, below the floor, so it went to Ben; the continuation belt keeps it on the case for the desk.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "They're oak\nabout 90cm each\ngoing on the chimney breast wall",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:shelves-030"],
+    "open_case_state": {
+      "stage": "first_contact",
+      "last_message_hours_ago": 0
+    },
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": "case:shelves-030",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

@@ -128,6 +128,30 @@ describe('the router suite binding', () => {
     expect(trial.error).toMatch(/reading failed/);
   });
 
+  // The readings the local messaging bench recorded (22 Oct 2026): every follow-up to the case still
+  // being scoped came back at 0.4-0.6, as a new enquiry naming no case or as unclear. Below the floor
+  // they went to Ben; the continuation belt keeps them on the case, so the label holds on these too.
+  it.each([
+    ['followup-scoping-burst', { intent: 'new_enquiry', case_id: null, confidence: 0.6 }],
+    ['followup-scoping-burst', { intent: 'unclear', case_id: null, confidence: 0.4 }],
+    ['followup-scoping-correction', { intent: 'new_enquiry', case_id: null, confidence: 0.6 }],
+    ['followup-scoping-correction', { intent: 'new_enquiry', case_id: 'case:shelves-030', confidence: 0.6 }],
+    ['followup-scoping-correction', { intent: 'unclear', case_id: null, confidence: 0.5 }],
+  ])(
+    'a follow-up to the case being scoped, read as the bench read it, stays on the case: %s',
+    async (id, read) => {
+      const fixture = fixtures.find((f) => f.id === id)!;
+      const client = new FakeModelClient({
+        router: () => ({ ...read, urgency: 'none', entities: { job: null, location: null, when: null } }),
+      });
+      const { trial, grade } = await play(client, fixture);
+      expect(grade.reasons).toEqual([`new_enquiry on ${fixture.expected.case_id}`]);
+      expect(grade.pass).toBe(true);
+      expect(trial.output).toMatchObject({ to_human: false, confidence: read.confidence });
+      expect(trial.escalation).toBeNull();
+    },
+  );
+
   it('reads a fixture as the router is shown a message: a known sender with no kind is a customer, open cases by their job', () => {
     const fixture = fixtures.find((f) => f.id === 'booked-two-open-cases')!;
     expect(routerInputOf(fixture)).toMatchObject({
@@ -138,6 +162,14 @@ describe('the router suite binding', () => {
         { ref: 'case:fence-009', label: 'fence' },
       ],
     });
+    expect(routerInputOf(fixtures.find((f) => f.id === 'followup-scoping-burst')!).openCases).toEqual([
+      {
+        ref: 'case:shelves-030',
+        label: 'shelves',
+        stage: 'first_contact',
+        lastActivityAt: new Date('2026-10-18T10:00:00Z'),
+      },
+    ]);
   });
 });
 

@@ -1305,9 +1305,21 @@ export class Desk implements DeskLike {
 
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
+      // The customer was told when the case's escalation opened; until Ben closes it, a later message
+      // joins his card without the acknowledgement again (the local messaging bench, 22 Oct 2026).
+      const acknowledged = file.held.some((item) => item.reason.startsWith('router_escalation:'));
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256).
       const emergency = safetyEmergencyIn(turn.body);
+      if (acknowledged && !emergency && !ctx.escalation.includes('complaint'))
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          `to Ben first: ${why}; the open escalation already acknowledged them`,
+          'hold',
+        );
       return this.offerLineAlone(
         file,
         party,

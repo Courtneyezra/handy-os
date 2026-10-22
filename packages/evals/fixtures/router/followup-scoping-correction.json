@@ -1,0 +1,29 @@
+{
+  "id": "followup-scoping-correction",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-22",
+  "category": "scoping_followup",
+  "notes": "The local messaging bench's correction before any quote (22 Oct 2026): scoping detail on the only open case, still being scoped. Haiku read it as a new enquiry at 0.6, below the floor, so it went to Ben; the continuation belt keeps it on the case for the desk.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Sorry, my mistake: it's two shelves not three, and the wall is brick",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:shelves-030"],
+    "open_case_state": {
+      "stage": "first_contact",
+      "last_message_hours_ago": 0
+    },
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": "case:shelves-030",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

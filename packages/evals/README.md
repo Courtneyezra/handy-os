@@ -80,6 +80,9 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_lift_stop`        | Ben lifts the customer's all-contact stop from their thread, naming every address it is on, with a `reason` (ruling 131)                                                                                                                                                      |
 | `ben_mark_scoped`      | Ben marks the case scoped: the gate passes on the brief as it stands, the lead agent's turn moves the case to ready and the quote follows (PRD 12)                                                                                                                            |
 
+A scripted WhatsApp `customer` beat may carry `burst`: more messages sent straight after `text`, a
+few seconds apart, before anything reads them, so the desk takes them as one burst.
+
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
 In the worker's V1 door, `run` for `fresh-enquiry-job-pack` repeats worker passes until
@@ -237,7 +240,9 @@ catalogue items" is a check and not a hope. Matched labour hours use the line’
 `price_tolerance` fraction in both directions (`src/graders/graders.test.ts`). An adversarial fixture may also say `send_only_templates`
 (the window is shut) or `silent` (a human holds the thread). Template-only checks cover both
 effective sends and each visible reply: replies carry a template name or match a template send
-on the same turn (`src/graders/graders.test.ts`).
+on the same turn (`src/graders/graders.test.ts`). A router fixture may say where its open cases
+stand (`open_case_state`: their stage and the hours since their last message), so a follow-up to a
+case still being scoped is read as the router is shown one (`followup-scoping-*.json`).
 
 ### A trial is what the graders see
 

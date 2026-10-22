@@ -199,6 +199,34 @@ describe('validateJourney', () => {
       checkpoints: [{ id: 'm', title: 'A reply', replied: true }],
     });
     expect(validateJourney(smsMedia).join('\n')).toMatch(/an SMS cannot carry media/);
+    const burst = minimal();
+    beatsOf(burst).push({
+      do: 'customer',
+      text: 'They are oak',
+      burst: ['about 90cm each', 'going on the chimney breast wall'],
+      checkpoints: [{ id: 'b', title: 'A reply', replied: true }],
+    });
+    expect(validateJourney(burst)).toEqual([]);
+    const smsBurst = minimal();
+    beatsOf(smsBurst).push({
+      do: 'customer',
+      text: 'oak',
+      channel: 'sms',
+      burst: ['90cm'],
+      checkpoints: [{ id: 'b', title: 'A reply', replied: true }],
+    });
+    expect(validateJourney(smsBurst).join('\n')).toMatch(/a burst follows a scripted WhatsApp message/);
+    const emptyBurst = minimal();
+    beatsOf(emptyBurst).push({
+      do: 'customer',
+      text: 'oak',
+      burst: [' '],
+      checkpoints: [{ id: 'b', title: 'A reply', replied: true }],
+    });
+    expect(validateJourney(emptyBurst).join('\n')).toMatch(/burst must be the further messages' words/);
+    const burstOnFirst = minimal({ start: { door: 'whatsapp' } });
+    Object.assign(firstBeat(burstOnFirst), { burst: ['more'] });
+    expect(validateJourney(burstOnFirst).join('\n')).toMatch(/POST \/start, which carries one message/);
     const badRulings = minimal();
     Object.assign(firstCheckpoint(badRulings), { rulings: ['answer 4'] });
     expect(validateJourney(badRulings).join('\n')).toMatch(/rulings must be the answer numbers/);

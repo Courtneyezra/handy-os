@@ -293,7 +293,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   The reading treats ordinary fallen or damaged fence panels as non-urgent only without ongoing
   danger; a structure about to fall remains an emergency. A go-ahead for the only open case is a
   confident `quote_followup` regardless of its listed stage; asking when the handyman is coming
-  is `booked_job`. The live regression fixtures are owned by
+  is `booked_job`. Details of a job still being scoped (sizes, materials, the wall, a correction)
+  are a confident `new_enquiry` on that case. The live regression fixtures are owned by
   [the router suite](../evals/fixtures/router/).
 - **Pre-filters before the model.** A known handyman's, supplier's or staff member's number and a
   system SMS never reach the model (@handy-os/comms `prefilter`). Proved by
@@ -332,6 +333,20 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
   [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the journey
   [greeting-then-enquiry-opens-one-case](../evals/v1/greeting-then-enquiry-opens-one-case.json).
+  A WhatsApp message read below the floor, when the only open case is still being scoped
+  (`first_contact` or `scoping`) with a message inside the 48-hour recency window, carries on with
+  that case, decided in code (`scopingContinuation`). The model splits an answer to a scoping question
+  ("They're oak", "two shelves not three") between `new_enquiry` and `unclear` and marks itself unsure,
+  so it would otherwise go to Ben with the acknowledgement. The route carries `continuation`, reads
+  as `new_enquiry` on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
+  safety, legal or urgency belt, a reading of a complaint or of urgency, a failed reading, a form,
+  several open cases, or a case quoted, booked or quiet for longer leaves the reading as it is; a
+  reading at or above the floor attaches by the rules below. Proved by
+  [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
+  [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts), the router fixtures
+  `followup-scoping-burst` and `followup-scoping-correction` played with the bench's readings in
+  [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts), and the journey
+  [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json).
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval
@@ -340,7 +355,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
 - **Attachment.** By contact, recency and content (`attach.ts`):
   - a handyman's, recruit's or supplier's message, or spam, has no case;
   - no open case opens one, except for the greeting-only intake described above; a new job from a known sender opens one;
-  - one open case attaches;
+  - one open case attaches, as does a continuation of the case still being scoped described above;
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
   - still ambiguous, records `ask`; the staged clarification behavior is defined in
@@ -349,8 +364,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence, a complaint, safety or legal content, and urgency go to Ben's
-  queue before any reply beyond an acknowledgement (`escalate.ts`). A failed reading counts as no
+- **Escalation.** Low confidence outside the greeting and scoping-continuation exceptions above,
+  a complaint, safety or legal content, and urgency go to Ben's queue before any reply beyond an
+  acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
@@ -360,7 +376,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
-  [`guards.test.ts`](../desk/src/guards.test.ts).
+  [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
+  hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
+  safety line still goes. Proved by the worker's `case-routing.test.ts` ("while the case has an
+  escalation open…").
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the
