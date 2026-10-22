@@ -364,8 +364,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence, a complaint, safety or legal content, and urgency go to Ben's
-  queue before any reply beyond an acknowledgement (`escalate.ts`). A failed reading counts as no
+- **Escalation.** Low confidence outside the greeting and scoping-continuation exceptions above,
+  a complaint, safety or legal content, and urgency go to Ben's queue before any reply beyond an
+  acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
