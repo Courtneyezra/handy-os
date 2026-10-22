@@ -275,6 +275,7 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
+  const scopedAt = file.benMarkedScoped?.at;
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
@@ -497,7 +498,7 @@ export async function leadDeskTurn(
   const key = hooks.nudge
     ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
     : trigger === 'scoped'
-      ? `${turn.id}:lead:scoped:${file.benMarkedScoped?.at ?? 'unmarked'}`
+      ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
       : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');

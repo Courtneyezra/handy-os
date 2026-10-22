@@ -762,7 +762,7 @@ export function ExceptionCard({
         <ThreadControl conversationId={item.callTask.conversationId} />
       ) : null}
       {(item.kind === 'held' || item.kind === 'escalation') && item.job && (
-        <MarkScoped jobId={item.job.jobId} stage={item.job.stage} />
+        <MarkScoped key={item.job.jobId} jobId={item.job.jobId} stage={item.job.stage} />
       )}
       <div className="hs-stack" style={{ marginTop: 12 }}>
         <div>

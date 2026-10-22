@@ -344,7 +344,7 @@ export function JobSheet({
             <Section title="The customer">
               <Card className="hs-stack">
                 <ThreadControl jobId={job.jobId} />
-                <MarkScoped jobId={job.jobId} stage={job.stage} />
+                <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
               </Card>
             </Section>
           )}

@@ -50,6 +50,7 @@ import {
   type LeadNudgeResult,
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
+import { syncControl } from './desk-intake';
 
 const FACTS = loadBusinessFacts();
 /** The businesses whose `state_config` this process has synced from the repository's file. */
@@ -490,7 +491,13 @@ export function leadScopedTurn(
   now: () => Date = () => new Date(),
 ): (caseFileId: string) => Promise<'ran' | 'skipped'> {
   return async (caseFileId) => {
-    const held = await withBusiness(db, context, (scope) => loadCaseFile(scope, caseFileId));
+    const held = await withBusiness(db, context, async (scope) => {
+      const stored = await loadCaseFile(scope, caseFileId);
+      const party = stored?.file.parties[0];
+      if (stored && party)
+        await syncControl(scope, stored.file, party.personId, stored.conversationId, now());
+      return stored;
+    });
     if (!held?.file.benMarkedScoped) return 'skipped';
     if (held.file.stage !== 'first_contact' && held.file.stage !== 'scoping') return 'skipped';
     let result;

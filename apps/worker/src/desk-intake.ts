@@ -1489,7 +1489,7 @@ async function reachOf(scope: BusinessScope, party: Party, channel: Channel, add
 }
 
 /** The conversation's copy of who holds the customer, from the channel layer's record: the desk composes nothing while a person does. */
-async function syncControl(
+export async function syncControl(
   scope: BusinessScope,
   file: CaseFile,
   partyId: string,
