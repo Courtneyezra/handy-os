@@ -78,6 +78,7 @@ export function briefInputSchema(category: string | null, reopened: readonly str
     typed_notes: z.array(typedBriefNote).nullable().optional(),
     service_address: fact(briefPostalAddress).nullable().optional(),
     customer_timeframe: fact(CustomerTimeframe).nullable().optional(),
+    settled_questions: z.array(z.string()).nullable().optional(),
   });
 }
 

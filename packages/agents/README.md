@@ -208,7 +208,11 @@ below names the test or journey that proves it.
   to the conversation and the one reply goes through the desk's one exit. On model failure,
   staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
-  and their decision audits survive a later model failure. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  and their decision audits survive a later model failure. On a scoping turn the thread's photos
+  are described once before the first round, for the loop and the extraction pass both, and the
+  extraction pass runs beside the loop rather than after it, so the reply waits on the loop's
+  rounds alone; the pass reads again after the loop only when the loop chose a category the pass did
+  not read under. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
@@ -219,12 +223,17 @@ below names the test or journey that proves it.
   read it from the case's own quote on the turn; no date the diary did not give; no phone number or
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply, never one asked before, within the state's question
-  budget; a brief field only from a message a customer, a call or a person wrote, never a price;
+  budget; a question the customer has not answered yet (`unansweredQuestions`,
+  [`questions.ts`](src/tools/lead/questions.ts)) asked again only once and only as a reminder, no
+  "the quote will follow" while one is open in scoping, and the agent marks one its customer's
+  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
-  when the gate passes and no scoping question is still being asked (a validated optional call
-  invitation does not block readiness); `not_serviceable` proposed for Ben to approve at the
-  ladder's launch level; every other move a person's or a payment's. Proved by
-  [`tools.test.ts`](src/tools/lead/tools.test.ts).
+  when the gate passes, no scoping question is still being asked (a validated optional call
+  invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed for Ben to approve at the
+  ladder's launch level; every other move a person's or a payment's. A turn writes a fact's key
+  and value to the case record once, however many brief updates repeat it. Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
+  and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
   anyone else last wrote, never reaches the model. The whole burst is joined oldest first and

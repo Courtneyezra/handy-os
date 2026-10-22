@@ -75,10 +75,10 @@ describe('the lead turn loop', () => {
     ]);
     // Words never reach the decision log: the reply's length does.
     expect(result.decisions[1]!.arguments).toEqual({ chars: result.reply!.text.length });
-    // Three rounds of the loop, then the extraction pass, which this script does not answer.
+    // Three rounds of the loop, then the extraction pass (run beside them), which this script does not answer.
     expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
     // The refusal went back to the model as the tool's result.
-    const third = client.calls[2]!;
+    const third = client.calls.filter((c) => c.role === 'lead')[2]!;
     expect(third.user).toMatch(/one reply per turn/);
     expect(client.calls[0]!.system.startsWith(LEAD_SYSTEM)).toBe(true);
   });
@@ -211,6 +211,61 @@ describe('the lead turn loop', () => {
       { fields_count: 1 },
       { tools: 4, refused: 0 },
     ]);
+  });
+
+  it('describes a photo once before the first round, and reads the brief beside the loop, not after it', async () => {
+    const events: string[] = [];
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
+    let described = 0;
+    const steps: Step[] = [
+      { tools: [{ name: 'analyse_media', input: { media: 'm1' } }] },
+      {
+        tools: [
+          { name: 'send_message', input: { text: 'Thanks, that helps. Is it a mixer tap?', template: null } },
+        ],
+      },
+      { final: { rationale: 'Asked the tap type.', outcome: 'replied', declined: false } },
+    ];
+    const client = new FakeModelClient({
+      lead: async ({ n, user }) => {
+        events.push(`lead ${n}`);
+        if (n === 1) expect(user).toContain('m1 image: a chrome tap dripping at the spout');
+        await pause();
+        return steps[n - 1];
+      },
+      specialist: async () => {
+        events.push('extraction');
+        await pause();
+        return { error: 'not scripted' };
+      },
+    });
+    const result = await turn(client, {
+      leadCase: leadCase({
+        thread: [
+          {
+            n: 1,
+            from: 'customer',
+            text: 'My tap drips, photo attached',
+            at: null,
+            media: [{ id: 'm1', kind: 'image', description: null }],
+          },
+        ],
+        brief: { category: 'tap_replacement', fields: {}, questions: [] },
+      }),
+      ports: {
+        facts: () => [],
+        analyseMedia: async () => {
+          described++;
+          return { description: 'a chrome tap dripping at the spout', confidence: 'high' };
+        },
+      },
+    });
+    expect(result.reply?.text).toBe('Thanks, that helps. Is it a mixer tap?');
+    // One description for the case, the loop's analyse_media and the extraction pass.
+    expect(described).toBe(1);
+    // The extraction started while the loop's first round was still running.
+    expect(events.indexOf('extraction')).toBeLessThan(events.indexOf('lead 2'));
+    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
   });
 
   it('puts the customer’s words to the model as data inside the case', () => {

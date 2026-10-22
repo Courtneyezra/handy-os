@@ -175,11 +175,13 @@ function applyEffect(
   leadCase: LeadCase,
   hooks: DeskHooks,
   ready: boolean,
+  factsSince: number,
 ): boolean {
   const turnIdOf = (n: number) => turnsAsRead(file)[n - 1]?.id ?? null;
   switch (effect.kind) {
     case 'brief': {
-      const refused = recordLeadBrief(file, effect, leadCase.thread, turnIdOf, hooks.fileDeps);
+      // The turn's facts begin at `factsSince`: a key and value the turn already wrote is not written again.
+      const refused = recordLeadBrief(file, effect, leadCase.thread, turnIdOf, hooks.fileDeps, factsSince);
       for (const r of refused) hooks.log(`lead agent: a brief field was not kept (${r})`);
       return false;
     }
@@ -276,6 +278,7 @@ export async function leadDeskTurn(
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
+  const factsSince = file.facts.length;
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
@@ -408,7 +411,7 @@ export async function leadDeskTurn(
         held = (await closeNotServiceable(file, c, lead, hooks)) || held;
         continue;
       }
-      held = applyEffect(file, effect, c, hooks, !!lead.onReady) || held;
+      held = applyEffect(file, effect, c, hooks, !!lead.onReady, factsSince) || held;
     }
     if (file.stage !== 'ready' || !r.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return { held, reopened: false };

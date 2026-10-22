@@ -469,13 +469,27 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       tools: [
         { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
         { name: 'offer_call', input: { when: 'now' } },
-        leadSend("Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?"),
+        // "Is that everything?" is still unanswered: asked again, as a reminder.
+        leadSend(
+          "Yes, both on one visit and one quote. Just checking, is that everything? What's the postcode, and have you got the new seat?",
+        ),
       ],
     };
   if (/got the new toilet seat/i.test(text))
     return {
       tools: [
-        oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+        // The customer answered the rest and named no more work: the open "is that everything?" is settled.
+        {
+          ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+          input: {
+            ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }).input,
+            settled_questions: [
+              ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
+                /\b(q\d+\.\d+) \(/g,
+              ),
+            ].map((m) => m[1]!),
+          },
+        },
         { name: 'transition', input: { to_stage: 'ready' } },
         leadSend('Thanks, that gives us the details for your quote.'),
       ],

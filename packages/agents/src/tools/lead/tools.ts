@@ -38,6 +38,7 @@ import { z } from 'zod';
 import { jobListConfirmed } from '../../quoting/job-list';
 import { jobPhrasesOf } from '../../job-coverage';
 import { FACT_TOPICS } from './business-facts';
+import { RE_QUOTE_PROMISE, RE_REMINDER, openQuestionsOf, sameAsk, type OpenQuestion } from './questions';
 import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
 import type {
   BriefField,
@@ -122,6 +123,15 @@ export function isCallInvitation(text: string, when?: 'now' | 'next_working_morn
 export function scopingQuestionsIn(text: string): string[] {
   return questionsIn(text).filter((q) => !isCallInvitation(q));
 }
+
+/** The questions the agent asked that still wait on the customer (`questions.ts`). */
+export function unansweredQuestions(
+  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
+): OpenQuestion[] {
+  return openQuestionsOf(leadCase, (q) => isCallInvitation(q));
+}
+
+const listed = (open: OpenQuestion[]) => open.map((q) => `${q.id} "${q.text}"`).join('; ');
 
 /** The jobs a brief's job_type names: several jobs are one value, separated by semicolons. */
 export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
@@ -302,10 +312,11 @@ const updateBrief: LeadToolDef<{
     { fact: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
   service_address?: { value: string; confidence: number; evidence_message: number } | null;
   customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
+  settled_questions?: string[] | null;
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids of open questions the customer’s messages have answered or made moot.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -367,6 +378,7 @@ const updateBrief: LeadToolDef<{
         })
         .nullable()
         .optional(),
+      settled_questions: z.array(z.string()).nullable().optional(),
     }),
   ),
   run(args, ctx) {
@@ -380,6 +392,11 @@ const updateBrief: LeadToolDef<{
       category,
       ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
     );
+    // Only an open question is settled; an id that names none is left out, and the result says so.
+    const open = unansweredQuestions(ctx.leadCase);
+    const marked = [...new Set(args.settled_questions ?? [])];
+    const settled = marked.filter((id) => open.some((q) => q.id === id));
+    const unknown = marked.filter((id) => !settled.includes(id));
     const fields: Record<string, BriefField> = {};
     const notes: Record<string, BriefField> = {};
     const dropped: string[] = [];
@@ -470,7 +487,9 @@ const updateBrief: LeadToolDef<{
       category: args.category,
       fields,
       ...(Object.keys(notes).length ? { notes } : {}),
+      ...(settled.length ? { settledQuestions: settled } : {}),
     });
+    if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
     for (const [key, field] of Object.entries(fields)) {
       ctx.leadCase.brief.fields[key] = field;
       if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
@@ -484,6 +503,10 @@ const updateBrief: LeadToolDef<{
       recorded: Object.keys(fields),
       notes: Object.keys(notes),
       category: ctx.leadCase.brief.category,
+      ...(settled.length ? { settled_questions: settled } : {}),
+      ...(unknown.length
+        ? { not_open: `${unknown.join(', ')}: not open; the open ones are ${listed(open) || 'none'}` }
+        : {}),
     });
   },
 };
@@ -650,9 +673,35 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
       );
+    const open = unansweredQuestions(c);
+    const reminder = RE_REMINDER.test(text);
+    for (const q of scoped) {
+      const waiting = open.find((o) => sameAsk(q, o.text));
+      if (!waiting) continue;
+      if (!reminder)
+        return refuse(
+          `"${q}" was asked already in message ${waiting.message} ("${waiting.text}") and the customer has not answered it: never ask it again as if it were new; if it still matters most, say it is a reminder ("Just checking, ..."), otherwise ask something else`,
+        );
+      if (waiting.asked > 1)
+        return refuse(
+          `"${waiting.text}" has been asked and reminded already: ask something else, or offer a call`,
+        );
+    }
     const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
-    const repeat = questions.find((q) => asked.some((a) => sameQuestion(q, a)));
+    const repeat = questions.find(
+      (q) => !open.some((o) => sameAsk(q, o.text)) && asked.some((a) => sameQuestion(q, a)),
+    );
     if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
+    if (
+      c.state === 'chat_scoping' &&
+      ctx.trigger !== 'scoped' &&
+      open.length &&
+      !scoped.length &&
+      RE_QUOTE_PROMISE.test(text)
+    )
+      return refuse(
+        `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
+      );
     ctx.state.reply = { text, template: null };
     ctx.effects.push({ kind: 'reply', text, template: null });
     return ok({ staged: 'reply', questions: questions.length });
@@ -705,6 +754,11 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       if (ctx.trigger !== 'scoped' && !jobListSettled(c))
         return refuse(
           'the customer listed several jobs: ask once whether that is everything before the case is ready (answer 187)',
+        );
+      const open = ctx.trigger === 'scoped' ? [] : unansweredQuestions(c);
+      if (open.length)
+        return refuse(
+          `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
         );
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);

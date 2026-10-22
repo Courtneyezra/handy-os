@@ -14,10 +14,10 @@
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
  *               instead of sending it; at `auto` it goes as it always has.
- *   brief       on a scoping turn that did not escalate, the extraction pass (`extract.ts`) reads the
- *               whole thread again and records the brief through `update_brief`, last. Ready moves
- *               are rechecked; extraction never adds one. The next inbound loop can advance a
- *               newly completed brief.
+ *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
+ *               while the loop runs, and on a turn that did not escalate its brief is recorded
+ *               through `update_brief`, last. Ready moves are rechecked; extraction never adds one.
+ *               The next inbound loop can advance a newly completed brief.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -29,6 +29,12 @@
  *
  * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
  * ends in the model's closing answer: what it declined is not lost with the budget.
+ *
+ * The reply waits on as few model calls in a row as the turn allows. On a scoping turn the photos on
+ * the thread are described before the first round, once for the loop and the extraction pass both,
+ * so the case shows them and no round is spent asking for a description; and the extraction pass
+ * runs beside the loop rather than after it. Only when the loop moved the case to a category the
+ * pass did not read under is the thread read again, after the loop.
  *
  * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
  * person. Escalations dispatch through a port during tool execution, so completed handoffs and
@@ -334,23 +340,35 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
-  // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
-  const recordBrief = async () => {
-    const escalated = ctx.effects.some((e) => e.kind === 'escalate');
-    if (!extractionDue(leadCase, config.tools, input.trigger, escalated)) return;
-    const described = new Map<string, string>();
-    for (const call of toolCalls) {
-      const read =
-        call.name === 'analyse_media' && !call.refused ? (call.result as Record<string, unknown>) : null;
-      if (typeof read?.media_id === 'string' && typeof read.description === 'string')
-        described.set(read.media_id, read.description);
-    }
-    const extraction = await extractBrief({
-      leadCase,
+  const extracting = extractionDue(leadCase, config.tools, input.trigger, false);
+  // Each photo is described once a turn, for the loop's analyse_media and the extraction pass both.
+  const analyse = input.ports.analyseMedia;
+  if (analyse) {
+    const reads = new Map<string, ReturnType<typeof analyse>>();
+    ctx.ports = {
+      ...ctx.ports,
+      analyseMedia: (id) => {
+        if (!reads.has(id)) reads.set(id, analyse(id));
+        return reads.get(id)!;
+      },
+    };
+    if (extracting)
+      await Promise.all(
+        leadCase.thread
+          .flatMap((m) => m.media)
+          .filter((media) => !media.description)
+          .map(async (media) => {
+            const read = await ctx.ports.analyseMedia!(media.id).catch(() => null);
+            if (read) media.description = read.description;
+          }),
+      );
+  }
+  const extract = (c: LeadCase) =>
+    extractBrief({
+      leadCase: structuredClone(c),
       client: input.client,
-      ports: input.ports,
+      ports: ctx.ports,
       context: input.context,
-      described,
       ...(input.model ? { model: input.model } : {}),
     }).catch((error: unknown) => ({
       args: null,
@@ -358,9 +376,35 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       gaps: [],
       error: error instanceof Error ? error.message : String(error),
     }));
-    calls.push(...extraction.calls);
-    if (extraction.args) {
-      toolCalls.push(await runLeadTool('update_brief', { ...extraction.args }, config.tools, ctx));
+  // The extraction pass reads the thread as the turn found it while the loop runs.
+  const startCategory = leadCase.brief.category;
+  const extraction = extracting ? extract(leadCase) : null;
+  let drained = false;
+  const drain = async () => {
+    if (drained || !extraction) return null;
+    drained = true;
+    const read = await extraction;
+    calls.push(...read.calls);
+    return read;
+  };
+  const failed = async (rationale: string, error: string) => {
+    await drain();
+    return finish('error', 'silent', rationale, error);
+  };
+
+  // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
+  const recordBrief = async () => {
+    let read = await drain();
+    if (!read || ctx.effects.some((e) => e.kind === 'escalate')) return;
+    // The loop chose a category the pass did not read under, and the pass chose none or another:
+    // the thread is read again under the loop's. A pass that failed is dropped, as ever.
+    const category = ctx.leadCase.brief.category;
+    if (category && category !== startCategory && !read.error && read.args?.category !== category) {
+      read = await extract({ ...leadCase, brief: { ...leadCase.brief, category } });
+      calls.push(...read.calls);
+    }
+    if (read.args) {
+      toolCalls.push(await runLeadTool('update_brief', { ...read.args }, config.tools, ctx));
       if (ctx.effects.some((effect) => effect.kind === 'transition' && effect.to === 'ready')) {
         const gate = ctx.ports.gate!(leadCase.brief, leadCase);
         if (!gate.pass) {
@@ -398,13 +442,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         context: input.context,
       });
     } catch {
-      return finish('error', 'silent', 'the model failed', 'the provider failed the turn');
+      return failed('the model failed', 'the provider failed the turn');
     }
     calls.push(res.record);
-    if (res.refused) return finish('error', 'silent', 'the model declined', 'the model declined the turn');
-    if (res.error) return finish('error', 'silent', 'the model failed', res.error);
+    if (res.refused) return failed('the model declined', 'the model declined the turn');
+    if (res.error) return failed('the model failed', res.error);
     if (!res.toolUses.length) {
-      if (!res.output) return finish('error', 'silent', 'no answer', 'the model gave no closing answer');
+      if (!res.output) return failed('no answer', 'the model gave no closing answer');
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
       return finish(
