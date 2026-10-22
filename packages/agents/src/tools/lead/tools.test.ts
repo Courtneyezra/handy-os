@@ -444,6 +444,11 @@ describe('the guards', () => {
     ).toMatch(/question budget of 5 is spent/);
     const asked = toolContext(
       leadCase({
+        brief: {
+          category: 'tap_replacement',
+          fields: { job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 } },
+          questions: [],
+        },
         thread: thread(['customer', 'Tap drips'], ['agent', 'Is it a mixer tap?'], ['customer', 'Not sure']),
       }),
     );
@@ -836,8 +841,10 @@ describe('reading words', () => {
   it('reads figures in pence, questions by sentence, and the same question asked twice', () => {
     expect(figuresIn('£95 and a £25.50 deposit, or 120 quid')).toEqual([9500, 2550, 12000]);
     expect(questionsIn('Thanks. Is it a mixer? Can you send a photo?')).toHaveLength(2);
-    expect(sameAsk('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?')).toBe(true);
-    expect(sameAsk('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
+    expect(sameAsk('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?', 'replace tap')).toBe(
+      true,
+    );
+    expect(sameAsk('Is it a mixer tap?', 'Can you get under the sink?', 'replace tap')).toBe(false);
   });
 });
 

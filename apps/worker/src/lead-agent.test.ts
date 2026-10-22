@@ -708,7 +708,11 @@ describe('a nudge falling due', () => {
          and direction = 'outbound' order by created_at desc limit 1`,
       [caseFileId],
     );
-    expect(schedules[0]?.fromTurnId).toBe(reply!.id);
+    expect(
+      schedules
+        .filter((schedule) => schedule.caseFileId === caseFileId)
+        .map((schedule) => schedule.fromTurnId),
+    ).toEqual([reply!.id]);
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
     later(4 * 60 * 60 * 1000);
     expect(

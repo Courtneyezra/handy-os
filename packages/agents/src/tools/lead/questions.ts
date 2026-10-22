@@ -48,16 +48,25 @@ export function askWords(text: string): Set<string> {
 }
 
 const subjectWords = (text: string, job: string) => {
-  const items = askWords(job);
-  return new Set([...askWords(text)].filter((word) => !items.has(word)));
+  const jobWords = askWords(job);
+  const words = askWords(text);
+  return {
+    property: new Set([...words].filter((word) => !jobWords.has(word))),
+    item: new Set([...words].filter((word) => jobWords.has(word))),
+  };
 };
 
-export function sameAsk(a: string, b: string, job = ''): boolean {
+const singleJob = (job: string) => job.split(';').filter((part) => part.trim()).length === 1;
+const includesAll = (a: Set<string>, b: Set<string>) => [...a].every((word) => b.has(word));
+const matchingWords = (a: Set<string>, b: Set<string>) =>
+  a.size > 0 && b.size > 0 && (a.size <= b.size ? includesAll(a, b) : includesAll(b, a));
+
+export function sameAsk(a: string, b: string, job: string): boolean {
   const x = subjectWords(a, job);
   const y = subjectWords(b, job);
-  if (!x.size || !y.size) return false;
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
-  return [...short].every((word) => long.has(word));
+  if (!matchingWords(x.property, y.property)) return false;
+  if (!x.item.size || !y.item.size) return singleJob(job);
+  return matchingWords(x.item, y.item);
 }
 
 const RE_COMPOUND_ASK =
@@ -114,11 +123,14 @@ export function openQuestionsOf(
         return false;
       if (RE_COMPOUND_ASK.test(q.text)) return true;
       const subject = subjectWords(q.text, job);
-      if (!subject.size) return true;
+      if (!subject.property.size) return true;
       return !facts.some(([key, fact]) => {
         if (fact.evidence !== m.n || m.n <= q.message || key === 'job_type') return false;
         const words = askWords(`${key.replace(/_/g, ' ')} ${String(fact.value)}`);
-        return [...subject].some((word) => words.has(word));
+        if (![...subject.property].some((word) => words.has(word))) return false;
+        const factItem = subjectWords(`${key.replace(/_/g, ' ')} ${String(fact.value)}`, job).item;
+        if (!subject.item.size || !factItem.size) return singleJob(job);
+        return includesAll(subject.item, factItem);
       });
     });
   }

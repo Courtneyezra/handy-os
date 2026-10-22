@@ -7,6 +7,7 @@ import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import { runLeadTool, unansweredQuestions } from '.';
+import { sameAsk } from './questions';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadBrief, LeadCase } from './types';
 
@@ -117,7 +118,10 @@ describe('the questions still open', () => {
       thread: thread(['customer', 'Tap drips'], ['agent', 'What is the postcode?'], ['customer', 'NG9 2AB']),
       brief: {
         category: 'tap_replacement',
-        fields: { postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 } },
+        fields: {
+          job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+        },
         questions: [],
       },
     });
@@ -197,6 +201,72 @@ describe('the questions still open', () => {
     ]);
     c.brief.fields.customer_supplies_materials = { value: true, evidence: 4, confidence: 0.9 };
     expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['How many shelves?']);
+  });
+
+  it('keeps supply questions bound to their respective jobs in both send guards and history', async () => {
+    const jobs = 'fit shelves; replace toilet seat';
+    const shelves = 'Will you supply the shelves?';
+    const seat = 'Will you supply the toilet seat?';
+    const c = leadCase({ brief: odd(jobs), thread: thread(['customer', jobs], ['agent', shelves]) });
+    for (const reverse of [false, true]) {
+      const first = reverse ? seat : shelves;
+      const second = reverse ? shelves : seat;
+      c.thread = thread(['customer', jobs], ['agent', first]);
+      expect(
+        (await runLeadTool('send_message', { text: second, template: null }, ALL, toolContext(c))).refused,
+      ).toBeUndefined();
+      c.thread.push({ n: 3, from: 'agent', text: second, at: null, media: [] });
+      expect(unansweredQuestions(c).map((q) => q.text)).toEqual([first, second]);
+    }
+    expect(sameAsk(shelves, 'Have you got the shelves?', jobs)).toBe(true);
+    expect(sameAsk(shelves, 'Will you supply them?', jobs)).toBe(false);
+    expect(sameAsk(shelves, 'Will you supply them?', 'fit shelves')).toBe(true);
+    c.settledQuestions = ['q2.1'];
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: shelves, template: null },
+          ALL,
+          toolContext({ ...c, thread: thread(['customer', jobs], ['agent', seat]) }),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it.each(['fields', 'notes'] as const)('binds sourced %s facts to both property and item', (store) => {
+    const jobs = 'fit shelves; replace toilet seat';
+    const c = leadCase({
+      brief: odd(jobs),
+      thread: thread(
+        ['customer', jobs],
+        ['agent', 'Will you supply the shelves? Will you supply the toilet seat?'],
+        ['customer', 'I supply the shelves'],
+      ),
+    });
+    c.brief[store] = {
+      ...c.brief[store],
+      customer_supplies_shelves: { value: true, evidence: 3, confidence: 0.9 },
+    };
+    expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['Will you supply the toilet seat?']);
+    c.brief[store] = {
+      customer_supplies_materials: { value: true, evidence: 3, confidence: 0.9 },
+      ...(store === 'fields' ? { job_type: { value: jobs, evidence: 1, confidence: 0.9 } } : {}),
+    };
+    expect(unansweredQuestions(c)).toHaveLength(2);
+    c.brief[store]!.customer_supplies_materials = { value: 'toilet seat', evidence: 3, confidence: 0.9 };
+    expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['Will you supply the shelves?']);
+    c.brief[store]!.customer_supplies_materials = { value: true, evidence: 3, confidence: 0.9 };
+    c.brief.fields.job_type = { value: 'fit shelves', evidence: 1, confidence: 0.9 };
+    c.thread = thread(
+      ['customer', 'fit shelves'],
+      ['agent', 'Will you supply the shelves?'],
+      ['customer', 'Yes'],
+    );
+    expect(unansweredQuestions(c)).toEqual([]);
+    c.thread[1]!.text = 'Will you supply them?';
+    c.brief[store]!.customer_supplies_materials = { value: 'shelves', evidence: 3, confidence: 0.9 };
+    expect(unansweredQuestions(c)).toEqual([]);
   });
 
   it('retains compound questions when a recorded fact answers only one clause', () => {
