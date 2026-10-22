@@ -8,6 +8,7 @@
  *   tiersOf         the date tiers on offer, Priority, Pick a Day, Flex and Relax, with their days (requirement 21)
  *   charge          the priced lines a choice is charged as: the lines kept, at the tier's discount
  *                   or Priority's premium
+ *                   and any service options chosen at their own price
  *
  * The page decides none of it. A line's standing (`quote_lines.status`), the tiers' config and the
  * discount belong to the quote and its one price writer (`packages/quoting`); this file only names
@@ -29,6 +30,7 @@ import {
   decideQuoteLines,
   emergencyChargeLines,
   flexOptionsOf,
+  isServiceOptionLine,
   keptTierPrice,
   loadFlexConfig,
   QuoteLinesFixedError,
@@ -99,7 +101,8 @@ export interface QuoteChoices {
   tiersOf(scope: BusinessScope, version: QuoteVersionView): Promise<DateTierRule[]>;
   /**
    * The lines a choice is charged as: the `accepted` lines, at the tier's discount (none for a null
-   * tier). Throws `TierUnavailableError` for a tier the quote does not offer.
+   * tier), then the service options among them at their own price: the tier is on the work only.
+   * Throws `TierUnavailableError` for a tier the quote does not offer.
    */
   charge(
     scope: BusinessScope,
@@ -161,49 +164,59 @@ export const recordedQuoteChoices: QuoteChoices = {
     })),
   charge: async (scope, version, { accepted, tier }) => {
     const kept = keptLines(version, accepted);
-    const emergency = emergencyChargeLines(version, accepted);
-    const lines = pricedLinesOfQuote(emergency ?? kept);
-    if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
-    const options = flexOptionsOf(version.flexOptions);
-    const option = options?.tiers.find((o) => o.tier === tier);
-    if (!options || !option) throw new TierUnavailableError(tier);
-    if (emergency) return { lines, discountPence: 0, premiumPence: 0 };
-    const base = sumPence(lines.map((line) => line.grossPence));
-    const labourPence = sumPence(
-      lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence),
-    );
-    const { roundToWholePounds } = await loadFlexConfig(scope);
-    const { discountPence, premiumPence } = keptTierPrice(
-      options,
-      option,
-      base,
-      labourPence,
-      roundToWholePounds,
-    );
-    if (premiumPence > 0) {
-      // The premium is on labour: shared over the labour lines, or every line where none is labour.
-      const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
-      const on = allocate(
-        premiumPence,
-        weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
-      );
-      return {
-        lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! })),
-        discountPence: 0,
-        premiumPence,
-      };
-    }
-    if (discountPence === 0) return { lines, discountPence: 0, premiumPence: 0 };
-    const off = allocate(
-      discountPence,
-      lines.map((line) =>
-        option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0,
-      ),
-    );
-    return {
-      lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
-      discountPence,
-      premiumPence: 0,
-    };
+    const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
+    const work = kept.filter((line) => !isServiceOptionLine(line));
+    const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
+    const lines = pricedLinesOfQuote(emergency ?? work);
+    const charged = await chargeWork(scope, version, lines, tier, emergency !== null);
+    return { ...charged, lines: [...charged.lines, ...added] };
   },
 };
+
+/** The work's lines at the tier's discount or published premium. */
+async function chargeWork(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  lines: PricedLine[],
+  tier: FlexTier | null,
+  emergency: boolean,
+): Promise<ChargedChoice> {
+  if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
+  const options = flexOptionsOf(version.flexOptions);
+  const option = options?.tiers.find((o) => o.tier === tier);
+  if (!options || !option) throw new TierUnavailableError(tier);
+  if (emergency) return { lines, discountPence: 0, premiumPence: 0 };
+  const base = sumPence(lines.map((line) => line.grossPence));
+  const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+  const { roundToWholePounds } = await loadFlexConfig(scope);
+  const { discountPence, premiumPence } = keptTierPrice(
+    options,
+    option,
+    base,
+    labourPence,
+    roundToWholePounds,
+  );
+  if (premiumPence > 0) {
+    // The premium is on labour: shared over the labour lines, or every line where none is labour.
+    const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
+    const on = allocate(
+      premiumPence,
+      weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
+    );
+    return {
+      lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! })),
+      discountPence: 0,
+      premiumPence,
+    };
+  }
+  if (discountPence === 0) return { lines, discountPence: 0, premiumPence: 0 };
+  const off = allocate(
+    discountPence,
+    lines.map((line) => (option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0)),
+  );
+  return {
+    lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
+    discountPence,
+    premiumPence: 0,
+  };
+}

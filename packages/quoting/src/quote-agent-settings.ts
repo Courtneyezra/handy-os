@@ -14,12 +14,14 @@
  *   quoting.emergency_rate  the published emergency attendance rate Ben's emergency quote is priced at
  *                        (call C3a): labour by the hour and the least an emergency is charged.
  *                        no default; emergency quoting requires a configured rate
+ *   quoting.service_options  the priced service options any customer may add, and the one price of
+ *                        each. `DEFAULT_SERVICE_OPTIONS` when unset
  *
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
  */
 import { randomUUID } from 'node:crypto';
-import { FLEX_TIERS, JOB_CATEGORIES, type Actor } from '@handy-os/contracts';
+import { FLEX_TIERS, JOB_CATEGORIES, SERVICE_OPTIONS, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   DEFAULT_PRICE_FACTORS,
@@ -135,6 +137,67 @@ const percent = z.number().min(-100).max(100);
 const pence = z.number().int().min(0);
 const version = z.number().int().positive();
 const bps = z.number().int().min(0).max(10_000);
+
+const ServiceOptionRuleSchema = z.strictObject({
+  enabled: z.boolean(),
+  label: z.string().trim().min(1).max(60),
+  summary: z.string().trim().min(1).max(200),
+  fixedPence: pence,
+  percentBps: bps,
+  /** The handyman's time it takes, booked with the work and paid at his own card's rate. */
+  minutes: z.number().int().min(0).max(240),
+});
+
+/**
+ * The priced service options any customer may add to the quote (the pricing-strategy calls of
+ * 22 Oct 2026): one price for each, the same for everyone, shown before booking. A row names only
+ * the options it changes; the rest keep `DEFAULT_SERVICE_OPTIONS`. An option switched off is not
+ * offered.
+ */
+export const ServiceOptionsConfigSchema = z.partialRecord(z.enum(SERVICE_OPTIONS), ServiceOptionRuleSchema);
+export type ServiceOptionRuleConfig = z.infer<typeof ServiceOptionRuleSchema>;
+export type ServiceOptionsConfig = Record<(typeof SERVICE_OPTIONS)[number], ServiceOptionRuleConfig>;
+
+/**
+ * The launch prices. Tenant liaison is the old app's +£25 for arranging access, and the arrival
+ * window its firm-slot premium (£30 plus 6% of the work). The photo report and key collection had
+ * no price in the old app: theirs are drafts for the captain's review, at about Handy's own card
+ * for the time they take. Time on site is what each asks of the handyman; the window asks none.
+ */
+export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
+  photo_report: {
+    enabled: true,
+    label: 'Photo report',
+    summary: 'Before and after photos of the work, sent to you with a short written report.',
+    fixedPence: 1_500,
+    percentBps: 0,
+    minutes: 15,
+  },
+  tenant_liaison: {
+    enabled: true,
+    label: 'Tenant liaison and access',
+    summary: 'We arrange access with your tenant and keep them told, so you need not be there.',
+    fixedPence: 2_500,
+    percentBps: 0,
+    minutes: 15,
+  },
+  arrival_window: {
+    enabled: true,
+    label: 'Guaranteed 2-hour arrival window',
+    summary: 'We arrive within a two-hour window we agree with you for the day.',
+    fixedPence: 3_000,
+    percentBps: 600,
+    minutes: 0,
+  },
+  key_collection: {
+    enabled: true,
+    label: 'Key collection',
+    summary: 'We collect the keys from you or your agent before the visit and return them after.',
+    fixedPence: 2_500,
+    percentBps: 0,
+    minutes: 30,
+  },
+};
 
 /** Each rule's own figures; `enabled` and `version` on every one. Unknown keys are refused. */
 const FACTOR_SCHEMAS = {
@@ -312,6 +375,7 @@ const QUOTING_SETTINGS = {
   'quoting.price_factors': PriceFactorsSettingSchema,
   'quoting.price_card': PriceCardSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
+  'quoting.service_options': ServiceOptionsConfigSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 type Value<K extends QuotingSettingKey> = z.input<(typeof QUOTING_SETTINGS)[K]>;
@@ -348,6 +412,11 @@ export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> =>
 
 export const loadEmergencyRate = async (scope: BusinessScope): Promise<EmergencyRateSetting | null> =>
   read(scope, 'quoting.emergency_rate');
+/** The service options, the business's row over the launch prices, option by option. */
+export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<ServiceOptionsConfig> => ({
+  ...DEFAULT_SERVICE_OPTIONS,
+  ...(await read(scope, 'quoting.service_options')),
+});
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

@@ -26,7 +26,9 @@ writer.
   that carries one, in a field or in words.
 - **Scope and price changes create a version.** A change of time, materials or lines is a new
   priced version, which supersedes the old one. Flex date refreshes update the version's date
-  options through the [WP5 contract](#the-quote-agents-draft-wp5).
+  options through the [WP5 contract](#the-quote-agents-draft-wp5). A service option the customer
+  chooses is their answer, not a change of the work: it is added to the approved version as an
+  accepted line (see [the service options](#the-service-options)).
 
 For jobs in `enquiry`, `scoping`, `quoted` or `accepted`, `reviewQuoteScope` records a sourced scope
 amendment once, advances `jobs.scopeVersion` and closes open checkouts through the existing
@@ -329,6 +331,56 @@ The tier defaults, booking-choice rules, legacy provenance and unsigned assumpti
 [`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
 a business can override them through `quoting.flex_tiers`.
 
+## The service options
+
+The pricing-strategy calls of 22 Oct 2026 (all (a)) retire pricing by segment for good. What EVE's
+segments tried to guess, that different customers value different things, is sold instead as
+priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `packages/contracts`):
+
+| Option           | Launch price         | Time | Where the price came from                      |
+| ---------------- | -------------------- | ---- | ---------------------------------------------- |
+| `photo_report`   | £15                  | 15m  | a draft for the captain's review               |
+| `tenant_liaison` | £25                  | 15m  | the old app's tenant liaison and access charge |
+| `arrival_window` | £30 + 6% of the work | 0m   | the old app's firm-slot premium                |
+| `key_collection` | £25                  | 30m  | a draft for the captain's review               |
+
+- **One price, for everyone.** The prices are the `quoting.service_options` setting
+  (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
+  changes, and an option switched off is not offered). An option's price is its fixed amount plus
+  its percentage of what the work the customer keeps comes to at their date tier
+  (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
+  account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
+  work and options for a returning and a new customer.
+- **Where they are offered.** On an approved version priced at Handy's price card
+  (`pricing.factorBasis`): every quote agent draft and every edit of one. A version priced before
+  the card, an engine draft or Ben's manual quote offers none, because its pay is a share of the
+  labour, not the handyman's own card on his time.
+- **Chosen with the booking, then lines of the quote.** The customer's page shows them before
+  booking, and the checkout prices the ones chosen again. In the checkout's transaction, after the
+  answers, `addServiceOptionLines` adds each as an `accepted` line of the approved version: key
+  `service_option:<option>`, price basis `service_option`, category `other`, its minutes as its
+  baseline time, at the work's VAT rate. Each line has its `quote.line_priced` event, and the choice has
+  `quote.service_options_chosen`. The same options again write nothing. Once chosen, other options
+  are refused (`QuoteLinesFixedError`), as answers are.
+- **Recorded in the factor record.** The version's `pricing.factors` gains a `service_option` entry
+  beside the date tier: stage `customer_choice`, each option with its line key, fixed amount,
+  percentage and the work it was priced on, its effect on its own line, and the settings version.
+  Every other entry is padded with zeros so each keeps one effect per line. The work's own lines,
+  its total and `pricing.factorBasis` are untouched, so `replayPriceFactors` still prices the work
+  as it stood.
+- **Never discounted.** A date tier's discount is on the work only. The options are priced after
+  it and charged as priced (`recordedQuoteChoices.charge` in `apps/api`).
+- **Carried with the job.** An option line is an answered line, so extra work carries it forward
+  at its agreed charge, like any other. A lapsed quote issued again (`reissueQuote`) is the work
+  issued again: options chosen before it lapsed are left behind, and the new version offers them
+  afresh. Its price is held (`labourBasisOf`), and its minutes are the
+  baseline the handyman's time steps measure from.
+- **How the handyman is paid for each (call C5a: Handy's card sets the price, his own card sets his
+  pay).** An option pays his own card's hourly rate on its minutes, like any line kept (`payOf`):
+  the photo report's 15 minutes, tenant liaison's 15 and key collection's 30. The arrival window takes
+  no time on site, so it adds nothing to his pay: the premium is Handy's for committing his diary
+  to a window. Each option is a task of his booking, the window's with no minutes.
+
 ## The materials database
 
 The quote agent's `materials_catalogue` reads the price list (`skus`, `kind = 'material'`). The
@@ -404,8 +456,8 @@ on a schedule. Here the scrape runs only on the clock.
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
 does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
 agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
-`quoting.rate_card`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift` and
-`quoting.flex_tiers`, validated the same way. The materials database's settings are under
+`quoting.rate_card`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift`,
+`quoting.service_options` and `quoting.flex_tiers`, validated the same way. The materials database's settings are under
 `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
 ## VAT

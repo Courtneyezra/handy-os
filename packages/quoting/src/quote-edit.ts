@@ -282,7 +282,11 @@ const sameWords = (a: readonly string[], b: readonly string[]) =>
 export function labourBasisOf(
   line: Pick<BaseLine, 'priceBasis' | 'labourPence' | 'aiLabourPence' | 'aiMinutes' | 'allowanceMinutes'>,
 ): LabourBasis {
-  if (line.priceBasis === 'catalogue' || line.priceBasis === 'fixed_tier')
+  if (
+    line.priceBasis === 'catalogue' ||
+    line.priceBasis === 'fixed_tier' ||
+    line.priceBasis === 'service_option'
+  )
     return { kind: 'held', basis: line.priceBasis, labourPence: line.labourPence };
   if (line.priceBasis === 'reference' || line.aiLabourPence == null || line.aiMinutes == null)
     return { kind: 'reference' };

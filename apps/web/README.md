@@ -184,6 +184,12 @@ tracker and the web form:
     availability. Proved by `QuoteChoice.test.tsx`.
   - The price shown is the API's for the lines kept at that tier. Their place is held while they pay,
     and the deposit confirms it.
+  - **Add to your visit** lists the priced service options the API offers: a photo report, tenant
+    liaison, a guaranteed arrival window and key collection, each at the business's one price. A
+    percentage is shown as words until the API prices the choice; adding or removing one asks the API
+    for the total, the deposit and the days again. The options chosen are booked with the visit and
+    shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
+    [API guide](../api/README.md#the-customers-choices-wp7)'s.
   - Once booked, the job status reads approved, booked, on the way and complete. "Message us" asks the
     business to WhatsApp them from its own number.
   - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are

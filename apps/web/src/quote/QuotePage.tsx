@@ -16,6 +16,7 @@ import type {
   QuoteCheckoutRequest,
   QuoteConcernRequest,
   QuotePageView,
+  ServiceOption,
 } from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,6 +26,7 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { EarlyStart, FlexDays, PickADay, TierCards, tierHelp } from './DateChoice';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import { QuoteLines } from './QuoteLines';
+import { ServiceOptions } from './ServiceOptions';
 import './contextual.css';
 import {
   bookingLabel,
@@ -52,8 +54,10 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
   early_start_required:
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
+  option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
 };
 const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
+const OPTION_GONE = 'One of the extras you added is no longer on offer. Please check your choice again.';
 const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
@@ -456,29 +460,58 @@ function BookAndPay({
   const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
   const activeGift = giftOption && !giftPaused ? giftOption.id : null;
 
-  // Every line kept is the price the page already has; a line left out is the API's to price. A
-  // gift's minutes change the days the diary can take, so its days are the API's too.
+  // The service options: those already lines of the quote stand; otherwise the ones picked here.
+  // Only the API prices them (a percentage is on the work at the tier), so a page without it offers none.
+  const offeredOptions = client.price ? (view.serviceOptions ?? []) : [];
+  const recordedOptions = quote.lines.flatMap((line) => (line.serviceOption ? [line.serviceOption] : []));
+  const [picked, setPicked] = useState<ServiceOption[]>([]);
+  const adding = recordedOptions.length
+    ? []
+    : offeredOptions.map((o) => o.option).filter((option) => picked.includes(option));
+  const options = recordedOptions.length ? recordedOptions : adding;
+  const optionMinutes = offeredOptions
+    .filter((o) => adding.includes(o.option))
+    .reduce((sum, o) => sum + o.minutes, 0);
+  const onSite = visitMinutes + optionMinutes;
+
+  // Every line kept is the price the page already has; a line left out, or an option added, is the
+  // API's to price. A gift's minutes change the days the diary can take, so its days are the API's too.
   const partial = quote.answerable && declined.length > 0;
-  const repriced = partial || (activeGift !== null && Boolean(client.price));
+  const repriced = partial || adding.length > 0 || (activeGift !== null && Boolean(client.price));
   const choicePrice = useQuery({
-    queryKey: ['quote-price', quote.versionId ?? quote, tierId, [...declined].sort().join(','), activeGift],
+    queryKey: [
+      'quote-price',
+      quote.versionId ?? quote,
+      tierId,
+      [...declined].sort().join(','),
+      activeGift,
+      adding.join(','),
+    ],
     queryFn: () =>
       client.price!({
         declined,
         ...(tierId ? { tier: tierId } : {}),
         ...(activeGift ? { gift: activeGift } : {}),
+        ...(adding.length ? { options: adding } : {}),
       }),
     enabled: Boolean(client.price) && repriced,
     retry: false,
   });
-  const giftRefused =
-    choicePrice.error instanceof QuoteFailure && choicePrice.error.code === 'gift_unavailable';
+  const refusedCode = choicePrice.error instanceof QuoteFailure ? choicePrice.error.code : null;
+  const giftRefused = refusedCode === 'gift_unavailable';
+  const optionRefused = refusedCode === 'option_unavailable';
   useEffect(() => {
     if (giftRefused) {
       onGiftChange?.(null);
       setProblem(GIFT_GONE);
     }
   }, [giftRefused, onGiftChange]);
+  useEffect(() => {
+    if (optionRefused) {
+      setPicked([]);
+      setProblem(OPTION_GONE);
+    }
+  }, [optionRefused]);
   const chooser = tier?.chooser ?? 'exact_date';
   const availableTier = repriced
     ? choicePrice.data
@@ -505,7 +538,7 @@ function BookAndPay({
     );
   }, [availableTier]);
 
-  const exact = !partial;
+  const exact = !partial && adding.length === 0;
   const due = exact
     ? {
         totalPence: tier?.totalPence ?? quote.totalPence,
@@ -524,6 +557,7 @@ function BookAndPay({
     onError: (error) => {
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'gift_unavailable') onGiftChange?.(null);
+      if (code === 'option_unavailable') setPicked([]);
       setProblem(
         REFUSALS[code] ??
           (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
@@ -538,7 +572,7 @@ function BookAndPay({
 
   const ready =
     due !== null &&
-    !(activeGift && choicePrice.isPending) &&
+    !((activeGift || adding.length > 0) && choicePrice.isPending) &&
     (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
@@ -576,7 +610,7 @@ function BookAndPay({
     <Price
       view={view}
       quote={quote}
-      visitMinutes={visitMinutes}
+      visitMinutes={onSite}
       lines={
         <>
           {lines}
@@ -645,18 +679,16 @@ function BookAndPay({
                     : `Pick a time with ${view.handymanName}`}
                 </b>
                 {trustWords(view.trust) && <div className="cq-tiny cq-mut">{trustWords(view.trust)}</div>}
-                <div className="cq-tiny cq-mut">
-                  Looked over your job: {durationLabel(visitMinutes)} on site.
-                </div>
+                <div className="cq-tiny cq-mut">Looked over your job: {durationLabel(onSite)} on site.</div>
               </div>
             </section>
           )}
           {chooser === 'business_picks' ? null : days.length === 0 ? (
             <p>
-              {activeGift && choicePrice.isPending
+              {(activeGift || adding.length > 0) && choicePrice.isPending
                 ? 'Finding the days your visit fits…'
                 : 'We have no dates to show online just now.'}
-              {!(activeGift && choicePrice.isPending) && view.business.whatsapp
+              {!((activeGift || adding.length > 0) && choicePrice.isPending) && view.business.whatsapp
                 ? ' Message us and we will find you one.'
                 : ''}
             </p>
@@ -692,13 +724,28 @@ function BookAndPay({
           )}
         </Step>
 
+        {offeredOptions.length > 0 && (
+          <Step title="Add to your visit">
+            <ServiceOptions
+              offered={offeredOptions}
+              chosen={adding}
+              prices={choicePrice.data?.serviceOptions}
+              disabled={pay.isPending}
+              onChange={(next) => {
+                setPicked(next);
+                setProblem(null);
+              }}
+            />
+          </Step>
+        )}
+
         <div className="hs-stack">
           {problem && (
             <p role="alert" className="cq-alert">
               {problem}
             </p>
           )}
-          {choicePrice.isError && !giftRefused && (
+          {choicePrice.isError && !giftRefused && !optionRefused && (
             <p role="alert" className="cq-alert">
               {COULD_NOT_PRICE}
             </p>
@@ -718,6 +765,7 @@ function BookAndPay({
                 ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
                 ...(activeGift ? { gift: activeGift } : {}),
                 ...(priority ? { startWithinCancellationPeriod: true as const } : {}),
+                ...(options.length ? { options } : {}),
               });
             }}
           >
@@ -1087,7 +1135,8 @@ function Tracker({
   const lastDay = booking.days.at(-1);
   const datePassed = lastDay !== undefined && lastDay < ukDayOf(now) && visit === 'booked';
   const when = `${bookingLabel(booking.days, booking.slot)}${name ? `, with ${name}` : ''}.`;
-  const approved = quote.lines.filter((line) => line.answer !== 'declined').length;
+  // The jobs approved: a service option added to the visit is not one of them.
+  const approved = quote.lines.filter((line) => line.answer !== 'declined' && !line.serviceOption).length;
   const steps: { title: string; note?: string; done: boolean }[] = [
     {
       title: 'Approved',

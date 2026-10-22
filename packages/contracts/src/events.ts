@@ -31,6 +31,7 @@ import {
   JOB_STAGES,
   PROGRESS_STEPS,
   QUOTE_LINE_STATUSES,
+  SERVICE_OPTIONS,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   MESSAGE_CHANNELS,
@@ -1075,6 +1076,20 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id,
       from: z.enum(QUOTE_LINE_STATUSES),
       to: z.enum(QUOTE_LINE_STATUSES),
+    }),
+  },
+  /**
+   * The customer chose priced service options with their booking: each is an accepted line of the
+   * approved version, at the business's one price for it, recorded in the version's price factors.
+   */
+  'quote.service_options_chosen': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      options: z.array(z.enum(SERVICE_OPTIONS)).min(1),
+      optionsPence: pence,
     }),
   },
   'quote.line_material_priced': {

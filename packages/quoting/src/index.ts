@@ -227,6 +227,8 @@ export {
   decideQuoteLines,
   QuoteLinesFixedError,
   type QuoteLinesDecision,
+  addServiceOptionLines,
+  type ServiceOptionsChoice,
   setQuoteFlexDays,
   retainQuoteFlexDays,
   QUOTE_AGENT,
@@ -274,6 +276,11 @@ export {
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,
+  loadServiceOptionsConfig,
+  DEFAULT_SERVICE_OPTIONS,
+  ServiceOptionsConfigSchema,
+  type ServiceOptionRuleConfig,
+  type ServiceOptionsConfig,
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
   PriceFactorsSettingSchema,
@@ -295,6 +302,18 @@ export {
   type WelcomeGiftOffer,
   type WelcomeGiftOption,
 } from './welcome-gift';
+export {
+  isServiceOptionLine,
+  priceServiceOptions,
+  serviceOptionLineKey,
+  serviceOptionOfLine,
+  serviceOptionQuotedLines,
+  serviceOptionsOffered,
+  serviceOptionVatRateBps,
+  ServiceOptionUnavailableError,
+  type PricedServiceOption,
+  type ServiceOptionOffered,
+} from './service-options';
 export { rateCardFor, setHandymanRateCard, type RateCardRead } from './rate-cards';
 export {
   countSkip,

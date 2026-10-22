@@ -73,7 +73,11 @@ export function QuoteLines({ lines, declined, answerable, onChange, gift, onRemo
               ) : (
                 line.answer && (
                   <span className={line.answer === 'accepted' ? 'cq-chip cq-chip-good' : 'cq-chip'}>
-                    {line.answer === 'accepted' ? 'Approved' : 'Declined: left for another visit'}
+                    {line.answer === 'accepted'
+                      ? line.serviceOption
+                        ? 'Added to your visit'
+                        : 'Approved'
+                      : 'Declined: left for another visit'}
                   </span>
                 )
               )}

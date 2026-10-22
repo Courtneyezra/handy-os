@@ -663,12 +663,9 @@ export async function price(request: PriceRequest, deps: PriceDeps): Promise<Pri
 
 /** Where a line's labour comes from when a quote is priced again after an edit. */
 export type LabourBasis =
-  /** The catalogue (or a fixed tier) set this price. A change of time is the diary's; the price holds. */
-  | { kind: 'held'; basis: 'catalogue' | 'fixed_tier'; labourPence: number }
-  /**
-   * The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a
-   * minute.
-   */
+  /** The catalogue (or a fixed tier, or a service option's rule) set this price. A change of time is the diary's; the price holds. */
+  | { kind: 'held'; basis: 'catalogue' | 'fixed_tier' | 'service_option'; labourPence: number }
+  /** The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a minute. */
   | { kind: 'scaled'; pricedLabourPence: number; pricedMinutes: number }
   /** Nothing priced this line by its description: its time at the category's reference rate. */
   | { kind: 'reference' };

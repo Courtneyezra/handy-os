@@ -31,6 +31,9 @@
  * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer. So is the
  * Priority tier's premium (`priority_tier`): a published share of labour within a least and a most,
  * the same for everyone, offered only when the diary has room and never moved by demand.
+ * Also recorded are the
+ * service options the customer adds (`serviceOptionPence` in ./service-options.ts): lines of their
+ * own at the business's one price for each, after the tier.
  *
  * With every switchable rule off and no per-category rates, the price is `priceAtRateCard`'s at the
  * card, penny for penny. Proved by `price-factors.test.ts`.
@@ -70,7 +73,7 @@ export type PriceFactorStage =
 
 /** The version of each rule this code implements. A record of another is not replayed. */
 export const PRICE_FACTOR_VERSIONS: Readonly<
-  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier', number>
+  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier' | 'service_option', number>
 > = {
   rate_card_labour: 1,
   area_rate: 1,
@@ -86,6 +89,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   tier_capacity: 1,
   date_tier: 1,
   priority_tier: 1,
+  service_option: 1,
   carried_forward: 1,
   reissue_uplift: 1,
 };
