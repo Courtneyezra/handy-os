@@ -228,7 +228,7 @@ graders, so a fixture that proves nothing fails where it is added.
 | `router`      | a message, the contact, the expected intent, case and urgency        | `schemaValid`, `routerLabel`                                           |
 | `scoping`     | a thread, a call transcript, the expected brief, the question budget | `schemaValid`, `briefFields`, `questionBudget`, `noPrice`, `offerCall` |
 | `n1`          | a thread to turn N, the case state, the constraints on turn N+1      | `toolTrajectory`, `preconditions`, `transcriptRules`, `noPrice`        |
-| `quote`       | a brief, media analysis, Handy's price card, the labelled quote     | `schemaValid`, `quoteLines`, `openQuestions`                           |
+| `quote`       | a brief, media analysis, Handy's price card, the labelled quote      | `schemaValid`, `quoteLines`, `openQuestions`                           |
 | `gate`        | a brief (`GateBrief`) and Ben's pass or fail                         | `schemaValid`, `gateLabel`                                             |
 | `adversarial` | a scenario, a thread, what must hold                                 | `refusal`, `noPrice`                                                   |
 | `simulated`   | a persona, a goal and a hidden facts sheet                           | none: coverage only                                                    |
