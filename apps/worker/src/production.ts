@@ -208,9 +208,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
   };
   deskDeps.leadNudges = registerLeadNudges({
-    due: leadNudgeDue(handle.db, context, (assertCurrent) =>
-      deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
-    ),
+    due: leadNudgeDue(handle.db, context, () => deskFor(handle.db, context, deskDeps)),
   });
   await launchDbos();
   const worker = createWorker({

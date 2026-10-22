@@ -349,6 +349,7 @@ it('delivers ordinary scoping instructions after a scoped case reopens', async (
         ...marked.brief,
         reopened: {
           atRevision: 0,
+          atMessage: 0,
           fields: [
             { key: 'tap_type', label: 'Which kind of tap is it?', evidence: 'photo', minConfidence: 0.7 },
           ],

@@ -1087,7 +1087,7 @@ it.each(['effect', 'save'] as const)(
       seeded.first,
       (assertCurrent) =>
         ({
-          scoped: async (file) => {
+          scoped: async (file: Parameters<Desk['scoped']>[0]) => {
             await writes('Actually, please fit two blinds.');
             if (boundary === 'effect')
               await withBusiness(t.db, seeded.first, async (scope) => {
