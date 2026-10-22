@@ -21,8 +21,12 @@ it('plays the fresh-enquiry journey with the follow-up on its single open case',
   expect(report.failures).toEqual([]);
 }, 60_000);
 
-// The two defects the local messaging bench found on the production path (22 Oct 2026).
-it.each(['greeting-then-enquiry-opens-one-case', 'pre-quote-correction-gets-a-reply'])(
+// The defects the local messaging bench found on the production path (22 Oct 2026).
+it.each([
+  'greeting-then-enquiry-opens-one-case',
+  'pre-quote-correction-gets-a-reply',
+  'scoping-follow-ups-get-replies',
+])(
   'plays %s',
   async (id) => {
     const report = await playJourney(

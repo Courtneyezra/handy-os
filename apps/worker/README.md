@@ -75,9 +75,11 @@ the working-hours count across a weekend and the October clock change.
 `PRODUCTION_DESK_FLAGS` in `src/desk-worker.ts` enables `caseRouter`, `holdingReply` and
 `leadAgent` on `workDeskQueue`. `startWorker`, the V1 door and the live messaging runners spread
 this shared value. The [agents guide](../../packages/agents/README.md#the-case-router-wp1)
-owns the greeting exception that opens no case. Proved by `src/case-routing.test.ts`, which covers the
+owns the greeting exception that opens no case and the continuation of a case still being scoped
+(recorded as `continuation`). Proved by `src/case-routing.test.ts`, which covers the
 pre-filter, the holding reply on SMS and on an email thread, the decision record, an escalation's
-acknowledgement and hold, the confidence floor setting, and a failed reading. Also by the V1
+acknowledgement and hold (sent once while the case's escalation is open), the confidence floor
+setting, a failed reading, and a low-confidence follow-up on a case still being scoped. Also by the V1
 journeys
 [fresh-enquiry-attaches-and-opens-a-case](../../packages/evals/v1/fresh-enquiry-attaches-and-opens-a-case.json),
 [urgent-enquiry-to-ben-first](../../packages/evals/v1/urgent-enquiry-to-ben-first.json) and

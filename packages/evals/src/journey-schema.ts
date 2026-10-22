@@ -212,8 +212,15 @@ interface BeatBase {
 }
 
 export type Beat =
-  /** The customer writes. `text` is sent as written; `goal` is what an AI-played customer writes towards. `media` names files under the media directory. `channel` is where they write when it is not WhatsApp (the door's `POST /message` with that channel). */
-  | (BeatBase & { do: 'customer'; text?: string; goal?: string; media?: string[]; channel?: CustomerChannel })
+  /** The customer writes. `text` is sent as written; `goal` is what an AI-played customer writes towards. `media` names files under the media directory. `channel` is where they write when it is not WhatsApp (the door's `POST /message` with that channel). `burst` is more WhatsApp messages sent straight after `text`, a few seconds apart, before anything reads them. */
+  | (BeatBase & {
+      do: 'customer';
+      text?: string;
+      goal?: string;
+      media?: string[];
+      channel?: CustomerChannel;
+      burst?: string[];
+    })
   /** Ben types a reply by hand on the conversation. */
   | (BeatBase & { do: 'ben_reply'; text: string })
   /** Ben takes the customer's thread: nothing automated reaches them until he releases it (PRD.md requirement 11). */
@@ -619,6 +626,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(
           `${where}: the first customer beat opens through the door's POST /start, which carries no photos`,
         );
+      if (first && first.do === 'customer' && first.burst !== undefined)
+        problems.push(
+          `${where}: the first customer beat opens through the door's POST /start, which carries one message`,
+        );
     }
   }
   if (!Array.isArray(k.stages) || !k.stages.length) {
@@ -681,6 +692,16 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           );
         if (b.channel === 'sms' && Array.isArray(b.media) && b.media.length)
           problems.push(`${bat}: an SMS cannot carry media`);
+        if (b.burst !== undefined) {
+          if (
+            !Array.isArray(b.burst) ||
+            !b.burst.length ||
+            b.burst.some((m: unknown) => typeof m !== 'string' || !m.trim())
+          )
+            problems.push(`${bat}: burst must be the further messages' words`);
+          if (!hasText || (b.channel !== undefined && b.channel !== 'whatsapp'))
+            problems.push(`${bat}: a burst follows a scripted WhatsApp message`);
+        }
       }
       if (
         b.do === 'inbound_call' &&

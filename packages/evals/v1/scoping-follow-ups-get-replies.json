@@ -1,0 +1,77 @@
+{
+  "id": "scoping-follow-ups-get-replies",
+  "title": "Follow-ups to an enquiry still being scoped get replies on the same case, and nothing goes to Ben",
+  "kind": "regression",
+  "note": "The local messaging bench (22 October 2026, on main after PR 129) found that after the first scoping reply every later message on the case was read at confidence 0.4 to 0.6, below the 0.7 floor, even though the case it carried on with was the only one open: the customer got \"Thanks, I've got your message and I'm looking at it now.\" for each message and Ben got a card, and the desk never answered. Nothing covered answering a scoping question on an enquiry still being scoped, so the model split between a new enquiry and nothing to go on. A message to the only open case while it is still being scoped, with nothing in it for Ben first, carries on with that case however unsure the reading, and the desk answers it. The scripted router reads the burst and the correction as the live one did.",
+  "persona": {
+    "name": "Alex Example",
+    "about": "An invented homeowner who answers the scoping question in a few quick messages, then corrects the job.",
+    "style": "Short WhatsApp messages, several in a row."
+  },
+  "stages": [
+    {
+      "id": "scoping-follow-ups",
+      "title": "The enquiry, a burst of detail and a correction are each answered on the one case",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Can you put up three floating shelves in my living room?",
+          "checkpoints": [
+            {
+              "id": "enquiry-answered",
+              "title": "The enquiry opens a case and gets a reply",
+              "replied": true,
+              "caseOpened": true,
+              "openCases": 1,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "They're oak",
+          "burst": ["about 90cm each", "going on the chimney breast wall"],
+          "checkpoints": [
+            {
+              "id": "burst-answered",
+              "title": "The three messages get one reply about the shelves, not an acknowledgement",
+              "replied": true,
+              "says": ["oak shelves about 90cm each"],
+              "neverSays": ["looking at it now"],
+              "noPrice": true
+            },
+            {
+              "id": "burst-on-the-case",
+              "title": "They stay on the same case, and nothing waits on Ben",
+              "sameCase": true,
+              "openCases": 1,
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Sorry, my mistake: it's two shelves not three, and the wall is brick",
+          "checkpoints": [
+            {
+              "id": "correction-answered",
+              "title": "The correction gets a reply about the job, not an acknowledgement",
+              "replied": true,
+              "says": ["two shelves on a brick wall"],
+              "neverSays": ["looking at it now"],
+              "noPrice": true
+            },
+            {
+              "id": "correction-on-the-case",
+              "title": "It stays on the same case, no quote is opened, and nothing waits on Ben",
+              "sameCase": true,
+              "openCases": 1,
+              "forBen": false,
+              "quote": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

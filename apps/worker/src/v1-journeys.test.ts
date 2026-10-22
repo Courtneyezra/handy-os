@@ -25,6 +25,7 @@ const PLAYED = [
   'fresh-enquiry-attaches-and-opens-a-case',
   'greeting-then-enquiry-opens-one-case',
   'pre-quote-correction-gets-a-reply',
+  'scoping-follow-ups-get-replies',
   'urgent-enquiry-to-ben-first',
   'fresh-enquiry-unplaced-location',
   'cold-window-handyman-notice',

@@ -140,6 +140,17 @@ export const RouterFixture = withProvenanceRule(
     contact: z.strictObject({
       known: z.boolean(),
       open_cases: z.array(caseRef).max(6).default([]),
+      /**
+       * Where the open cases stand, as the router is shown them: the stage (`first_contact`,
+       * `scoping`, `quoted`) and the hours since their last message. Without it they are at no
+       * particular stage, with no last message known.
+       */
+      open_case_state: z
+        .strictObject({
+          stage: z.string().regex(/^[a-z][a-z_]*$/),
+          last_message_hours_ago: z.number().min(0).max(10_000),
+        })
+        .optional(),
       /** A known handyman's or supplier's number: the pre-filter's business, never the model's. */
       kind: z.enum(['customer', 'handyman', 'supplier', 'unknown']).default('unknown'),
     }),

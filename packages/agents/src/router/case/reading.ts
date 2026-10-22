@@ -53,7 +53,7 @@ export interface CaseRouterInput {
 
 const INTENT_LINES: Record<RouterIntent, string> = {
   new_enquiry:
-    'asks about new work: describes a job, asks for a quote or a price, or asks whether we do something',
+    'asks about new work: describes a job, asks for a quote or a price, or asks whether we do something; or gives details of a job still being scoped (first_contact or scoping), on that case',
   quote_followup:
     'about a quote already sent: a line on it, the price, whether it is still valid, accepting it',
   booked_job:
@@ -76,6 +76,7 @@ const SYSTEM = [
   'urgency: none for ordinary work, even when they say asap or want it soon; urgent when they cannot use their home safely until it is fixed (locked out, no heating or hot water, a leak they cannot isolate, a door or window that will not lock); emergency when there is water pouring or flooding, a smell of gas, smoke, sparking, or something about to fall. Ordinary fallen or damaged fence panels, including storm damage from last night, are none only when there is no ongoing danger. This exception never applies to active danger: a structure leaning over a pavement or path, about to fall, blocking access, or damaged and near people keeps the urgent or emergency rule above. Something about to fall is emergency. Cannot secure the home means a broken front door, lock or window, not ordinary fence damage.',
   'case_id: when the sender has open cases, the one this message is about, by its reference exactly as listed. With one open case and a message that carries on with it, that case. A new job from a known sender is null. When it could be more than one and the words do not say which, null with a low confidence.',
   'A message that carries on with the only open case is a confident reading, at whatever stage the case is listed: the open case gives short words their meaning, and the words say what the message is about where the stage does not. A yes or a go-ahead to the work is a quote_followup on it; asking whether or when the handyman is coming is a booked_job on it.',
+  'Details about a job already being scoped (first_contact or scoping), such as sizes, materials, the wall, what they are supplying, an answer to our question or a correction ("two shelves not three"), belong to that case: a new_enquiry on it, and a confident reading. They are not a new job and not unclear.',
   'confidence: 0 to 1, how sure you are of the intent and the case together. Below 0.5 when the message gives almost nothing to go on.',
   'entities: the job, the location and any time they name, in their own words, each null when they name none.',
   'Reply with the JSON object only.',

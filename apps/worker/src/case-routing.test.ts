@@ -374,6 +374,73 @@ describe('routing a message to a case', () => {
       "Thanks, I've got your message and I'm looking at it now.",
     ]);
   });
+
+  // The local messaging bench (22 Oct 2026): each later message on an escalated case sent "looking at
+  // it now" again while Ben's card for the first was still open.
+  it('while the case has an escalation open, a later message joins Ben’s card without the acknowledgement again; a safety line still goes', async () => {
+    const client = models(() => ({ error: 'overloaded' }));
+    const phone = mobile();
+    const arrived = await writesIn(phone, 'Can you fix a gate?');
+    await workDeskQueue(t.db, business, worker(client));
+    await writesIn(phone, 'It is the side gate');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+    await writesIn(phone, 'Also I can smell gas in the kitchen');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body.replace(/\s+/g, ' '))).toEqual([
+      DEFAULT_FIXED_LINES.escalation_ack,
+      SAFETY_LINES.gas,
+    ]);
+  });
+
+  // The local messaging bench (22 Oct 2026): every follow-up to the case still being scoped was read
+  // at 0.4 to 0.6 and went to Ben with the acknowledgement; the desk never saw it.
+  it('a follow-up to the only case still being scoped, read below the floor, is answered on that case', async () => {
+    let replies = 0;
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system !== CASE_ROUTER_SYSTEM
+          ? routerReading()
+          : call.user.includes("They're oak")
+            ? reading({ intent: 'unclear', confidence: 0.4 })
+            : reading(),
+      specialist: () =>
+        scopingReading({
+          facts: [{ key: 'job_type', value: 'fit floating shelves' }],
+          answeredSubjects: ['job'],
+        }),
+      composer: () =>
+        composerWrites(
+          replies++
+            ? 'Thanks, oak it is. Is that wall plasterboard, brick or block?'
+            : "Thanks, I can help with that. What's the postcode for the job?",
+        ),
+    });
+    const phone = mobile();
+    const enquiry = await writesIn(phone, 'Can you put up three floating shelves in my living room?');
+    await workDeskQueue(t.db, business, worker(client));
+    const followUp = await writesIn(phone, "They're oak");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/plasterboard, brick or block/);
+    const [decided] = await routingOf(followUp.turnId);
+    expect(decided!.payload.arguments).toMatchObject({
+      intent: 'new_enquiry',
+      confidence: 0.4,
+      attachment: 'only_open',
+      toHuman: false,
+      escalated: false,
+      continuation: true,
+    });
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, enquiry.partyId)))!;
+    expect(stored.file.held).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      cards.filter((e) => e.conversationId === enquiry.conversationId && e.kind === 'escalation'),
+    ).toEqual([]);
+  });
 });
 
 describe('case attachment controls intake', () => {

@@ -6,14 +6,16 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
- * The separate lowering rules, `ordinaryFenceDamage` and `contentFreeGreeting`, are documented in the
- * package README's "The case router (WP1)" section.
+ * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting` and `scopingContinuation`,
+ * are documented in the package README's "The case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
 import { RE_COMPLAINT, RE_REFUND, RE_REGULATED, type SafetyEmergencyKind } from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
+import { RECENCY_WINDOW_MS } from './attach';
+import type { OpenCase } from './reading';
 
 const COMPLAINT = [
   /\b(?:(?:nobody|no ?one|no-one)\s+(?:never\s+)?|(?:he|she|they|your (?:man|guy|lad|fitter|handyman|engineer|worker))\s+never\s+)(?:turned|showed)\s+up\b|\b(?:didn'?t|did not|never) (?:turn|show) up\b|\bno[- ]show\b/i,
@@ -185,4 +187,22 @@ export function contentFreeGreeting(text: string, mediaCount: number): string | 
 /** The higher of two urgencies. */
 export function higherUrgency(a: UrgencyLevel, b: UrgencyLevel): UrgencyLevel {
   return URGENCY_RANK[a] >= URGENCY_RANK[b] ? a : b;
+}
+
+/** The stages of a case still being scoped: no quote yet, and the desk still asking about the job. */
+const SCOPING_STAGES: ReadonlySet<string> = new Set(['first_contact', 'scoping']);
+
+/**
+ * The case a customer's message carries on with when it can be no other: the only open case, still
+ * being scoped, with a message inside the recency window. Null when there are several, none, or the
+ * one is quoted, booked, done or quiet. The model reads an answer to a scoping question ("They're
+ * oak", "about 90cm each", "two shelves not three") between a new enquiry and nothing to go on, and
+ * marks itself unsure; the message has nowhere else to go, so the desk answers it on that case
+ * (`routeCase`) rather than Ben (the local messaging bench, 22 Oct 2026).
+ */
+export function scopingContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
+  if (openCases.length !== 1) return null;
+  const only = openCases[0]!;
+  if (!SCOPING_STAGES.has(only.stage) || !only.lastActivityAt) return null;
+  return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
 }
