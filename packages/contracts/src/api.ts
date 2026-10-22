@@ -2112,11 +2112,7 @@ export const API_ROUTES = {
     }),
     response: ExceptionActionResult,
   },
-  /**
-   * Carry out a customer's verified request to erase their personal data (@handy-os/compliance
-   * `eraseParty`). Cannot be undone. 409 `not_a_customer` for a handyman or staff, 409
-   * `work_in_hand` while a job of theirs is accepted, booked, in progress or awaiting sign-off.
-   */
+  /** Read-only exact identifier lookup; the body keeps phone and email out of HTTP URLs and spans. */
   deskErasurePerson: {
     path: '/v1/desk/erasure/people',
     method: 'POST',
@@ -2133,6 +2129,11 @@ export const API_ROUTES = {
         .nullable(),
     }),
   },
+  /**
+   * Carry out a customer's verified request to erase their personal data (@handy-os/compliance
+   * `eraseParty`). Cannot be undone. 409 `not_a_customer` for a handyman or staff, 409
+   * `work_in_hand` while a job of theirs is accepted, booked, in progress or awaiting sign-off.
+   */
   erasePerson: {
     path: '/v1/desk/people/:partyId/erasure',
     method: 'POST',

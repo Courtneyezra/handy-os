@@ -164,7 +164,15 @@ const server = serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice, scoping, erasable });
+      return Response.json({
+        businessId: business.businessId,
+        quote,
+        draft,
+        dashboard,
+        choice,
+        scoping,
+        erasable,
+      });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(
