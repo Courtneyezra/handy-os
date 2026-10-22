@@ -7,8 +7,8 @@
  * confirm. The eval set beside it (`business-facts.eval.json`) names the topic each customer
  * question belongs to, and `tools.test.ts` holds the file to it.
  */
-import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import source from '../../../facts/business-facts.json' with { type: 'json' };
 import type { FactAnswer } from './types';
 
 export const FACT_TOPICS = [
@@ -37,11 +37,12 @@ export const BusinessFactsFile = z.strictObject({
 });
 export type BusinessFactsFile = z.infer<typeof BusinessFactsFile>;
 
-export const BUSINESS_FACTS_PATH = new URL('../../../facts/business-facts.json', import.meta.url);
-
-/** The repository's facts file, checked against its schema. */
-export function loadBusinessFacts(path: URL | string = BUSINESS_FACTS_PATH): BusinessFactsFile {
-  return BusinessFactsFile.parse(JSON.parse(readFileSync(path, 'utf8')));
+/**
+ * The repository's facts file, checked against its schema. Imported rather than read, so the server
+ * bundle carries it: a path relative to this module points nowhere once it is bundled.
+ */
+export function loadBusinessFacts(): BusinessFactsFile {
+  return BusinessFactsFile.parse(source);
 }
 
 /** The approved answers on a topic: what `business_facts` hands the model. */

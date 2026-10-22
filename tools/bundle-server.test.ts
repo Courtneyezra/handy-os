@@ -94,5 +94,16 @@ describe('production bundle', () => {
     expect(booted.stderr).toContain('refusing to start');
     expect(booted.stderr).toContain('DATABASE_URL');
     expect(booted.stderr).not.toMatch(/postgres(?:ql)?:\/\//);
+
+    // The worker loads its data files as it starts. Booted from the bundle as the image runs it, it
+    // gets as far as reading its configuration rather than failing to find a file.
+    const worker = await run([join(out, 'dist', 'worker.js')], {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '/tmp',
+      NODE_ENV: 'production',
+    });
+    expect(worker.code).toBe(1);
+    expect(worker.stderr).not.toContain('ENOENT');
+    expect(worker.stderr).toContain('refusing to start');
   }, 120_000);
 });

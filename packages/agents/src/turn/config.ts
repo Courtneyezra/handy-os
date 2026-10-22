@@ -5,14 +5,15 @@
  * the table; the eval binding reads the file directly, which is the same entries. An entry's
  * version only rises: `chat_scoping` starts at 2 because the test seed writes a version 1 of it.
  */
-import { readFileSync } from 'node:fs';
 import { StateConfigFile, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
+import source from './state-config.json' with { type: 'json' };
 
-export const STATE_CONFIG_PATH = new URL('./state-config.json', import.meta.url);
-
-/** The repository's state config, checked against its schema: every state present once. */
-export function loadStateConfigFile(path: URL | string = STATE_CONFIG_PATH): StateConfigFile {
-  return StateConfigFile.parse(JSON.parse(readFileSync(path, 'utf8')));
+/**
+ * The repository's state config, checked against its schema: every state present once. Imported
+ * rather than read, so the server bundle carries it.
+ */
+export function loadStateConfigFile(): StateConfigFile {
+  return StateConfigFile.parse(source);
 }
 
 /** The entries by state. */
