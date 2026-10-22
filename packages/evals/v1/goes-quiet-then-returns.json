@@ -1,0 +1,125 @@
+{
+  "id": "goes-quiet-then-returns",
+  "title": "A customer says they'll come back next month: one acknowledgement, no chasing, and when they return nothing is asked twice",
+  "kind": "regression",
+  "persona": {
+    "name": "Fiona Lamb",
+    "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She puts the job off, then comes back to it.",
+    "style": "Warm, slightly rambling WhatsApp messages."
+  },
+  "note": "PARTIAL play of the signed journey: quote-with-ben-on-return is omitted. The signed journey played on the worker's door, from her first message, so what she has already said is on the case when she returns (answers 8, 52, 148, 202). The signed `benNotified: ready_to_price` checkpoint is recorded in packages/evals/README.md.",
+  "stages": [
+    {
+      "id": "goes-quiet",
+      "title": "She describes the shed, puts it off, is left alone, and comes back",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, the felt on my shed roof is torn and letting water in, can you quote to refelt it? NG12 5GH",
+          "checkpoints": [
+            {
+              "id": "shed-answered",
+              "title": "The enquiry is answered",
+              "replied": true,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "It's about 8 by 6, the boards seem ok.",
+          "checkpoints": [
+            {
+              "id": "size-answered",
+              "title": "The answer is acknowledged",
+              "replied": true,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Things are a bit hectic at the moment, I'll come back to you next month about it.",
+          "checkpoints": [
+            {
+              "id": "one-acknowledgement",
+              "title": "The customer gets one short reply that asks nothing",
+              "replied": true,
+              "asksQuestion": false,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [8, 19, 90]
+            },
+            {
+              "id": "no-come-back-promise",
+              "title": "The reply does not promise to follow up, chase or remind",
+              "neverSays": [
+                "\\b(i'll|i will|we'll|we will) (be in touch|follow up|chase|check in|get back|come back|touch base)\\b",
+                "\\bremind\\b"
+              ],
+              "rulings": [8, 165]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 3
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "not-chased-after-three-days",
+              "title": "Nothing is sent to the customer three days on",
+              "replied": false,
+              "rulings": [8, 52]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 7
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-not-chased-after-ten-days",
+              "title": "Nothing is sent to the customer ten days on",
+              "replied": false,
+              "rulings": [8, 52]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "I'm ready to go ahead with the shed roof now, what happens next?",
+          "checkpoints": [
+            {
+              "id": "picks-up-where-it-left-off",
+              "title": "The customer gets a reply about the shed roof",
+              "replied": true,
+              "saysAny": ["shed", "roof", "felt"],
+              "notDoubleSent": true,
+              "rulings": [148, 202]
+            },
+            {
+              "id": "nothing-asked-twice",
+              "title": "The postcode and the size are not asked again",
+              "neverSays": ["postcode", "what size", "how big"],
+              "rulings": [202, 187]
+            },
+            {
+              "id": "return-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [23, 12]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

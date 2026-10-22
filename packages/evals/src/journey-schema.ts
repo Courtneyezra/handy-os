@@ -37,8 +37,10 @@
  */
 import {
   ERASURE_VERIFICATIONS,
+  STOP_LIFT_REASONS,
   ManualQuoteRequest,
   type ErasureVerification,
+  type StopLiftReason,
   type ManualQuoteRequest as ManualInputs,
 } from '@handy-os/contracts';
 import fs from 'node:fs';
@@ -291,7 +293,9 @@ export type Beat =
   /** Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it (PRD.md requirement 11). */
   | (BeatBase & { do: 'ben_take_thread' })
   /** Ben releases the thread he took: it goes back to the assigned handyman, or to the desk. */
-  | (BeatBase & { do: 'ben_release_thread' });
+  | (BeatBase & { do: 'ben_release_thread' })
+  /** Ben lifts the customer's all-contact stop from their thread, naming every address it is on and why (ruling 131). */
+  | (BeatBase & { do: 'ben_lift_stop'; reason: StopLiftReason });
 
 /** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
 export const PERSONAL_RECORDS = [
@@ -371,6 +375,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'payout_run',
   'ben_take_thread',
   'ben_release_thread',
+  'ben_lift_stop',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -768,6 +773,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_record_transfer needs its reference and paidOn date`);
       if (b.do === 'ben_erase' && !(ERASURE_VERIFICATIONS as readonly string[]).includes(b.verifiedBy))
         problems.push(`${bat}: ben_erase verifiedBy must be one of ${ERASURE_VERIFICATIONS.join(', ')}`);
+      if (b.do === 'ben_lift_stop' && !(STOP_LIFT_REASONS as readonly string[]).includes(b.reason))
+        problems.push(`${bat}: ben_lift_stop reason must be one of ${STOP_LIFT_REASONS.join(', ')}`);
       if (b.do === 'handyman_progress' && !(PROGRESS_STEPS as readonly string[]).includes(b.step))
         problems.push(`${bat}: handyman_progress step must be one of ${PROGRESS_STEPS.join(', ')}`);
       if (b.checkpoints !== undefined) {

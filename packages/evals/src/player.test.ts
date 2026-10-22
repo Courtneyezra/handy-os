@@ -288,6 +288,11 @@ describe('the V1 journeys', () => {
         'third-expiry-reaches-ben',
         'handyman-edits-times-and-materials-only',
         'masked-call-and-message-land-on-the-case',
+        'stop-and-opt-out',
+        'old-stop-new-enquiry',
+        'emergency-any-hour',
+        'goes-quiet-then-returns',
+        'ben-lifts-a-stop-messages-flow-again',
       ].sort(),
     );
     expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([]);

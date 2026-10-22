@@ -26,6 +26,8 @@ const free = {
   held: false,
   by: null,
   since: null,
+  partyId: '00000000-0000-4000-8000-0000000000d4',
+  stop: null,
 };
 const held = {
   ...free,
@@ -97,5 +99,43 @@ describe('the thread on an exception', () => {
     expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The thread')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument();
+  });
+
+  it('shows the stop, and lifts it only once a reason is given and confirmed', async () => {
+    const stopped = {
+      ...free,
+      stop: {
+        addresses: [
+          {
+            identifierId: '00000000-0000-4000-8000-0000000000e1',
+            kind: 'phone_e164' as const,
+            value: '+447700900947',
+          },
+        ],
+      },
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...base,
+        ...answer('deskJobThread', stopped, { jobId: complaint.job!.jobId }),
+        ...answer('deskLiftStop', { outcome: 'lifted', lifted: 1 }, { partyId: free.partyId }),
+      },
+      at: '/desk',
+    });
+    const stop = await screen.findByLabelText('The stop');
+    expect(within(stop).getByText(/nothing is sent to \+447700900947/)).toBeInTheDocument();
+    await userEvent.click(within(stop).getByRole('button', { name: 'Lift the stop' }));
+    const confirm = within(stop).getByRole('button', { name: 'Confirm lift' });
+    expect(confirm).toBeDisabled();
+    await userEvent.selectOptions(within(stop).getByLabelText('Why'), 'sent_in_error');
+    await userEvent.click(confirm);
+    const posted = calls.find(
+      (c) => c.method === 'POST' && c.path.endsWith(`/v1/desk/people/${free.partyId}/stop/lift`),
+    );
+    expect(posted?.body).toEqual({
+      identifierIds: ['00000000-0000-4000-8000-0000000000e1'],
+      reason: 'sent_in_error',
+      confirmed: true,
+    });
   });
 });

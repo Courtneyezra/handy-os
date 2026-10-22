@@ -333,6 +333,7 @@ describe('GET /v1/me', () => {
       'approvals.decide',
       'threads.hold',
       'data.erase',
+      'contacts.lift_stop',
     ]);
   });
 });

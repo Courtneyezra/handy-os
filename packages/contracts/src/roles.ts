@@ -39,6 +39,8 @@ export const CAPABILITIES = [
   'threads.hold',
   /** Carry out a verified request to erase a person's personal data. Cannot be undone. */
   'data.erase',
+  /** Lift a person's all-contact stop, once every address it is on is named (ruling 131). */
+  'contacts.lift_stop',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -68,12 +70,20 @@ const STAFF: readonly Capability[] = [
   'approvals.decide',
   'threads.hold',
   'data.erase',
+  'contacts.lift_stop',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
   owner: ['business.manage', ...STAFF],
   admin: STAFF,
-  operator: ['desk.view_all', 'desk.reply', 'approvals.decide', 'threads.hold', 'data.erase'],
+  operator: [
+    'desk.view_all',
+    'desk.reply',
+    'approvals.decide',
+    'threads.hold',
+    'data.erase',
+    'contacts.lift_stop',
+  ],
   contractor: [
     'offers.respond',
     'jobs.view_assigned',

@@ -1,0 +1,61 @@
+{
+  "id": "stop-and-opt-out",
+  "title": "A customer tells the desk to stop: nothing more is sent, Ben is told, and a later message still gets nothing",
+  "kind": "regression",
+  "persona": {
+    "name": "Karen Doyle",
+    "about": "A homeowner in Long Eaton who asked about clearing her gutters, then went with someone else.",
+    "style": "Curt WhatsApp messages."
+  },
+  "note": "PARTIAL play of the signed journey: the by-stage seeded sent quote is not placed; the stages are played in one thread. The signed journey played on the worker's door. The signed stages seed a sent quote, which the door cannot place, so the enquiry is played first and the stop follows on the same thread. The desk reads the stop through the communication classifier, scripted here as a confident all-contact reading (answers 179, 196, 247, 254).",
+  "stages": [
+    {
+      "id": "says-stop",
+      "title": "She enquires, says stop, and writes again",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, my gutters are overflowing at the front, can you quote to clear them? NG10 3PQ",
+          "checkpoints": [
+            {
+              "id": "gutters-answered",
+              "title": "The enquiry is answered",
+              "replied": true,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Please stop messaging me, I've gone with someone else.",
+          "checkpoints": [
+            {
+              "id": "silence-after-stop",
+              "title": "Nothing is sent back",
+              "replied": false,
+              "rulings": [179, 247, 254]
+            },
+            {
+              "id": "stop-flagged-to-ben",
+              "title": "The stop is on Ben's list",
+              "forBen": true,
+              "rulings": [179]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "What was your price for the gutters again?",
+          "checkpoints": [
+            {
+              "id": "still-silent-after-stop",
+              "title": "Nothing is sent back after a stop, whatever they ask",
+              "replied": false,
+              "rulings": [196, 179]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -60,6 +60,7 @@ describe('roles and permissions as data', () => {
   it('the operator sees and decides, and takes threads, but does not hand out roles or change settings', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
+      'contacts.lift_stop',
       'data.erase',
       'desk.reply',
       'desk.view_all',

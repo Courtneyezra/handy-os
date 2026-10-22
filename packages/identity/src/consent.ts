@@ -21,7 +21,7 @@
  * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
 import { randomUUID } from 'node:crypto';
-import type { Actor, Channel, ConsentScope, OutboundPurpose } from '@handy-os/contracts';
+import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 
@@ -162,14 +162,17 @@ export async function recordOptOut(
   return { consentId, recorded: true };
 }
 
-/** Lift an opt-out, by its row. The row stays as history, marked with who lifted it and when. */
+/**
+ * Lift an opt-out, by its row. The row stays as history, marked with who lifted it and when. A
+ * person lifting a stop by hand gives the closed reason word, which goes on the event.
+ */
 export async function liftOptOut(
   scope: BusinessScope,
-  lift: { consentId: string; by: Actor },
+  lift: { consentId: string; by: Actor; reason?: StopLiftReason; at?: Date },
 ): Promise<{ lifted: boolean }> {
   const [row] = await scope.tx
     .update(consents)
-    .set({ liftedAt: new Date(), liftedBy: lift.by })
+    .set({ liftedAt: lift.at ?? new Date(), liftedBy: lift.by })
     .where(
       and(
         eq(consents.businessId, scope.businessId),
@@ -184,7 +187,7 @@ export async function liftOptOut(
     type: 'consent.lifted',
     actor: lift.by,
     subjectId: row.id,
-    payload: {},
+    payload: lift.reason ? { reason: lift.reason } : {},
     idempotencyKey: `consent.lifted:${row.id}`,
   });
   return { lifted: true };

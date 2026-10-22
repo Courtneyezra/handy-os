@@ -1006,6 +1006,8 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
             held: false,
             by: null,
             since: null,
+            partyId: '00000000-0000-4000-8000-0000000000d4',
+            stop: null,
             messages: [
               {
                 id: 'turn-1',
@@ -1142,6 +1144,8 @@ it.each(['payment_failed', 'anomaly', 'held'] as const)(
       held: false,
       by: null,
       since: null,
+      partyId: '00000000-0000-4000-8000-0000000000d4',
+      stop: null,
     };
     renderApp({
       answers: {
@@ -1190,6 +1194,8 @@ it.each(['SMS', 'email'])(
       held: false,
       by: null,
       since: null,
+      partyId: '00000000-0000-4000-8000-0000000000d4',
+      stop: null,
     };
     const { calls } = renderApp({
       answers: {
