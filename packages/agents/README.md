@@ -126,19 +126,20 @@ silently. A policy refusal never falls back. `HANDY_MODELS_DIRECT=1` skips the g
 then go to Anthropic and need `ANTHROPIC_API_KEY`, and media goes to Gemini and needs
 `GEMINI_API_KEY`. Call recordings and voice notes stay on Deepgram on either route.
 
-Which model each role runs on is a setting, read when the worker starts:
+Each role has a `HANDY_MODEL_<ROLE>` setting: `ROUTER`, `SPECIALIST`, `COMPOSER`,
+`LEAD`, `QUOTE` and `MEDIA`. Text defaults are defined in
+[`clients.ts`](src/models/clients.ts); the media default is defined in
+[`media-description.ts`](src/models/media-description.ts). The media setting can select
+`gemini-3.1-pro-preview` for Pro. Text settings are read when their role module loads; the worker
+supplies the media setting when composing its description route.
 
-| Setting                  | Default             | Role                                                          |
-| ------------------------ | ------------------- | ------------------------------------------------------------- |
-| `HANDY_MODEL_ROUTER`     | `claude-haiku-5-5`  | The case router, the lane router and the opt-out classifier   |
-| `HANDY_MODEL_SPECIALIST` | `claude-sonnet-5-5` | Scoping, the quoting intake, call facts and the estimator     |
-| `HANDY_MODEL_COMPOSER`   | `claude-sonnet-5-5` | The composer                                                  |
-| `HANDY_MODEL_LEAD`       | `claude-sonnet-5-5` | The lead agent's tool loop and brief extraction               |
-| `HANDY_MODEL_QUOTE`      | `claude-sonnet-5-5` | The quote agent                                               |
-| `HANDY_MODEL_MEDIA`      | `gemini-3.6-flash`  | Photo and video description; `gemini-3.1-pro-preview` for Pro |
+The API and worker production boot check rejects provider-incompatible settings, naming the role
+and model. With `HANDY_MODELS_DIRECT=1`, text settings must name `claude-` models and media must
+name a `gemini-` model. With `ANTHROPIC_API_KEY` present, text settings must also name `claude-`
+models so the direct standby can serve them. These checks happen before the fallback below.
 
 A setting must name a model in `GATEWAY_SLUGS` that `src/models/cost.ts` prices. Media also needs a
-Gemini model. Any other value is ignored with a warning, and the default runs. This keeps every
+Gemini model. Other unsupported values are ignored with a warning, and the default runs. This keeps every
 call priced, so the spend meter and the `beginGuard` caps still hold. The meter prices a gateway
 call as the model OpenRouter reports serving it. It maps OpenRouter's spelling (`claude-haiku-5.5`)
 back to the product's id. A reported model that is none of the product's is counted as unpriced.

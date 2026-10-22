@@ -95,11 +95,11 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 
 `DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception atomically with marking the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
 
-`OPENROUTER_API_KEY` is required at boot. It is the one model key: the case router, the lead agent and its tool loop, the specialists, the composer, the quote agent, the opt-out classifier, brief extraction, call facts and photo and video description all reach their models through OpenRouter, each call marked do-not-store and do-not-train. Call recordings and voice notes stay on Deepgram. `ANTHROPIC_API_KEY` is optional. When it is set, a call inside a customer's turn that OpenRouter cannot serve falls back to it silently; without it there is no fallback and the desk takes its existing failure path. `GEMINI_API_KEY` is optional too.
-
-To skip OpenRouter, set `HANDY_MODELS_DIRECT=1`. Text calls then use Anthropic directly, and the boot check refuses to start without `ANTHROPIC_API_KEY`. Photo and video description uses Gemini directly and needs `GEMINI_API_KEY`. Leave it unset in normal running: it is the rollback.
-
-Which model each role runs on is a setting. Leave these unset to keep the defaults: `HANDY_MODEL_ROUTER`, `HANDY_MODEL_SPECIALIST`, `HANDY_MODEL_COMPOSER`, `HANDY_MODEL_LEAD`, `HANDY_MODEL_QUOTE` and `HANDY_MODEL_MEDIA`. The [agents guide](../packages/agents/README.md#model-routes-and-settings) lists the defaults and the values each accepts.
+`OPENROUTER_API_KEY` is required at boot, including on a direct-route deploy. Leave
+`HANDY_MODELS_DIRECT` unset for normal running. For rollback, set it to `1` and supply
+`ANTHROPIC_API_KEY` for text and `GEMINI_API_KEY` for media. The boot check requires the Anthropic
+key on that route. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
+for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history.
 

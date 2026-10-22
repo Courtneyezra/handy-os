@@ -1,7 +1,8 @@
 /**
  * The one schema the live process reads at boot. Every secret and every setting the process
  * cannot run without is named here. A missing or invalid one is named in the error, together
- * with the others, and the process refuses to start. Values are never put in the error.
+ * with the others, and the process refuses to start. Secrets are never put in the error;
+ * incompatible model settings include the role and model id.
  *
  * The web build reads `CLERK_PUBLISHABLE_KEY` as `VITE_CLERK_PUBLISHABLE_KEY`. It is the same
  * key, checked here so a deploy without it is refused before the containers start.

@@ -46,12 +46,9 @@ photos or videos are counted without keeping a file pointer. Any of these skippe
 an “attachment received by email that was not imported, open in the inbox” item on Ben’s desk. The readable email text continues through its
 existing handling, and the notice does not change customer contact after handover.
 
-The production worker supplies a stored-media description route through the model layer. Photos
-and videos go to Gemini through OpenRouter, with its no-storage/no-training policy and
-`OPENROUTER_API_KEY`. Only a worker that opts out of the gateway (`HANDY_MODELS_DIRECT=1`) calls
-Gemini directly, and that worker needs `GEMINI_API_KEY`. The model is Gemini Flash unless
-`HANDY_MODEL_MEDIA` names another Gemini model, such as `gemini-3.1-pro-preview`. No new key is
-required on the web app. Explicit
+The production worker supplies a stored-media description route through the model layer. See the
+[agents guide](../packages/agents/README.md#model-routes-and-settings) for routing, required model
+keys and media model selection. No model key is required on the web app. Explicit
 `desk.scoping.describe` dependencies still take precedence in tests and alternate hosts.
 
 The route reads the verified object, checks its media type, and asks the configured Gemini model
