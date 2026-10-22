@@ -33,6 +33,23 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
+test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.quote.token}`);
+  const date = page.locator('button.hs-slot').first();
+  await expect(date).toBeVisible();
+  await expect(date.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await date.tap();
+  await expect(date.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const morning = page.getByRole('button', { name: /Morning/ });
+  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await morning.tap();
+  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const protection = page.getByRole('region', { name: 'Handy booking protection' });
+  await expect(protection.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(protection.locator('p')).toHaveCSS('color', 'rgb(15, 23, 42)');
+});
+
 // Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
   page,

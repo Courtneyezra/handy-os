@@ -754,12 +754,14 @@ button.cq-line-head {
 .cq-book-col .hs-mut {
   color: var(--cq-muted);
 }
-.cq-book-col h2,
-.cq-book-col b {
+.cq-book-col h2 {
   color: #fff;
 }
 .cq-book-col .hs-tier b {
   color: #0f172a;
+}
+.cq-card .hs-card-note {
+  color: var(--cq-ink);
 }
 .cq-alert {
   margin: 0;
