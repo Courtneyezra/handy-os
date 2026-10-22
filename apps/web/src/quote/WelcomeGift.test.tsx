@@ -274,6 +274,22 @@ describe('the gift on the quote', () => {
     ]);
   });
 
+  it('includes only an active gift in every displayed visit duration', async () => {
+    const user = userEvent.setup();
+    render(<Page page={OFFERED} asked={fresh()} start={SEALANT} />);
+    await screen.findByRole('region', { name: 'Your price' });
+    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(3);
+    const tv = screen.getByRole('group', { name: 'Mount the TV: approve or decline' });
+    await user.click(within(tv).getByRole('button', { name: 'Decline' }));
+    expect(screen.queryByText(/about 3.5 hours/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(3);
+    await user.click(within(tv).getByRole('button', { name: 'Approve' }));
+    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Remove my gift' }));
+    expect(screen.queryByText(/about 3.5 hours/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(3);
+  });
+
   it('shows what the price assumes, what is not included, and the materials by name only', async () => {
     render(<Page page={OFFERED} asked={fresh()} />);
     const price = await screen.findByRole('region', { name: 'Your price' });

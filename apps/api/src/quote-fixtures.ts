@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import { setContractorProfile } from '@handy-os/orchestration';
 import { assignRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
@@ -51,6 +52,11 @@ export async function seedFixtureHandyman(
       partyId,
     });
     await assignRole(scope, { partyId, role: 'contractor', by: FIXTURES });
+    await setContractorProfile(
+      scope,
+      { partyId, skills: ['plumbing_minor', 'silicone_sealant'], radiusMiles: 10, by: FIXTURES },
+      now,
+    );
     for (const dayOfWeek of [1, 2, 3, 4, 5])
       await setStandingDay(
         scope,

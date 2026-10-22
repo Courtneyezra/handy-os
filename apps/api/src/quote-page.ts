@@ -443,6 +443,7 @@ async function giftOnPage(
     version,
     jobId: standing.jobId,
     customerPartyId: standing.customerPartyId,
+    handymanPartyId: standing.handyman?.partyId ?? null,
   });
   return offer ? { welcomeGift: { options: offer.options, minQuotePence: offer.minQuotePence } } : {};
 }
@@ -461,6 +462,7 @@ async function giftFor(
       version,
       jobId: standing.jobId,
       customerPartyId: standing.customerPartyId,
+      handymanPartyId: standing.handyman?.partyId ?? null,
       giftId,
       acceptedLineKeys: accepted,
     });

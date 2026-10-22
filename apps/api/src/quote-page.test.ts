@@ -49,7 +49,7 @@ import {
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
-import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { proposeExtraWork, reportProgress, setContractorProfile } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
   newQuoteLinkToken,
@@ -2313,6 +2313,36 @@ describe('the welcome gift', () => {
       ],
       minQuotePence: 20_000,
     });
+  });
+
+  it('can offer a quoted category when the business allows it', async () => {
+    const { token } = await newcomer();
+    await giftSetting({ excludeQuotedCategories: false });
+    expect((await page(token)).welcomeGift?.options.map((option) => option.category)).toContain(
+      'plumbing_minor',
+    );
+  });
+
+  it('neither offers nor grants work outside the assigned handyman’s skills', async () => {
+    const { token, handyman } = await newcomer();
+    const gift = await sealant();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setContractorProfile(
+        scope,
+        {
+          partyId: handyman,
+          skills: ['plumbing_minor'],
+          radiusMiles: 10,
+          by: systemActor('test'),
+        },
+        minutesOn(1),
+      ),
+    );
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    for (const action of ['price', 'checkout'] as const) {
+      const response = await post(path(action, token), action === 'price' ? { gift } : { ...DEPOSIT, gift });
+      expect([response.status, await response.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    }
   });
 
   it('is every rule the business’s: off, a higher floor, a shorter job', async () => {

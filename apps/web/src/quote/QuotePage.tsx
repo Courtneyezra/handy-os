@@ -87,6 +87,7 @@ export function QuotePage({
   onGiftChange,
   introPace,
 }: QuotePageProps) {
+  const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const opened = useRef(false);
   const cameBackAt = useRef(Date.now());
   const page = useQuery({
@@ -153,6 +154,22 @@ export function QuotePage({
     );
 
   const view = page.data;
+  const declined =
+    view.quote?.lines
+      .filter(
+        (line) =>
+          line.answer === 'declined' ||
+          (view.quote?.answerable && line.answer === null && chosenDeclines.includes(line.key)),
+      )
+      .map((line) => line.key) ?? [];
+  const giftOption = view.welcomeGift?.options.find((option) => option.id === gift);
+  const keptPence =
+    view.quote?.lines
+      .filter((line) => !declined.includes(line.key))
+      .reduce((sum, line) => sum + line.pricePence, 0) ?? 0;
+  const visitMinutes =
+    (view.quote?.estimatedMinutes ?? 0) +
+    (giftOption && keptPence >= view.welcomeGift!.minQuotePence ? giftOption.minutes : 0);
   const selling = view.state === 'open' && Boolean(view.quote);
   return (
     <Frame business={view.business}>
@@ -167,6 +184,9 @@ export function QuotePage({
               waitingForPayment={returnedFromPaying}
               onPay={onPay ?? ((url) => window.location.assign(url))}
               onChanged={() => void page.refetch()}
+              declined={declined}
+              setDeclined={setDeclined}
+              visitMinutes={visitMinutes}
               gift={gift}
               onGiftChange={onGiftChange}
             />
@@ -209,7 +229,7 @@ export function QuotePage({
           )}
         </div>
         {selling && view.handymanName && (
-          <MeetHandyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} trust={view.trust} />
+          <MeetHandyman name={view.handymanName} minutes={visitMinutes} trust={view.trust} />
         )}
         {selling && <BuyCheap />}
         {view.quote && view.quote.bullets.length > 0 && (
@@ -327,6 +347,7 @@ function Price({
   amountPence,
   discount,
   depositPence,
+  visitMinutes = quote.estimatedMinutes,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -338,6 +359,7 @@ function Price({
   discount?: string | null;
   /** The deposit that reserves it, when it is the customer's to pay. */
   depositPence?: number | null;
+  visitMinutes?: number;
 }) {
   const amount = amountPence === undefined ? quote.totalPence : amountPence;
   const own = amount === quote.totalPence;
@@ -372,7 +394,7 @@ function Price({
       {view.handymanName && (
         <p className="cq-tiny">
           <span style={{ fontWeight: 700 }}>{view.handymanName}</span> will do the work,{' '}
-          {durationLabel(quote.estimatedMinutes)} on site.
+          {durationLabel(visitMinutes)} on site.
         </p>
       )}
       <ProtectionSummary businessName={view.business.name} />
@@ -395,6 +417,9 @@ function BookAndPay({
   onChanged,
   gift,
   onGiftChange,
+  declined,
+  setDeclined,
+  visitMinutes,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -402,6 +427,9 @@ function BookAndPay({
   waitingForPayment: boolean;
   onPay: (payUrl: string) => void;
   onChanged: () => void;
+  declined: string[];
+  setDeclined: (next: string[]) => void;
+  visitMinutes: number;
   gift: string | null;
   onGiftChange?: (gift: string | null) => void;
 }) {
@@ -411,16 +439,6 @@ function BookAndPay({
     () => (tiers.find((tier) => tier.popular) ?? tiers[0])?.tier ?? null,
   );
   const tier = tiers.find((option) => option.tier === tierId) ?? null;
-  const [chosenDeclines, setDeclined] = useState<string[]>(() =>
-    quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key),
-  );
-  const declined = quote.lines
-    .filter(
-      (line) =>
-        line.answer === 'declined' ||
-        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-    )
-    .map((line) => line.key);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
   const [flexDays, setFlexDays] = useState<string[]>([]);
@@ -552,6 +570,7 @@ function BookAndPay({
     <Price
       view={view}
       quote={quote}
+      visitMinutes={visitMinutes}
       lines={
         <>
           {lines}
@@ -615,7 +634,7 @@ function BookAndPay({
                 </b>
                 {trustWords(view.trust) && <div className="cq-tiny cq-mut">{trustWords(view.trust)}</div>}
                 <div className="cq-tiny cq-mut">
-                  Looked over your job: {durationLabel(quote.estimatedMinutes)} on site.
+                  Looked over your job: {durationLabel(visitMinutes)} on site.
                 </div>
               </div>
             </section>

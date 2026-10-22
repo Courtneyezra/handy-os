@@ -76,6 +76,7 @@ export const DEFAULT_RATE_CARD: RateCard = {
 export const WelcomeGiftConfigSchema = z.strictObject({
   enabled: z.boolean(),
   firstTimeOnly: z.boolean(),
+  excludeQuotedCategories: z.boolean().default(true),
   minQuotePence: z.number().int().min(0),
   maxMinutes: z.number().int().min(1).max(480),
   handymanPayBps: z.number().int().min(0).max(10_000),
@@ -86,6 +87,7 @@ export type WelcomeGiftConfig = z.infer<typeof WelcomeGiftConfigSchema>;
 export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   enabled: true,
   firstTimeOnly: true,
+  excludeQuotedCategories: true,
   minQuotePence: 20_000,
   maxMinutes: 45,
   handymanPayBps: 10_000,

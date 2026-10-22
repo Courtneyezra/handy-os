@@ -19,7 +19,7 @@ import { and, asc, eq, gt, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
 import { loadWelcomeGiftConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 
-const { checkouts, jobs, parties, payments, skus } = schema;
+const { contractorProfiles, checkouts, jobs, parties, payments, skus } = schema;
 
 /** One small job the customer may pick. */
 export interface WelcomeGiftOption {
@@ -49,6 +49,7 @@ interface GiftCustomer {
   version: QuoteVersionView;
   jobId: string;
   customerPartyId: string;
+  handymanPartyId: string | null;
 }
 
 /** The customer and every party merged with them: one person, however many records they came in on. */
@@ -113,7 +114,20 @@ export async function welcomeGiftPool(
   scope: BusinessScope,
   version: QuoteVersionView,
   maxMinutes: number,
+  handymanPartyId: string | null,
+  excludeQuotedCategories: boolean,
 ): Promise<WelcomeGiftOption[]> {
+  if (!handymanPartyId) return [];
+  const [profile] = await scope.tx
+    .select({ skills: contractorProfiles.skills })
+    .from(contractorProfiles)
+    .where(
+      and(
+        eq(contractorProfiles.businessId, scope.businessId),
+        eq(contractorProfiles.partyId, handymanPartyId),
+      ),
+    );
+  if (!profile?.skills.length) return [];
   const quoted = new Set<string>(version.lines.map((line) => line.category));
   const rows = await scope.tx
     .select({
@@ -137,7 +151,10 @@ export async function welcomeGiftPool(
     )
     .orderBy(asc(skus.name));
   return rows
-    .filter((row) => !quoted.has(row.category))
+    .filter(
+      (row) =>
+        profile.skills.includes(row.category) && (!excludeQuotedCategories || !quoted.has(row.category)),
+    )
     .map((row) => ({
       id: row.id,
       label: row.name,
@@ -159,7 +176,13 @@ export async function welcomeGiftOffer(
   if (!config.enabled) return null;
   if (sumOf(input.version.lines) < config.minQuotePence) return null;
   if (config.firstTimeOnly && (await hadWelcomeOrPaidJob(scope, input))) return null;
-  const options = await welcomeGiftPool(scope, input.version, config.maxMinutes);
+  const options = await welcomeGiftPool(
+    scope,
+    input.version,
+    config.maxMinutes,
+    input.handymanPartyId,
+    config.excludeQuotedCategories,
+  );
   return options.length ? { options, minQuotePence: config.minQuotePence } : null;
 }
 
