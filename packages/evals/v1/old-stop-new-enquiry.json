@@ -1,0 +1,61 @@
+{
+  "id": "old-stop-new-enquiry",
+  "title": "Someone who texted STOP to a campaign long ago writes in for a quote: they are answered, and their quote goes out",
+  "kind": "regression",
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "optOut": "marketing"
+    }
+  },
+  "persona": {
+    "name": "Nadia Farouk",
+    "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message months ago and now wants some bathroom pipes boxed in.",
+    "style": "Polite, to the point."
+  },
+  "note": "The signed journey played on the worker's door, which opens with a marketing STOP on her number (answer 196). Her quote is a service reply and goes (answers 196, 213). The signed second stage has Ben price and send it (`ben_send_quote`), which no door plays; here the quote is drafted on her enquiry's job and goes the way every V1 quote goes, approved by the assigned handyman and delivered through the gate.",
+  "stages": [
+    {
+      "id": "enquires-after-an-old-stop",
+      "title": "The enquiry gets a normal reply, and the quote reaches her",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR",
+          "checkpoints": [
+            {
+              "id": "replied-despite-the-old-stop",
+              "title": "The customer gets a free-form reply that asks about the job",
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rulings": [196, 213]
+            },
+            {
+              "id": "old-stop-reply-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [23, 12]
+            }
+          ]
+        },
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-delivered-despite-the-old-stop",
+              "title": "The customer receives their quote link, once",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "rulings": [196, 213, 227]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

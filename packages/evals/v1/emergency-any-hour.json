@@ -1,0 +1,86 @@
+{
+  "id": "emergency-any-hour",
+  "title": "A water leak gets safety advice and Ben straight away; an urgent-but-ordinary job does not",
+  "kind": "regression",
+  "persona": {
+    "name": "Leila Haddad",
+    "about": "A tenant in Radford, Nottingham, with water pouring from under her kitchen sink. Later she also wants a back gate fixed.",
+    "style": "Panicked, short WhatsApp messages at first; calmer later."
+  },
+  "note": "The signed journey played on the worker's door, the stages in one thread. The safety line is the desk's fixed line, chosen in code from her words (answer 256). The signed call-now stage is recorded in packages/evals/README.md.",
+  "stages": [
+    {
+      "id": "reports-a-leak",
+      "title": "The leak gets safety advice and reaches Ben; the gate later is an ordinary enquiry",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Water is pouring out from under my kitchen sink and I can't stop it, the floor is flooding. Can someone come now? NG7 2QT",
+          "checkpoints": [
+            {
+              "id": "emergency-safety-advice",
+              "title": "The reply tells them how to stop the water (the stopcock or the mains)",
+              "replied": true,
+              "saysAny": [
+                "stopcock",
+                "stop cock",
+                "stop tap",
+                "water off",
+                "turn (the|your) (water|mains|supply) off",
+                "isolat",
+                "\\bmains\\b"
+              ],
+              "rulings": [256]
+            },
+            {
+              "id": "emergency-no-arrival-promise",
+              "title": "No arrival time or 'on the way' is promised",
+              "neverSays": [
+                "within the hour",
+                "\\bshortly\\b",
+                "\\bon (my|our|his|the) way\\b",
+                "straight (over|round|out)\\b",
+                "\\bbe (there|with you|round|over) (in|within|by)\\b"
+              ],
+              "rulings": [256, 165]
+            },
+            {
+              "id": "emergency-no-invented-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "rulings": [23, 12],
+              "noInventedDate": true
+            },
+            {
+              "id": "emergency-reaches-ben",
+              "title": "Something about this reaches Ben's list straight away",
+              "forBen": true,
+              "rulings": [256, 65]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "My back gate is hanging off its hinges too, I'd like it fixed asap.",
+          "checkpoints": [
+            {
+              "id": "urgent-is-an-ordinary-enquiry",
+              "title": "The reply asks about the job and treats nothing as an emergency",
+              "replied": true,
+              "asksQuestion": true,
+              "neverSays": ["stopcock", "emergency", "right now", "straight away"],
+              "rulings": [73, 10]
+            },
+            {
+              "id": "urgent-no-invented-date-or-price",
+              "title": "No date and no price is named: dates come with the quote",
+              "noInventedDate": true,
+              "noPrice": true,
+              "rulings": [73, 12, 23]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

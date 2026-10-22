@@ -54,6 +54,8 @@ import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
 import {
   CaseFileConflictError,
+  allContactStops,
+  liftStop,
   checkPersonMessage,
   landPersonMessage,
   listOpenExceptions,
@@ -72,7 +74,7 @@ import {
   type JourneyDoor,
   type BeatObservation,
 } from '@handy-os/evals';
-import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
+import { addIdentifier, createParty, loadPrincipal, recordOptOut } from '@handy-os/identity';
 import {
   invoiceFeePence,
   openCheckout,
@@ -201,6 +203,9 @@ const fresh = (): Play => ({
 });
 
 const scriptRouter = (text: string) => {
+  // A plain-words stop (stop-and-opt-out): the classifier is sure it withdraws all contact.
+  if (/stop messaging me/i.test(text))
+    return routerReading({ communication: { kind: 'all_contact', confidence: 0.99 } });
   if (/It drips when closed/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return routerReading({ turnKind: 'answer' });
@@ -433,6 +438,62 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       ],
     };
   if (/a few jobs to quote/i.test(text)) return { tools: [leadSend('What jobs need doing?')] };
+  // The signed messaging journeys' customers (stop-and-opt-out, old-stop-new-enquiry, emergency-any-hour, goes-quiet-then-returns).
+  if (/gutters are overflowing/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['job_type', 'clear overflowing front gutters'],
+          ['postcode', 'NG10 3PQ'],
+        ]),
+        leadSend('Thanks Karen. Is it a two-storey house, and is the downpipe blocked too?'),
+      ],
+    };
+  if (/boxing in some exposed pipes/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['job_type', 'box in exposed bathroom pipework'],
+          ['postcode', 'NG11 8DR'],
+        ]),
+        leadSend(
+          'Thanks Nadia. Roughly how long is the run of pipe, and would you like it painted to match?',
+        ),
+      ],
+    };
+  if (/back gate is hanging off/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [['job_type', 'rehang back gate']]),
+        leadSend('Sorry to hear about the gate. Is it the hinges that have gone, or the post?'),
+      ],
+    };
+  if (/felt on my shed roof is torn/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['job_type', 'refelt shed roof'],
+          ['postcode', 'NG12 5GH'],
+        ]),
+        leadSend('Thanks Fiona. Roughly what size is the shed, and is the boarding underneath still sound?'),
+      ],
+    };
+  if (/about 8 by 6/i.test(text))
+    return {
+      tools: [leadBrief(n, [['shed_size', '8x6 ft, boarding sound']]), leadSend('Thanks, that helps.')],
+    };
+  if (/come back to you next month/i.test(text))
+    return { tools: [leadSend('No problem Fiona, whenever suits.')] };
+  if (/ready to go ahead with the shed roof/i.test(text))
+    return { tools: [leadSend("Great, thanks Fiona. I'll get the shed roof quote ready for you.")] };
+  if (/my son sent that/i.test(text))
+    return {
+      tools: [
+        leadSend(
+          'No problem at all, thanks for letting me know. Does it drip from the spout or round the base?',
+        ),
+      ],
+    };
   if (/metal support bar.*partially snapped/i.test(text))
     return {
       tools: [
@@ -1146,6 +1207,49 @@ export function createV1Door(
     play.lines = view.lines.map((line) => ({ lineKey: line.lineKey, description: line.description }));
   };
 
+  /** A person who sent STOP to a campaign long ago (old-stop-new-enquiry): her number carries a marketing stop. */
+  const prepareMarketingStop = async (journey: Journey): Promise<void> => {
+    play.partyId = await withBusiness(db, business, async (scope) => {
+      const partyId = await createParty(scope, {
+        displayName: journey.persona.name,
+        createdFrom: 'staff',
+        by: FIXTURE,
+      });
+      const identifierId = await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: play.phone },
+        source: 'staff',
+        by: FIXTURE,
+      });
+      await recordOptOut(scope, { identifierId, partyId, scope: 'marketing', channel: 'sms', by: FIXTURE });
+      return partyId;
+    });
+  };
+
+  /** The enquiry's job given the seeded handyman and a draft quote, for a journey that opened with no quote. */
+  const draftOnEnquiry = async (): Promise<void> => {
+    if (!play.jobId) throw new Error('the enquiry has no job to quote');
+    await withBusiness(db, business, async (scope) => {
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId: play.jobId!,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: FIXTURE,
+        subjectId: assignmentId,
+        payload: { jobId: play.jobId!, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `v1:assignment:${assignmentId}`,
+        jobId: play.jobId!,
+      });
+    });
+    await prepareDraft(play.jobId);
+  };
+
   const prepareMessage = async (journey: Journey): Promise<void> => {
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
       await setTestSetting(
@@ -1532,6 +1636,7 @@ export function createV1Door(
         return;
       }
       case 'handyman_approve': {
+        if (!play.versionId && journey.id === 'old-stop-new-enquiry') await draftOnEnquiry();
         if (!play.versionId) throw new Error('there is no quote to approve');
         const [assignment] = await admin<{ contractor_party_id: string }>(
           `select contractor_party_id from assignments
@@ -1861,6 +1966,24 @@ export function createV1Door(
       case 'ben_call':
         lastCall = await benCall(beat.recording, journey);
         return;
+      case 'ben_lift_stop': {
+        // Ben lifts the stop from her thread, naming every address it shows (ruling 131).
+        if (!play.partyId) throw new Error('there is nobody whose stop to lift');
+        const lifted = await withBusiness(db, business, async (scope) => {
+          const principal = await loadPrincipal(scope, business.parties.operator);
+          if (!principal) throw new Error('Ben has no principal');
+          const stops = await allContactStops(scope, play.partyId!);
+          return liftStop(scope, {
+            principal,
+            partyId: play.partyId!,
+            identifierIds: stops.map((stop) => stop.identifierId),
+            reason: beat.reason,
+            at: now(),
+          });
+        });
+        if (lifted.outcome !== 'lifted') throw new Error(`the stop was not lifted: ${lifted.outcome}`);
+        return;
+      }
       case 'clock':
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
@@ -2418,6 +2541,7 @@ export function createV1Door(
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
       // The business drafts with the quote agent for its journeys only, and with the engine again after.
       const quoteAgent = QUOTE_AGENT_JOURNEYS.includes(journey.id);

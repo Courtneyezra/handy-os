@@ -77,6 +77,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
 | `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
 | `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
+| `ben_lift_stop`        | Ben lifts the customer's all-contact stop from their thread, naming every address it is on, with a `reason` (ruling 131)                                                                                                                                                      |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
@@ -373,6 +374,28 @@ The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
 a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
 offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
 gate, with every suggested day measured by a invented vroom-express-shaped answer.
+
+The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
+`goes-quiet-then-returns` are played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
+from V1 files of the same id. Those files script the customer's words where the signed files give
+an AI-played `goal`. They play each journey end to end in one thread, because the door cannot place
+a stage's `seed` (a sent quote, an earlier thread). The STOP, the silence after it, Ben's list and the
+marketing STOP that does not silence a new enquiry are checked as signed. The checkpoints these doors
+cannot play as written:
+
+- `old-stop-new-enquiry` stage 2: no door plays `ben_send_quote`. The V1 file drafts a quote on her
+  enquiry's job, and the assigned handyman approves it and the gate delivers it.
+- `emergency-any-hour` `emergency-call-offered-now`, and the whole `says-yes-to-the-call` stage: the
+  lead agent's emergency reply is the fixed water safety line, which offers no call. The immediate
+  bridged call with Ben that ruling 256 asks for is not offered on this path, so these checkpoints
+  are not played until it is. The safety advice, no arrival promise, Ben's list, and the `asap`
+  gate being an ordinary enquiry are played, in the same thread.
+- `goes-quiet-then-returns` `quote-with-ben-on-return`: no notice of kind `ready_to_price` exists, so
+  `benNotified: ready_to_price` cannot be observed. One acknowledgement, no chase at three and ten
+  days on the door's clock, and nothing asked twice on her return are played.
+
+`ben-lifts-a-stop-messages-flow-again` plays a STOP, the silence while it stands, Ben's lift from
+the thread (`liftStop` in `packages/desk`), and the next message answered.
 
 The `compliance` journeys, `erasure-request-forgets-the-customer` and
 `retention-ages-out-recordings-and-media`, are played by `apps/api/src/compliance-journeys.test.ts`:

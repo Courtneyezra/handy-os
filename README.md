@@ -953,8 +953,11 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score; uncertain readings wait for Ben without changing consent. "I'll come back next
-  month" means one acknowledgement and no chase.
+  confidence score; uncertain readings wait for Ben without changing consent. A stop sent by
+  mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
+  tap, only when every address it is on is named (ruling 131, journey
+  `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement
+  and no chase.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before

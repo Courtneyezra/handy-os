@@ -1,0 +1,77 @@
+{
+  "id": "ben-lifts-a-stop-messages-flow-again",
+  "title": "A STOP sent by mistake: nothing goes, Ben lifts it from the thread, and the conversation carries on",
+  "kind": "regression",
+  "persona": {
+    "name": "Rosa Penhallow",
+    "about": "A homeowner in Beeston, Nottingham, asking about a dripping tap. Her son sends STOP from her phone.",
+    "style": "Short WhatsApp messages."
+  },
+  "note": "Ruling 131: a lift removes the stop only when every address it is on is named. Ben lifts it from her thread with a reason, through the desk's `liftStop`; the stop's hold is released and the thread goes back to the desk, so her next message is answered.",
+  "stages": [
+    {
+      "id": "stop-and-lift",
+      "title": "She is stopped, Ben lifts it, and she is answered again",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, my kitchen tap drips all the time. NG9 1AB",
+          "checkpoints": [
+            {
+              "id": "tap-answered",
+              "title": "The enquiry is answered",
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "STOP",
+          "checkpoints": [
+            {
+              "id": "silence-after-stop",
+              "title": "Nothing is sent back",
+              "replied": false,
+              "rulings": [179]
+            },
+            {
+              "id": "stop-on-bens-list",
+              "title": "The stop is on Ben's list",
+              "forBen": true,
+              "rulings": [179]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Is anyone there?",
+          "checkpoints": [
+            {
+              "id": "silent-while-stopped",
+              "title": "Nothing is sent while the stop stands",
+              "replied": false,
+              "rulings": [196]
+            }
+          ]
+        },
+        {
+          "do": "ben_lift_stop",
+          "reason": "sent_in_error"
+        },
+        {
+          "do": "customer",
+          "text": "Sorry, my son sent that. Can you still quote for the tap?",
+          "checkpoints": [
+            {
+              "id": "answered-after-the-lift",
+              "title": "She is answered again, and the desk has her thread",
+              "replied": true,
+              "threadHeld": false,
+              "rulings": [131]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
