@@ -725,6 +725,20 @@ describe('the guards', () => {
       }),
       { ports },
     );
+    expect(
+      (
+        await runLeadTool(
+          'update_brief',
+          {
+            category: null,
+            fields: [],
+            settled_questions: ['q2.1'],
+          },
+          ALL,
+          asked,
+        )
+      ).refused,
+    ).toBeUndefined();
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, asked)).refused).toBeUndefined();
     // One job needs no check.
     const one = toolContext(

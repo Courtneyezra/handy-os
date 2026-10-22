@@ -40,7 +40,7 @@ export const RE_QUOTE_PROMISE =
 
 /** A short reply that answers a yes-or-no question, or says the customer cannot. */
 const RE_YES_NO =
-  /^\s*(?:yes|yeah|yep|yup|yes please|no|nope|nah|no thanks|sure|not sure|no idea|(?:i )?don['\u2019]?t know|ok(?:ay)?|correct|that['’]?s (?:right|correct|all|it|everything)|just (?:those|these|that|the two|both)|nothing else|i (?:will|do|have|don['’]?t|won['’]?t|haven['’]?t))\b/i;
+  /^\s*(?:yes|yeah|yep|yup|yes please|no|nope|nah|no thanks|sure|not sure|no idea|(?:i )?don['\u2019]?t know|ok(?:ay)?|correct|that['’]?s (?:right|correct|all|it|everything)|just (?:those|these|that|the two|both)|nothing else)\b/i;
 
 /** An opener any reply answers. */
 const RE_OPENER =
@@ -69,6 +69,9 @@ export function sameAsk(a: string, b: string): boolean {
   return common / Math.min(x.size, y.size) >= 0.75;
 }
 
+const RE_COMPOUND_ASK =
+  /\b(?:and|or|but)\b|[,;]\s*(?:will|would|is|are|do|does|have|has|can|could|what|when|where|who|how)\b/i;
+
 const scopingQuestions = (text: string, isInvitation: (q: string) => boolean) =>
   sentencesOf(text).filter((s) => isQuestion(s) && !isInvitation(s));
 
@@ -84,11 +87,14 @@ export function openQuestionsOf(
   let open: OpenQuestion[] = [];
   let lastAsked: OpenQuestion[] = [];
   let firstReply = true;
+  let singleAsk = false;
   for (const m of c.thread) {
     if (m.from === 'agent') {
       lastAsked = [];
       firstReply = true;
-      scopingQuestions(m.text, isInvitation).forEach((text, i) => {
+      const questions = scopingQuestions(m.text, isInvitation);
+      singleAsk = questions.length === 1 && !RE_COMPOUND_ASK.test(questions[0]!);
+      questions.forEach((text, i) => {
         const again = open.find((q) => sameAsk(text, q.text));
         if (again) {
           again.asked++;
@@ -104,6 +110,7 @@ export function openQuestionsOf(
     if (m.from !== 'customer') continue;
     const answered = new Set<OpenQuestion>();
     if (
+      singleAsk &&
       lastAsked.length === 1 &&
       !isQuestion(m.text) &&
       RE_YES_NO.test(m.text) &&
@@ -111,20 +118,32 @@ export function openQuestionsOf(
     )
       for (const q of lastAsked) answered.add(q);
     for (const q of open) {
+      if (RE_COMPOUND_ASK.test(q.text)) continue;
       if (RE_OPENER.test(q.text)) answered.add(q);
-      if (
-        lastAsked.length === 1 &&
-        lastAsked[0] === q &&
-        !isQuestion(m.text) &&
-        /\b(?:supply|supplying|provide|providing)\b/i.test(q.text) &&
-        /\bi (?:have bought|already bought|will supply|will provide|am supplying|am providing)\b/i.test(
-          m.text,
+      const supplied = /^\s*i (?:will supply|will provide|am supplying|am providing)\s+(.+?)[.!]?$/i.exec(
+        m.text,
+      );
+      const item = /\b(?:supply|supplying|provide|providing)\s+(.+?)[?]?$/i.exec(q.text);
+      if (singleAsk && lastAsked[0] === q && supplied && item && !isQuestion(m.text)) {
+        const askedItem = contentWords(item[1]!);
+        const suppliedItem = contentWords(supplied[1]!);
+        if (
+          askedItem.size &&
+          askedItem.size === suppliedItem.size &&
+          [...askedItem].every((word) => suppliedItem.has(word))
         )
-      )
-        answered.add(q);
+          answered.add(q);
+      }
       if (/\bpostcode\b/i.test(q.text) && /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(m.text))
         answered.add(q);
-      if (RE_JOB_LIST_QUESTION.test(q.text) && RE_JOB_LIST_ANSWER.test(m.text)) answered.add(q);
+      if (
+        singleAsk &&
+        lastAsked[0] === q &&
+        !isQuestion(m.text) &&
+        RE_JOB_LIST_QUESTION.test(q.text) &&
+        RE_JOB_LIST_ANSWER.test(m.text)
+      )
+        answered.add(q);
     }
     open = open.filter((q) => !answered.has(q));
     firstReply = false;

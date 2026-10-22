@@ -51,6 +51,34 @@ describe('the questions still open', () => {
     }
   });
 
+  it('keeps unrelated declarations and partial compound answers open', () => {
+    for (const question of [
+      'Will you be supplying the toilet seat?',
+      'Is that everything, and will you be supplying the new toilet seat?',
+      'Is that everything; will you be supplying the new toilet seat?',
+      'Will you supply the toilet seat and what is the postcode?',
+    ]) {
+      const replies = question.startsWith('Will you be')
+        ? ['I have a picture to hang as well', 'I will supply the shelves', 'I do need shelves']
+        : ["That's everything", 'Yes', 'I will supply the new toilet seat', 'NG9 2AB'];
+      for (const reply of replies) {
+        expect(
+          open({ thread: thread(['customer', 'Some jobs'], ['agent', question], ['customer', reply]) }),
+        ).toEqual([question]);
+      }
+    }
+  });
+
+  it('keeps both bench questions open after a bare yes or a partial job-list answer', () => {
+    for (const reply of ['Yes', "That's everything"]) {
+      expect(
+        open({
+          thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
+        }),
+      ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
+    }
+  });
+
   it('settles a question answered by a yes or a no straight after it, or by "not sure"', () => {
     for (const reply of ['Yes that is all', 'No, nothing else', 'Not sure to be honest'])
       expect(
@@ -79,7 +107,9 @@ describe('the questions still open', () => {
     expect(asked('They are going in the alcove, three shelves')).toEqual([
       'Will you be supplying the shelves?',
     ]);
-    expect(asked('I have bought them already')).toEqual([]);
+    expect(asked('I have bought them already')).toEqual(['Will you be supplying the shelves?']);
+    expect(asked('I will supply the shelves')).toEqual([]);
+    expect(asked('I will supply a toilet seat')).toEqual(['Will you be supplying the shelves?']);
   });
 
   it('settles a question a brief fact from a later message answers', () => {
@@ -98,8 +128,12 @@ describe('the questions still open', () => {
     for (const reply of ["that's everything thanks", 'also a door handle that sticks'])
       expect(
         open({
-          thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
-          brief: odd('replace toilet seat; hang picture'),
+          thread: thread(
+            ['customer', 'Hang a picture'],
+            ['agent', 'Is that everything?'],
+            ['customer', reply],
+          ),
+          brief: odd('hang picture'),
         }),
       ).not.toContain('Is that everything?');
   });
