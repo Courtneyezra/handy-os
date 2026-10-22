@@ -51,6 +51,7 @@ import {
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
 import { syncControl } from './desk-intake';
+import { deskInputGuard } from './desk-currentness';
 
 const FACTS = loadBusinessFacts();
 /** The businesses whose `state_config` this process has synced from the repository's file. */
@@ -487,7 +488,7 @@ export function leadNudgeDue(
 export function leadScopedTurn(
   db: Database,
   context: BusinessContext,
-  deskOf: () => Desk,
+  deskOf: (assertCurrent: (scope: BusinessScope) => Promise<void>) => Desk,
   now: () => Date = () => new Date(),
 ): (caseFileId: string) => Promise<'ran' | 'skipped'> {
   return async (caseFileId) => {
@@ -500,16 +501,21 @@ export function leadScopedTurn(
     });
     if (!held?.file.benMarkedScoped) return 'skipped';
     if (held.file.stage !== 'first_contact' && held.file.stage !== 'scoping') return 'skipped';
-    let result;
+    const assertCurrent = deskInputGuard(
+      { assertCurrent: async () => {} },
+      { held, turnIds: [], holder: 'lead-scoped' },
+    );
     try {
-      result = await deskOf().scoped(held.file);
+      await withBusiness(db, context, assertCurrent);
+      const result = await deskOf(assertCurrent).scoped(held.file);
+      await withBusiness(db, context, async (scope) => {
+        await assertCurrent(scope);
+        await saveCaseFile(scope, held, { by: systemActor('lead-scoped'), runId: result.runId, now: now() });
+      });
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') return 'skipped';
       throw error;
     }
-    await withBusiness(db, context, (scope) =>
-      saveCaseFile(scope, held, { by: systemActor('lead-scoped'), runId: result.runId, now: now() }),
-    );
     return 'ran';
   };
 }

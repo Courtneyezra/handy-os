@@ -178,7 +178,9 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     env,
     () => deskDeps.leadNudges,
     () => (context, caseFileId) =>
-      leadScopedTurn(handle.db, context, () => deskFor(handle.db, context, deskDeps))(caseFileId),
+      leadScopedTurn(handle.db, context, (assertCurrent) =>
+        deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
+      )(caseFileId),
   );
   let started = false;
   const server = startHealthServer({
@@ -206,7 +208,9 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
   };
   deskDeps.leadNudges = registerLeadNudges({
-    due: leadNudgeDue(handle.db, context, () => deskFor(handle.db, context, deskDeps)),
+    due: leadNudgeDue(handle.db, context, (assertCurrent) =>
+      deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
+    ),
   });
   await launchDbos();
   const worker = createWorker({

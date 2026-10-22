@@ -36,6 +36,8 @@ import { startDraftOfferChain } from '@handy-os/orchestration';
 import { openCaseFileOf, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
+import { leadScopedTurn } from './lead-agent';
+import type { Desk } from '@handy-os/agents';
 import { createDeskGate } from './desk-gate';
 
 let t: TestDatabase;
@@ -1064,5 +1066,43 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
     expect(
       (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, version.jobId)))!.current,
     ).toBeNull();
+  },
+);
+
+it.each(['effect', 'save'] as const)(
+  'fences a scoped turn at its %s after newer customer input',
+  async (boundary) => {
+    const { providers, writes } = fixture();
+    const lead = await writes('I need one blind fitted.');
+    await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+    const held = await withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = await openCaseFileOf(scope, lead.partyId);
+      stored!.file.benMarkedScoped = { by: 'system:test', at: now().toISOString() };
+      await saveCaseFile(scope, stored!, { by: 'system:test', now: now() });
+      return stored!;
+    });
+    let committed = false;
+    const run = leadScopedTurn(
+      t.db,
+      seeded.first,
+      (assertCurrent) =>
+        ({
+          scoped: async (file) => {
+            await writes('Actually, please fit two blinds.');
+            if (boundary === 'effect')
+              await withBusiness(t.db, seeded.first, async (scope) => {
+                await assertCurrent(scope);
+                committed = true;
+              });
+            file.job.type = 'obsolete scoped result';
+            return { runId: 'scoped-test' };
+          },
+        }) as unknown as Desk,
+      now,
+    );
+    expect(await run(held.file.id)).toBe('skipped');
+    expect(committed).toBe(false);
+    const current = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+    expect(current!.file.job.type).not.toBe('obsolete scoped result');
   },
 );

@@ -73,7 +73,11 @@ export const OPS_THREAD_ROUTES = {
     response: ConversationThreadView,
   },
   /** The thread of the job's customer. */
-  deskJobThread: { path: '/v1/desk/jobs/:jobId/thread', anyOf: ['approvals.decide'], response: ThreadView },
+  deskJobThread: {
+    path: '/v1/desk/jobs/:jobId/thread',
+    anyOf: ['approvals.decide'],
+    response: ThreadView.extend({ scopedAt: z.iso.datetime().nullable().optional() }),
+  },
   deskTakeThread: {
     path: '/v1/desk/threads/:conversationId/take',
     method: 'POST',

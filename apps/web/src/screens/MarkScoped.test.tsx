@@ -5,11 +5,16 @@
  * requirement 11, non-negotiable 7).
  */
 import type { ExceptionItem } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { job, meAs, minutesAgo, NOW, sheet } from '../test/fixtures';
-import { answer, refusal, renderApp, type Call } from '../test/harness';
+import { answer, fakeApi, refusal, renderApp, type Call } from '../test/harness';
+
+import { QueryClientProvider } from '@tanstack/react-query';
+import { ApiProvider, createQueryClient } from '../api/hooks';
+import { createApiClient } from '../api/client';
+import { MarkScoped } from './MarkScoped';
 
 const CONVERSATION = '00000000-0000-4000-8000-0000000000c2';
 const scoping = job(11, { title: 'Fix the leaking kitchen tap', stage: 'scoping' });
@@ -161,4 +166,40 @@ describe('taking a thread from All jobs', () => {
     await userEvent.click(within(thread).getByRole('button', { name: 'Take over' }));
     expect(posted(calls, `/v1/desk/threads/${CONVERSATION}/take`)).toBe(true);
   });
+});
+
+it('offers another mark when a refreshed case has reopened', async () => {
+  const queries = createQueryClient();
+  const params = { jobId: scoping.jobId };
+  const answers = {
+    ...answer('deskJobThread', { ...free, scopedAt: null }, params),
+    ...answer('deskMarkScoped', marked, params),
+  };
+  const api = fakeApi(answers);
+  const client = createApiClient({
+    session: { businessId: CONVERSATION, getToken: async () => 'test' },
+    fetch: async (input, init) => {
+      if (init?.method === 'POST')
+        Object.assign(answers, answer('deskJobThread', { ...free, scopedAt: marked.at }, params));
+      return api.fetch(input, init);
+    },
+  });
+  const control = (stage: 'scoping' | 'quoted') => (
+    <QueryClientProvider client={queries}>
+      <ApiProvider value={client}>
+        <MarkScoped key={scoping.jobId} jobId={scoping.jobId} stage={stage} />
+      </ApiProvider>
+    </QueryClientProvider>
+  );
+  const view = render(control('scoping'));
+  await userEvent.click(screen.getByRole('button', { name: 'Mark scoped' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, mark scoped' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Marked scoped');
+  Object.assign(answers, answer('deskJobThread', { ...free, scopedAt: null }, params));
+  await queries.invalidateQueries({ queryKey: ['deskJobThread'] });
+  expect(await screen.findByRole('button', { name: 'Mark scoped' })).toBeInTheDocument();
+  view.rerender(control('quoted'));
+  await waitFor(() => expect(screen.queryByLabelText('The scoping gate')).not.toBeInTheDocument());
+  view.rerender(control('scoping'));
+  expect(screen.getByRole('button', { name: 'Mark scoped' })).toBeInTheDocument();
 });

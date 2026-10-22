@@ -6,8 +6,8 @@
  */
 import type { JobStage } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
-import { useState } from 'react';
-import { refusalOf, usePost } from '../api/hooks';
+import { useEffect, useState } from 'react';
+import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted } from '../ui/chrome';
 
 /** The job stages the case can still be marked scoped at. */
@@ -21,10 +21,27 @@ const REFUSED: Record<string, string> = {
 };
 
 export function MarkScoped({ jobId, stage }: { jobId: string; stage: JobStage }) {
-  const mark = usePost('deskMarkScoped', { jobId }, ['deskExceptions', 'deskJobs', 'jobSheet']);
+  const current = useRoute('deskJobThread', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
+  const mark = usePost('deskMarkScoped', { jobId }, [
+    'deskExceptions',
+    'deskJobs',
+    'jobSheet',
+    'deskJobThread',
+  ]);
   const [confirming, setConfirming] = useState(false);
-  if (!AT_THE_GATE.has(stage) && !mark.isSuccess) return null;
-  if (mark.isSuccess)
+  const atGate = AT_THE_GATE.has(stage);
+  const scopedAt = current.data?.scopedAt;
+  const { reset, isSuccess, submittedAt, data } = mark;
+  useEffect(() => {
+    if (!atGate) setConfirming(false);
+    if (
+      isSuccess &&
+      (!atGate || (current.dataUpdatedAt >= submittedAt && scopedAt !== undefined && scopedAt !== data?.at))
+    )
+      reset();
+  }, [atGate, isSuccess, current.dataUpdatedAt, submittedAt, scopedAt, data?.at, reset]);
+  if (!atGate) return null;
+  if (mark.isSuccess || scopedAt)
     return (
       <p role="status" className="hs-tiny">
         Marked scoped. The quote is being drafted.

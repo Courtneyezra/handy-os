@@ -14,6 +14,7 @@ import {
   allContactStops,
   liftStop,
   loadCaseFile,
+  caseFileOfJob,
   markCaseScoped,
   threadHolds,
   type ThreadHoldState,
@@ -110,7 +111,9 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
     if (!isUuid(params.jobId)) return null;
     const conversationId = await conversationOfJob(scope, params.jobId!);
     const state = conversationId ? await holds.state(scope, conversationId) : null;
-    return state ? viewOf(scope, state) : null;
+    if (!state) return null;
+    const stored = await caseFileOfJob(scope, params.jobId!);
+    return { ...(await viewOf(scope, state)), scopedAt: stored?.file.benMarkedScoped?.at ?? null };
   });
   for (const [key, change] of [
     ['deskTakeThread', holds.take.bind(holds)],
