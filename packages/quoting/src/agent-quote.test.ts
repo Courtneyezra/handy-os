@@ -28,6 +28,7 @@ import {
   draftAgentQuote,
   reissueQuote,
   retainQuoteFlexDays,
+  setQuoteFlexDays,
   QuoteEditRejectedError,
   recordQuoteClarification,
   StaleQuoteVersionError,
@@ -564,6 +565,133 @@ describe('the quote agent’s draft', () => {
         );
       }
     }
+  });
+
+  it('preserves legacy tier prices on date refresh and the whole-price basis in successors', async () => {
+    const now = new Date('2026-11-04T10:00:00Z');
+    const jobId = await newJob(seeded.first);
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId), now);
+    const legacy = await withBusiness(t.db, seeded.first, async (scope) => {
+      const version = (await loadQuoteVersion(scope, draft.versionId))!;
+      const stored = version.flexOptions as FlexOptions;
+      const options = {
+        baseTotalPence: 106000,
+        tiers: stored.tiers.map((tier) => {
+          const { discountBasis: _basis, discountLabel: _label, ...rest } = tier;
+          const discountPence = Math.round((106000 * tier.discountBps) / 10000);
+          const totalPence = discountPence ? Math.round((106000 - discountPence) / 100) * 100 : 106000;
+          return {
+            ...rest,
+            totalPence,
+            discountPence: 106000 - totalPence,
+            depositPence: totalPence,
+          };
+        }),
+      };
+      await scope.tx
+        .update(schema.quoteVersions)
+        .set({ totalPence: 106000, labourPence: 6000, materialsPence: 100000, flexOptions: options })
+        .where(
+          and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, version.id)),
+        );
+      await appendEvent(scope, {
+        type: 'quote.flex_options_set',
+        actor: TEST,
+        subjectId: version.id,
+        payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+        idempotencyKey: `test:legacy-options:${version.id}`,
+        jobId,
+      });
+      return {
+        options,
+        minutes: version.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+      };
+    });
+    const days = { flex: [{ date: '2026-11-10', slot: 'am', routeReason: 'Updated route' }] };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        { partyId: seeded.first.parties.contractor, day: '2026-11-10', isAvailable: true, by: TEST },
+        now,
+      ),
+    );
+    const refresh = {
+      versionId: draft.versionId,
+      pricedFor: partyActor(seeded.first.parties.contractor),
+      minutes: legacy.minutes,
+      days,
+    };
+    expect(await setQuoteFlexDays(t.db, seeded.first, refresh, now)).toBe(true);
+    expect(
+      await retainQuoteFlexDays(
+        t.db,
+        seeded.first,
+        { ...refresh, days: { flex: [{ ...days.flex[0]!, slot: 'pm' }] } },
+        now,
+      ),
+    ).toBe(true);
+    const refreshed = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, draft.versionId),
+    ))!;
+    const options = refreshed.flexOptions as FlexOptions;
+    expect(options.tiers.map(({ days: _days, ...tier }) => tier)).toEqual(
+      legacy.options.tiers.map(({ days: _days, ...tier }) => tier),
+    );
+    expect(options.baseTotalPence).toBe(106000);
+    expect(options.tiers.find((tier) => tier.tier === 'flex')!.totalPence).toBe(95400);
+    expect(options.tiers.find((tier) => tier.tier === 'flex')!.days).toEqual([
+      { ...days.flex[0]!, slot: 'pm' },
+    ]);
+    const edited = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+      },
+      now,
+    );
+    const successor = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, edited.versionId),
+    ))!;
+    const assertWholePrice = (version: typeof successor) => {
+      const flex = (version.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!;
+      expect(flex.discountBasis).toBe('total');
+      expect(flex.discountLabel).toBe('−10%');
+      expect(flex.totalPence).toBe(
+        Math.round((version.totalPence - Math.round(version.totalPence * 0.1)) / 100) * 100,
+      );
+    };
+    assertWholePrice(successor);
+    const extra = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: successor.id,
+        byPartyId: seeded.first.parties.contractor,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            { lineKey: 'extra-shelf', add: { title: 'Fit a shelf', category: 'shelving', minutes: 30 } },
+          ],
+        },
+      },
+      now,
+    );
+    assertWholePrice(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, extra.versionId)))!,
+    );
+    await withBusiness(t.db, seeded.first, (scope) => recordQuoteOpened(scope, successor, now));
+    const reissued = await reissueQuote(
+      t.db,
+      seeded.first,
+      { versionId: successor.id, by: TEST },
+      new Date(now.getTime() + 49 * 3600000),
+    );
+    assertWholePrice(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, reissued.versionId)))!,
+    );
   });
 
   it('carries agent metadata and tier prices through first reissue and renewal', async () => {

@@ -500,9 +500,10 @@ describe('the price factors on a quote agent draft', () => {
       );
       expect(await refresh(t.db, business, refreshInput)).toBe(true);
       const refreshed = await version(business, uplifted.id);
+      expect(refreshed.flexOptions).toEqual(uplifted.flexOptions);
       expect(
         (refreshed.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!.discountBps,
-      ).toBe(discountBps);
+      ).toBe((uplifted.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!.discountBps);
       assertReplay(refreshed);
     }
   });

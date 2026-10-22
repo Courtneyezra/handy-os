@@ -116,6 +116,8 @@ import {
   dateTierEntry,
   flexConfigForPricing,
   flexDaysOf,
+  flexOptionsOf,
+  flexDiscountBasisOf,
   flexOptionsFor,
   type FlexDays,
   type FlexOptions,
@@ -419,12 +421,16 @@ async function writeQuoteFlexDays(
       ? filtered
       : await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
-    const options = flexOptionsFor(
-      tiers.config,
-      { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
-      settings.depositPercent,
-      days,
-    );
+    const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
+    const options = stored
+      ? { ...stored, tiers: stored.tiers.map((option) => ({ ...option, days: days[option.tier] ?? [] })) }
+      : flexOptionsFor(
+          tiers.config,
+          { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
+          settings.depositPercent,
+          days,
+          'labour',
+        );
     await scope.tx
       .update(quoteVersions)
       .set({
@@ -482,7 +488,11 @@ function pricingWithDateTiers(
       ...(options
         ? [
             {
-              ...dateTierEntry(options, tiers, `date_tier:${settingsVersionOf(tiers.config)}`),
+              ...dateTierEntry(
+                flexOptionsOf(options)!,
+                tiers,
+                `date_tier:${settingsVersionOf(tiers.config)}`,
+              ),
               perLinePence: Array<number>(lineCount).fill(0),
             },
           ]
@@ -577,7 +587,13 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     });
   const tiers = flexConfigForPricing(await loadFlexConfig(scope), v.pricing);
   const flexOptions = flexDays
-    ? flexOptionsFor(tiers.config, totals, settings.depositPercent, flexDays)
+    ? flexOptionsFor(
+        tiers.config,
+        totals,
+        settings.depositPercent,
+        flexDays,
+        flexDiscountBasisOf(base?.flexOptions),
+      )
     : null;
   const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
   const orderedPricing = basis
@@ -3043,6 +3059,7 @@ export async function reissueQuote(
             base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
             now,
           ),
+          flexDiscountBasisOf(base.flexOptions),
         )
       : null;
     let pricing = base.pricing as Record<string, unknown>;

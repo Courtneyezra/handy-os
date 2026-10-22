@@ -44,7 +44,7 @@ export interface FlexOption {
   discountPence: number;
   /** How the discount is shown: "−10% on labour"; empty at full price. */
   discountLabel: string;
-  discountBasis?: 'labour';
+  discountBasis?: 'labour' | 'total';
   depositPence: number;
   days: FlexDay[];
 }
@@ -64,9 +64,15 @@ export function flexOptionsFor(
   totals: { finalPricePence: number; totalMaterialsWithMarginPence: number },
   depositPercent: number,
   days: FlexDays,
+  discountBasis: 'labour' | 'total',
 ): FlexOptions {
-  const labourPence = totals.finalPricePence - totals.totalMaterialsWithMarginPence;
-  const prices = new Map(flexTierPrices(config, totals.finalPricePence, labourPence).map((p) => [p.tier, p]));
+  const discountablePence =
+    discountBasis === 'labour'
+      ? totals.finalPricePence - totals.totalMaterialsWithMarginPence
+      : totals.finalPricePence;
+  const prices = new Map(
+    flexTierPrices(config, totals.finalPricePence, discountablePence).map((p) => [p.tier, p]),
+  );
   return {
     baseTotalPence: totals.finalPricePence,
     tiers: config.tiers.map((rule) => {
@@ -75,8 +81,9 @@ export function flexOptionsFor(
         ...rule,
         totalPence: price.totalPence,
         discountPence: price.discountPence,
-        discountLabel: price.discountLabel,
-        discountBasis: 'labour',
+        discountLabel:
+          discountBasis === 'labour' ? price.discountLabel : price.discountLabel.replace(' on labour', ''),
+        discountBasis,
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
         days: (days[rule.tier] ?? []).map((d) => ({ ...d })),
       };
@@ -154,6 +161,11 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
   return { baseTotalPence: baseTotalPence as number, tiers: options };
 }
 
+export function flexDiscountBasisOf(stored: unknown): 'labour' | 'total' {
+  const options = flexOptionsOf(stored);
+  return options?.tiers.some((option) => option.discountBasis !== 'labour') ? 'total' : 'labour';
+}
+
 /**
  * What the lines a customer keeps cost at a tier (WP7, PRD requirements 20 and 21): the tier's
  * discount, as stored on the version, off the kept lines' labour, rounded as the config rounds. All
@@ -222,7 +234,7 @@ export function dateTierEntry(
     name: 'date_tier' as const,
     version: PRICE_FACTOR_VERSIONS.date_tier,
     stage: 'customer_choice' as const,
-    appliesTo: 'labour' as const,
+    appliesTo: flexDiscountBasisOf(options),
     inputs: {
       tiers: options.tiers.map((t) => ({ tier: t.tier, discountBps: t.discountBps })),
       utilisationBps: capacity.utilisationBps,
