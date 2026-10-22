@@ -448,9 +448,7 @@ it('leaves every stored field unchanged when a CSV snapshot is older', async () 
       scope.tx
         .select()
         .from(schema.skus)
-        .where(
-          and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.code, 'SEL-OLDER-1')),
-        ),
+        .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.code, 'SEL-OLDER-1'))),
     );
   const before = await readItem();
   expect(before).toHaveLength(1);
