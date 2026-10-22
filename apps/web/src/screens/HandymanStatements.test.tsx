@@ -236,3 +236,37 @@ it('labels the corrected version current and retains the superseded statement', 
   expect(screen.getByText(/Gross £72.00/)).toBeInTheDocument();
   expect(screen.getByText(/Gross £62.00/)).toBeInTheDocument();
 });
+
+it.each(['failed', 'sending', 'reversed'] as const)(
+  'does not call a reconciled run paid when his payout is %s',
+  async (status) => {
+    renderApp({
+      at: '/statements',
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanStatements', { monthly: [], jobs: [] }),
+        ...answer('handymanWeeklyStatements', {
+          nextRunOn: weekly.nextRunOn,
+          weeks: [
+            {
+              ...weekly.weeks[1]!,
+              paidPence: 0,
+              owedPence: status === 'reversed' ? 0 : 5200,
+              lines: [line(1, { status, paidOn: null })],
+            },
+          ],
+        }),
+      },
+    });
+    const weeks = await screen.findByRole('list', { name: 'Weeks' });
+    expect(weeks).not.toHaveTextContent('Paid by the weekly run');
+    expect(weeks).not.toHaveTextContent('Paid by bank transfer');
+    expect(weeks).toHaveTextContent(
+      status === 'failed'
+        ? 'The bank refused a payment'
+        : status === 'sending'
+          ? 'With the bank'
+          : 'Reversed by Handy',
+    );
+  },
+);

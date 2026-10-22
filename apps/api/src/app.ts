@@ -135,7 +135,14 @@ import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
 import { mountObjectRoutes } from './object-routes';
-import { deskJobs, exceptionsQueue, heldTurn, withReceiptPhotos, type ExceptionSource } from './views/desk';
+import {
+  deskErasurePerson,
+  deskJobs,
+  exceptionsQueue,
+  heldTurn,
+  withReceiptPhotos,
+  type ExceptionSource,
+} from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanInbox } from './views/inbox';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
@@ -543,6 +550,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
+  serve('deskErasurePerson', ({ scope, params }) => deskErasurePerson(scope, params.identifier ?? ''));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),

@@ -12,6 +12,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch } from 'wouter';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
@@ -208,6 +209,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/payouts">
         <Gate me={me} route="deskPayouts">
           <DeskPayouts />
+        </Gate>
+      </Route>
+      <Route path="/desk/erasure">
+        <Gate me={me} route="deskErasurePerson">
+          <DeskErasure />
         </Gate>
       </Route>
       <Route path="/desk/cis-return">

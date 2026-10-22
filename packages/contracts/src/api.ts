@@ -2117,6 +2117,21 @@ export const API_ROUTES = {
    * `eraseParty`). Cannot be undone. 409 `not_a_customer` for a handyman or staff, 409
    * `work_in_hand` while a job of theirs is accepted, booked, in progress or awaiting sign-off.
    */
+  deskErasurePerson: {
+    path: '/v1/desk/erasure/people/:identifier',
+    method: 'GET',
+    anyOf: ['data.erase'],
+    response: z.object({
+      person: z
+        .object({
+          partyId: id,
+          name: z.string(),
+          jobCount: z.number().int().nonnegative(),
+          contactCount: z.number().int().nonnegative(),
+        })
+        .nullable(),
+    }),
+  },
   erasePerson: {
     path: '/v1/desk/people/:partyId/erasure',
     method: 'POST',

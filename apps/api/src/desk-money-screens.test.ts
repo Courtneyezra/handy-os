@@ -35,7 +35,7 @@ import {
   recordVerificationFromDesk,
   setRecipientFromDesk,
 } from './job-money';
-import { deskJobs } from './views/desk';
+import { deskErasurePerson, deskJobs } from './views/desk';
 import { deskHandymen } from './views/handymen';
 
 let t: TestDatabase;
@@ -243,4 +243,52 @@ describe('his pay week by week', () => {
     );
     expect(elsewhere.weeks).toEqual([]);
   });
+});
+
+it('finds exact identifiers independently of jobs and within the business', async () => {
+  const phone = '+447700900202';
+  const found = await first((scope) => deskErasurePerson(scope, '07700 900202'));
+  expect(found.person).toMatchObject({ partyId: seeded.first.parties.tenant, jobCount: 0, contactCount: 1 });
+  expect(await withBusiness(t.db, seeded.second, (scope) => deskErasurePerson(scope, phone))).toEqual({
+    person: null,
+  });
+  expect(
+    (await first((scope) => deskErasurePerson(scope, ' CUSTOMER@handy-services.example.invalid '))).person,
+  ).toMatchObject({ partyId: seeded.first.parties.customer, contactCount: 2 });
+  expect(await first((scope) => deskErasurePerson(scope, 'Test'))).toEqual({ person: null });
+});
+
+it('places a failed run payout settled manually in the settlement week without run metadata', async () => {
+  const now = new Date('2026-10-16T07:00:00Z');
+  const run = await runWeeklyPayouts(
+    t.db,
+    seeded.first,
+    { weekEndingOn: '2026-10-16', now },
+    {
+      provider: createRecordedBankProvider(
+        {
+          provider: 'revolut',
+          transfers: [{ reference: 'rb_failed_manual', status: 'failed', failure: 'insufficient_funds' }],
+        },
+        { now: () => now },
+      ),
+    },
+  );
+  const failed = run.failed[0]!;
+  expect(failed).toBeDefined();
+  await first((scope) =>
+    markPayoutPaid(scope, {
+      payoutId: failed.payoutId,
+      provider: 'manual_bank_transfer',
+      providerReference: 'manual_after_failure',
+      paidAt: new Date('2026-10-20T12:00:00Z'),
+      by: TEST,
+    }),
+  );
+  const view = await first((scope) =>
+    handymanWeeklyStatements(scope, seeded.first.parties.contractor, new Date('2026-10-21T10:00:00Z')),
+  );
+  const week = view.weeks.find((week) => week.lines.some((line) => line.payoutId === failed.payoutId));
+  expect(week).toMatchObject({ weekEndingOn: '2026-10-23', upcoming: false, run: null, owedPence: 0 });
+  expect(week!.paidPence).toBeGreaterThan(0);
 });

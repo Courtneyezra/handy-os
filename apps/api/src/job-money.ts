@@ -528,7 +528,7 @@ export async function handymanWeeklyStatements(
   const next = nextRunOn(now);
   const records = await payoutRecords(scope, partyId);
   const held = await scope.tx
-    .select({ id: payouts.id, status: payouts.status, runId: payouts.runId })
+    .select({ id: payouts.id, status: payouts.status, runId: payouts.runId, provider: payouts.provider })
     .from(payouts)
     .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.contractorPartyId, partyId)));
   const payoutOf = new Map(held.map((row) => [row.id, row]));
@@ -547,7 +547,8 @@ export async function handymanWeeklyStatements(
   for (const record of records) {
     const payout = payoutOf.get(record.payoutId);
     const status = payout?.status ?? 'due';
-    const run = payout?.runId ? runs.get(payout.runId) : undefined;
+    const run =
+      payout?.provider !== 'manual_bank_transfer' && payout?.runId ? runs.get(payout.runId) : undefined;
     const upcoming = !run && !record.paidOn;
     const weekEndingOn = run?.weekEndingOn ?? (record.paidOn ? weekEndingOf(record.paidOn) : next);
     // A week paid by hand and the run still to come can end on the same day; they stay apart.

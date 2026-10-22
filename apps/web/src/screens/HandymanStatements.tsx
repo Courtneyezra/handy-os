@@ -17,16 +17,14 @@ const PAY_WORDS: Record<string, string> = {
   reversed: 'Reversed by Handy; not owed',
 };
 
-const RUN_WORDS: Record<string, string> = {
-  running: 'With the bank',
-  reconciled: 'Paid by the weekly run',
-  unreconciled: 'Sent; Handy is checking it against the books',
-};
-
 function weekWords(week: WeeklyStatement): string {
   if (week.upcoming) return `Goes with the run on ${week.weekEndingOn}`;
-  if (week.run) return RUN_WORDS[week.run.status] ?? week.run.status;
-  return 'Paid by bank transfer';
+  if (week.lines.some((line) => line.status === 'failed'))
+    return 'The bank refused a payment; Handy is on it';
+  if (week.lines.some((line) => line.status === 'sending')) return 'With the bank';
+  if (week.owedPence) return 'Payment still owed';
+  if (!week.lines.some((line) => line.status === 'paid')) return 'Reversed by Handy; not owed';
+  return week.run ? 'Paid by the weekly run' : 'Paid by bank transfer';
 }
 
 /** His pay by week: what each weekly run paid him, line by line, and what waits for the next one. */
