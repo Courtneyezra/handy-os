@@ -936,8 +936,8 @@ retain their exact text. Internal bubble markers become paragraph breaks before 
 Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
 including its variables, retain their punctuation.
 
-- A bare greeting in intake gets “Hi, how can I help?”, with a wait acknowledgement if the reply
-  is late. Unclassified openings stay neutral, without requests for work details, a postcode or
+- A bare WhatsApp greeting with no open case gets the [case router's greeting reply](packages/agents/README.md#the-case-router-wp1).
+  Unclassified openings stay neutral, without requests for work details, a postcode or
   photos, or a call offer. Quote intake starts when the customer describes work or asks for a
   quote; a general question stays conversational.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).

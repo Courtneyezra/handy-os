@@ -41,9 +41,9 @@ pnpm evals:quality --only 9,20,25  # replay selected outliers within the same ma
 
 This is outside CI. Supply the same model credentials/routes used by the production model layer:
 `ANTHROPIC_API_KEY`, or `COMMS_MODEL_GATEWAY=1` with `OPENROUTER_API_KEY`. Never commit a credential.
-Every scenario enters through real WhatsApp intake and the worker's desk as production runs it
-(`PRODUCTION_DESK_FLAGS`, the same value the production worker spreads: the case router, the SMS
-and email holding reply, and the lead agent), then the estimator and engine. External messaging and object storage stay local. Scenario 1 imports
+Every scenario enters through real WhatsApp intake and the worker's desk with the
+[shared production flags](../../apps/worker/README.md#the-case-router-at-the-intake-wp1), then the
+estimator and engine. External messaging and object storage stay local. Scenario 1 imports
 the licensed tap image through the real inbound-media storage seam; this runner does not wire the production worker’s
 stored-media describer, so the model layer refuses description when no route is configured.
 [The media guide](../../docs/object-storage.md) owns production description wiring. The

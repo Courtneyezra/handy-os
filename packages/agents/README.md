@@ -339,7 +339,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
 
 - **Attachment.** By contact, recency and content (`attach.ts`):
   - a handyman's, recruit's or supplier's message, or spam, has no case;
-  - no open case opens one, and a new job from a known sender opens one;
+  - no open case opens one, except for the greeting-only intake described above; a new job from a known sender opens one;
   - one open case attaches;
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
