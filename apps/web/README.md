@@ -164,7 +164,15 @@ tracker and the web form:
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
   in one step.
-  - The page leads with the quote's plain-English explanation, where the quote has one.
+  - A first visit opens with the loading animation, then an eligible welcome gift offer before the
+    quote. The customer can pick one gift or continue without it. This browser remembers the opening
+    and gift choice for the link when local storage is available; return visits go to the quote.
+    The quote leads with its plain-English explanation, where it has one.
+  - A selected gift appears as a £0 line and can be removed. If the kept work falls below the gift
+    floor, it is paused until the floor is met again. Active gift minutes count in the displayed
+    visit duration and availability preview. Eligibility and checkout rules belong to the
+    [API guide](../api/README.md#the-customers-choices-wp7); the port's sources and classification
+    are in [the provenance record](../../docs/quote-flow-provenance.md).
   - The customer approves or declines each unanswered line, and the last kept line cannot be declined.
     Recorded answers remain fixed when a revision adds new lines.
   - Where the quote offers date tiers, the customer picks Pick a Day, Flex (Most popular, the default)

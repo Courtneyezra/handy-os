@@ -68,10 +68,11 @@ export const DEFAULT_RATE_CARD: RateCard = {
 
 /**
  * The welcome gift's rules (the old app's welcome offer): one small job done free on the same
- * visit, for a customer the business has had no paid job from, on a quote that comes to at least
+ * visit, subject to the configured customer-history rule, on a quote that comes to at least
  * `minQuotePence`. The pool is the business's fixed-price services of `maxMinutes` or less, in a
- * category the quote does not already have. The handyman is paid `handymanPayBps` of his normal
- * rate for the work, funded by the business; the customer pays nothing for it.
+ * category the quote does not already have when `excludeQuotedCategories` is enabled.
+ * The handyman is paid `handymanPayBps` of his normal rate for the work, funded by the business;
+ * the customer pays nothing for it.
  */
 export const WelcomeGiftConfigSchema = z.strictObject({
   enabled: z.boolean(),

@@ -1,11 +1,10 @@
 /**
- * The welcome gift (the old app's welcome offer, handyservices-app `server/welcome-gift.ts`): a
- * customer the business has had no paid job from picks one small job, done free on the same visit
- * as their quoted work.
+ * The welcome gift (the old app's welcome offer, handyservices-app `server/welcome-gift.ts`): an
+ * eligible customer picks one small job, done free on the same visit as their quoted work.
  *
  * Every rule is the business's setting (`quoting.welcome_gift`, the old app's values by default).
  * The pool is the business's own fixed-price services, at their list price, short enough to fit
- * in, and in no category the quote already has: a gift is never work the customer is paying for.
+ * in, within the assigned handyman's skills. Quoted categories are excluded when configured.
  * The page shows the pool; the checkout names one gift, and it is checked here again, so a pick
  * the page no longer offers is refused. Nothing here prices the customer's quote: the gift is £0
  * to them, and its list price is what the business gives (`postWelcomeGift` in the money package).
@@ -45,7 +44,7 @@ export class WelcomeGiftUnavailableError extends Error {
 }
 
 interface GiftCustomer {
-  /** The quote the gift goes with: its lines' categories are left out of the pool. */
+  /** The quote whose categories are excluded when the business enables that rule. */
   version: QuoteVersionView;
   jobId: string;
   customerPartyId: string;
@@ -109,7 +108,7 @@ export async function hadWelcomeOrPaidJob(
   return Boolean(gifted);
 }
 
-/** The small jobs on offer: active fixed-price services short enough to fit in, in no category already quoted. */
+/** Eligible services within the assigned handyman's skills, subject to the configured category exclusion. */
 export async function welcomeGiftPool(
   scope: BusinessScope,
   version: QuoteVersionView,
@@ -166,7 +165,8 @@ export async function welcomeGiftPool(
 
 /**
  * The gift on offer to this customer for this quote, or null: the business has it off, they have
- * had a paid job or a gift already, the quote comes to less than the floor, or nothing fits.
+ * had a paid job or gift already when `firstTimeOnly` applies, the quote is below the floor,
+ * or nothing fits.
  */
 export async function welcomeGiftOffer(
   scope: BusinessScope,

@@ -25,7 +25,7 @@ on the way, and the classification pass every source file went through.
 | `PersonalizedQuotePage.tsx` live contextual branch: `ValueHero`                                                      | `apps/web/src/quote/QuotePage.tsx` (`Hero`)                                            | "Hi {first name}," then the headline in italics, the dark hero, and the price card raised over its edge                                                                                     |
 | `UnifiedQuoteCard.tsx`: the dark card, `QuoteLineRow`, the gift row, the materials strip                             | `QuotePage.tsx` (`BookAndPay`, `Price`), `QuoteLines.tsx`                              | price column then booking column, stacked on a phone; yellow-tinted rows, category tile, all-in price, "Priced assuming", "Not included", the materials split, "Quality materials included" |
 | `WhyNotCheaperSection.tsx`, "Buy cheap, buy twice", `ValueGuarantee`, `ValueSocialProof`, `HassleComparisonCard.tsx` | `QuotePage.tsx` (`WhyNotCheaper`, `BuyCheap`, `Guarantee`, `BusinessProof`, `Compare`) | the same order and layout, with copy that says only what Handy records (see below)                                                                                                          |
-| `server/welcome-gift.ts`, `shared/pricing-settings.ts` (welcome gift rules)                                          | `packages/quoting/src/welcome-gift.ts`, `quote-agent-settings.ts`                      | first-time customer, a £200 floor, jobs of 45 minutes or less, no category already quoted, fail closed, checked again at checkout; every rule is the `quoting.welcome_gift` setting         |
+| `server/welcome-gift.ts`, `shared/pricing-settings.ts` (welcome gift rules)                                          | `packages/quoting/src/welcome-gift.ts`, `quote-agent-settings.ts`                      | welcome gift selection and server eligibility; current rules are owned by [the API guide](../apps/api/README.md#the-customers-choices-wp7)         |
 
 The old app's colours are public design values (`#1D2D3D` navy, `#7DB00E` green, `#FACC15`
 yellow). They live in `apps/web/src/quote/contextual.css`, because only this page uses them.
@@ -52,10 +52,6 @@ references, photos and credentials before anything was taken from it.
   happy" became "the balance comes once the work is finished and you have seen the photos", which
   is what the job-done page enforces. The comparison table keeps its layout but makes no claim about
   other trades.
-- **What the page shows comes from the API.** The page decides no price. The offer, its pool and its
-  floor come from the API (`welcomeGift`). The checkout checks the pick again (`gift_unavailable`).
-- **The gift on the ledger.** The gift is free to the customer and shows as a £0 line. When the
-  booking is paid, its list price net of VAT is posted as sales and given back as a `welcome_gift`
-  entry to the `welcome_gifts` expense account: a discount the business funds. The handyman is paid
-  his normal rate for the gift on top of his quote pay. The default share is all of it, and that
-  share is a setting.
+- **Current gift behaviour.** The [API guide](../apps/api/README.md#the-customers-choices-wp7)
+  owns eligibility, checkout validation and business-funded accounting; the
+  [web guide](../apps/web/README.md) owns the opening and selection experience.
