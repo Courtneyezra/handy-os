@@ -40,6 +40,7 @@ export interface JobRecord {
   /** Still live: in an open stage and not closed. */
   open: boolean;
   customerName: string;
+  customerPartyId: string;
   scopeSummary: string | null;
   scopeVersion: number;
   scopeLines: Array<{
@@ -108,6 +109,7 @@ export async function loadJobs(
       createdAt: jobs.createdAt,
       title: objectives.title,
       customerName: parties.displayName,
+      customerPartyId: jobs.customerPartyId,
       address: properties.address,
       postcode: properties.postcode,
       accessNotes: properties.accessNotes,
@@ -205,6 +207,7 @@ export async function loadJobs(
       },
       open: row.closedAt === null && OPEN_STAGES.includes(row.stage),
       customerName: row.customerName,
+      customerPartyId: row.customerPartyId,
       scopeSummary: summary,
       scopeVersion: row.scopeVersion,
       scopeLines,

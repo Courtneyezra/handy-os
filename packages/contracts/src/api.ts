@@ -223,6 +223,43 @@ export const HandymanStatementsView = z.object({
 });
 export type HandymanStatementsView = z.infer<typeof HandymanStatementsView>;
 
+/** One payout on his weekly statement: the job it pays and how it was worked out. */
+export const WeeklyStatementLine = JobStatementCard.pick({
+  payoutId: true,
+  jobId: true,
+  statementNumber: true,
+  signedOffOn: true,
+  paidOn: true,
+  status: true,
+  labourPence: true,
+  materialsPence: true,
+  cisDeductionPence: true,
+  vatPence: true,
+  netPence: true,
+});
+export type WeeklyStatementLine = z.infer<typeof WeeklyStatementLine>;
+
+/**
+ * One week of his pay. `run` is the weekly payout run that sent it; null for a week paid by hand,
+ * or for the next run that has not gone yet (`upcoming`).
+ */
+export const WeeklyStatement = z.object({
+  weekEndingOn: z.iso.date(),
+  upcoming: z.boolean(),
+  run: z.object({ runId: id, status: z.enum(PAYOUT_RUN_STATUSES) }).nullable(),
+  paidPence: z.number().int().nonnegative(),
+  owedPence: z.number().int().nonnegative(),
+  lines: z.array(WeeklyStatementLine),
+});
+export type WeeklyStatement = z.infer<typeof WeeklyStatement>;
+
+/** His pay week by week, newest first, read from the weekly payout runs and his payouts. */
+export const HandymanWeeklyStatementsView = z.object({
+  weeks: z.array(WeeklyStatement),
+  nextRunOn: z.iso.date(),
+});
+export type HandymanWeeklyStatementsView = z.infer<typeof HandymanWeeklyStatementsView>;
+
 export const PayoutRunCard = z.object({
   runId: id,
   provider: z.enum(BANK_PAYOUT_PROVIDERS),
@@ -761,6 +798,8 @@ export const BenCallsView = z.object({
 
 export const DeskJobCard = JobCard.extend({
   customerName: z.string(),
+  /** Whose job it is: the person a verified erasure request is carried out for. */
+  customerPartyId: id,
   /** The handyman who holds the job; null while nobody does. */
   leadName: z.string().nullable(),
 });
@@ -821,6 +860,19 @@ export const DeskHandyman = z.object({
   identityOnFile: z.boolean(),
   insuranceOnFile: z.boolean(),
   insuranceExpiresOn: z.iso.date().nullable(),
+  /** His name and address for paperwork are on record: what a verification is recorded against. */
+  taxProfileOnFile: z.boolean(),
+  /** HMRC's latest answer about him; null when he has never been verified, and cannot be paid. */
+  cis: z
+    .object({
+      cisStatus: z.enum(CIS_STATUSES),
+      rateBps: z.number().int().min(0).max(10_000),
+      verifiedOn: z.iso.date(),
+      source: z.enum(CIS_VERIFICATION_SOURCES),
+    })
+    .nullable(),
+  /** The banks that know him as a payee, and since when. Never his account number. */
+  payoutRecipients: z.array(z.object({ provider: z.enum(BANK_PAYOUT_PROVIDERS), since: at })),
 });
 export type DeskHandyman = z.infer<typeof DeskHandyman>;
 
@@ -2239,6 +2291,12 @@ export const API_ROUTES = {
     path: '/v1/handyman/statements',
     anyOf: ['jobs.view_assigned'],
     response: HandymanStatementsView,
+  },
+  /** His pay week by week: each weekly payout run that paid him, and what waits for the next. */
+  handymanWeeklyStatements: {
+    path: '/v1/handyman/statements/weekly',
+    anyOf: ['jobs.view_assigned'],
+    response: HandymanWeeklyStatementsView,
   },
   deskPayoutRuns: { path: '/v1/desk/payout-runs', anyOf: ['desk.view_all'], response: DeskPayoutRunsView },
   /** The monthly return's figures for the tax month a date falls in. `:date` is any day in it. */

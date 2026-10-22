@@ -13,6 +13,7 @@ import { Redirect, Route, Switch } from 'wouter';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskBrief } from './screens/DeskBrief';
+import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskHandymen } from './screens/DeskHandymen';
@@ -209,6 +210,11 @@ function Screens({ me }: { me: MeView }) {
           <DeskPayouts />
         </Gate>
       </Route>
+      <Route path="/desk/cis-return">
+        <Gate me={me} route="deskCisReturn">
+          <DeskCisReturn />
+        </Gate>
+      </Route>
       <Route path="/desk/queue">
         <Gate me={me} route="deskDeadLetters">
           <DeskDeadLetters />
@@ -219,6 +225,7 @@ function Screens({ me }: { me: MeView }) {
           <DeskJobs
             canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)}
             canTakeThread={routeOpenTo('deskTakeThread', me.capabilities)}
+            canErase={routeOpenTo('erasePerson', me.capabilities)}
           />
         </Gate>
       </Route>

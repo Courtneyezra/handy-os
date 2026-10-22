@@ -1,6 +1,7 @@
 /** Ben's unfinished payments remain here until the weekly run pays them or a verified bank transfer is recorded. */
 import { formatPence } from '@handy-os/domain';
 import { Chip } from '@handy-os/ui';
+import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { CardLink, Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
@@ -68,6 +69,9 @@ export function DeskPayouts() {
         hand sends no money.
       </Muted>
       <PayoutRuns />
+      <Link className="hs-tap" href="/desk/cis-return">
+        Monthly CIS return
+      </Link>
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map(({ jobId, title, handymanName, money }) => (

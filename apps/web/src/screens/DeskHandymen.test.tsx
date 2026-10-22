@@ -1,43 +1,208 @@
 // @vitest-environment jsdom
-/** The handymen, read only. Onboarded people come first. Documents that are not on record stay off file. */
+/**
+ * The handymen: who can be offered work, and what the weekly run needs to pay each of them. Ben
+ * records HMRC's answer to verifying one and the bank's payee reference for him; a sort code or an
+ * account number is never sent.
+ */
+import type { DeskHandyman } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 
-const people = [
+const VERIFIED = '00000000-0000-4000-8000-000000000901';
+const UNVERIFIED = '00000000-0000-4000-8000-000000000902';
+const NO_PAPERWORK = '00000000-0000-4000-8000-000000000903';
+
+const people: DeskHandyman[] = [
   {
-    partyId: '00000000-0000-4000-8000-000000000901',
+    partyId: VERIFIED,
     name: 'Test Handyman',
-    stage: 'onboarded' as const,
+    stage: 'onboarded',
     identityOnFile: false,
     insuranceOnFile: false,
     insuranceExpiresOn: null,
+    taxProfileOnFile: true,
+    cis: { cisStatus: 'registered_net', rateBps: 2000, verifiedOn: '2026-10-01', source: 'hmrc_online' },
+    payoutRecipients: [{ provider: 'revolut', since: '2026-10-02T09:00:00.000Z' }],
   },
   {
-    partyId: '00000000-0000-4000-8000-000000000902',
+    partyId: UNVERIFIED,
     name: 'Test Handyman Two',
-    stage: 'applied' as const,
+    stage: 'onboarded',
     identityOnFile: false,
     insuranceOnFile: false,
     insuranceExpiresOn: null,
+    taxProfileOnFile: true,
+    cis: null,
+    payoutRecipients: [],
+  },
+  {
+    partyId: NO_PAPERWORK,
+    name: 'Test Handyman Three',
+    stage: 'applied',
+    identityOnFile: false,
+    insuranceOnFile: false,
+    insuranceExpiresOn: null,
+    taxProfileOnFile: false,
+    cis: null,
+    payoutRecipients: [],
   },
 ];
 
+const base = { ...answer('me', meAs('operator')), ...answer('deskHandymen', { people }) };
+const card = async (name: string) =>
+  within(await screen.findByRole('list', { name: 'Handymen' }))
+    .getAllByRole('listitem')
+    .find((row) => row.querySelector('b')?.textContent === name)!;
+
 describe('the handymen', () => {
-  it('shows who can be offered work, and offers no way to change them', async () => {
-    renderApp({
-      answers: { ...answer('me', meAs('operator')), ...answer('deskHandymen', { people }) },
+  it('shows who can be offered work and what stands between each and being paid', async () => {
+    renderApp({ answers: base, at: '/desk/handymen' });
+    const verified = await card('Test Handyman');
+    expect(verified).toHaveTextContent('Onboarded');
+    expect(verified).toHaveTextContent('Identity: Not on file');
+    expect(verified).toHaveTextContent('Tax paperwork: On file');
+    expect(verified).toHaveTextContent(
+      'HMRC: Registered: 20% withheld from labour. Verified 2026-10-01 (HMRC online).',
+    );
+    expect(verified).toHaveTextContent('Bank payee: Revolut since 2026-10-02');
+    const unverified = await card('Test Handyman Two');
+    expect(unverified).toHaveTextContent('Not yet verified with HMRC');
+    expect(unverified).toHaveTextContent('No bank payee');
+    const applied = await card('Test Handyman Three');
+    expect(applied).toHaveTextContent('Applied');
+    expect(applied).toHaveTextContent('Tax paperwork: Not on file');
+    await userEvent.click(within(applied).getByText('Record HMRC verification'));
+    expect(applied).toHaveTextContent('must be on file before a verification');
+    expect(within(applied).queryByRole('button', { name: 'Record verification' })).not.toBeInTheDocument();
+  });
+
+  it('records HMRC’s answer for a handyman after checking it, then reads the handymen again', async () => {
+    const { calls } = renderApp({
       at: '/desk/handymen',
+      answers: {
+        ...base,
+        ...answer(
+          'deskCisVerification',
+          {
+            verificationId: '00000000-0000-4000-8000-000000000990',
+            partyId: UNVERIFIED,
+            cisStatus: 'registered_net',
+            rateBps: 2000,
+            verifiedOn: '2026-10-05',
+          },
+          { partyId: UNVERIFIED },
+        ),
+      },
     });
-    const list = await screen.findByRole('list', { name: 'Handymen' });
-    const rows = within(list).getAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('Test Handyman');
-    expect(rows[0]).toHaveTextContent('Onboarded');
-    expect(rows[0]).toHaveTextContent('Identity: Not on file');
-    expect(rows[0]).toHaveTextContent('Insurance: Not on file');
-    expect(rows[1]).toHaveTextContent('Test Handyman Two');
-    expect(rows[1]).toHaveTextContent('Applied');
-    expect(within(list).queryByRole('button')).not.toBeInTheDocument();
+    const row = await card('Test Handyman Two');
+    await userEvent.click(within(row).getByText('Record HMRC verification'));
+    const form = within(row).getByRole('form', { name: 'HMRC verification for Test Handyman Two' });
+    const record = within(form).getByRole('button', { name: 'Record verification' });
+
+    await userEvent.type(within(form).getByLabelText('Unique Taxpayer Reference (UTR)'), '12345');
+    await userEvent.click(record);
+    expect(within(form).getByRole('status')).toHaveTextContent('His UTR is ten digits.');
+    await userEvent.clear(within(form).getByLabelText('Unique Taxpayer Reference (UTR)'));
+    await userEvent.type(within(form).getByLabelText('Unique Taxpayer Reference (UTR)'), '00000 00002');
+    await userEvent.click(record);
+    expect(within(form).getByRole('status')).toHaveTextContent("Give HMRC's verification number.");
+    await userEvent.type(within(form).getByLabelText('Verification number'), 'V0000000002');
+    const day = within(form).getByLabelText('Verified on');
+    await userEvent.clear(day);
+    await userEvent.type(day, '2026-10-09');
+    await userEvent.click(record);
+    expect(within(form).getByRole('status')).toHaveTextContent('today or earlier');
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
+
+    await userEvent.clear(day);
+    await userEvent.type(day, '2026-10-05');
+    await userEvent.click(record);
+    expect(await within(form).findByText(/Verification recorded/)).toHaveTextContent(
+      'Verification recorded. Registered: 20% withheld from labour.',
+    );
+    const posted = calls.filter((call) => call.method === 'POST');
+    expect(posted).toEqual([
+      expect.objectContaining({
+        path: `/v1/desk/handymen/${UNVERIFIED}/cis-verification`,
+        body: {
+          utr: '0000000002',
+          cisStatus: 'registered_net',
+          verificationReference: 'V0000000002',
+          verifiedOn: '2026-10-05',
+          source: 'hmrc_online',
+        },
+      }),
+    ]);
+    // The handymen are read again, so the new standing shows; payouts waiting on him are too.
+    expect(calls.filter((call) => call.path === '/v1/desk/handymen').length).toBeGreaterThan(1);
+  });
+
+  it('says why when the verification is refused for missing tax paperwork', async () => {
+    renderApp({
+      at: '/desk/handymen',
+      answers: {
+        ...base,
+        [`POST /v1/desk/handymen/${UNVERIFIED}/cis-verification`]: refusal(422, 'money_not_ready'),
+      },
+    });
+    const row = await card('Test Handyman Two');
+    await userEvent.click(within(row).getByText('Record HMRC verification'));
+    const form = within(row).getByRole('form', { name: 'HMRC verification for Test Handyman Two' });
+    await userEvent.type(within(form).getByLabelText('Unique Taxpayer Reference (UTR)'), '0000000002');
+    await userEvent.type(within(form).getByLabelText('Verification number'), 'V0000000002/AB');
+    await userEvent.selectOptions(within(form).getByLabelText("HMRC's answer"), 'unverified');
+    await userEvent.click(within(form).getByRole('button', { name: 'Record verification' }));
+    expect(await within(form).findByText(/tax paperwork/)).toHaveTextContent(
+      'His tax paperwork (legal name and address) must be on file before a verification is recorded.',
+    );
+  });
+
+  it('records the bank’s payee reference, and never takes a sort code or account number', async () => {
+    const { calls } = renderApp({
+      at: '/desk/handymen',
+      answers: {
+        ...base,
+        ...answer(
+          'deskPayoutRecipient',
+          {
+            recipientId: '00000000-0000-4000-8000-000000000991',
+            partyId: UNVERIFIED,
+            provider: 'wise',
+          },
+          { partyId: UNVERIFIED },
+        ),
+      },
+    });
+    const row = await card('Test Handyman Two');
+    await userEvent.click(within(row).getByText('Record bank payee'));
+    const form = within(row).getByRole('form', { name: 'Bank payee for Test Handyman Two' });
+    const save = within(form).getByRole('button', { name: 'Record payee' });
+    await userEvent.click(save);
+    expect(within(form).getByRole('status')).toHaveTextContent("Give the bank's payee reference for him.");
+    await userEvent.type(within(form).getByLabelText('Payee reference'), '00-00-00 12345678');
+    await userEvent.click(save);
+    expect(within(form).getByRole('status')).toHaveTextContent('looks like a sort code or account number');
+    await userEvent.clear(within(form).getByLabelText('Payee reference'));
+    await userEvent.type(within(form).getByLabelText('Payee reference'), '00000000');
+    await userEvent.click(save);
+    expect(within(form).getByRole('status')).toHaveTextContent('looks like a sort code or account number');
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
+
+    await userEvent.clear(within(form).getByLabelText('Payee reference'));
+    await userEvent.type(within(form).getByLabelText('Payee reference'), 'cp_test_handyman_0002');
+    await userEvent.selectOptions(within(form).getByLabelText('Bank'), 'wise');
+    await userEvent.click(save);
+    expect(await within(form).findByText(/payee recorded/)).toHaveTextContent(
+      'Wise payee recorded. The weekly run can pay him.',
+    );
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([
+      expect.objectContaining({
+        path: `/v1/desk/handymen/${UNVERIFIED}/payout-recipient`,
+        body: { provider: 'wise', recipientReference: 'cp_test_handyman_0002' },
+      }),
+    ]);
   });
 });

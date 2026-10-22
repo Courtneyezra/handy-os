@@ -123,6 +123,7 @@ import {
   deskPayoutRuns,
   deskPayouts,
   handymanStatements,
+  handymanWeeklyStatements,
   jobPay,
   recordManualFromDesk,
   recordVerificationFromDesk,
@@ -373,6 +374,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
   serve('deskPayoutRuns', ({ scope, now }) => deskPayoutRuns(scope, now));
   serve('handymanStatements', ({ scope, principal }) => handymanStatements(scope, principal.partyId));
+  serve('handymanWeeklyStatements', ({ scope, principal, now }) =>
+    handymanWeeklyStatements(scope, principal.partyId, now),
+  );
   serve('deskCisReturn', ({ scope, params }) =>
     /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? '')
       ? deskCisReturn(scope, params.date!)

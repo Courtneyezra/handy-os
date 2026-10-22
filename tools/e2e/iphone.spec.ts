@@ -22,6 +22,7 @@ interface Fixture {
   dashboard: { jobs: { worktop: string; doors: string } };
   choice: { token: string; jobId: string };
   scoping: { takeover: string; marked: string };
+  erasable: { partyId: string; jobId: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -394,4 +395,77 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await gate.getByRole('button', { name: 'Yes, mark scoped' }).tap();
   await expect(held.getByRole('status')).toContainText('Marked scoped. The quote is being drafted.');
   await shot(page, info, 'ben-marked-scoped');
+});
+
+test('Ben records HMRC verification and a bank payee and exports the CIS return; the owner erases a customer; the handyman reads his weekly pay', async ({
+  page,
+}, info) => {
+  await person(page, 'operator');
+  await page.goto('/desk/handymen');
+  const handymen = page.getByRole('list', { name: 'Handymen' });
+  const verified = handymen.getByRole('listitem').filter({ hasText: 'Tax paperwork: On file' }).first();
+  await expect(verified).toContainText('HMRC: Registered: 20% withheld from labour.');
+  await verified.getByText('Record HMRC verification').tap();
+  const verification = verified.getByRole('form', { name: /^HMRC verification for / });
+  await verification.getByLabel('Unique Taxpayer Reference (UTR)').fill('0000000000');
+  await verification.getByLabel('Verification number').fill('V0000000000');
+  await verification.getByLabel('Verified on').fill('2026-10-06');
+  await verification.getByRole('button', { name: 'Record verification' }).tap();
+  await expect(verification.getByRole('status')).toHaveText(
+    'Verification recorded. Registered: 20% withheld from labour.',
+  );
+  await expect(verified).toContainText('Verified 2026-10-06 (HMRC online).');
+  await shot(page, info, 'ben-cis-verification-recorded');
+  const unpaid = handymen.getByRole('listitem').filter({ hasText: 'Test Handyman Two' });
+  await expect(unpaid).toContainText('Not yet verified with HMRC');
+  await unpaid.getByText('Record bank payee').tap();
+  const payee = unpaid.getByRole('form', { name: 'Bank payee for Test Handyman Two' });
+  await payee.getByLabel('Payee reference').fill('00-00-00 00000000');
+  await payee.getByRole('button', { name: 'Record payee' }).tap();
+  await expect(payee.getByRole('status')).toContainText('looks like a sort code or account number');
+  await payee.getByLabel('Bank').selectOption('wise');
+  await payee.getByLabel('Payee reference').fill('cp_test_handyman_two_0001');
+  await payee.getByRole('button', { name: 'Record payee' }).tap();
+  await expect(unpaid).toContainText('Bank payee: Wise since');
+  await shot(page, info, 'ben-bank-payee-recorded');
+
+  await page.goto('/desk/payouts');
+  await page.getByRole('link', { name: 'Monthly CIS return' }).tap();
+  await page.getByLabel('Tax month starting the 6th of').fill('2026-09');
+  await expect(page.getByRole('heading', { name: 'Tax month 2026-09-06 to 2026-10-05' })).toBeVisible();
+  await expect(page.getByText('Employer reference 000/XX00000')).toBeVisible();
+  const download = page.getByRole('link', { name: 'Download the return (CSV)' });
+  await expect(download).toHaveAttribute('download', 'cis-return-2026-09-06-to-2026-10-05.csv');
+  await expect(download).toHaveAttribute('href', /^data:text\/csv/);
+  await shot(page, info, 'ben-cis-return');
+
+  await person(page, 'owner');
+  await page.goto('/desk/jobs');
+  const enquiry = page.getByRole('listitem').filter({ hasText: 'Bleed the radiators' });
+  await enquiry.getByRole('button', { name: "Erase Robin Example's data" }).tap();
+  const erasure = enquiry.getByRole('region', { name: "Erase Robin Example's personal data" });
+  await expect(erasure.getByRole('list', { name: 'Forgotten' })).toContainText(
+    'Their name, phone numbers and email addresses',
+  );
+  await shot(page, info, 'owner-erasure-confirm');
+  await erasure.getByLabel('How they showed it was them').selectOption('same_number');
+  await erasure.getByLabel('I understand this cannot be undone').check();
+  await erasure.getByRole('button', { name: 'Erase for good' }).tap();
+  await expect(page.getByRole('status').filter({ hasText: /^Erased\./ })).toBeVisible();
+  await shot(page, info, 'owner-erasure-done');
+
+  await person(page, 'handyman');
+  await page.goto('/statements');
+  const week = page
+    .getByRole('list', { name: 'Weeks' })
+    .getByRole('listitem')
+    .filter({
+      has: page.getByRole('heading', { name: 'Week ending 2026-10-09' }),
+    });
+  await expect(week).toContainText('Paid by the weekly run');
+  await expect(week).toContainText('Paid to you £50.00');
+  await expect(week.getByRole('list', { name: 'Payouts in the week ending 2026-10-09' })).toContainText(
+    'Statement 1 · Paid',
+  );
+  await shot(page, info, 'handyman-weekly-pay');
 });

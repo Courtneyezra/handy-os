@@ -8,6 +8,7 @@ import { fakeSignedIn } from './session/fake';
 import { BUSINESS_ID, emptyFounderView, job, meAs, offerCard } from './test/fixtures';
 import { answer, refusal, renderApp } from './test/harness';
 
+const CUSTOMER = '00000000-0000-4000-8000-000000000800';
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
 const navLabels = () =>
   within(mainNav())
@@ -107,10 +108,16 @@ describe('Ben', () => {
   it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
     const jobs = answer('deskJobs', {
       jobs: [
-        { ...job(1, { title: 'Hang three internal doors' }), customerName: 'Test Customer', leadName: null },
+        {
+          ...job(1, { title: 'Hang three internal doors' }),
+          customerName: 'Test Customer',
+          customerPartyId: CUSTOMER,
+          leadName: null,
+        },
         {
           ...job(2, { title: 'Re-grout the bathroom tiles', stage: 'quoted' }),
           customerName: 'Test Customer',
+          customerPartyId: CUSTOMER,
           leadName: 'Test Handyman',
         },
       ],

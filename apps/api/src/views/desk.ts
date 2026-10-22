@@ -556,7 +556,14 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
     jobs: jobIds.flatMap((jobId) => {
       const record = records.get(jobId);
       return record
-        ? [{ ...record.card, customerName: record.customerName, leadName: leadOf.get(jobId) ?? null }]
+        ? [
+            {
+              ...record.card,
+              customerName: record.customerName,
+              customerPartyId: record.customerPartyId,
+              leadName: leadOf.get(jobId) ?? null,
+            },
+          ]
         : [];
     }),
   };

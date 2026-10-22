@@ -1,4 +1,8 @@
-/** His paperwork: the monthly payment and deduction statements issued to him, and a statement for each job. */
+/**
+ * His paperwork: his pay week by week (PRD requirement 19), the monthly payment and deduction
+ * statements issued to him, and a statement for each job.
+ */
+import type { WeeklyStatement } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Card, Chip } from '@handy-os/ui';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
@@ -13,6 +17,74 @@ const PAY_WORDS: Record<string, string> = {
   reversed: 'Reversed by Handy; not owed',
 };
 
+const RUN_WORDS: Record<string, string> = {
+  running: 'With the bank',
+  reconciled: 'Paid by the weekly run',
+  unreconciled: 'Sent; Handy is checking it against the books',
+};
+
+function weekWords(week: WeeklyStatement): string {
+  if (week.upcoming) return `Goes with the run on ${week.weekEndingOn}`;
+  if (week.run) return RUN_WORDS[week.run.status] ?? week.run.status;
+  return 'Paid by bank transfer';
+}
+
+/** His pay by week: what each weekly run paid him, line by line, and what waits for the next one. */
+function WeeklyPay() {
+  const view = useRoute('handymanWeeklyStatements', {}, { refetchInterval: LIVE_REFRESH_MS });
+  if (view.isPending) return <Loading label="Loading your weekly pay" />;
+  if (view.isError) return <Failed what="your weekly pay" onRetry={() => void view.refetch()} />;
+  const { weeks, nextRunOn } = view.data;
+  return (
+    <Section title="Weekly pay" about={`Next run ${nextRunOn}`}>
+      {weeks.length ? (
+        <ul className="hs-stack" aria-label="Weeks">
+          {weeks.map((week) => (
+            <li key={week.run?.runId ?? `${week.weekEndingOn}:${week.upcoming}`}>
+              <Card>
+                <div className="hs-stack">
+                  <h2 className="hs-big">Week ending {week.weekEndingOn}</h2>
+                  <Chip tone={week.upcoming || week.owedPence ? 'a' : undefined}>{weekWords(week)}</Chip>
+                  <p>
+                    Paid to you {formatPence(week.paidPence)}
+                    {week.owedPence ? ` · Still owed ${formatPence(week.owedPence)}` : ''}
+                  </p>
+                  <ul className="hs-stack" aria-label={`Payouts in the week ending ${week.weekEndingOn}`}>
+                    {week.lines.map((line) => (
+                      <li key={line.payoutId} className="hs-stack">
+                        <p>
+                          <b>Statement {line.statementNumber}</b> · {PAY_WORDS[line.status] ?? line.status}
+                        </p>
+                        <Muted>
+                          Labour {formatPence(line.labourPence)} · Materials{' '}
+                          {formatPence(line.materialsPence)}
+                          {line.cisDeductionPence
+                            ? ` · Tax withheld ${formatPence(line.cisDeductionPence)}`
+                            : ''}
+                          {line.vatPence ? ` · VAT ${formatPence(line.vatPence)}` : ''} · To you{' '}
+                          {formatPence(line.netPence)}
+                        </Muted>
+                        <Muted>
+                          Signed off {line.signedOffOn}
+                          {line.paidOn ? `, paid ${line.paidOn}` : ''}
+                        </Muted>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty title="No weekly pay yet">
+          Once a job of yours is signed off, its pay goes with the next weekly run, on Fridays.
+        </Empty>
+      )}
+    </Section>
+  );
+}
+
 export function HandymanStatements() {
   const view = useRoute('handymanStatements', {}, { refetchInterval: LIVE_REFRESH_MS });
   if (view.isPending) return <Loading label="Loading your statements" />;
@@ -22,8 +94,9 @@ export function HandymanStatements() {
     <div className="hs-stack hs-span">
       <PageTitle
         title="Statements"
-        about="Your payment and deduction statement for each tax month, and a statement for every job you were paid for."
+        about="Your pay week by week, your payment and deduction statement for each tax month, and a statement for every job you were paid for."
       />
+      <WeeklyPay />
       <Section title="Monthly deduction statements">
         {monthly.length ? (
           <ul className="hs-stack">
