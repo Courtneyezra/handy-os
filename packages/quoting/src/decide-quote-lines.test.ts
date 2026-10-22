@@ -275,7 +275,9 @@ describe('what the lines kept cost at a tier', () => {
       'total',
     );
     const flex = options.tiers.find((option) => option.tier === 'flex')!;
-    const { discountBasis: _basis, discountLabel: _label, ...legacy } = flex;
+    const legacy = { ...flex };
+    delete legacy.discountBasis;
+    delete legacy.discountLabel;
     const stored = flexOptionsOf({ ...options, tiers: [legacy] })!;
     expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, true)).toEqual({
       totalPence: 9_100,

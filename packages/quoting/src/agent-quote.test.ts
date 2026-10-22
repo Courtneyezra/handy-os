@@ -577,7 +577,9 @@ describe('the quote agent’s draft', () => {
       const options = {
         baseTotalPence: 106000,
         tiers: stored.tiers.map((tier) => {
-          const { discountBasis: _basis, discountLabel: _label, ...rest } = tier;
+          const rest = { ...tier };
+          delete rest.discountBasis;
+          delete rest.discountLabel;
           const discountPence = Math.round((106000 * tier.discountBps) / 10000);
           const totalPence = discountPence ? Math.round((106000 - discountPence) / 100) * 100 : 106000;
           return {
@@ -588,12 +590,13 @@ describe('the quote agent’s draft', () => {
           };
         }),
       };
-      await scope.tx
-        .update(schema.quoteVersions)
-        .set({ totalPence: 106000, labourPence: 6000, materialsPence: 100000, flexOptions: options })
-        .where(
-          and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, version.id)),
-        );
+      await t.admin(
+        `UPDATE quote_versions
+         SET total_pence = 106000, labour_pence = 6000, materials_pence = 100000,
+             flex_options = $3::jsonb
+         WHERE business_id = $1 AND id = $2`,
+        [scope.businessId, version.id, JSON.stringify(options)],
+      );
       await appendEvent(scope, {
         type: 'quote.flex_options_set',
         actor: TEST,
