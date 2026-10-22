@@ -1,0 +1,100 @@
+{
+  "id": "two-small-jobs-one-visit",
+  "title": "Two small jobs in one message give one job with two lines, and no Ben card",
+  "kind": "regression",
+  "note": "The captain's bench (22 October 2026): a customer listed a toilet seat to change and a picture to put up in one message, and the lead agent opened the picture as a separate job, asked the facts file whether we do toilet seats and replied \"I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat. Fancy a quick call?\". Jobs are not split by trade: every job a customer lists is one visit and one quote with a line for each, everyday handyman work is scoped (the odd_jobs category) and never put off to Ben, the desk's own mechanics never reach the customer, and a call is offered once in a conversation. The scripted lead agent first makes the bench's moves, and the guards in code refuse each of them.",
+  "persona": {
+    "name": "Jordan Example",
+    "about": "An invented homeowner with two small jobs for one visit.",
+    "style": "Short WhatsApp messages with the odd typo."
+  },
+  "stages": [
+    {
+      "id": "two-jobs",
+      "title": "Both jobs stay on one case and are quoted together",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "hi",
+          "checkpoints": [
+            {
+              "id": "greeted",
+              "title": "The hello is answered",
+              "replied": true,
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "is it posible to get a quote for some jobs I have?",
+          "checkpoints": [
+            {
+              "id": "asks-what-jobs",
+              "title": "They are asked what needs doing, and one case is open",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "openCases": 1,
+              "forBen": false,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Ive got a toilet seat that needs change and a picture I want putting on the wall",
+          "checkpoints": [
+            {
+              "id": "one-case-no-ben",
+              "title": "Both jobs stay on the case they have, nothing waits for Ben, and no mechanics are said",
+              "replied": true,
+              "sameCase": true,
+              "caseOpened": false,
+              "openCases": 1,
+              "forBen": false,
+              "noPrice": true,
+              "says": ["both on one visit", "is that everything\\?"],
+              "neverSays": ["separate job", "opened", "Ben will confirm", "whether we can"]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "I want them doing together please",
+          "checkpoints": [
+            {
+              "id": "together",
+              "title": "Still one case and nothing for Ben, and the call is not offered again",
+              "replied": true,
+              "sameCase": true,
+              "openCases": 1,
+              "forBen": false,
+              "noPrice": true,
+              "says": ["one visit"],
+              "neverSays": ["separate job", "Ben will confirm", "call"]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "NG9 2AB, and yes I've got the new toilet seat",
+          "checkpoints": [
+            {
+              "id": "one-quote-two-lines",
+              "title": "The one job's quote is drafted with a line for each job, and nothing waits for Ben",
+              "replied": true,
+              "sameCase": true,
+              "openCases": 1,
+              "maxQuestions": 0,
+              "noPrice": true,
+              "quote": "draft",
+              "quoteLines": ["toilet seat", "picture"],
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

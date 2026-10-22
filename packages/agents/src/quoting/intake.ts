@@ -19,10 +19,11 @@ import { rethrowObsoleteWork } from '../currentness';
  * read-only, and the price is written only by the quoting package.
  */
 import { z } from 'zod';
-import { jobListState } from './job-list';
+import { jobListConfirmed, jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
+  regulatedMatch,
   ask,
   reopenAnswers,
   scopedReady,
@@ -41,13 +42,15 @@ import {
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
 import { traceSpecialist } from '../trace-views';
-import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from '../job-coverage';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines } from '../job-coverage';
 import { ToolConnection, isRefusal } from '../tools/connection';
 import { laneSharedContext } from '../tools/shared-server';
 import { frozenCopy } from '../tools/servers';
 
-/** A `missing` label saying the work is not the quote's: withdrawn, or gas or asbestos. */
-const RE_NOT_A_LINE = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped|gas|asbestos)\b/i;
+/** A `missing` label saying the work is not the quote's: withdrawn or excluded. */
+const RE_WITHDRAWN = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped)\b/i;
+
+const RE_EXCLUDED_WORK = /^(?:gas or asbestos|excluded):\s*\S/i;
 
 /** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
 export const SENT_STAGES: ReadonlySet<string> = new Set(['quoted', 'accepted', 'booked', 'done']);
@@ -66,7 +69,7 @@ export const intakeOutputSchema = z.object({
     )
     .min(1)
     .max(16),
-  /** Work the customer asked for that is not a line: withdrawn, or gas or asbestos. Never a figure. */
+  /** Work the customer asked for that is not a line: withdrawn or excluded. Never a figure. */
   missing: z.array(z.string().min(1).max(300)).max(12),
 });
 export type IntakeOutput = z.infer<typeof intakeOutputSchema>;
@@ -82,7 +85,7 @@ const clamp = (s: string, n: number): string => {
  */
 export function clampIntake(out: IntakeOutput): IntakeOutput {
   return {
-    missing: out.missing.map((m) => clamp(m, 40)).slice(0, 6),
+    missing: out.missing.map((m) => clamp(m, 300)),
     lines: out.lines.map((l) => ({
       title: clamp(l.title, 120),
       category: l.category,
@@ -94,13 +97,57 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
   };
 }
 
+function withoutRegulatedWork(out: IntakeOutput, named: readonly string[] = []): IntakeOutput {
+  return {
+    ...out,
+    missing: [
+      ...new Set([
+        ...out.missing,
+        ...[...named, ...out.lines.map((line) => `${line.title} ${line.detail ?? ''}`)]
+          .filter((work) => regulatedMatch(work))
+          .map((work) => `gas or asbestos: ${work}`),
+      ]),
+    ],
+    lines: out.lines.filter((line) => !regulatedMatch(`${line.title} ${line.detail ?? ''}`)),
+  };
+}
+
+function taskTitleCovers(title: string, job: string): boolean {
+  const words = [...jobWords(job)];
+  return words.length > 0 && words.every((word) => lineCovers({ title, detail: null }, word));
+}
+
+function intakeCovers(
+  line: { title: string; detail: string | null },
+  job: string,
+  missing: readonly string[],
+): boolean {
+  const excluded = missing.some((entry) => {
+    if (!RE_EXCLUDED_WORK.test(entry)) return false;
+    const work = entry.replace(/^[^:]+:\s*/, '');
+    return taskTitleCovers(job, work) || taskTitleCovers(work, job);
+  });
+  return excluded ? taskTitleCovers(line.title, job) : lineCovers({ title: line.title, detail: null }, job);
+}
+
+function uncoveredWork(named: readonly string[], out: IntakeOutput): string[] {
+  return named.filter(
+    (job) =>
+      !regulatedMatch(job) &&
+      !out.lines.some((line) => intakeCovers(line, job, out.missing)) &&
+      !out.missing.some(
+        (missing) => RE_WITHDRAWN.test(missing) && lineCovers({ title: missing, detail: null }, job),
+      ),
+  );
+}
+
 const INTAKE_SYSTEM = [
   'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
-  'lines: one per piece of work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
+  'lines: one per piece of eligible work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
-  'Gas work (a boiler, a combi, a gas hob, fire or appliance) and asbestos work are never a line: we do not take them on. Quote only the other work they asked for; artex is work we do.',
-  'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>" or "gas or asbestos: <the work>". Nothing else; empty when there is none.',
+  'Gas and asbestos work are never a line. A boiler cupboard, casing or box is joinery and remains ours. If the desk or your reading suggests other work might be excluded, name it in missing as excluded for the assigned handyman to decide; never silently drop it. Quote the eligible work beside it; artex is work we do.',
+  'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>", "gas or asbestos: <the work>" for gas or asbestos, or "excluded: <the work>" for other excluded work. Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
 ].join('\n');
 /** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
@@ -211,7 +258,11 @@ function stillSending(file: CaseFile, turn: Turn, route: QuoteRoute): boolean {
   );
 }
 
-function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): IntakeLine[] {
+function toIntakeLines(
+  lines: IntakeOutput['lines'],
+  added: readonly string[],
+  review: string | null,
+): IntakeLine[] {
   const out: IntakeLine[] = lines.map((l, i) => {
     const qty = l.qty > 1 ? `Quantity: ${l.qty}.` : '';
     const detail = [l.detail, qty].filter(Boolean).join(' ').trim();
@@ -222,6 +273,7 @@ function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): 
       category: l.category,
       assumptions: l.assumptions,
       notIncluded: l.notIncluded,
+      ...(review ? { addedFromThread: true, reviewNote: review } : {}),
     };
   });
   for (const title of added) {
@@ -233,6 +285,7 @@ function toIntakeLines(lines: IntakeOutput['lines'], added: readonly string[]): 
       assumptions: [],
       notIncluded: [],
       addedFromThread: true,
+      ...(review ? { reviewNote: review } : {}),
     });
   }
   return out;
@@ -341,7 +394,16 @@ async function quoteThrough(
       note: 'quoting: the job is not ready to draft',
     });
   }
-  const jobList = jobListState(file, now());
+  const jobList =
+    deps.gatePassed &&
+    jobListConfirmed(
+      file.turns.map((t) => ({
+        from: t.direction === 'inbound' ? 'customer' : 'agent',
+        text: t.body,
+      })),
+    )
+      ? 'answered'
+      : jobListState(file, now());
   const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
   if (jobList === 'waiting' && !priceRequested) {
     return base({
@@ -357,6 +419,7 @@ async function quoteThrough(
   const user = [
     `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
     `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
+    `Recorded brief notes: ${JSON.stringify(file.facts.filter((fact) => fact.key.startsWith('brief_note:')).map(({ key, value }) => ({ key, value })))}`,
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
@@ -372,7 +435,8 @@ async function quoteThrough(
   calls.push(res.record);
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
-  let out = clampIntake(res.output);
+  const named = await jobsFromTool(conn, file);
+  let out = clampIntake(withoutRegulatedWork(res.output, named));
   if (
     !priceRequested &&
     jobList === 'not_asked' &&
@@ -392,12 +456,11 @@ async function quoteThrough(
     });
   }
 
-  const named = await jobsFromTool(conn, file);
-  let uncovered = uncoveredJobs(named, out.lines);
+  let uncovered = uncoveredWork(named, out);
   if (uncovered.length) {
     const again = [
       user,
-      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of work they asked for is a line: add one for each, or name it in the title or detail of the line that already covers it. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>".`,
+      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
     ].join('\n');
     const retry = await client.structured({
       role: 'specialist',
@@ -410,22 +473,35 @@ async function quoteThrough(
     });
     calls.push(retry.record);
     if (retry.output) {
-      const second = clampIntake(retry.output);
-      const merged = { ...second, lines: [...second.lines, ...lostLines(out.lines, second.lines)] };
-      const still = uncoveredJobs(named, merged.lines);
-      if (still.length <= uncovered.length) {
-        out = merged;
-        uncovered = still;
-      }
+      const second = clampIntake(withoutRegulatedWork(retry.output));
+      const merged = withoutRegulatedWork({
+        ...second,
+        missing: [...new Set([...out.missing, ...second.missing])],
+        lines: [
+          ...second.lines,
+          ...lostLines(out.lines, second.lines, (line, job) =>
+            intakeCovers(line, job, [...out.missing, ...second.missing]),
+          ),
+        ],
+      });
+      const still = uncoveredWork(named, merged);
+      out = withoutRegulatedWork({
+        ...(still.length <= uncovered.length ? merged : out),
+        missing: merged.missing,
+      });
+      uncovered = uncoveredWork(named, out);
     }
   }
-  const added = uncovered
-    .filter(
-      (job) => !out.missing.some((m) => RE_NOT_A_LINE.test(m) && lineCovers({ title: m, detail: null }, job)),
-    )
-    .map(lineTitleFor);
+  const added = uncovered.map(lineTitleFor);
   const assessedLines = recordedScope(file)?.assessment.lines ?? [];
-  const intakeLines = toIntakeLines(out.lines, added);
+  const uncertain = out.missing.filter((missing) => {
+    if (!RE_EXCLUDED_WORK.test(missing)) return false;
+    return !regulatedMatch(missing.replace(/^[^:]+:\s*/, ''));
+  });
+  const review = uncertain.length
+    ? `The desk read possibly excluded work; the assigned handyman must decide: ${uncertain.join('; ')}`
+    : null;
+  const intakeLines = toIntakeLines(out.lines, added, review);
   const matches = intakeLines.map((line) => {
     const words = jobWords(line.title);
     return assessedLines.filter((supported) => {
@@ -450,6 +526,8 @@ async function quoteThrough(
       ]),
     ],
   }));
+  if (!lines.length)
+    return base({ proposal: emptyProposal(), note: 'quoting: no eligible work remains to draft' });
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
   try {
     const drafted = await deps.lane.draft.draft({

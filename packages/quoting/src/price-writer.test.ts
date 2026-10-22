@@ -323,7 +323,11 @@ describe('the engine’s draft', () => {
         jobId,
         intakeLines: [
           { ...intake[0]!, notIncluded: ['making good the tiles'] },
-          { ...intake[1]!, addedFromThread: true },
+          {
+            ...intake[1]!,
+            addedFromThread: true,
+            reviewNote: 'The desk read possibly excluded work; the assigned handyman must decide',
+          },
         ],
       },
       { llm: goodModel(), runner: goodRunner(), history: async () => [40, 50, 90], retryDelayMs: 0 },
@@ -342,6 +346,10 @@ describe('the engine’s draft', () => {
       checkThis: true,
     });
     expect(shelves?.checkReason).toContain('added from the thread, check first');
+    expect(shelves?.checkReason).toContain('possibly excluded work');
+    expect(shelves?.assumptions).not.toContain(
+      'The desk read possibly excluded work; the assigned handyman must decide',
+    );
     expect(draft.pricing).toMatchObject({
       estimate: {
         lines: [

@@ -236,9 +236,24 @@ below names the test or journey that proves it.
   a refusal it made (`declined`) is kept. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
   none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
-  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, a second
-  job flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the stable system
-  prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and adversarial suites.
+  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
+  once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
+  stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
+  adversarial suites.
+- **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
+  one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
+  category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
+  `flag_human` refuses `new_job` before `post_job`. A case naming several jobs moves to ready only
+  after the job-list question on an earlier turn or the customer's explicit confirmation that the
+  list is complete (answer 187).
+  The gate-passed intake recognizes that thread evidence too.
+  With no approved services answer, `business_facts` returns `SERVICES_SCOPE` rather than the
+  general unapproved-fact fallback. `send_message` applies `internalMechanicsMatch` from
+  @handy-os/desk. The worker's `enrich` reads call-offer state across the conversation's cases for
+  the [product call policy](../../README.md). Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts), the bench transcript in
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts)
+  and the V1 journey `two-small-jobs-one-visit`.
 - **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
   turn's one-line rationale in its erasable row, its autonomy level (the ladder's, as the turn read
   it, for an action on the ladder; `LEAD_AUTONOMY_AT_LAUNCH` and `LEAD_TRANSITION_AUTONOMY` for the
@@ -390,6 +405,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   - a handyman's, recruit's or supplier's message, or spam, has no case;
   - no open case opens one, except for the greeting-only intake described above; a new job from a known sender opens one;
   - one open case attaches, as does a continuation of the case still being scoped described above;
+    a sure `new_enquiry` naming no case on WhatsApp joins the only case still being scoped and
+    recent too (`index.ts`), implementing the
+    [product scoping rule](../../README.md#s1--scoping-thread).
+    Past scoping, quiet past the window, beside another case or on a form, new work opens
+    its own case. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the
+    worker's `case-routing.test.ts` and the journey
+    [two-small-jobs-one-visit](../evals/v1/two-small-jobs-one-visit.json);
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
   - still ambiguous, records `ask`; the staged clarification behavior is defined in
@@ -464,6 +486,16 @@ If an assessed task with assumptions cannot be associated with exactly one intak
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.
+
+The quote intake checks each named task and each returned line's title and detail with
+`regulatedMatch`; matched work stays outside the draft. Other work labelled `excluded` by the
+model remains for the assigned handyman to decide. For such a task, coverage requires every
+normalized work word of its action and object in a line's title; incidental detail or one shared
+object word cannot stand for it. Ordinary tasks retain the looser title coverage rule. One retry
+retains first-pass tasks, then uncovered eligible tasks receive customer-worded fallback lines.
+Possible-exclusion notes travel as internal `reviewNote` metadata, never customer assumptions;
+the [quoting package](../quoting/README.md#from-a-scoped-job-to-an-approved-quote) owns their storage.
+Proved by [`quoting-specialist.test.ts`](src/quoting-specialist.test.ts).
 
 Media override telemetry is proved by `apps/worker/src/production.test.ts`; recording spans are proved there and in `models/layer.test.ts`. Both use the existing trace collector with scripted providers.
 

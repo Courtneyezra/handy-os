@@ -216,12 +216,16 @@ export function uncoveredJobs(jobs: readonly string[], lines: readonly LineWords
  * never lose one. A line naming no work at all ("General repairs") is never lost, and one whose
  * title the second answer already carries is never brought back beside it.
  */
-export function lostLines<L extends LineWords>(first: readonly L[], second: readonly LineWords[]): L[] {
+export function lostLines<L extends LineWords>(
+  first: readonly L[],
+  second: readonly LineWords[],
+  covers: (line: LineWords, job: string) => boolean = lineCovers,
+): L[] {
   const titles = new Set(second.map((s) => normalTitle(s.title)));
   return first.filter((l) => {
     const job = jobWords(l.title).size ? l.title : `${l.title} ${l.detail ?? ''}`;
     if (!jobWords(job).size || titles.has(normalTitle(l.title))) return false;
-    return !second.some((s) => lineCovers(s, job));
+    return !second.some((s) => covers(s, job));
   });
 }
 

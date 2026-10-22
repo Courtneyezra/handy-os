@@ -89,6 +89,7 @@ import {
   RE_ASKING,
   RE_DISMISSIVE,
   clausesOf,
+  internalMechanicsMatch,
   thirdPersonMatch,
   turnParts,
   fullPostcodeIn,
@@ -1193,7 +1194,8 @@ export function checkLength(input: GuardInput): GuardVerdict {
 }
 
 /**
- * The voice guard: tone rule T12's banned words and tone rule T8's third person, read over the
+ * The voice guard: tone rule T12's banned words, tone rule T8's third person and the desk's own
+ * mechanics (`internalMechanicsMatch`: a separate job opened, a case, a handoff), read over the
  * desk's own sentences. "Ben here" is the first person; his sign-off and his fixed lines are his
  * and are not read.
  */
@@ -1205,6 +1207,11 @@ export function checkVoice(input: GuardInput): GuardVerdict {
     if (third)
       return fail(
         `Ben, the office, the team or a colleague in the third person ("${third}", in "${sentence}"): you are Ben, writing in the first person`,
+      );
+    const mechanics = internalMechanicsMatch(sentence);
+    if (mechanics)
+      return fail(
+        `the desk's own mechanics ("${mechanics}", in "${sentence}"): say what happens for the customer, never how the desk files or hands it on`,
       );
   }
   return pass();

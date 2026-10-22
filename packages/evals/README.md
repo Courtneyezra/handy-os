@@ -195,7 +195,8 @@ live in [`baselines.json`](baselines.json).
 ### The gate's taxonomy and fixtures (WP4)
 
 The taxonomy is `packages/contracts/src/gate-taxonomy.json`, a versioned file that is a draft until
-Ben confirms its ten categories (PRD.md section 11). A gate fixture's `brief` must parse as
+Ben confirms its categories (PRD.md section 11); the file owns category definitions, including
+`odd_jobs`. A gate fixture's `brief` must parse as
 `GateBrief` (@handy-os/contracts) with the fixture's own category; `labelled_by: draft` marks a label
 written against the draft taxonomy, waiting for Ben's. Each rule and the test that proves it:
 

@@ -25,6 +25,7 @@ import {
   approveOrEditQuote,
   draftAgentQuote,
   loadQuoteForJob,
+  loadQuoteVersion,
   payOf,
   handymanPayOf,
   previewQuoteEdit,
@@ -134,6 +135,21 @@ async function pay(payUrl: string) {
 }
 
 describe('the quote page with line answers and date tiers', () => {
+  it('keeps handyman review notes out of every customer quote field after approval', async () => {
+    const reviewNote = 'The desk read possibly excluded work; the assigned handyman must decide';
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, { handyman, reviewNote, approve: false });
+    const draft = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, fixture.versionId));
+    expect(draft!.lines[0]!.checkThis).toBe(true);
+    expect(draft!.lines[0]!.checkReason).toContain(reviewNote);
+    await approveOrEditQuote(t.db, business, { versionId: fixture.versionId, byPartyId: handyman });
+    const view = await page(fixture.token);
+    expect(view.quote!.lines).toHaveLength(2);
+    expect(JSON.stringify(view.quote!.lines)).not.toMatch(
+      /possibly excluded|handyman must decide|desk read|reviewNote/i,
+    );
+  });
+
   it('leads with the explanation, offers each line to decline, and prices the three tiers', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);

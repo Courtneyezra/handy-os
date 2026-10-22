@@ -5,7 +5,8 @@
  *
  *   not a customer's   a handyman's, a recruit's, a supplier's or spam: no case at all
  *   no open case       a new case
- *   a new job          a new case, whatever is open, unless the reading named an open one
+ *   a new job          a new case, whatever is open, unless the reading named an open one (the
+ *                      router keeps more work on the only case still being scoped first: `./index.ts`)
  *   one open case      that case
  *   several            the one the reading named; else the one whose job the words name; else the one
  *                      the intent fits by stage (a booked job's question to the booked case); else the

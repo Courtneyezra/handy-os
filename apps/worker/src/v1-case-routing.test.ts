@@ -39,16 +39,23 @@ it.each([
   60_000,
 );
 
-it('keeps separate work separate and uses the open-case context for selection and ambiguity', async () => {
+it('keeps more work on the case being scoped, and uses the open-case context for selection and ambiguity', async () => {
   await door.prepare(journey);
   const say = (text: string) => door.play({ do: 'customer', text, checkpoints: [] }, journey);
+  const quiet = () => door.play({ do: 'clock', days: 3, checkpoints: [] }, journey);
   const first = await say('Please fix my leaking tap');
   expect(first).toMatchObject({ openCases: 1, caseOpened: true });
-  const separate = await say('A separate job to repair a fence');
+  // Jobs are not split by trade (the captain, 22 Oct 2026): more work while the tap is being scoped is that case's.
+  const more = await say('A separate job to repair a fence');
+  expect(more).toMatchObject({ openCases: 1, caseOpened: false, sameCase: true });
+  // Once the first case has gone quiet, new work opens its own case.
+  await quiet();
+  const separate = await say('A separate job to fix the garden gate');
   expect(separate).toMatchObject({ openCases: 2, caseOpened: true, sameCase: false });
+  await quiet();
   const ambiguous = await say('Can you update me?');
   expect(ambiguous.received).toEqual(['Which job is this about?']);
   expect(ambiguous).toMatchObject({ openCases: 2, caseOpened: false, decisionRecorded: true });
-  const selected = await say('The fence job');
+  const selected = await say('The gate job');
   expect(selected).toMatchObject({ openCases: 2, caseOpened: false, sameCase: true, decisionRecorded: true });
 }, 60_000);

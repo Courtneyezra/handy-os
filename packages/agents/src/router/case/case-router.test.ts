@@ -740,11 +740,35 @@ describe('routeCase', () => {
       toHuman: true,
       escalations: ['low_confidence'],
     });
-    // A sure reading of new work attaches by the rules as they stand: a new case.
+    // A sure reading of more work is not a continuation: it joins the case by the added-work rule.
     const sure = new FakeModelClient({ router: () => reading({ confidence: 0.9 }) });
     expect(
       await routeCase(input('Can you also fix a dripping tap?', { openCases: [shelves] }), sure),
-    ).toMatchObject({ continuation: false, toHuman: false, caseId: null, attachment: 'new' });
+    ).toMatchObject({ continuation: false, toHuman: false, caseId: 'case:shelves', attachment: 'only_open' });
+  });
+
+  // The captain's bench (22 Oct 2026): "is it posible to get a quote for some jobs I have?" opened a
+  // case, and the jobs described next, read as a sure new enquiry, opened a second one beside it.
+  // Jobs are not split by trade: more work while the only case is being scoped is that case's.
+  it('keeps the jobs a customer describes on the case still being scoped, read as a sure new enquiry', async () => {
+    const vague = open('case:some-jobs', 'enquiry', 'first_contact', 0);
+    const JOBS = 'Ive got a toilet seat that needs change and a picture I want putting on the wall';
+    const sure = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry', confidence: 0.9 }) });
+    for (const stage of ['first_contact', 'scoping'])
+      expect(await routeCase(input(JOBS, { openCases: [{ ...vague, stage }] }), sure), stage).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: 'case:some-jobs',
+        attachment: 'only_open',
+        toHuman: false,
+        escalations: [],
+      });
+    // Past scoping, gone quiet, beside another case, or on a form, new work is a new case as before.
+    const newCase = async (over: Partial<CaseRouterInput>) =>
+      expect(await routeCase(input(JOBS, over), sure)).toMatchObject({ caseId: null, attachment: 'new' });
+    for (const stage of ['ready', 'quoted', 'booked']) await newCase({ openCases: [{ ...vague, stage }] });
+    await newCase({ openCases: [open('case:some-jobs', 'enquiry', 'scoping', 49)] });
+    await newCase({ openCases: [vague, open('case:tap', 'kitchen tap', 'first_contact', 1)] });
+    await newCase({ openCases: [vague], channel: 'form' });
   });
 
   it('several open cases and nothing says which: the sender is asked', async () => {

@@ -248,6 +248,9 @@ const PRE_QUOTE_CORRECTION = /two shelves not three/i;
 /** The burst answering the scoping question on the bench (22 Oct 2026): what the shelves are and where they go. */
 const SCOPING_BURST = /They're oak\nabout 90cm each/;
 
+/** The bench's two small jobs in one message (two-small-jobs-one-visit). */
+const TWO_SMALL_JOBS = /toilet seat that needs change and a picture/i;
+
 /** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
 const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
@@ -270,6 +273,24 @@ const scriptCaseReading = (text: string, user: string) => {
       case_id: null,
       urgency: 'none',
       confidence: SCOPING_BURST.test(text) ? 0.4 : 0.6,
+      entities: { job: null, location: null, when: null },
+    };
+  // The bench's jobs after a vague first message (two-small-jobs-one-visit), as the live router read
+  // them: a sure new enquiry naming no case; and "together", unsure, naming none.
+  if (TWO_SMALL_JOBS.test(text))
+    return {
+      intent: 'new_enquiry',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.9,
+      entities: { job: 'toilet seat and picture hanging', location: null, when: null },
+    };
+  if (/I want them doing together/i.test(text))
+    return {
+      intent: 'unclear',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.5,
       entities: { job: null, location: null, when: null },
     };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
@@ -381,6 +402,16 @@ const leadBrief = (n: number, fields: [string, string][]) => ({
   },
 });
 
+const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
+  name: 'update_brief',
+  input: {
+    category: 'odd_jobs',
+    fields: Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [key, { value, confidence: 0.9, evidence_message: n }]),
+    ),
+  },
+});
+
 /** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
 const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
@@ -409,8 +440,46 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ),
         ],
       };
+    // The bench's reply was refused for its mechanics: the turn is played again on the one case.
+    if (TWO_SMALL_JOBS.test(text) && last.results.some((r) => /desk's own mechanics/.test(r.content)))
+      return {
+        tools: [
+          oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
+          leadSend('Happy to do both on one visit. Is that everything? Fancy a quick call?'),
+        ],
+      };
     return leadFinal;
   }
+  if (/quote for some jobs I have/i.test(text))
+    return { tools: [leadSend("Yes, we can get your jobs quoted. What's the first job you need doing?")] };
+  // The bench's own moves (two-small-jobs-one-visit): a split, a services check and the reply that said both.
+  if (TWO_SMALL_JOBS.test(text))
+    return {
+      tools: [
+        { name: 'business_facts', input: { topic: 'services' } },
+        { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture on the wall' } },
+        { name: 'offer_call', input: { when: 'now' } },
+        leadSend(
+          "Thanks for that. I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat. Fancy a quick call?",
+        ),
+      ],
+    };
+  if (/I want them doing together/i.test(text))
+    return {
+      tools: [
+        { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
+        { name: 'offer_call', input: { when: 'now' } },
+        leadSend("Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?"),
+      ],
+    };
+  if (/got the new toilet seat/i.test(text))
+    return {
+      tools: [
+        oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend('Thanks, that gives us the details for your quote.'),
+      ],
+    };
   if (opening.includes(SCOPED_TRIGGER))
     return {
       tools: [
@@ -749,6 +818,18 @@ export function createV1Door(
               },
             ],
           },
+        };
+      if (call.user.startsWith('Customer:') && /got the new toilet seat/i.test(currentText))
+        return {
+          lines: ['Replace toilet seat', 'Hang picture'].map((title) => ({
+            title,
+            category: 'general_fixing',
+            qty: 1,
+            detail: null,
+            assumptions: [],
+            notIncluded: [],
+          })),
+          missing: [],
         };
       if (call.user.startsWith('Customer:'))
         return {

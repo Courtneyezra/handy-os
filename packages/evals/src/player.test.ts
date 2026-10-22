@@ -243,7 +243,6 @@ describe('the V1 journeys', () => {
         'ben-manual-quote-to-deposit',
         'ben-marks-case-scoped',
         'ben-takes-thread-agent-muted-releases',
-        'ben-marks-case-scoped',
         'accepted-offer-contact-and-review',
         'cold-window-handyman-notice',
         'cold-window-handyman-notice-held-for-ben',
@@ -298,6 +297,7 @@ describe('the V1 journeys', () => {
         'goes-quiet-then-returns',
         'greeting-then-enquiry-opens-one-case',
         'ben-lifts-a-stop-messages-flow-again',
+        'two-small-jobs-one-visit',
       ].sort(),
     );
     expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([]);

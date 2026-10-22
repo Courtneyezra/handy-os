@@ -868,9 +868,13 @@ function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrit
         timeSource: suggestion.basis.timeSource,
         confidence: suggestion.basis.confidence,
         // A line the coverage belt added was not in the intake's own list, so the handyman checks it.
-        checkThis: suggestion.checkThis || measured?.addedFromThread === true,
+        checkThis: suggestion.checkThis || measured?.addedFromThread === true || !!measured?.reviewNote,
         checkReason:
-          [suggestion.reason, measured?.addedFromThread ? 'added from the thread, check first' : null]
+          [
+            suggestion.reason,
+            measured?.reviewNote,
+            measured?.addedFromThread ? 'added from the thread, check first' : null,
+          ]
             .filter((part): part is string => !!part)
             .join('; ') || null,
         flags: measured?.flags ?? [],
@@ -1066,6 +1070,7 @@ export interface AgentDraftLine {
   materials: Array<{ ref: string; quantity: number }>;
   /** The agent's confidence in the line's time and materials, 0 to 1. */
   confidence: number;
+  reviewNote?: string | null;
   assumptions: string[];
   notIncluded?: string[];
 }
@@ -1270,8 +1275,11 @@ export async function draftAgentQuote(
           allowanceMinutes: 0,
           timeSource: 'model',
           confidence: confidenceOf(line.confidence),
-          checkThis: line.confidence < 0.5,
-          checkReason: line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
+          checkThis: line.confidence < 0.5 || !!line.reviewNote,
+          checkReason:
+            [line.reviewNote, line.confidence < 0.5 ? 'the draft is unsure of this line' : null]
+              .filter(Boolean)
+              .join('; ') || null,
           flags: [],
           assumptions: line.assumptions,
           notIncluded: line.notIncluded ?? [],

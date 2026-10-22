@@ -5,12 +5,14 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
+import { JOB_LIST_SUBJECT, ledgerEntry } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
-import { gateBriefOf } from './desk-case';
+import { gateBriefOf, leadCaseOf } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
+import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 
@@ -582,60 +584,90 @@ describe('the lead agent on the desk', () => {
     expect(onReady).not.toHaveBeenCalled();
   });
 
-  it('hands a deferred multi-task quote to Ben instead of stranding the ready case', async () => {
-    const draft = vi.fn(async () => {
-      throw new Error('a deferred intake must not draft');
-    });
-    const { door } = leadDoor(
-      [
-        {
-          tools: [
-            {
-              name: 'update_brief',
-              input: {
-                category: 'tap_replacement',
-                fields: [
-                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
-                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
-                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
-                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
-                ],
+  it.each([true, false])(
+    'checks the discovered multi-task list on the lead path (previously asked: %s)',
+    async (asked) => {
+      const draft = vi.fn(async (input: DraftInput) => ({
+        quoteId: 'quote-1',
+        versionId: 'version-1',
+        created: true,
+        estimatorFailed: null,
+        lines: input.lines.map((line) => ({
+          lineKey: line.lineId,
+          description: line.title,
+          aiMinutes: null,
+          minutes: 30,
+          timeSource: 'scripted',
+        })),
+      }));
+      const { door } = leadDoor(
+        [
+          ...(asked
+            ? [
+                { tools: [{ name: 'send_message', input: { text: 'Is that everything?', template: null } }] },
+                final(),
+              ]
+            : []),
+          {
+            tools: [
+              {
+                name: 'update_brief',
+                input: {
+                  category: 'tap_replacement',
+                  fields: [
+                    { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                    { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                    { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                    { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                  ],
+                },
               },
-            },
-            { name: 'transition', input: { to_stage: 'ready' } },
-            { name: 'send_message', input: { text: 'Ben will confirm the next step.', template: null } },
-          ],
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: 'Ben will confirm the next step.', template: null } },
+            ],
+          },
+          final(),
+        ],
+        {},
+        () => false,
+        {
+          quoting: { jobIdOf: () => 'job-1', draft: { draft } },
+          models: {
+            specialist: () => ({
+              lines: ['Replace kitchen tap', 'Fix gate latch'].map((title) => ({
+                title,
+                category: 'plumbing_minor',
+                qty: 1,
+                detail: null,
+                assumptions: [],
+                notIncluded: [],
+              })),
+              missing: [],
+            }),
+          },
         },
-        final(),
-      ],
-      {},
-      () => false,
-      {
-        quoting: { jobIdOf: () => 'job-1', draft: { draft } },
-        models: {
-          specialist: () => ({
-            lines: ['Replace kitchen tap', 'Fix gate latch'].map((title) => ({
-              title,
-              category: 'plumbing_minor',
-              qty: 1,
-              detail: null,
-              assumptions: [],
-              notIncluded: [],
-            })),
-            missing: [],
-          }),
-        },
-      },
-    );
-    const { file } = await door.message({
-      from: DRAMA_PHONE,
-      text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
-    });
-    expect(file.stage, JSON.stringify({ held: file.held, log: door.log })).toBe('ready');
-    expect(file.job.quoteRef).toBeNull();
-    expect(draft).not.toHaveBeenCalled();
-    expect(file.held.some((item) => /draft waits|asked once whether/.test(item.reason))).toBe(true);
-  });
+      );
+      const { file } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
+      });
+      const resultFile = asked ? (await door.message({ from: DRAMA_PHONE, text: 'Yes please.' })).file : file;
+      expect(draft).toHaveBeenCalledTimes(asked ? 1 : 0);
+      if (asked) {
+        expect(draft.mock.calls[0]![0].lines.map((line) => line.title)).toEqual([
+          'Replace kitchen tap',
+          'Fix gate latch',
+        ]);
+        expect(resultFile.job.quoteRef).not.toBeNull();
+        expect(
+          resultFile.held.some((item) => /draft waits|asked once whether|deferred/.test(item.reason)),
+        ).toBe(false);
+      } else {
+        expect(resultFile.job.quoteRef).toBeNull();
+        expect(ledgerEntry(resultFile, JOB_LIST_SUBJECT)?.askedAt).toBeTruthy();
+      }
+    },
+  );
 
   it('skips an old scoping nudge after the case becomes ready', async () => {
     const { door } = leadDoor([
@@ -749,6 +781,94 @@ describe('the lead agent on the desk', () => {
     await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
     const second = await door.message({ from: DRAMA_PHONE, text: 'No thanks, text only please' });
     expect(second.received).toEqual(['Is it a mixer tap?']);
+  });
+
+  it("keeps the bench's two small jobs on one case, with no Ben card, no mechanics and one call offer", async () => {
+    // The captain's bench, 22 Oct 2026, replayed with the model's own moves scripted: it opened the
+    // picture as a separate job, asked the facts file whether we do toilet seats and told the
+    // customer "I've opened the picture hanging as a separate job, and Ben will confirm whether we
+    // can do the toilet seat. Fancy a quick call?". Each of those is refused in code now.
+    const openCase = vi.fn(async () => {});
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const benchReply =
+      "Thanks for that. I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat. Fancy a quick call?";
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            send(
+              "Yes, we can get your jobs quoted. The handyman prices them from what you tell us. What's the first job you need doing?",
+            ),
+          ],
+        },
+        final(),
+        // The bench turn, as the model played it.
+        {
+          tools: [
+            { name: 'business_facts', input: { topic: 'services' } },
+            { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture on the wall' } },
+            { name: 'offer_call', input: { when: 'now' } },
+            send(benchReply),
+          ],
+        },
+        // Every refusal is read, and the turn is played again on one case.
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'odd_jobs',
+                fields: [
+                  {
+                    key: 'job_type',
+                    value: 'replace toilet seat; hang picture',
+                    confidence: 0.9,
+                    evidence_message: 3,
+                  },
+                ],
+              },
+            },
+            send('Happy to do both on one visit. Is that everything? Fancy a quick call?'),
+          ],
+        },
+        final(),
+        // "I want them doing together please": the split and the second call offer are refused again.
+        {
+          tools: [
+            { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
+            { name: 'offer_call', input: { when: 'now' } },
+            send("Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?"),
+          ],
+        },
+        final(),
+      ],
+      { openCase },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
+    const bench = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+    });
+    const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
+    expect(bench.received).toEqual([
+      'Happy to do both on one visit. Is that everything? Fancy a quick call?',
+    ]);
+    expect(together.received).toEqual([
+      "Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?",
+    ]);
+    const said = door.gate.sent.map((s) => s.body).join('\n');
+    expect(said).not.toMatch(/separate job|opened|Ben will confirm|whether we can do/i);
+    expect(said.match(/Fancy a quick call\?/g)).toHaveLength(1);
+    // One case, one job: nothing opened beside it and no card on Ben's list.
+    expect(openCase).not.toHaveBeenCalled();
+    const file = together.file;
+    expect(file.held).toEqual([]);
+    expect(
+      leadCaseOf(file, file.turns.at(-1)!, file.parties[0]!, { now: new Date(), jobId: null }).brief,
+    ).toMatchObject({
+      category: 'odd_jobs',
+      fields: { job_type: { value: 'replace toilet seat; hang picture' } },
+    });
   });
 
   it('records missing config before holding the turn', async () => {
@@ -888,7 +1008,7 @@ describe('the lead agent on the desk', () => {
     expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
   });
 
-  it('opens a second case for separate work while continuing the current brief', async () => {
+  it('keeps more work on the case while scoping, and opens a second case only once the job is done', async () => {
     const openCase = vi.fn<NonNullable<LeadDeskDeps['openCase']>>(async () => {});
     const { door } = leadDoor(
       [
@@ -901,11 +1021,11 @@ describe('the lead agent on the desk', () => {
                 fields: [{ key: 'tap_type', value: 'mixer', confidence: 1, evidence_message: 1 }],
               },
             },
-            { name: 'flag_human', input: { reason: 'new_job', note: 'repair separate garden gate' } },
+            { name: 'flag_human', input: { reason: 'new_job', note: 'repair garden gate' } },
             {
               name: 'send_message',
               input: {
-                text: "I've opened a separate case for the gate. Can you get under the sink?",
+                text: 'Happy to do the gate on the same visit. Can you get under the sink?',
                 template: null,
               },
             },
@@ -917,13 +1037,34 @@ describe('the lead agent on the desk', () => {
     );
     const { file, result } = await door.message({
       from: DRAMA_PHONE,
-      text: 'It is a mixer; I also have a separate garden gate to repair',
+      text: 'It is a mixer; I also have a garden gate to repair',
     });
-    expect(openCase).toHaveBeenCalledOnce();
-    expect(openCase.mock.calls[0]?.[2]).toBe('repair separate garden gate');
+    // Jobs are not split by trade (the captain, 22 Oct 2026): the gate stays on this case.
+    expect(openCase).not.toHaveBeenCalled();
     expect(file.facts.some((f) => f.key === 'tap_type' && f.value === 'mixer')).toBe(true);
     expect(file.held).toHaveLength(0);
     expect(result.delivered).toBe(true);
+
+    const opened = vi.fn<NonNullable<LeadDeskDeps['openCase']>>(async () => {});
+    const { door: done } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'flag_human', input: { reason: 'new_job', note: 'repair garden gate' } },
+            {
+              name: 'send_message',
+              input: { text: 'Glad the tap is sorted. Happy to help with the gate too.', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      { openCase: opened, enrich: (_file, c) => ({ ...c, state: 'post_job' }) },
+    );
+    const after = await done.message({ from: DRAMA_PHONE, text: 'The tap is great. Can you do my gate?' });
+    expect(opened).toHaveBeenCalledOnce();
+    expect(opened.mock.calls[0]?.[2]).toBe('repair garden gate');
+    expect(after.result.delivered).toBe(true);
   });
 
   it('calls no model while a person holds the thread', async () => {

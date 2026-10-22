@@ -209,10 +209,28 @@ export function leadAgentFor(
     async enrich(file, leadCase) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx
-          .select({ partyId: schema.caseFiles.partyId })
+          .select({ partyId: schema.caseFiles.partyId, conversationId: schema.caseFiles.conversationId })
           .from(schema.caseFiles)
           .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
         if (!owner) throw new Error('the lead case has no customer');
+        // A call is offered once in a conversation, not once a case: another case on the same
+        // conversation that offered one counts (the captain's bench, 22 Oct 2026).
+        if (!leadCase.callOffered) {
+          const [offered] = await scope.tx
+            .select({ id: schema.caseFiles.id })
+            .from(schema.caseFiles)
+            .where(
+              and(
+                eq(schema.caseFiles.businessId, scope.businessId),
+                eq(schema.caseFiles.conversationId, owner.conversationId),
+                sql`${schema.caseFiles.id} <> ${file.id}`,
+                sql`(jsonb_typeof(${schema.caseFiles.record}->'callOffer') = 'object'
+                  or ${schema.caseFiles.record}->'parties' @> '[{"callOffered": true}]'::jsonb)`,
+              ),
+            )
+            .limit(1);
+          if (offered) leadCase = { ...leadCase, callOffered: true };
+        }
         const [replies] = await scope.tx
           .select({ total: count() })
           .from(schema.turns)
