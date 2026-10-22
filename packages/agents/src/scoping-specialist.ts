@@ -639,7 +639,8 @@ async function scopeThrough(
         effort: 'medium',
         system: KB_PICK_SYSTEM,
         schema: kbPickSchema,
-        maxTokens: 100,
+        // Thinking spends from the same budget as the answer: a budget for the id alone cuts it off.
+        maxTokens: 1000,
         user: [
           `Question: ${knowledgeQuestion}`,
           '',

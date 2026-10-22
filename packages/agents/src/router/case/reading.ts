@@ -116,17 +116,31 @@ export interface ReadResult {
   error: string | null;
 }
 
-/** The model's reading of one message. A failed reading is null with the error; the caller treats it as no confidence. */
+/**
+ * The output budget of one reading. Thinking is adaptive and spends from the same budget as the
+ * answer, so a budget sized for the JSON alone is cut off mid-object when the model thinks first:
+ * at 400, about one reading in 26 on the bench of 22 Oct 2026 came back truncated and unparseable.
+ */
+export const CASE_READING_MAX_TOKENS = 2000;
+
+/**
+ * The model's reading of one message. An answer that came back unusable (cut off, or not the
+ * schema) is asked for once more; a refusal or a provider failure is not. A reading that still
+ * fails is null with the error, and the caller treats it as no confidence.
+ */
 export async function readCase(input: CaseRouterInput, client: ModelClient): Promise<ReadResult> {
-  const res = await client.structured({
-    role: 'router',
-    model: ROUTER_MODEL,
-    effort: 'low',
-    system: SYSTEM,
-    user: caseRouterUser(input),
-    schema: caseReadingSchema,
-    maxTokens: 400,
-  });
+  const read = () =>
+    client.structured({
+      role: 'router',
+      model: ROUTER_MODEL,
+      effort: 'low',
+      system: SYSTEM,
+      user: caseRouterUser(input),
+      schema: caseReadingSchema,
+      maxTokens: CASE_READING_MAX_TOKENS,
+    });
+  let res = await read();
+  if (!res.output && !res.refused && (res.failure ?? 'output') === 'output') res = await read();
   const reading = res.output
     ? {
         ...res.output,
