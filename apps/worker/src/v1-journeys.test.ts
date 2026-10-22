@@ -96,6 +96,25 @@ describe('the V1 journeys on the stub door', () => {
     120_000,
   );
 
+  it('answers after Ben lifts a mistaken stop without model failures', async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find(
+        (item) => item.id === 'ben-lifts-a-stop-messages-flow-again',
+      )!;
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+      expect(report.failures).toEqual([]);
+      const files = await isolated.admin<{ record: { runs: Array<{ failures: unknown[] }> } }>(
+        'select record from case_files where business_id = $1',
+        [seeded.businessId],
+      );
+      expect(files.flatMap(({ record }) => record.runs.flatMap((run) => run.failures))).toEqual([]);
+    } finally {
+      await isolated.close();
+    }
+  }, 120_000);
+
   it('answers a taxonomy-scoped sent quote with its link without another journey configuring the origin', async () => {
     const isolated = await createTestDatabase();
     try {

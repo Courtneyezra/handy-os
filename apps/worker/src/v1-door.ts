@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CASE_ROUTER_SYSTEM, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, EXTRACTION_SYSTEM, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
 import type { AgentMessage, QuoteAgentOutput } from '@handy-os/agents';
 import {
   FakeModelClient,
@@ -621,6 +621,28 @@ export function createV1Door(
         ? scriptCaseReading(currentText, call.user)
         : scriptRouter(currentText),
     specialist: (call) => {
+      // The mistaken-STOP fixture must answer the brief extraction separately from scoping.
+      if (
+        call.system === EXTRACTION_SYSTEM &&
+        call.user.includes('Hi, my kitchen tap drips all the time.')
+      ) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'tap_replacement' };
+        return {
+          statements: [
+            { message: 1, fact: 'kitchen tap drips', kind: 'job_detail', recorded_as: 'job_type' },
+            { message: 1, fact: 'NG9 1AB', kind: 'job_detail', recorded_as: 'postcode' },
+          ],
+          fields: {
+            postcode: { value: 'NG9 1AB', basis: 'said', message: 1 },
+            job_type: { value: 'repair dripping tap', basis: 'said', message: 1 },
+            tap_type: null,
+            under_sink_access: null,
+          },
+          flags: [],
+          counts: [],
+          terms: [{ fact: 'room', value: 'kitchen', basis: 'said', message: 1 }],
+        };
+      }
       if (call.system === QUOTE_AGENT_SYSTEM)
         return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
       // The recorded call-first lead (v1/recorded/call-first-lead): the customer's own words.
@@ -2509,6 +2531,14 @@ export function createV1Door(
   return {
     prepare: async (journey) => {
       play = fresh();
+      // This recovery scenario exercises messaging without the optional routine call-first task.
+      await setTestSetting(
+        db,
+        business,
+        'call.first_enabled',
+        journey.id !== 'ben-lifts-a-stop-messages-flow-again',
+        now(),
+      );
       // The masked journey has a number of its own: the seeded handyman already holds the shared one
       // on jobs placed earlier in the run, and a number is his once while open.
       await setTestSetting(
