@@ -110,23 +110,22 @@ describe('the production worker composition', () => {
             : new Response('provider body with secret information', { status });
         if (url === 'https://media.twiliocdn.com/test-photo')
           return new Response(png, { headers: { 'content-type': 'image/png' } });
-        if (url.startsWith('https://generativelanguage.googleapis.com/'))
+        // Gemini, reached through the model gateway: the worker's default media route.
+        if (url === 'https://openrouter.ai/api/v1/chat/completions')
           return Response.json({
-            candidates: [
+            model: 'google/gemini-3.6-flash',
+            choices: [
               {
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify({
-                        description: 'A dripping tap with a visible handle.',
-                        confidence: 'high',
-                      }),
-                    },
-                  ],
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify({
+                    description: 'A dripping tap with a visible handle.',
+                    confidence: 'high',
+                  }),
                 },
               },
             ],
-            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+            usage: { prompt_tokens: 10, completion_tokens: 10 },
           });
         if (url.startsWith('https://store.example.invalid/')) {
           if (init?.method === 'PUT') return new Response(null, { status: 200 });
@@ -194,7 +193,7 @@ describe('the production worker composition', () => {
               kind: 'model',
               metadata: {
                 'gen_ai.operation.name': 'describe',
-                'gen_ai.provider.name': 'gemini',
+                'gen_ai.provider.name': 'openrouter',
                 'gen_ai.request.model': 'gemini-3.6-flash',
                 'gen_ai.usage.input_tokens': 10,
                 'gen_ai.usage.output_tokens': 10,
@@ -241,35 +240,52 @@ describe('the production worker composition', () => {
     },
   );
 
-  it('logs missing media credentials loudly with no provider URL, key, or customer text', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const parts = workerComposition(
-        t.db,
-        { ...config(seeded.first.businessId), geminiApiKey: undefined },
-        fakeFetch,
-      );
-      expect(
-        await parts.scoping.describe({
-          path: 'stored/photo',
-          mediaId: 'photo-id',
-          kind: 'image',
-          mimeType: 'image/jpeg',
-          customerContext: 'Customer text must stay out of logs',
-        }),
-      ).toEqual({ ok: false, reason: 'missing_gemini_api_key' });
-      expect(log).toHaveBeenCalledExactlyOnceWith(
-        JSON.stringify({
-          about: 'customer media description',
-          mediaId: 'photo-id',
-          reason: 'missing_gemini_api_key',
-          error: 'Error: customer media description unavailable',
-        }),
-      );
-    } finally {
-      log.mockRestore();
-    }
-  });
+  it.each([
+    {
+      route: 'the gateway',
+      env: {},
+      missing: { openRouterApiKey: '' },
+      reason: 'missing_openrouter_api_key',
+    },
+    {
+      route: 'the opted-out direct line',
+      env: { HANDY_MODELS_DIRECT: '1' },
+      missing: { geminiApiKey: undefined },
+      reason: 'missing_gemini_api_key',
+    },
+  ])(
+    'logs a missing media credential on $route loudly with no provider URL, key, or customer text',
+    async ({ env, missing, reason }) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const parts = workerComposition(
+          t.db,
+          { ...config(seeded.first.businessId), ...missing },
+          fakeFetch,
+          env,
+        );
+        expect(
+          await parts.scoping.describe({
+            path: 'stored/photo',
+            mediaId: 'photo-id',
+            kind: 'image',
+            mimeType: 'image/jpeg',
+            customerContext: 'Customer text must stay out of logs',
+          }),
+        ).toEqual({ ok: false, reason });
+        expect(log).toHaveBeenCalledExactlyOnceWith(
+          JSON.stringify({
+            about: 'customer media description',
+            mediaId: 'photo-id',
+            reason,
+            error: 'Error: customer media description unavailable',
+          }),
+        );
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it("hands the desk the voice bridge, so a call now is offered in Ben's hours", async () => {
     const at = new Date('2026-10-06T10:00:00Z');
