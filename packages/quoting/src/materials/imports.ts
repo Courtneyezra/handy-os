@@ -4,7 +4,7 @@
  * transaction, then writes the whole run in one (`recordMaterialImport`).
  */
 import { systemActor, type Actor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, type Database, type BusinessScope } from '@handy-os/db';
 import {
   recordMaterialImport,
   suppliesGroup,
@@ -39,6 +39,7 @@ export const materialsImportRunAt = (runOn: string): Date => new Date(`${runOn}T
 export interface ScrewfixImportResult extends ImportRunResult {
   keywords: number;
   failedKeywords: number;
+  unsearchedKeywords: number;
 }
 
 /**
@@ -49,7 +50,12 @@ export interface ScrewfixImportResult extends ImportRunResult {
 export async function runScrewfixImport(
   db: Database,
   business: { businessId: string },
-  deps: { search: ScrewfixSearch; now: Date; by?: Actor },
+  deps: {
+    search: ScrewfixSearch;
+    now: Date;
+    by?: Actor;
+    claim?: { assertCurrent(scope: BusinessScope): Promise<void> };
+  },
 ): Promise<ScrewfixImportResult> {
   const { settings } = await withBusiness(db, business, (scope) => loadMaterialsSettings(scope));
   const keywords = settings.seedKeywords.filter((seed) =>
@@ -59,10 +65,29 @@ export async function runScrewfixImport(
   const products: SupplierProduct[] = [];
   let failedKeywords = 0;
   let lastFailure = '';
+  const deadline = performance.now() + 120_000;
+  let unsearchedKeywords = keywords.length;
   for (const seed of keywords) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    unsearchedKeywords -= 1;
     let items: unknown[];
     try {
-      items = await deps.search(seed.keyword, settings.maxResultsPerKeyword);
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        items = await Promise.race([
+          deps.search(seed.keyword, settings.maxResultsPerKeyword, controller.signal),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              controller.abort();
+              reject(new Error('search budget exhausted'));
+            }, remaining);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (error) {
       failedKeywords += 1;
       lastFailure = error instanceof Error ? error.message : 'search failed';
@@ -76,24 +101,25 @@ export async function runScrewfixImport(
   const failure =
     keywords.length === 0
       ? 'no seed keyword is routed to Screwfix'
-      : failedKeywords === keywords.length
+      : failedKeywords === keywords.length - unsearchedKeywords
         ? `every search failed: ${lastFailure}`
         : null;
-  const result = await withBusiness(db, business, (scope) =>
-    recordMaterialImport(scope, {
+  const result = await withBusiness(db, business, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    return recordMaterialImport(scope, {
       supplier: 'screwfix',
       source: 'apify',
       products,
       skipped,
       failure,
-      detail: { keywords: keywords.length, failedKeywords },
+      detail: { keywords: keywords.length, failedKeywords, unsearchedKeywords },
       sourcing: settings.sourcing,
       startedAt: deps.now,
       capturedAt: deps.now,
       by: deps.by ?? MATERIALS_IMPORT_ACTOR,
-    }),
-  );
-  return { ...result, keywords: keywords.length, failedKeywords };
+    });
+  });
+  return { ...result, keywords: keywords.length, failedKeywords, unsearchedKeywords };
 }
 
 /** Bring a merchant's exported trade price list onto the price list, as the person who brought it. */

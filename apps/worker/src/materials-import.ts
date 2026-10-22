@@ -16,14 +16,18 @@ import {
   type ScrewfixSearch,
 } from '@handy-os/quoting';
 
+import type { ClaimGuard } from './claim';
+
 export const MATERIALS_IMPORT_DEDUPE = (runOn: string) => `materials.import:screwfix:${runOn}`;
 
 export async function scheduleMaterialsImport(
   db: Database,
   business: { businessId: string },
   now: Date,
+  claim?: ClaimGuard,
 ): Promise<{ runOn: string; enqueued: boolean }> {
   return withBusiness(db, business, async (scope) => {
+    await claim?.assertCurrent(scope);
     const { settings } = await loadMaterialsSettings(scope);
     const runOn = nextMaterialsImportOn(now, settings.repriceIntervalDays);
     const { enqueued } = await enqueueJob(
@@ -49,9 +53,10 @@ export async function materialsImportRun(
   business: { businessId: string },
   now: Date,
   search: ScrewfixSearch | null,
+  claim?: ClaimGuard,
 ): Promise<MaterialsImportOutcome> {
   if (!search) return { outcome: 'not_configured' };
-  const result = await runScrewfixImport(db, business, { search, now });
-  const { runOn: next } = await scheduleMaterialsImport(db, business, now);
+  const result = await runScrewfixImport(db, business, { search, now, claim });
+  const { runOn: next } = await scheduleMaterialsImport(db, business, now, claim);
   return { outcome: 'ran', result, next };
 }

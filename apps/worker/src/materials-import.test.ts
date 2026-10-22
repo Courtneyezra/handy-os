@@ -88,3 +88,21 @@ it('imports through the search and schedules the next run', async () => {
   );
   expect(rows).toEqual([{ code: 'SFX-1357E', unitCostPence: 100 }]);
 });
+
+it('commits no import or next run after losing its claim', async () => {
+  const before = await queued(seeded.second.businessId);
+  const importsBefore = await withBusiness(t.db, seeded.second, (scope) =>
+    scope.tx.select().from(schema.materialImports),
+  );
+  await expect(
+    materialsImportRun(t.db, seeded.second, new Date('2026-10-26T03:00:00Z'), async () => [], {
+      assertCurrent: async () => {
+        throw new Error('lost claim');
+      },
+    }),
+  ).rejects.toThrow('lost claim');
+  expect(await queued(seeded.second.businessId)).toEqual(before);
+  expect(
+    await withBusiness(t.db, seeded.second, (scope) => scope.tx.select().from(schema.materialImports)),
+  ).toEqual(importsBefore);
+});

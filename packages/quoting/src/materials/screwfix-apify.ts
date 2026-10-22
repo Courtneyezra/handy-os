@@ -39,7 +39,11 @@ export class ScrewfixSearchError extends Error {
 }
 
 /** Search Screwfix for a keyword; the raw items the actor returned. Throws on any failure. */
-export type ScrewfixSearch = (keyword: string, maxResults: number) => Promise<unknown[]>;
+export type ScrewfixSearch = (
+  keyword: string,
+  maxResults: number,
+  signal?: AbortSignal,
+) => Promise<unknown[]>;
 
 export interface ScrewfixApifyOptions {
   token: string;
@@ -51,14 +55,17 @@ export interface ScrewfixApifyOptions {
 export function createScrewfixApifySearch(options: ScrewfixApifyOptions): ScrewfixSearch {
   const doFetch = options.fetch ?? fetch;
   const url = `${options.baseUrl ?? APIFY_BASE_URL}/acts/${SCREWFIX_ACTOR}/run-sync-get-dataset-items`;
-  return async (keyword, maxResults) => {
+  return async (keyword, maxResults, signal) => {
     let res: Response;
     try {
       res = await doFetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${options.token}` },
         body: JSON.stringify({ keywords: [keyword], scrapeMode: 'overview', maxResults }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+          ...(signal ? [signal] : []),
+        ]),
       });
     } catch (error) {
       const name = error instanceof Error ? error.name : 'error';

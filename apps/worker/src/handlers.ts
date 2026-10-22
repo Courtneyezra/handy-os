@@ -228,7 +228,8 @@ export function queueHandlers({
         },
       );
     },
-    'materials.import': (work, now) => materialsImportRun(db, { businessId: work.businessId }, now, screwfix),
+    'materials.import': (work, now) =>
+      materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     'invoice.remind': async (work, now) => {

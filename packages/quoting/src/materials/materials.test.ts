@@ -3,7 +3,7 @@
  * live scrape), a merchant's trade price list, the run's record and its events, the settings, and
  * what the quote agent's `materials_catalogue` is shown. An embedded Postgres; no network.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
@@ -413,4 +413,42 @@ describe('the import’s schedule', () => {
     expect((Date.parse(next) - Date.parse(a)) / 86_400_000).toBe(7);
     expect(nextMaterialsImportOn(new Date('2026-10-20T10:00:00Z'), 1)).toBe('2026-10-21');
   });
+});
+
+it('stops searching at the run budget and records unsearched keywords', async () => {
+  const clock = vi.spyOn(performance, 'now');
+  clock.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValue(120_001);
+  const search = vi.fn(async () => []);
+  try {
+    const result = await runScrewfixImport(t.db, seeded.first, {
+      search,
+      now: new Date('2026-10-25T03:00:00Z'),
+    });
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(result.unsearchedKeywords).toBe(1);
+    const [run] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx.select().from(schema.materialImports).where(eq(schema.materialImports.id, result.importId)),
+    );
+    expect(run!.detail).toMatchObject({ unsearchedKeywords: 1 });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('leaves every stored field unchanged when a CSV snapshot is older', async () => {
+  const input = {
+    supplier: 'selco' as const,
+    now: new Date('2026-10-26T10:00:00Z'),
+    by: TEST,
+    csv: 'sku,name,trade_price,unit,category,group\nOLDER-1,New timber,20.00,length,carpentry,timber',
+  };
+  await importTradePriceList(t.db, seeded.first, input);
+  const before = await importedSkus(seeded.first);
+  const result = await importTradePriceList(t.db, seeded.first, {
+    ...input,
+    exportedAt: new Date('2026-10-10T10:00:00Z'),
+    csv: 'sku,name,trade_price,unit,category,group\nOLDER-1,Old timber,1.00,each,fencing,timber',
+  });
+  expect(result).toMatchObject({ priced: 0, skippedBy: { older_snapshot: 1 } });
+  expect(await importedSkus(seeded.first)).toEqual(before);
 });

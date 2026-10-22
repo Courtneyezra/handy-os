@@ -23,7 +23,7 @@ import {
   type SupplyRoute,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 
 const { materialImports, skus } = schema;
 
@@ -161,10 +161,21 @@ export async function recordMaterialImport(
       let skuId: string;
       if (found) {
         skuId = found.id;
-        await scope.tx
+        const updated = await scope.tx
           .update(skus)
           .set(provenance)
-          .where(and(eq(skus.businessId, scope.businessId), eq(skus.id, skuId)));
+          .where(
+            and(
+              eq(skus.businessId, scope.businessId),
+              eq(skus.id, skuId),
+              or(isNull(skus.priceCapturedAt), lte(skus.priceCapturedAt, input.capturedAt)),
+            ),
+          )
+          .returning({ id: skus.id });
+        if (!updated.length) {
+          countSkip(skippedBy, 'older_snapshot');
+          continue;
+        }
       } else {
         const code = supplierSkuCode(input.supplier, product.supplierItemNumber);
         const [taken] = await scope.tx
