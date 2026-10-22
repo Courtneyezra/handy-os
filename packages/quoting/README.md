@@ -269,7 +269,8 @@ a business can override them through `quoting.flex_tiers`.
 ## The materials database
 
 The quote agent's `materials_catalogue` reads the price list (`skus`, `kind = 'material'`). The
-materials database is the catalogue in that same table, filled by import runs instead of by hand. The
+materials database is the catalogue in that same table, supporting supplier imports alongside manually
+entered items. The
 quote agent never calls a supplier. It reads what the last runs left on the price list. Supplier latency does not block quoting; stale items are filtered as described below. A quote's materials are copied onto
 its lines when it is priced, so a run never moves a price a customer has seen.
 
@@ -278,13 +279,15 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   plasterboard, aggregates and bulk paint go to a merchant. Fixings, fittings, sealants, small
   electrical, small plumbing, decorating, tiling and consumables go to Screwfix (the captain's split,
   22 Oct 2026). A run brings in only the groups its supplier is routed, and counts the rest as
-  `routed_elsewhere`. The agent is shown only items whose group is routed to their supplier.
+  `routed_elsewhere`. For recognised suppliers with a material group, the agent sees only items
+  whose group is routed to that supplier. Active, fresh items are ordered by matching job category
+  first, then SKU code, and capped by `materials.catalogue_limit`.
 - **Screwfix, through Apify** (`src/materials/screwfix-apify.ts`). This is the actor the old app's
   materials picker used (`sian.agency~screwfix-product-scraper`, overview mode). It searches routed seed keywords in list order within a two-minute search budget. Returned
   results are imported and remaining keywords are counted as `unsearchedKeywords` in the run detail. The trade cost is the item's price ex VAT, and an
   item without one is left out rather than worked back from the counter price. The token is
-  `APIFY_TOKEN`, sent in the Authorization header and never committed. Without the token the import
-  is off.
+  `APIFY_TOKEN`, sent in the Authorization header; see
+  [deployment configuration](../../docs/deploy.md#materials-import) for enabling the import.
 - **A merchant's trade price list** (`src/materials/trade-price-list.ts`). This is a CSV export from
   the business's trade account, for any merchant in `MATERIAL_SUPPLIERS` (Travis Perkins, Jewson,
   Selco). Which merchant is still open with the captain. The file's headings can be mapped to `sku`,
@@ -302,16 +305,18 @@ its lines when it is priced, so a run never moves a price a customer has seen.
     Existing items are locked before deriving updates and the previous cost. An older capture leaves
     the stored item unchanged, emits no price event, and is counted as `older_snapshot`; the update
     also guards the capture timestamp. The price history is therefore the event record.
-  - The run itself is a `material_imports` row and its `material_import.recorded` event. Only counts
-    are kept: no item and no person.
+  - The run itself is a `material_imports` row with supplier, source, outcome, counts, timestamps
+    and the initiating actor. Its detail holds skip and search counts and any failure reason,
+    never item contents or personal details. Its `material_import.recorded` event holds supplier,
+    source, outcome and counts.
   - When every attempted search fails, or no keyword is routed to Screwfix, the run is recorded as failed and the price list is left alone.
   - Nothing is deleted. An item a supplier stops listing simply goes stale.
 - **Staleness.** An imported price older than `materials.stale_after_days` (30) is hidden from the
   agent. An item a person entered has no captured price and never goes stale.
 - **The clock** (`apps/worker/src/materials-import.ts`). With `APIFY_TOKEN` set, the worker enqueues
-  `materials.import` at startup. Each run enqueues the next one, `materials.reprice_interval_days` (7)
-  later, at 03:00 UTC. Startup schedules the next grid day after today rather than scraping
-  immediately. The run days sit on a fixed grid, so a redeploy never starts a second chain. The
+  `materials.import` at startup. Startup and each completed handler schedule the first grid day
+  after the current day, at 03:00 UTC, using `materials.reprice_interval_days` (7). A delayed run
+  therefore skips past grid days. Startup does not scrape immediately. The run days sit on a fixed grid, so a redeploy never starts a second chain. The
   worker checks its queue claim inside the import write transaction and again when scheduling the
   next run; loss of the lease prevents that transaction from committing.
 - **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
