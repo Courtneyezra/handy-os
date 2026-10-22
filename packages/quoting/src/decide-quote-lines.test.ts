@@ -243,6 +243,7 @@ describe('what the lines kept cost at a tier', () => {
     const options = flexOptionsOf(version!.flexOptions)!;
     expect(options.tiers.map((option) => option.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
     const flex = options.tiers.find((option) => option.tier === 'flex')!;
+    expect(flex.discountBasis).toBe('labour');
     expect(keptTierPrice(options, flex, options.baseTotalPence, 0, true)).toEqual({
       totalPence: flex.totalPence,
       discountPence: flex.discountPence,

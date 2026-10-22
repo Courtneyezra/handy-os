@@ -44,6 +44,7 @@ export interface FlexOption {
   discountPence: number;
   /** How the discount is shown: "−10% on labour"; empty at full price. */
   discountLabel: string;
+  discountBasis?: 'labour';
   depositPence: number;
   days: FlexDay[];
 }
@@ -75,6 +76,7 @@ export function flexOptionsFor(
         totalPence: price.totalPence,
         discountPence: price.discountPence,
         discountLabel: price.discountLabel,
+        discountBasis: 'labour',
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
         days: (days[rule.tier] ?? []).map((d) => ({ ...d })),
       };
@@ -141,9 +143,10 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
       {
         ...(o as FlexOption),
         popular: o.popular === true,
-        // A version stored before the label was kept: the label from its discount.
         discountLabel:
-          typeof o.discountLabel === 'string' ? o.discountLabel : tierDiscountLabel(o.discountBps!),
+          o.discountBasis === 'labour'
+            ? tierDiscountLabel(o.discountBps!)
+            : tierDiscountLabel(o.discountBps!).replace(' on labour', ''),
         days: days[o.tier as FlexTier] ?? [],
       },
     ];
@@ -165,7 +168,11 @@ export function keptTierPrice(
 ): { totalPence: number; discountPence: number } {
   if (keptBasePence === options.baseTotalPence)
     return { totalPence: option.totalPence, discountPence: option.discountPence };
-  const [price] = flexTierPrices({ roundToWholePounds, tiers: [option] }, keptBasePence, keptLabourPence);
+  const [price] = flexTierPrices(
+    { roundToWholePounds, tiers: [option] },
+    keptBasePence,
+    option.discountBasis === 'labour' ? keptLabourPence : keptBasePence,
+  );
   return { totalPence: price!.totalPence, discountPence: price!.discountPence };
 }
 

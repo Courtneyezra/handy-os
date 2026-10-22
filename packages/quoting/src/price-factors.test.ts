@@ -386,7 +386,18 @@ describe('the price factors on a quote agent draft', () => {
     const business = seeded.second;
     const assertReplay = (v: Awaited<ReturnType<typeof version>>) => {
       const entries = priced(v);
-      expect(replayPriceFactors(recordOf(v).factorBasis, entries).totalPence).toBe(v.totalPence);
+      for (const factor of recordOf(v).factors)
+        expect((factor as RecordedPriceFactor).perLinePence).toHaveLength(v.lines.length);
+      const replayed = replayPriceFactors(recordOf(v).factorBasis, entries);
+      expect(replayed.totalPence).toBe(v.totalPence);
+      expect(replayed.lines.map((line) => line.key)).toEqual(v.lines.map((line) => line.lineKey));
+      for (const [index, line] of v.lines.entries()) {
+        const expected = line.status === 'declined' ? 0 : line.linePence;
+        expect(replayed.lines[index]!.totalPence).toBe(expected);
+        expect(entries.reduce((sum, entry) => sum + entry.perLinePence[index]!, 0)).toBe(expected);
+        for (const [entryIndex, entry] of entries.entries())
+          expect(entry.perLinePence[index]).toBe(replayed.entries[entryIndex]!.perLinePence[index]);
+      }
       expect(entries.reduce((sum, entry) => sum + entry.effectPence, 0)).toBe(v.totalPence);
       expect(recordOf(v).factors.find((entry) => entry.name === 'date_tier')).toMatchObject({
         options: (v.flexOptions as FlexOptions).tiers.map((option) => ({
@@ -398,12 +409,13 @@ describe('the price factors on a quote agent draft', () => {
     };
     const jobId = await newJob(business);
     const drafted = await draftAgentQuote(t.db, business, draftInput(business, jobId));
+    assertReplay(await version(business, drafted.versionId));
     await approveOrEditQuote(t.db, business, {
       versionId: drafted.versionId,
       byPartyId: business.parties.contractor,
     });
     await withBusiness(t.db, business, (scope) =>
-      decideQuoteLines(scope, { versionId: drafted.versionId, declined: [], by: TEST }),
+      decideQuoteLines(scope, { versionId: drafted.versionId, declined: ['line-2'], by: TEST }),
     );
     const base = await version(business, drafted.versionId);
     const extra = await approveOrEditQuote(t.db, business, {
@@ -420,13 +432,15 @@ describe('the price factors on a quote agent draft', () => {
     expect(extra.status).toBe('offered');
     expect(extraVersion.totalPence).toBeGreaterThan(base.totalPence);
     expect(recordOf(extraVersion).factorBasis.adjustments).toEqual(
-      base.lines.map((line) => ({
-        name: 'carried_forward',
-        version: 1,
-        priorVersionId: base.id,
-        lineKey: line.lineKey,
-        amountPence: line.linePence,
-      })),
+      base.lines
+        .filter((line) => line.status !== 'declined')
+        .map((line) => ({
+          name: 'carried_forward',
+          version: 1,
+          priorVersionId: base.id,
+          lineKey: line.lineKey,
+          amountPence: line.linePence,
+        })),
     );
     assertReplay(extraVersion);
 
@@ -436,7 +450,13 @@ describe('the price factors on a quote agent draft', () => {
       versionId: reissueDraft.versionId,
       byPartyId: business.parties.contractor,
     });
-    const approved = await version(business, reissueDraft.versionId);
+    const edited = await approveOrEditQuote(t.db, business, {
+      versionId: reissueDraft.versionId,
+      byPartyId: business.parties.contractor,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+    });
+    const approved = await version(business, edited.versionId);
+    assertReplay(approved);
     const opened = new Date('2026-11-04T10:00:00Z');
     await withBusiness(t.db, business, (scope) => recordQuoteOpened(scope, approved, opened));
     const reissued = await reissueQuote(

@@ -34,6 +34,7 @@ import {
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
+import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -188,6 +189,45 @@ describe('the quote page with line answers and date tiers', () => {
       [first.dates[2]!.day, 'Already nearby that morning'],
       [first.dates[0]!.day, 'Already nearby that morning'],
     ]);
+  });
+
+  it('keeps legacy whole-price Flex discounts for materials-heavy quotes and partial acceptance', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const stored = current.flexOptions as { baseTotalPence: number; tiers: Array<Record<string, unknown>> };
+      const version = {
+        ...current,
+        flexOptions: {
+          baseTotalPence: 106_000,
+          tiers: stored.tiers.map(({ discountBasis: _basis, discountLabel: _label, ...option }) => ({
+            ...option,
+            totalPence: option.tier === 'flex' ? 95_400 : 106_000,
+            discountPence: option.tier === 'flex' ? 10_600 : 0,
+          })),
+        },
+        lines: current.lines.slice(0, 2).map((line) => ({
+          ...line,
+          labourPence: 3_000,
+          materialsPence: 50_000,
+          adjustmentPence: 0,
+        })),
+      };
+      const tiers = await recordedQuoteChoices.tiersOf(scope, version);
+      expect(tiers.find((tier) => tier.tier === 'flex')!.discountLabel).toBe('−10%');
+      const all = await recordedQuoteChoices.charge(scope, version, {
+        accepted: version.lines.map((line) => line.lineKey),
+        tier: 'flex',
+      });
+      expect(all.discountPence).toBe(10_600);
+      expect(all.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000, 2_700, 45_000]);
+      const partial = await recordedQuoteChoices.charge(scope, version, {
+        accepted: [version.lines[0]!.lineKey],
+        tier: 'flex',
+      });
+      expect(partial.discountPence).toBe(5_300);
+      expect(partial.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000]);
+    });
   });
 
   it('prices the lines kept at a tier, and refuses a tier not on offer or a choice that keeps nothing', async () => {

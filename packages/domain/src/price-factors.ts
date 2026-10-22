@@ -307,6 +307,7 @@ export interface PriceFactorBasis {
   config: PriceFactorsConfig;
   inputs: PriceFactorInputs;
   lines: FactorLineInput[];
+  lineOrder?: string[];
   adjustments?: Array<{
     name: 'carried_forward' | 'reissue_uplift';
     version: number;
@@ -711,6 +712,33 @@ export function replayPriceFactors(
   }
   for (const entry of price.entries)
     while (entry.perLinePence.length < price.lines.length) entry.perLinePence.push(0);
+  if (basis.lineOrder) {
+    if (
+      new Set(basis.lineOrder).size !== basis.lineOrder.length ||
+      price.lines.some((line) => !basis.lineOrder!.includes(line.key))
+    )
+      throw new Error('price factor line order must include every priced line exactly once');
+    const positions = new Map(price.lines.map((line, index) => [line.key, index]));
+    price.lines = basis.lineOrder.map((key) => {
+      const index = positions.get(key);
+      return index !== undefined
+        ? price.lines[index]!
+        : {
+            key,
+            baseLabourPence: 0,
+            labourPence: 0,
+            materialsCostPence: 0,
+            materialsPence: 0,
+            adjustmentPence: 0,
+            totalPence: 0,
+          };
+    });
+    for (const entry of price.entries)
+      entry.perLinePence = basis.lineOrder.map((key) => {
+        const index = positions.get(key);
+        return index !== undefined ? entry.perLinePence[index]! : 0;
+      });
+  }
   return price;
 }
 

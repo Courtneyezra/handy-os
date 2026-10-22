@@ -156,14 +156,15 @@ export const recordedQuoteChoices: QuoteChoices = {
     const option = options?.tiers.find((o) => o.tier === tier);
     if (!options || !option) throw new TierUnavailableError(tier);
     const base = sumPence(lines.map((line) => line.grossPence));
-    // The tier's discount is on labour only (call C6a): materials are charged as quoted.
     const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
     const { roundToWholePounds } = await loadFlexConfig(scope);
     const { discountPence } = keptTierPrice(options, option, base, labour, roundToWholePounds);
     if (discountPence === 0) return { lines, discountPence: 0 };
     const off = allocate(
       discountPence,
-      lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0)),
+      lines.map((line) =>
+        option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0,
+      ),
     );
     return {
       lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),

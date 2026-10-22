@@ -262,7 +262,10 @@ describe('the price factors', () => {
       { name: 'reissue_uplift', version: 1, priorVersionId: 'previous', lineKey: TAP.key, amountPence: 350 },
       { name: 'reissue_uplift', version: 1, priorVersionId: 'previous', lineKey: 'kept', amountPence: 350 },
     ];
+    basis.lineOrder = ['kept', 'declined', TAP.key];
     const price = replayPriceFactors(JSON.parse(JSON.stringify(basis)));
+    expect(price.lines.map((line) => line.key)).toEqual(basis.lineOrder);
+    expect(price.lines[1]!.totalPence).toBe(0);
     expect(price.totalPence).toBe(
       priceWithFactors([TAP], CARD, NO_PRICE_FACTORS, NO_FACTOR_INPUTS).totalPence + 7450,
     );
@@ -271,6 +274,8 @@ describe('the price factors', () => {
     for (const [index, line] of price.lines.entries())
       expect(price.entries.reduce((sum, entry) => sum + entry.perLinePence[index]!, 0)).toBe(line.totalPence);
     expect(replayPriceFactors(basis, price.entries)).toEqual(price);
+    expect(() => replayPriceFactors({ ...basis, lineOrder: [TAP.key] })).toThrow();
+    expect(() => replayPriceFactors({ ...basis, lineOrder: [TAP.key, 'kept', 'kept'] })).toThrow();
     for (const adjustment of basis.adjustments) {
       adjustment.version = 2;
       expect(() => replayPriceFactors(basis)).toThrow(PriceFactorVersionError);

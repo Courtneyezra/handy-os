@@ -233,6 +233,7 @@ const PricingRecord = z.looseObject({
       card: PriceCardSchema,
       config: PriceFactorsConfigSchema,
       inputs: PriceFactorInputsSchema,
+      lineOrder: z.array(z.string()).optional(),
       adjustments: z
         .array(
           z.object({
@@ -428,7 +429,12 @@ async function writeQuoteFlexDays(
       .update(quoteVersions)
       .set({
         flexOptions: options,
-        pricing: pricingWithDateTiers(version.pricing as Record<string, unknown>, options, tiers),
+        pricing: pricingWithDateTiers(
+          version.pricing as Record<string, unknown>,
+          options,
+          tiers,
+          version.lines.length,
+        ),
       })
       .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
     await appendEvent(scope, {
@@ -466,13 +472,21 @@ function pricingWithDateTiers(
   pricing: Record<string, unknown>,
   options: FlexOptions | null,
   tiers: ReturnType<typeof flexConfigForPricing>,
+  lineCount: number,
 ): Record<string, unknown> {
   if (!Array.isArray(pricing.factors)) return pricing;
   return {
     ...pricing,
     factors: [
       ...(pricing.factors as Array<{ name?: unknown }>).filter((factor) => factor.name !== 'date_tier'),
-      ...(options ? [dateTierEntry(options, tiers, `date_tier:${settingsVersionOf(tiers.config)}`)] : []),
+      ...(options
+        ? [
+            {
+              ...dateTierEntry(options, tiers, `date_tier:${settingsVersionOf(tiers.config)}`),
+              perLinePence: Array<number>(lineCount).fill(0),
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -565,7 +579,14 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   const flexOptions = flexDays
     ? flexOptionsFor(tiers.config, totals, settings.depositPercent, flexDays)
     : null;
-  const pricing = pricingWithDateTiers(v.pricing, flexOptions, tiers);
+  const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
+  const orderedPricing = basis
+    ? pricingWithAdjustments(v.pricing, {
+        ...basis,
+        lineOrder: v.lines.map((line) => line.facts.lineKey),
+      })
+    : v.pricing;
+  const pricing = pricingWithDateTiers(orderedPricing, flexOptions, tiers, v.lines.length);
   await tx.insert(quoteVersions).values({
     id: v.id,
     businessId,
@@ -2079,6 +2100,7 @@ async function priceEdit(
       const factored = totals as RateCardTotals;
       const basis = {
         ...factored.factorBasis,
+        lineOrder: totals.lineItems.map((line) => line.lineId),
         adjustments: kept.map((line) => ({
           name: 'carried_forward' as const,
           version: 1,
@@ -3025,21 +3047,24 @@ export async function reissueQuote(
       : null;
     let pricing = base.pricing as Record<string, unknown>;
     const basis = PricingRecord.parse(pricing).factorBasis as PriceFactorBasis | undefined;
-    if (basis && totalPence !== base.totalPence)
+    if (basis)
       pricing = pricingWithAdjustments(pricing, {
         ...basis,
+        lineOrder: base.lines.map((line) => line.lineKey),
         adjustments: [
           ...(basis.adjustments ?? []),
-          ...base.lines.map((line, index) => ({
-            name: 'reissue_uplift' as const,
-            version: 1,
-            priorVersionId: base.id,
-            lineKey: line.lineKey,
-            amountPence: shares[index]!,
-          })),
+          ...(totalPence !== base.totalPence
+            ? base.lines.map((line, index) => ({
+                name: 'reissue_uplift' as const,
+                version: 1,
+                priorVersionId: base.id,
+                lineKey: line.lineKey,
+                amountPence: shares[index]!,
+              }))
+            : []),
         ],
       });
-    pricing = pricingWithDateTiers(pricing, flexOptions, tiers);
+    pricing = pricingWithDateTiers(pricing, flexOptions, tiers, base.lines.length);
     await scope.tx.insert(quoteVersions).values({
       id: versionId,
       businessId: scope.businessId,
