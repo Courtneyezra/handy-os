@@ -40,7 +40,7 @@ pnpm evals:quality --only 9,20,25  # replay selected outliers within the same ma
 ```
 
 This is outside CI. Supply the same model credentials/routes used by the production model layer:
-`ANTHROPIC_API_KEY`, or `COMMS_MODEL_GATEWAY=1` with `OPENROUTER_API_KEY`. Never commit a credential.
+`OPENROUTER_API_KEY`, or `HANDY_MODELS_DIRECT=1` with `ANTHROPIC_API_KEY`. Never commit a credential.
 Every scenario enters through real WhatsApp intake and the worker's desk with the
 [shared production flags](../../apps/worker/README.md#the-case-router-at-the-intake-wp1), then the
 estimator and engine. External messaging and object storage stay local. Scenario 1 imports
@@ -129,7 +129,7 @@ the retirement condition for the Braintrust publishers below.
 `pnpm evals:comms:baseline --only C01 --credentials /private/model.env` runs a small,
 explicit synthetic pilot through the existing intake, worker (with `PRODUCTION_DESK_FLAGS`, as
 production runs it), model layer and quote services.
-The credential loader accepts only model keys and the existing gateway switch from a mode-0600
+The credential loader accepts only model keys and the direct-route switch from a mode-0600
 file. It never loads database or channel credentials. Existing `beginGuard` and `guardedClient`
 own the shared lock, £20 rolling day limit, US$5/£3.90 run cap and attempt accounting. There are
 no cap/model/parallel overrides. The conservative pilot projection reserves 300p per case:

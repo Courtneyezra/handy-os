@@ -19,6 +19,7 @@ export * from './exceptions';
 export * from './host-marker';
 export * from './ids';
 export * from './lead-agent';
+export * from './model-route';
 export * from './money';
 export * from './production-env';
 export * from './public-error';

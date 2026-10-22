@@ -10,12 +10,11 @@
  *   structured   text in, a schema's object out - the router, the composer and every specialist
  *                (`desk/models.ts` holds which model each of those runs on: answers 30, 189, 190).
  *   describe     a photo or a video on a turn, in words (`desk/scoping-tools.ts` describe_media).
- *   transcribe   a voice note's audio, in words, at the gateway (`desk/whatsapp-adapter.ts`).
+ *   transcribe   a voice note's audio, in words, through the injected audio route.
  *   recording    a recorded phone call's audio, in words, with the options the call record is built
  *                from (`server/call-batch-transcribe.ts`; answer 197 keeps it on its own route).
  *
- * Which route serves each of them is the layer's decision alone (`models/layer.ts`), and whether
- * that default route is the gateway is one switch (`models/gateway-switch.ts`, answers 193 and 199).
+ * `models/layer.ts` owns routing policy, including the audio routes that bypass the gateway.
  *
  * Nothing in this file names a provider, and nothing in it reads a key or opens a client: a module
  * that only describes a call must load in a test run with no credentials present.
@@ -28,10 +27,10 @@ import { type ModelCallRecord } from '@handy-os/desk';
 export type Effort = 'low' | 'medium' | 'high';
 
 /**
- * Which road a call took. `direct` is the provider that served it before the gateway landed;
- * `gateway` is the model gateway (answer 193), the layer's default route once its switch is on; and
+ * Which road a call took. `direct` is the provider itself, on a process that opted out of the
+ * gateway; `gateway` is the model gateway (answer 193), the layer's default route; and
  * `standby` is the direct Anthropic key the layer falls back to, silently, when the gateway cannot
- * be reached on one of the three calls inside a customer's turn (answer 198). The call site never
+ * be reached on one of the calls inside a customer's turn (answer 198). The call site never
  * chooses: the layer does, and the record says which it was.
  */
 export type ModelRoute = 'direct' | 'gateway' | 'standby';
@@ -123,7 +122,13 @@ export interface AgentToolResult {
 /** The turn so far, in our own words: what was put to the model, what it asked for, what came back. */
 export type AgentMessage =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string | null; toolUses: AgentToolUse[] }
+  | {
+      role: 'assistant';
+      text: string | null;
+      toolUses: AgentToolUse[];
+      /** The route's own record of the model's reasoning this round, handed back unread with the results (`AgentStepResult.reasoning`). */
+      reasoning?: unknown;
+    }
   | { role: 'tool_results'; results: AgentToolResult[] };
 
 /**
@@ -154,6 +159,12 @@ export interface AgentStepResult<T> {
   output: T | null;
   /** Any words the model wrote beside its tool calls; never sent to anyone. */
   text: string | null;
+  /**
+   * The model's reasoning before its tool calls, opaque, as the route that served the round hands
+   * it back: a model that thought before calling a tool must be given that thinking again with the
+   * results. The loop carries it on the round's message and nothing reads it.
+   */
+  reasoning?: unknown;
   record: ModelCallRecord;
   refused: boolean;
   error: string | null;

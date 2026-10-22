@@ -7,24 +7,25 @@
  * layer for it; when a provider changes, this file changes and the call sites do not.
  *
  * THE ROUTES, and who chooses them. Answer 193 changes how a model is reached, never which model
- * runs, and the switch (`models/gateway-switch.ts`, `COMMS_MODEL_GATEWAY`, off by default) decides
- * the default road. Everything below is a routing decision made here, never provider code at a call
- * site (answer 194):
+ * runs: every role reaches its model through the gateway by default, and a process reaches the
+ * providers directly only when it opts out (`models/gateway-switch.ts`, `HANDY_MODELS_DIRECT=1`).
+ * Everything below is a routing decision made here, never provider code at a call site (answer 194):
  *
- *   structured   The gateway (`models/gateway.ts`) when the switch is on, else Anthropic's Messages
- *                API through the project's client (server/anthropic.ts) exactly as before M1b. The
- *                gateway unreachable on one of the three calls inside a customer's turn - the
- *                router, a specialist, the composer - falls back SILENTLY to the direct Anthropic
- *                key, so a gateway outage or an empty gateway account does not stop the desk
- *                replying (answer 198). A refusal because no provider is free that will neither
- *                store nor train on the call is NOT an outage and never reaches the standby: it
- *                takes the desk's existing refusal path (answer 199), which would be pointless if
- *                the same words then went down a route the policy had just refused.
- *   step         One round of the lead agent's tool loop (TECHNICAL-DECISIONS.md 5), always on
- *                Anthropic's Messages API: the gateway carries no tool loop yet, so with the switch
- *                on a step goes to the direct standby. A text route with no step cannot run the
- *                lead agent, and says so in our shape rather than throwing.
- *   describe     A photo or video, in words, through an injected `ModelLayerRoutes.describe`.
+ *   structured   The gateway (`models/gateway.ts`), or, on a process that opted out, Anthropic's
+ *                Messages API through the project's client. The gateway unreachable on a call
+ *                inside a customer's turn - the router, a specialist, the composer, a round of the
+ *                lead agent - falls back SILENTLY to the direct Anthropic key where one is
+ *                configured, so a gateway outage or an empty gateway account does not stop the desk
+ *                replying (answer 198). The key is optional: without it there is no standby and
+ *                the gateway's failure is the call's. A refusal because no provider is free that
+ *                will neither store nor train on the call is NOT an outage and never reaches the
+ *                standby: it takes the desk's existing refusal path (answer 199), which would be
+ *                pointless if the same words then went down a route the policy had just refused.
+ *   step         One round of the lead agent's tool loop (TECHNICAL-DECISIONS.md 5), on the same
+ *                road as `structured`, with the same standby behind it. A text route with no step
+ *                cannot run the lead agent, and says so in our shape rather than throwing.
+ *   describe     A photo or video, in words, through an injected `ModelLayerRoutes.describe`
+ *                (`models/media-description.ts`: Gemini, through the gateway by default).
  *                Without a route, description is refused and the turn is read without it.
  *                `docs/object-storage.md` owns production wiring and provider routing.
  *   transcribe   A voice note: one route for every voice note whatever its format and whatever
@@ -39,8 +40,8 @@
  * gateway reports instead" (answer 199). `model` stays the id we asked for, which is what
  * ./cost.ts prices and what rulings 30 and 189 are written in.
  *
- * Every provider is loaded on first use and every key is read inside that load, so importing this
- * module, or the whole desk above it, needs no credentials: the test suite runs with none present.
+ * Providers load on first use; layer construction checks whether a standby key is present.
+ * Importing this module needs no credentials: the test suite runs with none present.
  */
 import {
   emptyRecord,
@@ -64,16 +65,21 @@ import {
 // A type alone: the SDK itself is still loaded on the first call and not before.
 import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
+import { DIRECT_TEXT_KEY_ENV } from '@handy-os/contracts';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
 import { tracedDescribe, tracedStep, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
 
-/** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
+/**
+ * The calls that sit inside a customer's turn, and so have the standby behind them (answer 198):
+ * the three it named, and the lead agent's rounds, which answer the customer in their place.
+ */
 const IN_TURN_ROLES: ReadonlySet<ModelCallRecord['role']> = new Set<ModelCallRecord['role']>([
   'router',
   'specialist',
   'composer',
+  'lead',
 ]);
 
 // ---------------------------------------------------------------- structured: Anthropic's Messages API
@@ -81,7 +87,7 @@ const IN_TURN_ROLES: ReadonlySet<ModelCallRecord['role']> = new Set<ModelCallRec
 /** The project's Anthropic client, loaded on first use so a test run without a key never imports it. */
 export class AnthropicModelClient implements ModelClient {
   private client: Anthropic | null = null;
-  /** What the record calls this road: the route before M1b, or the standby the layer fell back to. */
+  /** What the record calls this road: the direct route a process opted into, or the standby the layer fell back to. */
   constructor(
     private readonly route: 'direct' | 'standby' = 'direct',
     private readonly balance?: BalanceSink,
@@ -439,20 +445,31 @@ export async function failureKindOf(err: unknown): Promise<'provider' | 'output'
 // ---------------------------------------------------------------- structured: the gateway, with the standby behind it
 
 /**
- * The default route once the switch is on: the gateway, and the direct key silently behind it for
- * the three calls inside a customer's turn (answer 198). Pure routing - neither half speaks a
+ * The default route: the gateway, and the direct key silently behind it for the calls inside a
+ * customer's turn where that key is configured (answer 198). Pure routing - neither half speaks a
  * provider here.
  */
 export class GatewayFirstClient implements ModelClient {
-  private readonly standby: ModelClient;
+  private readonly standby: ModelClient | null;
   private gateway: ModelClient | null;
 
   /** Both halves are injectable so the routing can be proved with no credentials and no network. */
   constructor(
-    private readonly deps: { gateway?: ModelClient; standby?: ModelClient; balance?: BalanceSink } = {},
+    private readonly deps: {
+      gateway?: ModelClient;
+      /** The standby; null for none. Unset, it is the direct Anthropic key when `env` carries one. */
+      standby?: ModelClient | null;
+      balance?: BalanceSink;
+      env?: Record<string, string | undefined>;
+    } = {},
   ) {
     this.gateway = deps.gateway ?? null;
-    this.standby = deps.standby ?? new AnthropicModelClient('standby', deps.balance);
+    this.standby =
+      deps.standby !== undefined
+        ? deps.standby
+        : (deps.env ?? process.env)[DIRECT_TEXT_KEY_ENV]?.trim()
+          ? new AnthropicModelClient('standby', deps.balance)
+          : null;
   }
 
   /** The gateway, loaded on first use so no key is read and nothing is imported until a call is made. */
@@ -464,22 +481,37 @@ export class GatewayFirstClient implements ModelClient {
     return this.gateway;
   }
 
+  /** The standby for a call the gateway could not serve, or null when this call has none. */
+  private standbyFor(role: ModelCallRecord['role'], out: { failure?: string; error: string | null }) {
+    if (out.failure !== 'provider' || !IN_TURN_ROLES.has(role) || !this.standby) return null;
+    console.warn(
+      `[models] the gateway could not serve the ${role} call (${out.error}); the direct standby takes it`,
+    );
+    return this.standby;
+  }
+
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     const out = await (await this.route()).structured(call);
-    if (out.failure !== 'provider' || !IN_TURN_ROLES.has(call.role)) return out;
-    console.warn(
-      `[comms-v2 models] the gateway could not serve the ${call.role} call (${out.error}); the direct standby takes it`,
-    );
-    const fallback = await this.standby.structured(call);
+    const standby = this.standbyFor(call.role, out);
+    if (!standby) return out;
+    const fallback = await standby.structured(call);
     // The gateway's own latency is part of what the turn cost, so it is added to the standby's.
     return {
       ...fallback,
       record: { ...fallback.record, durationMs: fallback.record.durationMs + (out.record?.durationMs ?? 0) },
     };
   }
-  // The gateway carries no tool loop yet, so the lead agent's rounds go to the direct standby.
-  step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
-    return this.standby.step ? this.standby.step(call) : Promise.resolve(cannotRunToolLoop(call));
+
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const gateway = await this.route();
+    const out = gateway.step ? await gateway.step(call) : cannotRunToolLoop(call);
+    const standby = this.standbyFor(call.role, out);
+    if (!standby?.step) return out;
+    const fallback = await standby.step(call);
+    return {
+      ...fallback,
+      record: { ...fallback.record, durationMs: fallback.record.durationMs + (out.record?.durationMs ?? 0) },
+    };
   }
 }
 
@@ -529,7 +561,7 @@ class TranslatingModelLayer implements ModelLayer {
     this.text =
       routes.text ??
       (gatewayEnabled(env)
-        ? new GatewayFirstClient({ balance: routes.balance })
+        ? new GatewayFirstClient({ balance: routes.balance, env })
         : new AnthropicModelClient('direct', routes.balance));
   }
   // Each route is a span of the desk's trace where one is being taken (./traced.ts); otherwise the call goes straight through.
@@ -557,10 +589,10 @@ class TranslatingModelLayer implements ModelLayer {
 }
 
 /**
- * The layer every call site asks for. Nothing is opened and no key is read until a call is made, so
- * a caller that never calls a model, and a test run with no credentials, cost nothing. The switch is
- * read here, once per layer, so a process that flips it mid-life is the next layer's problem and
- * never one turn's.
+ * The layer every call site asks for. No provider connection opens until a call is made, so
+ * a caller that never calls a model, and a test run with no credentials, cost nothing. The switch and
+ * whether a standby key is present are read here, once per layer, so a process that changes either
+ * mid-life is the next layer's problem and never one turn's.
  */
 export function modelLayer(routes: ModelLayerRoutes = {}, env: NodeJS.ProcessEnv = process.env): ModelLayer {
   return new TranslatingModelLayer(env, routes);

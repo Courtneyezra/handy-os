@@ -1,13 +1,15 @@
 /**
  * The one schema the live process reads at boot. Every secret and every setting the process
  * cannot run without is named here. A missing or invalid one is named in the error, together
- * with the others, and the process refuses to start. Values are never put in the error.
+ * with the others, and the process refuses to start. Secrets are never put in the error;
+ * incompatible model settings include the role and model id.
  *
  * The web build reads `CLERK_PUBLISHABLE_KEY` as `VITE_CLERK_PUBLISHABLE_KEY`. It is the same
  * key, checked here so a deploy without it is refused before the containers start.
  */
 import { z } from 'zod';
 import { isCanonicalEmail, isE164, isUuid } from './ids';
+import { DIRECT_TEXT_KEY_ENV, MODEL_SETTINGS, modelsDirect } from './model-route';
 import {
   DATABASE_URL_ENV,
   HANDY_HOST_ENV,
@@ -39,7 +41,6 @@ export const PRODUCTION_ENV_KEYS = [
   'RESEND_FROM_EMAIL',
   'DEEPGRAM_API_KEY',
   'OPENROUTER_API_KEY',
-  'ANTHROPIC_API_KEY',
   'OBJECT_STORAGE_ENDPOINT',
   'OBJECT_STORAGE_BUCKET',
   'OBJECT_STORAGE_REGION',
@@ -86,7 +87,6 @@ export const productionEnvSchema = z
     RESEND_FROM_EMAIL: required,
     DEEPGRAM_API_KEY: required,
     OPENROUTER_API_KEY: required,
-    ANTHROPIC_API_KEY: required,
     OBJECT_STORAGE_ENDPOINT: required,
     OBJECT_STORAGE_BUCKET: required,
     OBJECT_STORAGE_REGION: required,
@@ -245,6 +245,20 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       problems.add('STAGING_ALLOWED_PHONES');
     if (!stagingAllowlist.emails.length || !stagingAllowlist.emails.every(isCanonicalEmail))
       problems.add('STAGING_ALLOWED_EMAILS');
+  }
+  // OpenRouter is the one model key (answer 193). The direct Anthropic key is optional: it is the
+  // silent standby when present (answer 198), and the text route itself only on a process that
+  // opted out of the gateway, which therefore cannot start without it.
+  if (modelsDirect(env) && !env[DIRECT_TEXT_KEY_ENV]?.trim()) problems.add(DIRECT_TEXT_KEY_ENV);
+  for (const [role, variable] of Object.entries(MODEL_SETTINGS)) {
+    const model = env[variable]?.trim();
+    if (!model) continue;
+    const provider = role === 'media' ? 'Gemini' : 'Anthropic';
+    const requiresProvider = modelsDirect(env) || (role !== 'media' && !!env[DIRECT_TEXT_KEY_ENV]?.trim());
+    const compatible = model.startsWith(role === 'media' ? 'gemini-' : 'claude-');
+    if (requiresProvider && !compatible) {
+      problems.add(`${variable} (${role}: ${model}) requires ${provider}`);
+    }
   }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);

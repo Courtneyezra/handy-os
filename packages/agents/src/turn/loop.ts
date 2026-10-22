@@ -1,6 +1,6 @@
 /**
  * The lead agent's turn loop (docs/handover/WORK-PACKAGES.md WP3; PRD.md requirement 9; the
- * repository's own loop over the Messages API, TECHNICAL-DECISIONS.md 5).
+ * repository's own loop over the model layer, TECHNICAL-DECISIONS.md 5).
  *
  * One turn per inbound event, one reply per turn, and the state in the case:
  *
@@ -430,7 +430,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }
-    messages.push({ role: 'assistant', text: res.text, toolUses: res.toolUses });
+    messages.push({
+      role: 'assistant',
+      text: res.text,
+      toolUses: res.toolUses,
+      ...(res.reasoning != null ? { reasoning: res.reasoning } : {}),
+    });
     messages.push({ role: 'tool_results', results });
   }
   await recordBrief();

@@ -4,14 +4,17 @@
  * The direct client sends the strict tools as they are, the system prompt and the last tool under the
  * one-hour breakpoint (decision 8), the model free to call a tool or not, and the turn so far in the
  * provider's message shape; what comes back is either the tools the model asked for or its closing
- * answer, parsed. The gateway carries no tool loop, so a step goes to the standby; a text route with
- * no step says so in our shape; and the doubles the tests and the door stand in for the layer script
- * the same rounds. Nothing here reaches a provider: the SDK's `messages.parse` is scripted.
+ * answer, parsed. The gateway runs the same round in its own function format, handing the model's
+ * reasoning back with the results, and the standby takes a round the gateway could not serve; a text
+ * route with no step says so in our shape; and the doubles the tests and the door stand in for the
+ * layer script the same rounds. Nothing here reaches a provider: the SDK's `messages.parse` and the
+ * gateway's `fetch` are scripted.
  */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { AnthropicModelClient, GatewayFirstClient, modelLayer, NO_TOOL_LOOP } from './layer';
+import { DATA_POLICY, GatewayModelClient } from './gateway';
 import { FakeModelClient, FaultModelClient, LEAD_MODEL, PROVIDER_REFUSED_ERROR } from './clients';
 import { providerToolDefinition } from './provider-tools';
 import { tracedModelClient } from './traced';
@@ -212,20 +215,192 @@ describe('the direct client runs one round of the tool loop', () => {
   });
 });
 
-describe('who serves a step', () => {
-  it('the gateway carries no tool loop, so a step goes to the direct standby', async () => {
-    const gatewayCalls: unknown[] = [];
-    const gateway: ModelClient = {
-      structured: async (call) => {
-        gatewayCalls.push(call);
-        throw new Error('the gateway was asked');
+/** A gateway whose `fetch` answers `body` and remembers each request. Nothing leaves the process. */
+function gatewayAnswering(body: unknown, status = 200) {
+  const sent: Array<Record<string, unknown>> = [];
+  const f: typeof fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify(body), { status });
+  };
+  return { gateway: new GatewayModelClient({ fetch: f, apiKey: 'test-key' }), sent };
+}
+
+const USAGE = { prompt_tokens: 421, completion_tokens: 9, prompt_tokens_details: { cached_tokens: 400 } };
+const REASONING = [
+  { type: 'reasoning.text', text: 'look first', signature: 'sig', format: 'anthropic-claude-v1' },
+];
+
+describe('the gateway runs one round of the tool loop', () => {
+  it('sends the tools, the turn so far, the closing schema and the data policy in its own format', async () => {
+    const { gateway, sent } = gatewayAnswering({
+      model: 'anthropic/claude-sonnet-5.5',
+      choices: [{ finish_reason: 'stop', message: { content: '{"answer":"done"}' } }],
+      usage: USAGE,
+    });
+    const turn: AgentMessage[] = [
+      ...messages.slice(0, 1),
+      { ...(messages[1] as Extract<AgentMessage, { role: 'assistant' }>), reasoning: REASONING },
+      ...messages.slice(2),
+    ];
+    await gateway.step(stepCall({ messages: turn }));
+    const body = sent[0]!;
+    expect(body).toMatchObject({
+      model: 'anthropic/claude-sonnet-5.5',
+      provider: DATA_POLICY,
+      reasoning: { effort: 'medium' },
+      tool_choice: 'auto',
+      response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true } },
+    });
+    // No fallback list: the lead agent's words reach the customer, so no other model writes them (answer 199).
+    expect(body).not.toHaveProperty('models');
+    const tools = body.tools as Array<Record<string, unknown>>;
+    expect(tools.map((t) => (t.function as { name: string }).name)).toEqual(['lookup_case', 'write_note']);
+    expect(tools[0]).not.toHaveProperty('cache_control');
+    expect(tools[1]).toMatchObject({ cache_control: { type: 'ephemeral', ttl: '1h' } });
+    expect(body.messages).toEqual([
+      {
+        role: 'system',
+        content: [{ type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral', ttl: '1h' } }],
       },
-    };
+      { role: 'user', content: 'the turn' },
+      {
+        role: 'assistant',
+        content: 'Reading the case.',
+        tool_calls: [
+          {
+            id: 'toolu_1',
+            type: 'function',
+            function: { name: 'lookup_case', arguments: '{"caseId":"c1"}' },
+          },
+        ],
+        reasoning_details: REASONING,
+      },
+      { role: 'tool', tool_call_id: 'toolu_1', content: 'the guard refused: not this business' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'toolu_2', type: 'function', function: { name: 'write_note', arguments: '{"words":"n"}' } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'toolu_2', content: '{"ok":true}' },
+    ]);
+  });
+
+  it('asks for the closing answer with no tool choice when the loop says so', async () => {
+    const { gateway, sent } = gatewayAnswering({
+      choices: [{ finish_reason: 'stop', message: { content: '{"answer":"done"}' } }],
+    });
+    await gateway.step(stepCall({ toolChoice: 'none' }));
+    expect(sent[0]!.tool_choice).toBe('none');
+  });
+
+  it('hands back the tools the model asked for with its reasoning, and the loop carries that reasoning on', async () => {
+    const { gateway } = gatewayAnswering({
+      model: 'anthropic/claude-sonnet-5.5-20261001',
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            content: 'Checking.',
+            tool_calls: [
+              {
+                id: 'toolu_9',
+                type: 'function',
+                function: { name: 'lookup_case', arguments: '{"caseId":"c2"}' },
+              },
+            ],
+            reasoning_details: REASONING,
+          },
+        },
+      ],
+      usage: USAGE,
+    });
+    const out = await gateway.step(stepCall());
+    expect(out).toMatchObject({
+      toolUses: [{ id: 'toolu_9', name: 'lookup_case', input: { caseId: 'c2' } }],
+      output: null,
+      text: 'Checking.',
+      reasoning: REASONING,
+      error: null,
+      refused: false,
+    });
+    expect(out.record).toMatchObject({
+      role: 'lead',
+      model: LEAD_MODEL,
+      route: 'gateway',
+      reportedModel: 'anthropic/claude-sonnet-5.5-20261001',
+      inputTokens: 21,
+      cacheReadTokens: 400,
+    });
+    // Priced as Sonnet 5.5, the model the gateway served: 21 in at $2, 400 cached at $0.20, 9 out at $10.
+    expect(out.record.costPence).toBeCloseTo(((21 * 2 + 400 * 0.2 + 9 * 10) / 1e6) * 0.78 * 100, 10);
+  });
+
+  it('parses the closing answer against the closing schema, and reads a misfit as an unusable answer', async () => {
+    const done = await gatewayAnswering({
+      choices: [{ finish_reason: 'stop', message: { content: '{"answer":"done"}' } }],
+    }).gateway.step(stepCall());
+    expect(done).toMatchObject({ toolUses: [], output: { answer: 'done' }, error: null });
+    const misfit = await gatewayAnswering({
+      choices: [{ finish_reason: 'stop', message: { content: '{"reply":"x"}' } }],
+    }).gateway.step(stepCall());
+    expect(misfit).toMatchObject({ toolUses: [], output: null, failure: 'output' });
+    expect(misfit.error).toMatch(/does not fit the schema/);
+  });
+
+  it('reads a tool call it cannot parse as an unusable answer, never as a call to run', async () => {
+    const out = await gatewayAnswering({
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            tool_calls: [
+              { id: 'toolu_3', type: 'function', function: { name: 'lookup_case', arguments: '{"caseId":' } },
+            ],
+          },
+        },
+      ],
+    }).gateway.step(stepCall());
+    expect(out).toMatchObject({ toolUses: [], output: null, failure: 'output' });
+  });
+
+  it('a refusal is a refusal, a policy refusal too, and an outage is a provider failure', async () => {
+    const filtered = await gatewayAnswering({
+      choices: [{ finish_reason: 'content_filter', message: { content: null } }],
+    }).gateway.step(stepCall());
+    expect(filtered).toMatchObject({ refused: true, toolUses: [] });
+    const policy = await gatewayAnswering(
+      { error: { message: 'No endpoints found matching your data policy' } },
+      404,
+    ).gateway.step(stepCall());
+    expect(policy).toMatchObject({ refused: true, toolUses: [], output: null });
+    expect(policy.failure).toBeUndefined();
+    const down = await gatewayAnswering({ error: { message: 'overloaded' } }, 503).gateway.step(stepCall());
+    expect(down).toMatchObject({ refused: false, failure: 'provider', toolUses: [] });
+    expect(down.record).toMatchObject({ role: 'lead', route: 'gateway', inputTokens: 0 });
+  });
+});
+
+describe('who serves a step', () => {
+  it('the gateway serves a step, and the standby is never asked', async () => {
+    const { gateway } = gatewayAnswering({
+      choices: [{ finish_reason: 'stop', message: { content: '{"answer":"from the gateway"}' } }],
+    });
+    const standby = new FakeModelClient({ lead: () => ({ final: { answer: 'from the standby' } }) });
+    const out = await new GatewayFirstClient({ gateway, standby }).step(stepCall());
+    expect(out.output).toEqual({ answer: 'from the gateway' });
+    expect(standby.calls).toEqual([]);
+  });
+
+  it('a round the gateway cannot serve goes to the direct standby, and with none configured fails as the gateway failed', async () => {
+    const { gateway } = gatewayAnswering({ error: { message: 'overloaded' } }, 503);
     const standby = new FakeModelClient({ lead: () => ({ final: { answer: 'from the standby' } }) });
     const out = await new GatewayFirstClient({ gateway, standby }).step(stepCall());
     expect(out.output).toEqual({ answer: 'from the standby' });
-    expect(gatewayCalls).toEqual([]);
     expect(standby.calls).toHaveLength(1);
+    const alone = await new GatewayFirstClient({ gateway, env: {} }).step(stepCall());
+    expect(alone).toMatchObject({ output: null, failure: 'provider', record: { route: 'gateway' } });
   });
 
   it('a text route with no tool loop says so in our shape', async () => {

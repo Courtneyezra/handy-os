@@ -54,6 +54,46 @@ describe('the gateway is metered at its one POST', () => {
     expect(r.total.pence).toBeCloseTo(0.08658, 6);
   });
 
+  it('prices a current-generation call as the model the gateway spells with a dot, never as the older family', async () => {
+    enableSpendMeter({ label: () => 'router' });
+    const f = answering({
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [{ finish_reason: 'stop', message: { content: '{"a":"yes"}' } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 20 },
+    });
+    const out = await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).structured({
+      role: 'router',
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+      system: 's',
+      user: 'u',
+      schema: z.object({ a: z.string() }),
+    });
+    const r = spendSince()!;
+    // Haiku 5.5: (1000×0.1 + 20×0.5)/1e6 = $0.00011 → 0.00858p. Read as Haiku 4.5 it was ten times that.
+    expect(r.total.pence).toBeCloseTo(0.00858, 6);
+    expect(r.total.unpricedCalls).toBe(0);
+    expect(out.record.costPence).toBeCloseTo(0.00858, 6);
+  });
+
+  it('meters a model the gateway reports that is none of ours as unpriced, never as the one asked for', async () => {
+    enableSpendMeter({ label: () => 'router' });
+    const f = answering({
+      model: 'someone/else-1',
+      choices: [{ finish_reason: 'stop', message: { content: '{"a":"yes"}' } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 20 },
+    });
+    await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).structured({
+      role: 'router',
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+      system: 's',
+      user: 'u',
+      schema: z.object({ a: z.string() }),
+    });
+    expect(spendSince()!.total).toMatchObject({ calls: 1, unpricedCalls: 1 });
+  });
+
   it('meters a 200 carrying an upstream error with the tokens it was billed, before it fails the call', async () => {
     enableSpendMeter({ label: () => 'router' });
     const f = answering({

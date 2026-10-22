@@ -191,6 +191,6 @@ describe('the eval gate mode', () => {
     expect(withCredential(live, true).mode).toBe('live');
     const label = withCredential(live, false);
     expect(label.mode).toBe('label');
-    expect(label.reason).toMatch(/ANTHROPIC_API_KEY secret is not available/);
+    expect(label.reason).toMatch(/OPENROUTER_API_KEY secret is not available/);
   });
 });

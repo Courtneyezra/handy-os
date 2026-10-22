@@ -50,7 +50,8 @@ export const PROCESSORS: readonly Processor[] = [
   {
     id: 'anthropic',
     name: 'Anthropic',
-    purpose: 'The desk and quote agents (Messages API)',
+    purpose:
+      'The Claude models behind the desk and quote agents, reached through OpenRouter; directly only as its standby or when the gateway is opted out',
     data: ['message text', 'case facts', 'photo descriptions'],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,
@@ -60,7 +61,8 @@ export const PROCESSORS: readonly Processor[] = [
   {
     id: 'google',
     name: 'Google (Gemini API)',
-    purpose: 'Describing customer photos and videos when the model gateway is off',
+    purpose:
+      'The Gemini model that describes customer photos and videos, reached through OpenRouter; directly only when the gateway is opted out',
     data: ['customer photos and videos'],
     location: 'United States and EU; UK International Data Transfer Addendum',
     noTraining: true,
@@ -70,11 +72,11 @@ export const PROCESSORS: readonly Processor[] = [
   {
     id: 'openrouter',
     name: 'OpenRouter',
-    purpose: 'Model gateway for photo and video description, switched off until its cutover',
-    data: ['customer photos and videos'],
+    purpose: 'Model gateway for every model call: the desk and quote agents, and photo and video description',
+    data: ['message text', 'case facts', 'photo descriptions', 'customer photos and videos'],
     location: 'United States; routed to the chosen provider',
     noTraining: true,
-    status: 'off',
+    status: 'in_use',
     agreement: 'Requests sent with the no-storage, no-training provider policy',
   },
   {

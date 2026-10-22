@@ -260,7 +260,7 @@ it('logs a missing provider, acknowledges received media, and escalates an unans
   const due = new Date(NOW.getTime() + CUSTOMER_MEDIA_REVIEW_MS);
   expect(onFailure).toHaveBeenCalledExactlyOnceWith({
     mediaId: held!.file.turns.find((turn) => turn.id === received.turnId)!.media[0]!.id,
-    reason: 'missing_gemini_api_key',
+    reason: 'missing_openrouter_api_key',
   });
   expect(
     providers.messaging.sent.filter(

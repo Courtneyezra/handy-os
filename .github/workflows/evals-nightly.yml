@@ -2,7 +2,7 @@ name: Evals nightly
 
 # The nightly run (docs/handover/EVALS.md section 6): every suite, every fixture, five trials a
 # case, through the bound agents under the spend guard, each suite's report written to Langfuse as
-# an experiment. Needs ANTHROPIC_API_KEY and the LANGFUSE_* secrets; without them the run reports
+# an experiment. Needs OPENROUTER_API_KEY and the LANGFUSE_* secrets; without them the run reports
 # in label mode and keeps its reports as artifacts, and says which credential it lacked.
 on:
   schedule:
@@ -31,7 +31,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm evals:nightly
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}

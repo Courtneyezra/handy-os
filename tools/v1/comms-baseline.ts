@@ -15,6 +15,7 @@ import {
   isWriteName,
   type ModelClient,
 } from '@handy-os/agents';
+import { MODELS_DIRECT_ENV, modelsDirect } from '@handy-os/contracts';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
 import { withBusiness, schema, queueSchema } from '@handy-os/db';
@@ -235,7 +236,7 @@ export async function baselineMain(
   )
     throw new Error('Select unique candidate IDs C01–C15');
   if (credentials)
-    loadEvalCredentials(credentials, ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'COMMS_MODEL_GATEWAY']);
+    loadEvalCredentials(credentials, ['OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', MODELS_DIRECT_ENV]);
   const runId = `comms-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
   const out = join(runtime.outputRoot ?? join(process.cwd(), 'eval-results'), runId);
   mkdirSync(out, { recursive: true });
@@ -261,7 +262,7 @@ export async function baselineMain(
         ...sourceHashes('tools/v1'),
       },
       requested_models: { router: ROUTER_MODEL, specialist: SPECIALIST_MODEL, composer: COMPOSER_MODEL },
-      gateway: process.env.COMMS_MODEL_GATEWAY === '1',
+      gateway: !modelsDirect(process.env),
       branch_plan: branchPlan,
       turn_limit: 8,
       continuation_passes: 0,

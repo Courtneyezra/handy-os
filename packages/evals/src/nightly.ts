@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { productionHostRefusal } from '@handy-os/contracts';
+import { hasModelKey, productionHostRefusal } from '@handy-os/contracts';
 import { readBaselines } from './baselines';
 import { bindAgents, DEFAULT_AGENT_MODULE, type BoundAgents } from './binding';
 import { loadFixtures, type FixtureOf, type SuiteName } from './fixtures';
@@ -37,7 +37,7 @@ export interface NightlyFlags {
 
 export function parseNightlyFlags(argv: string[], env: NodeJS.ProcessEnv = process.env): NightlyFlags {
   const flags: NightlyFlags = {
-    mode: env.ANTHROPIC_API_KEY ? 'live' : 'label',
+    mode: hasModelKey(env) ? 'live' : 'label',
     suites: [...GATE_SUITES],
     k: 5,
     outDir: RESULTS_DIR,

@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { gatewayEnabled, GATEWAY_ENV } from './gateway-switch';
+import { gatewayEnabled, MODELS_DIRECT_ENV } from './gateway-switch';
 import {
   DATA_POLICY,
   GatewayError,
@@ -63,15 +63,36 @@ const ANSWER = {
   usage: { prompt_tokens: 120, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 100 } },
 };
 
-describe('the switch is the whole safety story', () => {
-  it('is off unless the environment says exactly 1, the way every other switch in this tree is read', () => {
-    expect(gatewayEnabled({})).toBe(false);
-    expect(gatewayEnabled({ [GATEWAY_ENV]: '0' })).toBe(false);
-    expect(gatewayEnabled({ [GATEWAY_ENV]: 'true' })).toBe(false);
-    expect(gatewayEnabled({ [GATEWAY_ENV]: '1' })).toBe(true);
+describe('the gateway is the default road, and the direct one is an explicit opt-out', () => {
+  it('is on unless the environment says exactly 1 to the opt-out, the way every other switch in this tree is read', () => {
+    expect(gatewayEnabled({})).toBe(true);
+    expect(gatewayEnabled({ [MODELS_DIRECT_ENV]: '0' })).toBe(true);
+    expect(gatewayEnabled({ [MODELS_DIRECT_ENV]: 'true' })).toBe(true);
+    expect(gatewayEnabled({ [MODELS_DIRECT_ENV]: '1' })).toBe(false);
   });
 
-  it('with the switch off the layer takes the direct route, and records no gateway', async () => {
+  it('with no opt-out the layer takes the gateway, and with no OpenRouter key says so without a call', async () => {
+    const saved = process.env.OPENROUTER_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    const sent = vi.fn();
+    vi.stubGlobal('fetch', async () => {
+      sent();
+      throw new Error('no network in tests');
+    });
+    try {
+      const out = await modelLayer({}, {}).structured(call());
+      expect(out.output).toBeNull();
+      expect(out.record.route).toBe('gateway');
+      expect(out.error).toMatch(/OPENROUTER_API_KEY is not set/);
+      expect(out.failure).toBe('provider');
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      if (saved !== undefined) process.env.OPENROUTER_API_KEY = saved;
+    }
+  });
+
+  it('with the opt-out the layer takes the direct route, and records no gateway', async () => {
     // No key and no network: the direct client comes back with its failure in our own shape before anything is sent.
     const saved = { key: process.env.ANTHROPIC_API_KEY, token: process.env.ANTHROPIC_AUTH_TOKEN };
     delete process.env.ANTHROPIC_API_KEY;
@@ -80,7 +101,7 @@ describe('the switch is the whole safety story', () => {
       throw new Error('no network in tests');
     });
     try {
-      const out = await modelLayer({}, {}).structured(call());
+      const out = await modelLayer({}, { [MODELS_DIRECT_ENV]: '1' }).structured(call());
       expect(out.output).toBeNull();
       expect(out.record.route).toBe('direct');
       expect(out.record.model).toBe('claude-haiku-4-5');
@@ -101,7 +122,7 @@ describe('the switch is the whole safety story', () => {
         error: 'scripted',
       }),
     };
-    for (const env of [{}, { [GATEWAY_ENV]: '1' }])
+    for (const env of [{}, { [MODELS_DIRECT_ENV]: '1' }])
       expect((await modelLayer({ text: mine }, env).structured(call())).error).toBe('scripted');
   });
 });
@@ -338,7 +359,7 @@ describe('the silent standby behind the gateway (answer 198)', () => {
     }),
   });
 
-  it('answers the three calls inside a customer turn from the direct key when the gateway cannot be reached', async () => {
+  it('answers the calls inside a customer turn from the direct key when the gateway cannot be reached', async () => {
     const client = new GatewayFirstClient({ gateway: unreachable, standby: standby({ a: 'yes' }) });
     for (const role of ['router', 'specialist', 'composer'] as const) {
       const out = await client.structured(call({ role }));
@@ -390,6 +411,17 @@ describe('the silent standby behind the gateway (answer 198)', () => {
     }).structured(call({ role: 'composer' }));
     expect(out.refused).toBe(true);
     expect(taken).not.toHaveBeenCalled();
+  });
+
+  it("has no standby without the direct key, so the gateway failure is the call's own", async () => {
+    const out = await new GatewayFirstClient({ gateway: unreachable, env: {} }).structured(call());
+    expect(out.output).toBeNull();
+    expect(out.record.route).toBe('gateway');
+    expect(out.failure).toBe('provider');
+    expect(new GatewayFirstClient({ gateway: unreachable, env: { ANTHROPIC_API_KEY: 'k' } })).toHaveProperty(
+      'standby',
+      expect.any(AnthropicModelClient),
+    );
   });
 
   it('marks the standby as its own route on the record, so a run says which road answered', () => {

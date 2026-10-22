@@ -3,13 +3,14 @@
  * hourly retention pass, which removes nothing until the business switches retention on.
  * Stripe collects cards and refunds. The weekly payout run goes through the bank named by
  * `BANK_PAYOUT_PROVIDER`; with none named it runs and pays nothing, and Ben records transfers by
- * hand. The model gateway stays off unless the environment sets `COMMS_MODEL_GATEWAY=1`, which
- * this process does not.
+ * hand. Every model call goes through the model gateway (OpenRouter) unless the environment opts
+ * out with `HANDY_MODELS_DIRECT=1`.
  * The durable workflow runtime starts here; telemetry is preloaded and flushed on shutdown.
  */
 import {
   communicationThreshold,
   createMediaDescriber,
+  MODEL_SETTINGS,
   modelLayer,
   prewarmModelCache,
   tracedRecording,
@@ -33,7 +34,12 @@ import {
 import { sweepRetention } from '@handy-os/compliance';
 import { configuredVroom } from '@handy-os/orchestration';
 import { screwfixSearchFromEnv } from '@handy-os/quoting';
-import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
+import {
+  loadProductionConfig,
+  MODELS_DIRECT_ENV,
+  reportFailure,
+  type ProductionConfig,
+} from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
@@ -136,7 +142,8 @@ export function workerComposition(
         env: {
           OPENROUTER_API_KEY: config.openRouterApiKey,
           GEMINI_API_KEY: config.geminiApiKey,
-          COMMS_MODEL_GATEWAY: process.env.COMMS_MODEL_GATEWAY,
+          [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
+          [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
         },
         ...fetched,
         onFailure: (about) =>

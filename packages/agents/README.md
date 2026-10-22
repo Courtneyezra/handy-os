@@ -6,10 +6,10 @@ packages' services and never a table.
 | Here                                                | What it is                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                                                                                                                                                    |
-| `src/models/layer.ts`                               | The provider routing layer; its module comment owns the routes and standby policy, including the direct-only lead tool loop                                                                                                                                                  |
+| `src/models/layer.ts`                               | The provider routing layer; its module comment owns the routes and standby policy. Every role, the lead tool loop included, takes the gateway by default                                                                                                                     |
 | `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                                                                                                                                                |
 | `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                                                                                                                                                    |
-| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                                                                                                                                                        |
+| `src/models/clients.ts`, `src/models/settings.ts`   | Which model each role runs on by default, the setting that overrides it, and the scripted clients the tests use                                                                                                                                                              |
 | `src/router/case/`                                  | The case router (WP1): pre-filters, the Haiku 5.5 reading, the belts, case attachment and the escalation rule; see [the case router](#the-case-router-wp1)                                                                                                                   |
 | `src/router/`                                       | The lane router: reads a turn into an intent, at most two lanes and its exceptions; one file per safety net (R1 to R13) under `nets/`, with the deterministic belts under the reading                                                                                        |
 | `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                                                                                                                                          |
@@ -109,6 +109,40 @@ The [real-service regressions](../../tools/v1/scope-review-currentness.test.ts) 
 lossy excerpts, owner disposition and signed payment retries. Semantic extraction can still miss an
 ask or an amendment without a recognized cue or matching quoted quantity contrast. Service/Diary
 query capabilities and cross-case preference transfer are not added here.
+
+## Model routes and settings
+
+Every model call goes through OpenRouter (`src/models/gateway.ts`) by default, and
+`OPENROUTER_API_KEY` is the one model key. That covers the case router, the lead agent's tool loop,
+the specialists, the composer, the quote agent, the opt-out classifier, brief extraction, call facts,
+and photo and video description, which goes to Gemini. Every gateway call carries `DATA_POLICY`.
+Only the router and the specialists send the gateway a fallback model list. The composer and the
+lead agent never do, because their words reach the customer. A lead-agent round that called tools
+gets the model's reasoning back with the tool results, as the gateway requires.
+
+`ANTHROPIC_API_KEY` is optional. When it is set, a call inside a customer's turn (the router, a
+specialist, the composer or a lead-agent round) that the gateway cannot reach falls back to it
+silently. A policy refusal never falls back. `HANDY_MODELS_DIRECT=1` skips the gateway: text calls
+then go to Anthropic and need `ANTHROPIC_API_KEY`, and media goes to Gemini and needs
+`GEMINI_API_KEY`. Call recordings and voice notes stay on Deepgram on either route.
+
+Each role has a `HANDY_MODEL_<ROLE>` setting: `ROUTER`, `SPECIALIST`, `COMPOSER`,
+`LEAD`, `QUOTE` and `MEDIA`. Text defaults are defined in
+[`clients.ts`](src/models/clients.ts); the media default is defined in
+[`media-description.ts`](src/models/media-description.ts). The media setting can select
+`gemini-3.1-pro-preview` for Pro. Text settings are read when their role module loads; the worker
+supplies the media setting when composing its description route.
+
+The API and worker production boot check rejects provider-incompatible settings, naming the role
+and model. With `HANDY_MODELS_DIRECT=1`, text settings must name `claude-` models and media must
+name a `gemini-` model. With `ANTHROPIC_API_KEY` present, text settings must also name `claude-`
+models so the direct standby can serve them. These checks happen before the fallback below.
+
+A setting must name a model in `GATEWAY_SLUGS` that `src/models/cost.ts` prices. Media also needs a
+Gemini model. Other unsupported values are ignored with a warning, and the default runs. This keeps every
+call priced, so the spend meter and the `beginGuard` caps still hold. The meter prices a gateway
+call as the model OpenRouter reports serving it. It maps OpenRouter's spelling (`claude-haiku-5.5`)
+back to the product's id. A reported model that is none of the product's is counted as unpriced.
 
 ## No model is called by a check
 

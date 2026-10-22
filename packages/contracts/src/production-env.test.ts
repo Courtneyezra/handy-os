@@ -1,3 +1,4 @@
+import { MODEL_SETTINGS } from './model-route';
 import { describe, expect, it } from 'vitest';
 import { PRODUCTION_ENV_KEYS, ProductionConfigError, loadProductionConfig } from './production-env';
 
@@ -26,7 +27,6 @@ function validEnv(overrides: Record<string, string> = {}): Record<string, string
     RESEND_FROM_EMAIL: 'desk@handy.example.invalid',
     DEEPGRAM_API_KEY: 'dg_example',
     OPENROUTER_API_KEY: 'sk-or-example',
-    ANTHROPIC_API_KEY: 'sk-ant-example',
     OBJECT_STORAGE_ENDPOINT: 'https://storage.example.invalid/',
     OBJECT_STORAGE_BUCKET: 'handy',
     OBJECT_STORAGE_REGION: 'eu-central-1',
@@ -41,6 +41,71 @@ describe('loadProductionConfig', () => {
     const env = validEnv();
     delete env.SITE_ADDRESS;
     expect(() => loadProductionConfig(env)).toThrow(/SITE_ADDRESS/);
+  });
+
+  it('boots with OpenRouter as the one model key, the direct keys optional', () => {
+    const config = loadProductionConfig(validEnv());
+    expect(config.openRouterApiKey).toBe('sk-or-example');
+    expect(config.geminiApiKey).toBeUndefined();
+    expect(() => loadProductionConfig(validEnv({ OPENROUTER_API_KEY: '' }))).toThrow(/OPENROUTER_API_KEY/);
+  });
+
+  it('refuses a process that opts out of the gateway without the direct Anthropic key', () => {
+    expect(() => loadProductionConfig(validEnv({ HANDY_MODELS_DIRECT: '1' }))).toThrow(/ANTHROPIC_API_KEY/);
+    expect(() =>
+      loadProductionConfig(validEnv({ HANDY_MODELS_DIRECT: '1', ANTHROPIC_API_KEY: 'sk-ant-example' })),
+    ).not.toThrow();
+  });
+
+  it.each(Object.entries(MODEL_SETTINGS))('refuses an incompatible direct model for %s', (role, variable) => {
+    const model = role === 'media' ? 'claude-sonnet-5-5' : 'gemini-3.1-pro-preview';
+    expect(() =>
+      loadProductionConfig(
+        validEnv({
+          HANDY_MODELS_DIRECT: '1',
+          ANTHROPIC_API_KEY: 'sk-ant-example',
+          [variable]: model,
+        }),
+      ),
+    ).toThrow(`${variable} (${role}: ${model})`);
+  });
+
+  it.each(Object.entries(MODEL_SETTINGS).filter(([role]) => role !== 'media'))(
+    'refuses an incompatible Anthropic standby model for %s',
+    (role, variable) => {
+      expect(() =>
+        loadProductionConfig(
+          validEnv({
+            ANTHROPIC_API_KEY: 'sk-ant-example',
+            [variable]: 'gemini-3.1-pro-preview',
+          }),
+        ),
+      ).toThrow(`${variable} (${role}: gemini-3.1-pro-preview)`);
+      expect(() =>
+        loadProductionConfig(
+          validEnv({
+            [variable]: 'gemini-3.1-pro-preview',
+          }),
+        ),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(['0', '1'])('boots compatible role settings with direct switch %s', (direct) => {
+    expect(() =>
+      loadProductionConfig(
+        validEnv({
+          HANDY_MODELS_DIRECT: direct,
+          ANTHROPIC_API_KEY: 'sk-ant-example',
+          ...Object.fromEntries(
+            Object.entries(MODEL_SETTINGS).map(([role, variable]) => [
+              variable,
+              role === 'media' ? 'gemini-3.1-pro-preview' : 'claude-opus-5-5',
+            ]),
+          ),
+        }),
+      ),
+    ).not.toThrow();
   });
 
   it.each([

@@ -37,7 +37,7 @@ runners below invoke externally bound agents; this package contains no model cli
 pnpm test            # the harness's own tests, with everything else
 pnpm evals:list      # check every journey and the rulings record, and list them; plays nothing
 pnpm evals:list -- --rulings-source /path/to/the/live/record.md    # also: is docs/rulings.md behind?
-pnpm evals:gate      # the agent evals' PR gate: label mode with no credential, live with ANTHROPIC_API_KEY
+pnpm evals:gate      # the agent evals' PR gate: label mode with no credential, live with OPENROUTER_API_KEY
 pnpm evals:nightly   # six graded suites, pass^5; Langfuse export when configured
 pnpm evals:baseline eval-results/nightly/router.report.json   # record a suite's pre-production floor
 ```
@@ -286,7 +286,8 @@ failed-test exit code to 0 and decides from the report itself.
 
 `pnpm evals:nightly` schedules five trials per fixture in the six graded suites listed above,
 regression fixtures and the adversarial suite first; simulated conversations run separately through
-`src/simulate.ts`. It defaults to label mode without `ANTHROPIC_API_KEY`, and live mode with it.
+`src/simulate.ts`. It defaults to label mode without `OPENROUTER_API_KEY`, and live mode with it.
+A process that opts out of the gateway (`HANDY_MODELS_DIRECT=1`) needs `ANTHROPIC_API_KEY` instead.
 In live mode each fixture is a guarded run within the existing £5 run and £20 daily caps.
 The runner reserves projected spend conservatively and reports every omitted fixture and trial
 when tonight’s budget is exhausted, marking affected reports stopped, including wholly skipped
