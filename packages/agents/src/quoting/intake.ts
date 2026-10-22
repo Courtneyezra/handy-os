@@ -19,7 +19,7 @@ import { rethrowObsoleteWork } from '../currentness';
  * read-only, and the price is written only by the quoting package.
  */
 import { z } from 'zod';
-import { jobListState } from './job-list';
+import { jobListConfirmed, jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
@@ -341,9 +341,16 @@ async function quoteThrough(
       note: 'quoting: the job is not ready to draft',
     });
   }
-  // On the lead agent's path its own transition asks "is that everything?" before ready (lead tools
-  // `jobListSettled`), so a passed gate is a settled list: the draft never waits on a second ask.
-  const jobList = deps.gatePassed ? 'answered' : jobListState(file, now());
+  const jobList =
+    deps.gatePassed &&
+    jobListConfirmed(
+      file.turns.map((t) => ({
+        from: t.direction === 'inbound' ? 'customer' : 'agent',
+        text: t.body,
+      })),
+    )
+      ? 'answered'
+      : jobListState(file, now());
   const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
   if (jobList === 'waiting' && !priceRequested) {
     return base({

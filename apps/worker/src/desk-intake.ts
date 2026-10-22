@@ -57,8 +57,15 @@ import {
   turnWords,
   unendedJob,
 } from '@handy-os/comms';
-import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
+  EXCEPTION_CONTEXT,
+  DESK_INBOUND_TOPIC,
+  systemActor,
+  type Actor,
+  type Channel,
+} from '@handy-os/contracts';
+import {
+  appendEvent,
   queueSchema,
   schema,
   withBusiness,
@@ -691,8 +698,8 @@ async function prepare(
       const joined =
         classification.escalations.length > 0 &&
         !safety &&
-        !classification.escalations.includes('complaint') &&
-        (await openConversationEscalation(scope, row.conversationId, [row.id, ...pending.turnIds]));
+        classification.escalations.every((reason) => reason === 'low_confidence') &&
+        (await openConversationEscalation(scope, row.conversationId, pending.turnIds, now));
       if (joined)
         return {
           go: false,
@@ -853,16 +860,18 @@ async function prepare(
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
-      // The customer was told when the conversation's escalation opened; until Ben closes it, a later
-      // ambiguous message waits with it, without a second card or the acknowledgement again, as a
-      // case's own escalation does (desk.ts). A complaint and a safety emergency still go.
       const words = burst.map(turnWords).join('\n');
       const safety = classification.escalations.length ? safetyEmergencyIn(words)?.kind : undefined;
       if (
         classification.escalations.length &&
         !safety &&
-        !classification.escalations.includes('complaint') &&
-        (await openConversationEscalation(scope, row.conversationId, [row.id]))
+        classification.escalations.every((reason) => reason === 'low_confidence') &&
+        (await openConversationEscalation(
+          scope,
+          row.conversationId,
+          burst.map((t) => t.id),
+          now,
+        ))
       )
         return {
           go: false,
@@ -1598,17 +1607,14 @@ export async function reviewCommunicationScope(
   }
 }
 
-/**
- * Whether the conversation has a router escalation on Ben's list he has not closed, raised for some
- * message other than these: a later message then waits with it, unacknowledged.
- */
 async function openConversationEscalation(
   scope: BusinessScope,
   conversationId: string,
   turnIds: readonly string[],
+  at: Date,
 ): Promise<boolean> {
   const [open] = await scope.tx
-    .select({ id: schema.exceptions.id })
+    .select({ id: schema.exceptions.id, context: schema.exceptions.context })
     .from(schema.exceptions)
     .where(
       and(
@@ -1623,5 +1629,22 @@ async function openConversationEscalation(
       ),
     )
     .limit(1);
-  return !!open;
+  if (!open) return false;
+  const context = EXCEPTION_CONTEXT.escalation.parse(open.context);
+  const joined = [...new Set([...(context.turnIds ?? []), ...turnIds])];
+  if (joined.length !== (context.turnIds ?? []).length) {
+    await scope.tx
+      .update(schema.exceptions)
+      .set({ context: { ...context, turnIds: joined } })
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, open.id)));
+    await appendEvent(scope, {
+      type: 'exception.context_changed',
+      subjectId: open.id,
+      actor: DESK_INTAKE,
+      payload: {},
+      idempotencyKey: `exception.context_changed:${open.id}:joined:${turnIds.at(-1)}`,
+      occurredAt: at,
+    });
+  }
+  return true;
 }

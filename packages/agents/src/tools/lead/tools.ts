@@ -35,6 +35,7 @@ import {
 } from '@handy-os/desk';
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
+import { jobListConfirmed, RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { jobPhrasesOf } from '../../job-coverage';
 import { FACT_TOPICS } from './business-facts';
 import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
@@ -122,13 +123,6 @@ export function scopingQuestionsIn(text: string): string[] {
   return questionsIn(text).filter((q) => !isCallInvitation(q));
 }
 
-/** The one "is that everything?" before a draft (answer 187), as the agent may word it. */
-const RE_JOB_LIST_QUESTION =
-  /\b(?:is that (?:everything|all|it)|anything else|any other (?:jobs?|work|bits)|any more (?:jobs?|work|bits))\b/i;
-/** The customer saying the list is complete without being asked. */
-const RE_JOB_LIST_DONE =
-  /\b(?:that['\u2019]?s (?:all|everything|it)|that is (?:all|everything|it)|just (?:those|these|the two|both)|nothing else)\b/i;
-
 /** The jobs a brief's job_type names: several jobs are one value, separated by semicolons. */
 export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
   const value = leadCase.brief.fields.job_type?.value;
@@ -142,11 +136,7 @@ export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
  */
 export function jobListSettled(leadCase: Pick<LeadCase, 'brief' | 'thread'>): boolean {
   if (briefJobs(leadCase).length < 2) return true;
-  return leadCase.thread.some(
-    (m) =>
-      (m.from === 'agent' && questionsIn(m.text).some((q) => RE_JOB_LIST_QUESTION.test(q))) ||
-      (m.from === 'customer' && RE_JOB_LIST_DONE.test(m.text)),
-  );
+  return jobListConfirmed(leadCase.thread);
 }
 
 /** Whether two questions ask the same thing: most of their content words in common. */

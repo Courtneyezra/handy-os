@@ -665,6 +665,8 @@ describe('the guards', () => {
     for (const text of [
       "Thanks for that. I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat.",
       "I've set the picture up as its own case.",
+      "I've opened it as a second job.",
+      "I've filed a second case.",
       "I've flagged that for Ben.",
       "It's in the queue for Ben now.",
     ]) {
@@ -679,7 +681,7 @@ describe('the guards', () => {
       (
         await runLeadTool(
           'send_message',
-          { text: 'Happy to do both on one visit. In that case, is that everything?', template: null },
+          { text: 'For the second job, how big is the picture?', template: null },
           ALL,
           fine,
         )

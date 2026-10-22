@@ -487,7 +487,7 @@ describe('case attachment controls intake', () => {
 
   // The bench rerun after #132: each ambiguous message between two cases sent the acknowledgement and
   // put another card on Ben's list while the first was still open.
-  it('while an ambiguous escalation is open, a later one waits with it without a second card or acknowledgement; a safety line still goes', async () => {
+  it('attaches later ambiguous messages to the open card and acknowledges once while complaints, safety and urgency escalate independently', async () => {
     const phone = mobile();
     const tap = await writesIn(phone, 'Please fix my tap');
     await workDeskQueue(t.db, business, worker(models()));
@@ -499,8 +499,11 @@ describe('case attachment controls intake', () => {
     const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
     await writesIn(phone, 'I want them doing together please');
     await workDeskQueue(t.db, business, unsure);
-    await writesIn(phone, 'Both of them please');
-    await workDeskQueue(t.db, business, unsure);
+    const later = await writesIn(phone, 'Both of them please');
+    const laterPass = await workDeskQueue(t.db, business, unsure);
+    expect(laterPass.turns.find((turn) => turn.turnId === later.turnId)?.outcome.outcome).toBe(
+      'held_for_job',
+    );
     expect(
       sentTo(phone)
         .slice(count)
@@ -510,6 +513,35 @@ describe('case attachment controls intake', () => {
       (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
     );
     expect(cards).toHaveLength(1);
+    expect(cards[0]!.context).toMatchObject({ turnIds: [later.turnId] });
+    await handleInboundTurn(t.db, business, later.turnId, {
+      desk: {
+        handleTurn: async () => {
+          throw new Error('held turns must not reach the desk');
+        },
+        clockPass: async () => {
+          throw new Error('held turns must not reach the desk');
+        },
+      },
+      now,
+      quietMs: 0,
+      caseRouter: { client: unsure },
+      routerReply: async () => {
+        throw new Error('joined turns must not be acknowledged again');
+      },
+    });
+
+    const next = await writesIn(phone, 'Yes both jobs please');
+    await workDeskQueue(t.db, business, unsure);
+    const updated = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
+      (e) => e.id === cards[0]!.id,
+    );
+    expect(updated?.context).toMatchObject({ turnIds: [later.turnId, next.turnId] });
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, unsure);
     expect(
@@ -517,6 +549,35 @@ describe('case attachment controls intake', () => {
         .slice(count)
         .map((m) => m.body.replace(/\s+/g, ' ')),
     ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, SAFETY_LINES.gas]);
+    for (const [body, over, reason] of [
+      ['I want to complain about the visit', { intent: 'complaint' }, 'complaint'],
+      ['Water is pouring through the ceiling, this is urgent', { urgency: 'urgent' }, 'urgent'],
+    ] as const) {
+      const before = sentTo(phone).length;
+      const message = await writesIn(phone, body);
+      await workDeskQueue(
+        t.db,
+        business,
+        worker(models(() => reading({ intent: 'unclear', confidence: 0.3, ...over }))),
+      );
+      expect(sentTo(phone).length).toBe(before + 1);
+      const open = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+      );
+      expect(
+        open.some(
+          (e) =>
+            e.kind === 'escalation' &&
+            e.context.turnId === message.turnId &&
+            e.context.escalations.includes(reason),
+        ),
+      ).toBe(true);
+    }
+    const open = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+    );
+    expect(open).toHaveLength(4);
+    expect(open.some((e) => e.kind === 'escalation' && e.context.escalations.includes('safety'))).toBe(true);
   });
 
   it('asks which job for an ambiguous message and lands it on neither case', async () => {

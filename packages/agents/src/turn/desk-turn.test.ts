@@ -5,6 +5,7 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
+import { JOB_LIST_SUBJECT, ledgerEntry } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
@@ -583,74 +584,90 @@ describe('the lead agent on the desk', () => {
     expect(onReady).not.toHaveBeenCalled();
   });
 
-  it('drafts a multi-task quote on the lead path without a second "is that everything?" or a Ben hold', async () => {
-    const draft = vi.fn(async (input: DraftInput) => ({
-      quoteId: 'quote-1',
-      versionId: 'version-1',
-      created: true,
-      estimatorFailed: null,
-      lines: input.lines.map((line) => ({
-        lineKey: line.lineId,
-        description: line.title,
-        aiMinutes: null,
-        minutes: 30,
-        timeSource: 'scripted',
-      })),
-    }));
-    const { door } = leadDoor(
-      [
-        {
-          tools: [
-            {
-              name: 'update_brief',
-              input: {
-                category: 'tap_replacement',
-                fields: [
-                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
-                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
-                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
-                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
-                ],
+  it.each([true, false])(
+    'checks the discovered multi-task list on the lead path (previously asked: %s)',
+    async (asked) => {
+      const draft = vi.fn(async (input: DraftInput) => ({
+        quoteId: 'quote-1',
+        versionId: 'version-1',
+        created: true,
+        estimatorFailed: null,
+        lines: input.lines.map((line) => ({
+          lineKey: line.lineId,
+          description: line.title,
+          aiMinutes: null,
+          minutes: 30,
+          timeSource: 'scripted',
+        })),
+      }));
+      const { door } = leadDoor(
+        [
+          ...(asked
+            ? [
+                { tools: [{ name: 'send_message', input: { text: 'Is that everything?', template: null } }] },
+                final(),
+              ]
+            : []),
+          {
+            tools: [
+              {
+                name: 'update_brief',
+                input: {
+                  category: 'tap_replacement',
+                  fields: [
+                    { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                    { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                    { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                    { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                  ],
+                },
               },
-            },
-            { name: 'transition', input: { to_stage: 'ready' } },
-            { name: 'send_message', input: { text: 'Ben will confirm the next step.', template: null } },
-          ],
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: 'Ben will confirm the next step.', template: null } },
+            ],
+          },
+          final(),
+        ],
+        {},
+        () => false,
+        {
+          quoting: { jobIdOf: () => 'job-1', draft: { draft } },
+          models: {
+            specialist: () => ({
+              lines: ['Replace kitchen tap', 'Fix gate latch'].map((title) => ({
+                title,
+                category: 'plumbing_minor',
+                qty: 1,
+                detail: null,
+                assumptions: [],
+                notIncluded: [],
+              })),
+              missing: [],
+            }),
+          },
         },
-        final(),
-      ],
-      {},
-      () => false,
-      {
-        quoting: { jobIdOf: () => 'job-1', draft: { draft } },
-        models: {
-          specialist: () => ({
-            lines: ['Replace kitchen tap', 'Fix gate latch'].map((title) => ({
-              title,
-              category: 'plumbing_minor',
-              qty: 1,
-              detail: null,
-              assumptions: [],
-              notIncluded: [],
-            })),
-            missing: [],
-          }),
-        },
-      },
-    );
-    const { file } = await door.message({
-      from: DRAMA_PHONE,
-      text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
-    });
-    // The lead agent settles the job list before ready (answer 187), so the intake does not ask again.
-    expect(draft).toHaveBeenCalledTimes(1);
-    expect(draft.mock.calls[0]![0].lines.map((line) => line.title)).toEqual([
-      'Replace kitchen tap',
-      'Fix gate latch',
-    ]);
-    expect(file.job.quoteRef).not.toBeNull();
-    expect(file.held.some((item) => /draft waits|asked once whether|deferred/.test(item.reason))).toBe(false);
-  });
+      );
+      const { file } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
+      });
+      const resultFile = asked ? (await door.message({ from: DRAMA_PHONE, text: 'Yes please.' })).file : file;
+      expect(draft).toHaveBeenCalledTimes(asked ? 1 : 0);
+      if (asked) {
+        expect(draft.mock.calls[0]![0].lines.map((line) => line.title)).toEqual([
+          'Replace kitchen tap',
+          'Fix gate latch',
+        ]);
+        expect(resultFile.job.quoteRef).not.toBeNull();
+        expect(
+          resultFile.held.some((item) => /draft waits|asked once whether|deferred/.test(item.reason)),
+        ).toBe(false);
+      } else {
+        expect(resultFile.job.quoteRef).toBeNull();
+        expect(ledgerEntry(resultFile, JOB_LIST_SUBJECT)?.askedAt).toBeTruthy();
+      }
+    },
+  );
 
   it('skips an old scoping nudge after the case becomes ready', async () => {
     const { door } = leadDoor([

@@ -985,9 +985,10 @@ export function thirdPersonMatch(text: string): string | null {
  */
 const RE_INTERNAL_MECHANICS = new RegExp(
   [
-    String.raw`\b(?:separate|second|its own|their own|different)\s+(?:job|case|ticket|enquiry|request)s?\b`,
+    String.raw`\b(?:separate|its own|their own|different)\s+(?:job|case|ticket|enquiry|request)s?\b`,
+    String.raw`\b(?:open(?:ed)?|opening|split|splitting|filed?|filing|created?|creating)\b[^.?!\n]{0,60}\b(?:a\s+)?second\s+(?:job|case|ticket|enquiry|request)\b`,
     String.raw`\bas\s+(?:a\s+)?(?:new|separate|another)\s+(?:job|case|ticket|enquiry)\b`,
-    String.raw`(?<!\b(?:in|any)\s+)\b(?:your|this|a|an|its|their|new|another)\s+(?:case|ticket)\b(?!\s+(?:of|for|where|when|study)\b)`,
+    String.raw`(?<!\b(?:in|any)\s+)\b(?:your|this|a|an|its|their|new|another|a second)\s+(?:case|ticket)\b(?!\s+(?:of|for|where|when|study)\b)`,
     String.raw`\b(?:the\s+)?(?:case|ticket)\s+(?:file|notes?|number|record)\b`,
     String.raw`\b(?:flagged|flagging|escalated|escalating)\b`,
     String.raw`\b(?:on|to|in|onto)\s+(?:ben['\u2019]s\s+(?:list|queue|board)|the\s+queue)\b`,

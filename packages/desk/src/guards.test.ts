@@ -1300,6 +1300,8 @@ describe('the three guards the page adds (Contract 4; `§boxes` "Guards & approv
     // The desk's own mechanics never reach a customer (the captain's bench, 22 Oct 2026).
     for (const bad of [
       "I've opened the picture hanging as a separate job.",
+      "I've opened it as a second job.",
+      "I've filed a second case.",
       "I've set that up as its own case.",
       "I've flagged it so it gets looked at.",
       "I've added it to the queue.",
@@ -1311,6 +1313,7 @@ describe('the three guards the page adds (Contract 4; `§boxes` "Guards & approv
       expect(v.note, bad).toMatch(/the desk's own mechanics/);
     }
     for (const fine of [
+      'For the second job, how big is the picture?',
       'In that case, what is the postcode?',
       'Just in case, is there an isolation valve?',
       'Is it a mixer, or two separate taps?',
