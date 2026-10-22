@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
-import { flexOptionsOf, keptTierPrice } from './flex-options';
+import { flexOptionsFor, flexOptionsOf, keptTierPrice } from './flex-options';
 import {
   approveOrEditQuote,
   decideQuoteLines,
@@ -25,6 +25,7 @@ import {
 } from './price-writer';
 import { payOf } from './pay';
 import { loadQuoteVersion } from './quotes';
+import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -259,6 +260,45 @@ describe('what the lines kept cost at a tier', () => {
     expect(keptTierPrice(options, pickADay, 12_345, 10_000, true)).toEqual({
       totalPence: 12_345,
       discountPence: 0,
+    });
+  });
+
+  it('uses legacy rounding for partial acceptance and recomputed successor options', () => {
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      {
+        finalPricePence: 20_110,
+        totalMaterialsWithMarginPence: 10_000,
+      },
+      50,
+      {},
+      'total',
+    );
+    const flex = options.tiers.find((option) => option.tier === 'flex')!;
+    const { discountBasis: _basis, discountLabel: _label, ...legacy } = flex;
+    const stored = flexOptionsOf({ ...options, tiers: [legacy] })!;
+    expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, true)).toEqual({
+      totalPence: 9_100,
+      discountPence: 955,
+    });
+    expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, false)).toEqual({
+      totalPence: 9_050,
+      discountPence: 1_005,
+    });
+    const successor = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      {
+        finalPricePence: 10_055,
+        totalMaterialsWithMarginPence: 10_000,
+      },
+      50,
+      {},
+      'total',
+    );
+    expect(successor.tiers.find((option) => option.tier === 'flex')).toMatchObject({
+      discountBasis: 'total',
+      totalPence: 9_100,
+      discountPence: 955,
     });
   });
 

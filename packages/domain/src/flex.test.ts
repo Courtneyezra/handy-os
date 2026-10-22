@@ -49,6 +49,15 @@ const CONFIG: FlexConfig = {
 };
 
 describe('the price of each tier', () => {
+  it('preserves legacy whole-price rounding separately from labour-only rounding', () => {
+    const unrounded = { ...CONFIG, roundToWholePounds: false };
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'total')[1]?.totalPence).toBe(9_100);
+    expect(flexTierPrices(unrounded, 10_055, 10_055, 'total')[1]?.totalPence).toBe(9_050);
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'labour')[1]?.totalPence).toBe(9_000);
+    expect(flexTierPrices(unrounded, 10_055, 10_055, 'labour')[1]?.totalPence).toBe(9_049);
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'total')[0]?.totalPence).toBe(10_055);
+  });
+
   it('is full price for Pick a Day and 10% and 15% off labour for Flex and Relax, to the pound', () => {
     // All labour: the discount is on the whole of it.
     expect(

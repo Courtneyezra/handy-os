@@ -66,12 +66,9 @@ export function flexOptionsFor(
   days: FlexDays,
   discountBasis: 'labour' | 'total',
 ): FlexOptions {
-  const discountablePence =
-    discountBasis === 'labour'
-      ? totals.finalPricePence - totals.totalMaterialsWithMarginPence
-      : totals.finalPricePence;
+  const labourPence = totals.finalPricePence - totals.totalMaterialsWithMarginPence;
   const prices = new Map(
-    flexTierPrices(config, totals.finalPricePence, discountablePence).map((p) => [p.tier, p]),
+    flexTierPrices(config, totals.finalPricePence, labourPence, discountBasis).map((p) => [p.tier, p]),
   );
   return {
     baseTotalPence: totals.finalPricePence,
@@ -183,7 +180,8 @@ export function keptTierPrice(
   const [price] = flexTierPrices(
     { roundToWholePounds, tiers: [option] },
     keptBasePence,
-    option.discountBasis === 'labour' ? keptLabourPence : keptBasePence,
+    keptLabourPence,
+    option.discountBasis === 'labour' ? 'labour' : 'total',
   );
   return { totalPence: price!.totalPence, discountPence: price!.discountPence };
 }

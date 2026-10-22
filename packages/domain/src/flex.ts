@@ -69,15 +69,22 @@ export function tierDiscountLabel(discountBps: number): string {
  * Each tier's price for a quote whose total is `totalPence`, of which `labourPence` is labour (its
  * share of the job's adjustments included). The discount is on that labour only.
  */
-export function flexTierPrices(config: FlexConfig, totalPence: number, labourPence: number): FlexTierPrice[] {
+export function flexTierPrices(
+  config: FlexConfig,
+  totalPence: number,
+  labourPence: number,
+  discountBasis: 'labour' | 'total' = 'labour',
+): FlexTierPrice[] {
   const base = totalPence;
   const labour = Math.min(Math.max(0, labourPence), Math.max(0, base));
   return config.tiers.map((rule) => {
     const off = Math.round((labour * rule.discountBps) / 10_000);
-    const discounted = base - off;
+    const discounted =
+      discountBasis === 'total' ? Math.round((base * (10_000 - rule.discountBps)) / 10_000) : base - off;
     // A tier that takes nothing off is the quote's own price, to the penny: Pick a Day at full price,
     // and any tier on lines that are all materials.
-    const rounded = off > 0 && config.roundToWholePounds ? wholePounds(discounted) : discounted;
+    const hasDiscount = discountBasis === 'total' ? rule.discountBps > 0 : off > 0;
+    const rounded = hasDiscount && config.roundToWholePounds ? wholePounds(discounted) : discounted;
     const total = Math.max(0, rounded);
     return {
       tier: rule.tier,
