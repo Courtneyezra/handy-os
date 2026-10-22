@@ -50,6 +50,8 @@ import {
   type LeadNudgeResult,
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
+import { syncControl } from './desk-intake';
+import { deskInputGuard } from './desk-currentness';
 
 const FACTS = loadBusinessFacts();
 /** The businesses whose `state_config` this process has synced from the repository's file. */
@@ -475,6 +477,46 @@ export function leadNudgeDue(
     );
     if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
+  };
+}
+
+/**
+ * Ben marked a case scoped (`case.scoped`, PRD.md requirement 12): the lead agent's scoped turn runs
+ * on the conversation and it is saved, so the gate passes on the mark and the draft starts. A case no
+ * longer marked, or past the gate, is skipped: its mark was taken off or it has moved on.
+ */
+export function leadScopedTurn(
+  db: Database,
+  context: BusinessContext,
+  deskOf: (assertCurrent: (scope: BusinessScope) => Promise<void>) => Desk,
+  now: () => Date = () => new Date(),
+): (caseFileId: string) => Promise<'ran' | 'skipped'> {
+  return async (caseFileId) => {
+    const held = await withBusiness(db, context, async (scope) => {
+      const stored = await loadCaseFile(scope, caseFileId);
+      const party = stored?.file.parties[0];
+      if (stored && party)
+        await syncControl(scope, stored.file, party.personId, stored.conversationId, now());
+      return stored;
+    });
+    if (!held?.file.benMarkedScoped) return 'skipped';
+    if (held.file.stage !== 'first_contact' && held.file.stage !== 'scoping') return 'skipped';
+    const assertCurrent = deskInputGuard(
+      { assertCurrent: async () => {} },
+      { held, turnIds: [], holder: 'lead-scoped' },
+    );
+    try {
+      await withBusiness(db, context, assertCurrent);
+      const result = await deskOf(assertCurrent).scoped(held.file);
+      await withBusiness(db, context, async (scope) => {
+        await assertCurrent(scope);
+        await saveCaseFile(scope, held, { by: systemActor('lead-scoped'), runId: result.runId, now: now() });
+      });
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') return 'skipped';
+      throw error;
+    }
+    return 'ran';
   };
 }
 

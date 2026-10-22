@@ -136,8 +136,12 @@ tracker and the web form:
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.
-  Exception cards offer **Take over** and **Release** when a thread is available; see
-  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect.
+  Exception cards, each row of All jobs and the job page (**The customer**) offer **Take over** and
+  **Release** when a thread is available; see
+  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A held or
+  escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
+  Ben confirms first; see [the gate](../../packages/desk/README.md) for what the mark does.
+  `MarkScoped.test.tsx` and the iPhone journey cover both controls.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.

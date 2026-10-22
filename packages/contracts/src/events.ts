@@ -512,6 +512,16 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
+   * Ben marked the case scoped (PRD.md section 6, requirement 12; WP4): the gate passes on what the
+   * brief holds, and the lead agent is asked to move the case on. Recorded beside the save that put
+   * the mark on the record.
+   */
+  'casefile.marked_scoped': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({ revision: z.number().int().min(2) }),
+  },
+  /**
    * The decision log (EVALS.md section 8, TECHNICAL-DECISIONS.md 14): every agent decision, with the
    * agent, the action, the tool and its arguments as ids only, and the autonomy level at the time.
    * The subject is the case the agent was working; the event's `jobId`, `turnId` in the payload and

@@ -275,6 +275,7 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
+  const scopedAt = file.benMarkedScoped?.at;
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
@@ -493,7 +494,12 @@ export async function leadDeskTurn(
     return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
   }
   const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
-  const key = hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`;
+  // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
+  const key = hooks.nudge
+    ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
+    : trigger === 'scoped'
+      ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
+      : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(

@@ -48,6 +48,21 @@ and reopen. `reopenCaseGate` puts a reopen on the conversation (the quoter's fie
 asked, the case back at scoping), and `closeCaseGateReopen` takes it off once the redraft from the
 answers is drafted. The journey `gate-reopens-on-quoter-questions` proves it end to end.
 
+Ben marking a case scoped is the gate's second pass (PRD.md section 6, requirement 12).
+`markCaseScoped` (the `deskMarkScoped` route) puts the mark on the conversation with a
+`casefile.marked_scoped` event and queues `case.scoped`. It refuses a case past scoping and one
+without its job type and location, which ready needs. The worker then runs the lead agent's turn
+with the trigger `scoped` and no new customer message: the gate passes with the reason
+`ben_marked_scoped`, the case moves to ready and the draft starts. If drafting does not reopen the
+gate, the customer is told the quote will follow. While a person holds the thread, or the customer
+has asked us to stop, that turn sends nothing and the mark waits for the next turn. A quoter reopen
+takes the mark off, and Ben may mark
+the case again. Once the mark clears, the same turn can ask the reopened questions instead of
+promising a quote; its send key retains the original mark's timestamp so a later mark can send again.
+The journey `ben-marks-case-scoped` proves progression with scripted model rounds, not live model
+accuracy. `apps/api/src/ops/mark-scoped.test.ts` covers fresh events and queue keys after a reopen;
+`packages/agents/src/turn/desk-turn.test.ts` covers reopened questions and distinct scoped send keys.
+
 The reopen records both the fact count and the thread message count. A reopened field needs a
 new fact citing a customer, call or Ben message after that boundary; re-recording an old message
 cannot answer it. The lead's brief writer and gate reader enforce this, and `reopenAnswers` passes

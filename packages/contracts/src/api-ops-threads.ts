@@ -1,5 +1,6 @@
 /**
- * Thread takeover and release from the ops console (WP9, PRD 11, non-negotiable 7).
+ * Thread takeover and release from the ops console (WP9, PRD 11, non-negotiable 7), and Ben's mark
+ * that a case is scoped (PRD 12).
  *
  * Ben takes any customer's thread in one tap and the agent is muted until he releases it. A thread
  * is found by its conversation, or by the job whose customer it is (an exception card knows the job).
@@ -53,6 +54,18 @@ export const ConversationThreadView = ThreadView.extend({
   ),
 });
 
+/**
+ * Ben marks the job's case scoped (PRD.md section 6, requirement 12): the second way past the gate.
+ * `changed` is false when it was already marked.
+ */
+export const MarkScopedResult = z.object({
+  caseFileId: z.uuid(),
+  jobId: z.uuid(),
+  changed: z.boolean(),
+  at: z.iso.datetime(),
+});
+export type MarkScopedResult = z.infer<typeof MarkScopedResult>;
+
 export const OPS_THREAD_ROUTES = {
   deskThread: {
     path: '/v1/desk/threads/:conversationId',
@@ -60,7 +73,11 @@ export const OPS_THREAD_ROUTES = {
     response: ConversationThreadView,
   },
   /** The thread of the job's customer. */
-  deskJobThread: { path: '/v1/desk/jobs/:jobId/thread', anyOf: ['approvals.decide'], response: ThreadView },
+  deskJobThread: {
+    path: '/v1/desk/jobs/:jobId/thread',
+    anyOf: ['approvals.decide'],
+    response: ThreadView.extend({ scopedAt: z.iso.datetime().nullable().optional() }),
+  },
   deskTakeThread: {
     path: '/v1/desk/threads/:conversationId/take',
     method: 'POST',
@@ -93,5 +110,16 @@ export const OPS_THREAD_ROUTES = {
       z.object({ outcome: z.literal('not_fully_named'), unnamed: z.number().int().positive() }),
       z.object({ outcome: z.literal('no_stop') }),
     ]),
+  },
+  /**
+   * Mark the job's case scoped. 404 when the job has no case, 409 `past_the_gate` once the case is
+   * past scoping, 409 `needs_type_and_location` while the case lacks either.
+   */
+  deskMarkScoped: {
+    path: '/v1/desk/jobs/:jobId/scoped',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: MarkScopedResult,
   },
 } as const satisfies Record<string, ApiRoute>;

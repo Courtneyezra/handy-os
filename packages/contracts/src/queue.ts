@@ -64,6 +64,8 @@ export const QUEUE_REGISTRY = {
       scopeVersion: z.number().int().nullable(),
     }),
   },
+  /** Ben marked the case scoped: the lead agent's turn runs on it, so the gate passes and the draft starts. */
+  'case.scoped': { payload: z.strictObject({ caseFileId: id }) },
   /** Unreviewed customer media reached its deadline: escalate to the founder. */
   'media.review_due': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A callback the customer booked is due: Ben is rung, or told on his desk where he cannot be. */

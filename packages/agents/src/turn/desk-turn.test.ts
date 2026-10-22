@@ -313,6 +313,77 @@ describe('the lead agent on the desk', () => {
     expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 
+  it('sends again with a new mark key when quote questions reopen the same case twice', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const ready = { name: 'transition', input: { to_stage: 'ready' } };
+    const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
+    for (const versionId of ['version-1', 'version-2']) {
+      onReady.mockResolvedValueOnce({
+        versionId,
+        awaitingAnswers: true,
+        openQuestions: [
+          {
+            question:
+              versionId === 'version-1'
+                ? 'Which kind of tap?'
+                : 'Is there an isolation valve under the sink?',
+            impact: 'high',
+            field: versionId === 'version-1' ? 'tap_type' : 'isolation_valve',
+          },
+        ],
+      });
+    }
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'update_brief', input: { category: 'tap_replacement', fields: [] } }] },
+        final('silent'),
+        { tools: [ready, send('Your quote will follow.')] },
+        final(),
+        { tools: [send('Which kind of tap?')] },
+        final(),
+        { tools: [ready, send('Your revised quote will follow.')] },
+        final(),
+        { tools: [send('Is there an isolation valve under the sink?')] },
+        final(),
+      ],
+      {
+        onReady,
+        ports: () => ({
+          facts: () => [],
+          gate: (brief, c) => {
+            const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+            return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+          },
+        }),
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Please fix my tap, NG9 2AB.' });
+    file.job.type = 'kitchen tap leak';
+    file.job.location = 'NG9 2AB';
+    file.stage = 'scoping';
+    const firstAt = '2026-10-20T10:00:01.000Z';
+    file.benMarkedScoped = { by: 'party:ben', at: firstAt };
+    expect((await door.desk.scoped(file)).delivered).toBe(true);
+    expect(file.stage).toBe('scoping');
+    expect(file.benMarkedScoped).toBeNull();
+    expect(file.gateReopen?.versionId).toBe('version-1');
+    const first = door.gate.sent.at(-1)!;
+    expect(first.idempotencyKey).toContain(`:lead:scoped:${firstAt}`);
+    expect(first.body).toBe('Which kind of tap?');
+
+    const secondAt = '2026-10-20T10:00:02.000Z';
+    file.benMarkedScoped = { by: 'party:ben', at: secondAt };
+    const secondResult = await door.desk.scoped(file);
+    expect(secondResult.delivered).toBe(true);
+    expect(file.benMarkedScoped).toBeNull();
+    expect(file.gateReopen?.versionId).toBe('version-2');
+    expect(onReady).toHaveBeenCalledTimes(2);
+    const second = door.gate.sent.at(-1)!;
+    expect(second.body).toBe('Is there an isolation valve under the sink?');
+    expect(second.idempotencyKey).toContain(`:lead:scoped:${secondAt}`);
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const valve = (evidence: number) => ({

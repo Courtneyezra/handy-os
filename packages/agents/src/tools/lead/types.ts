@@ -117,10 +117,12 @@ export interface LeadCase {
   repliesToday: number;
   /** A person holds the thread: the agent is muted (PRD.md section 7, rule 7). */
   humanHoldsThread: boolean;
+  /** Ben marked the case scoped: the gate passes on what the brief holds (PRD.md requirement 12). */
+  benMarkedScoped?: boolean;
 }
 
-/** What starts a turn: a customer's message, or a nudge falling due with no reply. */
-export type LeadTrigger = 'inbound' | 'nudge';
+/** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */
+export type LeadTrigger = 'inbound' | 'nudge' | 'scoped';
 
 export interface QuoteLineSummary {
   id: string;

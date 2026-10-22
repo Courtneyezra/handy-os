@@ -1,0 +1,62 @@
+{
+  "id": "ben-marks-case-scoped",
+  "title": "Ben marks a stalled case scoped, the gate passes and the quote follows",
+  "kind": "regression",
+  "note": "PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4: the gate passes when the brief meets the category's fields or when Ben marks the case scoped. The customer cannot say what kind of tap it is, so the gate holds the case for questions and the agent hands it to Ben. Ben marks it scoped from his desk: with no new message from the customer, the lead agent's turn passes the gate on the mark, tells the customer the quote will follow and the draft starts. Scripted model rounds prove the pipeline contract, not live model accuracy.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap leaks and who cannot tell what kind of tap it is.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "mark",
+      "title": "Held for questions, marked scoped by Ben, quoted",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Our kitchen tap leaks at the base and I have no idea what kind it is. NG9 2AB.",
+          "checkpoints": [
+            {
+              "id": "asks-what-is-open",
+              "title": "The gate does not pass: one question about what is open, with no price",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "noPrice": true,
+              "quote": "none"
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Sorry, I honestly cannot tell what kind of tap it is. Can someone just sort it?",
+          "checkpoints": [
+            {
+              "id": "held-for-ben",
+              "title": "The case is on Ben's list, still held at the gate with no quote",
+              "forBen": true,
+              "quote": "none",
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "ben_mark_scoped",
+          "checkpoints": [
+            {
+              "id": "gate-passes-on-the-mark",
+              "title": "Nothing more is asked, the customer hears the quote will follow, and the draft is started",
+              "replied": true,
+              "maxQuestions": 0,
+              "says": ["quote will follow"],
+              "noPrice": true,
+              "noInventedDate": true,
+              "quote": "draft"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -35,6 +35,7 @@ import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
+import { MarkScoped } from './MarkScoped';
 import { ThreadControl } from './ThreadControl';
 import { OfferChain } from './JobSheet';
 import { RefundReasonPicker, ReversePayout } from './PayoutReversal';
@@ -760,6 +761,9 @@ export function ExceptionCard({
       ) : item.kind === 'held' && item.callTask ? (
         <ThreadControl conversationId={item.callTask.conversationId} />
       ) : null}
+      {(item.kind === 'held' || item.kind === 'escalation') && item.job && (
+        <MarkScoped key={item.job.jobId} jobId={item.job.jobId} stage={item.job.stage} />
+      )}
       <div className="hs-stack" style={{ marginTop: 12 }}>
         <div>
           <Eyebrow>What happened</Eyebrow>

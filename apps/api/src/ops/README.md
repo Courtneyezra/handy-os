@@ -19,7 +19,12 @@ settlement. A paid invoice clears its failure card even after delayed failures. 
 
 Review cases and exception cards render available threads through `deskThread`; job-backed cards
 resolve the conversation through `deskJobThread`. Proved by `ladder.test.ts`, `threads.test.ts`,
-and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`.
+and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`. All jobs and the job page use the
+same routes, proved by `MarkScoped.test.tsx`.
+
+`deskMarkScoped` (in `threads.ts`) marks a job's case scoped through `markCaseScoped` in
+`@handy-os/desk`: 404 when the job has no case, 409 `past_the_gate` or `needs_type_and_location`.
+Proved by `mark-scoped.test.ts` and the journey `ben-marks-case-scoped`.
 
 The conversation includes recorded channel turns as well as case-file turns, deduplicated by
 turn id and ordered by time. Proved by `threads.test.ts`: "includes held channel messages not yet

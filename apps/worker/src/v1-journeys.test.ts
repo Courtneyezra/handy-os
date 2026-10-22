@@ -53,6 +53,7 @@ const PLAYED = [
   'emergency-any-hour',
   'goes-quiet-then-returns',
   'ben-lifts-a-stop-messages-flow-again',
+  'ben-marks-case-scoped',
 ];
 
 let t: TestDatabase;
@@ -178,6 +179,36 @@ describe('the V1 journeys on the stub door', () => {
         [seeded.businessId],
       );
       expect(file).toEqual({ stage: 'ready', reopen: null });
+    } finally {
+      await isolated.close();
+    }
+  }, 120_000);
+
+  it('passes the gate on Ben’s mark and drafts the quote with no new customer message', async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find((item) => item.id === 'ben-marks-case-scoped');
+      expect(journey).toBeDefined();
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey!);
+      expect(report.failures).toEqual([]);
+      const gate = await isolated.admin<{ action: string; reason: string }>(
+        `select payload->>'action' as action, payload->'arguments'->>'reason' as reason from events
+         where business_id = $1 and type = 'agent.decided' and payload->>'action' like 'gate.%' order by seq`,
+        [seeded.businessId],
+      );
+      expect(gate).toEqual([{ action: 'gate.pass', reason: 'ben_marked_scoped' }]);
+      const marked = await isolated.admin<{ actor: string }>(
+        `select actor from events where business_id = $1 and type = 'casefile.marked_scoped'`,
+        [seeded.businessId],
+      );
+      expect(marked).toEqual([{ actor: `party:${seeded.parties.operator}` }]);
+      const [file] = await isolated.admin<{ stage: string }>(
+        `select record->>'stage' as stage from case_files
+         where business_id = $1 and record->'benMarkedScoped' is not null`,
+        [seeded.businessId],
+      );
+      expect(file?.stage).toBe('ready');
     } finally {
       await isolated.close();
     }

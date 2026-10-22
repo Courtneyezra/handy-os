@@ -4,6 +4,9 @@
  * `human_holds_thread` and the human takeover and release events. Proved by apps/api/src/ops/threads.test.ts and the journey
  * `ben-takes-thread-agent-muted-releases`. The thread also shows the customer's all-contact stop, and
  * Ben lifts it from here through the desk's `liftStop` (ruling 131; journey `ben-lifts-a-stop-messages-flow-again`).
+ *
+ * Ben's mark that a job's case is scoped (PRD.md requirement 12), the gate's second pass, is here
+ * too: `markCaseScoped` in @handy-os/desk, proved by the journey `ben-marks-case-scoped`.
  */
 import { isUuid, partyActor, type Actor, type StopLiftReason, type ThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -11,6 +14,8 @@ import {
   allContactStops,
   liftStop,
   loadCaseFile,
+  caseFileOfJob,
+  markCaseScoped,
   threadHolds,
   type ThreadHoldState,
   type ThreadHolds,
@@ -106,7 +111,9 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
     if (!isUuid(params.jobId)) return null;
     const conversationId = await conversationOfJob(scope, params.jobId!);
     const state = conversationId ? await holds.state(scope, conversationId) : null;
-    return state ? viewOf(scope, state) : null;
+    if (!state) return null;
+    const stored = await caseFileOfJob(scope, params.jobId!);
+    return { ...(await viewOf(scope, state)), scopedAt: stored?.file.benMarkedScoped?.at ?? null };
   });
   for (const [key, change] of [
     ['deskTakeThread', holds.take.bind(holds)],
@@ -134,5 +141,21 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         throw error;
       },
     );
+  });
+  opsWrite(ctx, 'deskMarkScoped', async ({ scope, params, principal, now }) => {
+    if (!isUuid(params.jobId)) throw new OpsRefusal(404, 'not_found');
+    const marked = await markCaseScoped(scope, {
+      jobId: params.jobId!,
+      by: partyActor(principal.partyId),
+      at: now,
+    });
+    if (!marked) throw new OpsRefusal(404, 'not_found');
+    if (!marked.ok) throw new OpsRefusal(409, marked.reason);
+    return {
+      caseFileId: marked.caseFileId,
+      jobId: marked.jobId,
+      changed: marked.changed,
+      at: marked.at.toISOString(),
+    };
   });
 }

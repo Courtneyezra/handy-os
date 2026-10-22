@@ -59,6 +59,7 @@ import {
   checkPersonMessage,
   landPersonMessage,
   listOpenExceptions,
+  markCaseScoped,
   openCaseFileOf,
   openEnquiryJob,
   saveCaseFile,
@@ -113,7 +114,8 @@ import {
   startDays,
 } from '@handy-os/scheduling';
 import { createHandymanNotifier } from './handyman-notifier';
-import { workDeskQueue } from './desk-worker';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { leadScopedTurn } from './lead-agent';
 import { queueHandlers } from './handlers';
 import { postcodeLocations } from './postcode-locations';
 import { draftScopedQuote } from './quote-draft';
@@ -278,6 +280,9 @@ const scriptComposer = (text: string): string => {
 /** The journeys whose scoped case the quote agent drafts (WP5), with the business switched to it. */
 const QUOTE_AGENT_JOURNEYS = ['gate-reopens-on-quoter-questions'];
 
+/** The lead agent's case when Ben marked it scoped and no customer message started the turn. */
+const SCOPED_TRIGGER = 'Ben marked this case scoped; there is no new message from the customer';
+
 /** The case put back on the gate by the quoter's questions, as the lead agent's case shows it. */
 const REOPENED_CASE = "The quoter's questions reopened the gate";
 
@@ -374,6 +379,33 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       };
     return leadFinal;
   }
+  if (opening.includes(SCOPED_TRIGGER))
+    return {
+      tools: [
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend('Thanks for bearing with us. Your quote will follow.'),
+      ],
+    };
+  if (/leaks at the base and I have no idea what kind/i.test(text))
+    return {
+      tools: [
+        leadBrief(n, [
+          ['job_type', 'kitchen tap leak'],
+          ['postcode', 'NG9 2AB'],
+        ]),
+        leadSend('Thanks. Is it a mixer with one lever, or two separate taps?'),
+      ],
+    };
+  if (/cannot tell what kind of tap it is/i.test(text))
+    return {
+      tools: [
+        {
+          name: 'escalate',
+          input: { target: 'ben', reason: 'other', note: 'the customer cannot say what kind of tap it is' },
+        },
+        leadSend('No problem. Ben will pick this up.'),
+      ],
+    };
   if (/what.*(?:quote|deposit)|how much.*deposit/i.test(text))
     return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
   if (/Could you call me/i.test(text))
@@ -794,10 +826,46 @@ export function createV1Door(
       ),
     lead: ({ messages }) => scriptLead(currentText, messages ?? []),
   });
+  const deskDeps: DeskWorkerDeps = {
+    publicBaseUrl: 'https://quotes.example.invalid',
+    media,
+    providers,
+    now,
+    bridge,
+    desk: {
+      client,
+      scoping: {
+        describe: async () =>
+          /single kitchen mixer tap/.test(currentText)
+            ? {
+                ok: true,
+                description: 'A single kitchen mixer tap with the supplied replacement',
+                confidence: 'high',
+                model: 'scripted-vision',
+                usage: null,
+                durationMs: 0,
+              }
+            : { ok: false, reason: 'No scripted description for this attachment' },
+      },
+    },
+    locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
+    // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
+    caseRouter: true,
+    holdingReply: true,
+    leadAgent: true,
+  };
   const worker: Worker = createWorker({
     db,
     handlers: queueHandlers({
       db,
+      // Ben's mark runs the lead agent's scoped turn, as the production worker does.
+      scopedCase: () => (context, caseFileId) =>
+        leadScopedTurn(
+          db,
+          context,
+          (assertCurrent) => deskFor(db, context, { ...deskDeps, assertCurrent }),
+          now,
+        )(caseFileId),
       notifier: {
         offerMade: (notice) =>
           handymanPhones.has(notice.contractorPartyId)
@@ -879,34 +947,7 @@ export function createV1Door(
     if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
     play.partyId = arrived.partyId;
     for (let pass = 0; pass < 3; pass++) {
-      const done = await workDeskQueue(db, business, {
-        publicBaseUrl: 'https://quotes.example.invalid',
-        media,
-        providers,
-        now,
-        bridge,
-        desk: {
-          client,
-          scoping: {
-            describe: async () =>
-              /single kitchen mixer tap/.test(currentText)
-                ? {
-                    ok: true,
-                    description: 'A single kitchen mixer tap with the supplied replacement',
-                    confidence: 'high',
-                    model: 'scripted-vision',
-                    usage: null,
-                    durationMs: 0,
-                  }
-                : { ok: false, reason: 'No scripted description for this attachment' },
-          },
-        },
-        locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
-        // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
-        caseRouter: true,
-        holdingReply: true,
-        leadAgent: true,
-      });
+      const done = await workDeskQueue(db, business, deskDeps);
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
       if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) {
@@ -1601,6 +1642,17 @@ export function createV1Door(
       case 'ben_reply':
         await replyAsBen(journey.id, beat.text);
         return;
+      case 'ben_mark_scoped': {
+        const jobId = play.jobId;
+        if (!jobId) throw new Error('Ben has no case to mark scoped');
+        const marked = await withBusiness(db, business, (scope) =>
+          markCaseScoped(scope, { jobId, by: partyActor(business.parties.operator), at: now() }),
+        );
+        if (!marked?.ok) throw new Error(`the mark was refused: ${marked ? marked.reason : 'no case'}`);
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
       case 'ben_take_thread':
       case 'ben_release_thread': {
         const partyId = play.partyId;

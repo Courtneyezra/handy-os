@@ -78,6 +78,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
 | `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
 | `ben_lift_stop`        | Ben lifts the customer's all-contact stop from their thread, naming every address it is on, with a `reason` (ruling 131)                                                                                                                                                      |
+| `ben_mark_scoped`      | Ben marks the case scoped: the gate passes on the brief as it stands, the lead agent's turn moves the case to ready and the quote follows (PRD 12)                                                                                                                            |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.

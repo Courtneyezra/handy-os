@@ -3243,6 +3243,43 @@ export class Desk implements DeskLike {
     return this.leadTurn(file, turn, party, watch, ctx, [], 'nudge', scheduled);
   }
 
+  /**
+   * Ben marked the case scoped (PRD.md requirement 12): the lead agent's turn with trigger `scoped`,
+   * on the customer's latest message, under the same stops as a customer's turn. The gate passes on
+   * the mark, so the agent moves the case to ready and the draft starts. Without the lead agent, with
+   * no mark or the case past the gate, or with the conversation closed, held by a person or stopped,
+   * nothing goes; the mark stays for the next turn.
+   */
+  async scoped(file: CaseFile): Promise<DeskResult> {
+    const runId = `run_${randomUUID()}`;
+    const party = file.parties[0];
+    const turn = file.turns.findLast((t) => t.direction === 'inbound' && t.partyId === party?.personId);
+    if (!party || !turn) throw new Error(`conversation ${file.id} has no party or no customer turn`);
+    const quiet = (note: string) => this.nothing(file, party.personId, runId, [], `scoped: ${note}`);
+    if (!this.deps.lead) return quiet('the lead agent is not running');
+    if (!file.benMarkedScoped) return quiet('the case is not marked scoped');
+    if (file.stage !== 'first_contact' && file.stage !== 'scoping') return quiet('the case is past the gate');
+    if (controlOn(file) || optOutItem(file))
+      return quiet('a person has the customer, or they asked us to stop');
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) return quiet(threadHeldNote(hold.by));
+    const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
+    const ctx: RunContext = {
+      runId,
+      decisionStep: 0,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: null,
+      offerAnswerLine: null,
+      jobId: file.contactJobId ?? null,
+      pickerOnly: false,
+      escalation: [],
+    };
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'scoped');
+    if (capped) return capped;
+    return this.leadTurn(file, turn, party, watch, ctx, [], 'scoped');
+  }
+
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
   private async datePickerTurn(
     file: CaseFile,

@@ -334,3 +334,33 @@ describe('a safety emergency', () => {
     expect(escalated).toEqual([]);
   });
 });
+
+it('delivers ordinary scoping instructions after a scoped case reopens', async () => {
+  const client = scripted([]);
+  const marked = leadCase({ benMarkedScoped: true });
+  await turn(client, { leadCase: marked, trigger: 'scoped' });
+  expect(client.calls[0]!.user).toContain('Ask nothing more: move the case to ready');
+
+  await turn(client, {
+    leadCase: {
+      ...marked,
+      benMarkedScoped: false,
+      brief: {
+        ...marked.brief,
+        reopened: {
+          atRevision: 0,
+          atMessage: 0,
+          fields: [
+            { key: 'tap_type', label: 'Which kind of tap is it?', evidence: 'photo', minConfidence: 0.7 },
+          ],
+        },
+      },
+    },
+    trigger: 'scoped',
+  });
+  const reopened = client.calls.at(-1)!.user;
+  expect(reopened).toContain("trigger: the customer's latest message");
+  expect(reopened).toContain("The quoter's questions reopened the gate");
+  expect(reopened).toContain('Which kind of tap is it?');
+  expect(reopened).not.toContain('Ask nothing more: move the case to ready');
+});

@@ -226,7 +226,9 @@ below names the test or journey that proves it.
   [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts) and the
   console's approval in [`apps/api/src/send-approval.test.ts`](../../apps/api/src/send-approval.test.ts).
 - **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
-  `@handy-os/domain`, including every required field and its confidence threshold. The transition tool also requires
+  `@handy-os/domain`; [the desk's gate guide](../desk/README.md) owns Ben's alternative scoped pass
+  and quoter reopen behavior. Without that mark, every required field must meet its confidence
+  threshold. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
   whose quote is deferred or unavailable lands on Ben's list. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
