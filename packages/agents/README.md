@@ -369,6 +369,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   - a handyman's, recruit's or supplier's message, or spam, has no case;
   - no open case opens one, except for the greeting-only intake described above; a new job from a known sender opens one;
   - one open case attaches, as does a continuation of the case still being scoped described above;
+    a sure `new_enquiry` naming no case on WhatsApp joins the only case still being scoped and
+    recent too (`index.ts`): every job a customer lists is one visit and one quote, whatever the
+    trade (the captain, 22 Oct 2026), so "some jobs" then "a toilet seat and a picture" stay one
+    case. Past scoping, quiet past the window, beside another case or on a form, new work opens
+    its own case. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the
+    worker's `case-routing.test.ts` and the journey
+    [two-small-jobs-one-visit](../evals/v1/two-small-jobs-one-visit.json);
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
   - still ambiguous, records `ask`; the staged clarification behavior is defined in
@@ -392,7 +399,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
   hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
   safety line still goes. Proved by the worker's `case-routing.test.ts` ("while the case has an
-  escalation open…").
+  escalation open…"). The same holds for a message that names no one case: while the conversation has a router
+  escalation open, a later ambiguous escalated message is held for "which job" with it, with no
+  second card and no `escalation_ack`, on a retry too; a complaint or safety line still goes. Proved
+  by the worker's `case-routing.test.ts` ("while an ambiguous escalation is open…").
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

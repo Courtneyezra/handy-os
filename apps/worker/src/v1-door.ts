@@ -248,6 +248,9 @@ const PRE_QUOTE_CORRECTION = /two shelves not three/i;
 /** The burst answering the scoping question on the bench (22 Oct 2026): what the shelves are and where they go. */
 const SCOPING_BURST = /They're oak\nabout 90cm each/;
 
+/** The bench's two small jobs in one message (two-small-jobs-one-visit). */
+const TWO_SMALL_JOBS = /toilet seat that needs change and a picture/i;
+
 /** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
 const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
@@ -270,6 +273,24 @@ const scriptCaseReading = (text: string, user: string) => {
       case_id: null,
       urgency: 'none',
       confidence: SCOPING_BURST.test(text) ? 0.4 : 0.6,
+      entities: { job: null, location: null, when: null },
+    };
+  // The bench's jobs after a vague first message (two-small-jobs-one-visit), as the live router read
+  // them: a sure new enquiry naming no case; and "together", unsure, naming none.
+  if (TWO_SMALL_JOBS.test(text))
+    return {
+      intent: 'new_enquiry',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.9,
+      entities: { job: 'toilet seat and picture hanging', location: null, when: null },
+    };
+  if (/I want them doing together/i.test(text))
+    return {
+      intent: 'unclear',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.5,
       entities: { job: null, location: null, when: null },
     };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
@@ -381,8 +402,6 @@ const leadBrief = (n: number, fields: [string, string][]) => ({
   },
 });
 
-/** The bench's two small jobs in one message (two-small-jobs-one-visit). */
-const TWO_SMALL_JOBS = /toilet seat that needs change and a picture/i;
 const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
   name: 'update_brief',
   input: {

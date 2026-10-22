@@ -52,8 +52,13 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-const clock = new Date('2026-10-06T12:00:00Z').getTime();
+let clock = new Date('2026-10-06T12:00:00Z').getTime();
 const now = () => new Date(clock);
+/**
+ * A week on, at the same weekday and hour: the cases before it are quiet. More work while a case is
+ * still being scoped joins it (jobs are not split by trade), so a second case is opened after a gap.
+ */
+const aWeekLater = () => void (clock += 7 * 24 * 60 * 60 * 1000);
 let serial = 700;
 const mobile = () => `+447700900${serial++}`;
 
@@ -444,11 +449,12 @@ describe('routing a message to a case', () => {
 });
 
 describe('case attachment controls intake', () => {
-  it('opens a fence enquiry beside a tap enquiry without landing the fence on the tap', async () => {
+  it('opens a fence enquiry beside a quiet tap enquiry without landing the fence on the tap', async () => {
     const phone = mobile();
     const tap = await writesIn(phone, 'Please fix my leaking tap');
     await workDeskQueue(t.db, business, worker(models()));
     const before = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+    aWeekLater();
     const fence = await writesIn(phone, 'I also need a separate new fence job');
     await workDeskQueue(t.db, business, worker(models()));
     const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, tap.partyId));
@@ -464,12 +470,63 @@ describe('case attachment controls intake', () => {
     expect(turn!.job_id).toBe(selected.jobId);
   });
 
+  // The captain's bench (22 Oct 2026): jobs are not split by trade. More work while the only case is
+  // still being scoped joins it, read as a sure new enquiry or not.
+  it('keeps a fence job on the tap enquiry still being scoped', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my leaking tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    const fence = await writesIn(phone, 'I also need a fence repaired');
+    await workDeskQueue(t.db, business, worker(models()));
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, tap.partyId));
+    expect(files).toHaveLength(1);
+    expect(files[0]!.file.turns.some((t) => t.id === fence.turnId)).toBe(true);
+    const [decided] = await routingOf(fence.turnId);
+    expect(decided!.payload.arguments).toMatchObject({ intent: 'new_enquiry', attachment: 'only_open' });
+  });
+
+  // The bench rerun after #132: each ambiguous message between two cases sent the acknowledgement and
+  // put another card on Ben's list while the first was still open.
+  it('while an ambiguous escalation is open, a later one waits with it without a second card or acknowledgement; a safety line still goes', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const count = sentTo(phone).length;
+    const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
+    await writesIn(phone, 'I want them doing together please');
+    await workDeskQueue(t.db, business, unsure);
+    await writesIn(phone, 'Both of them please');
+    await workDeskQueue(t.db, business, unsure);
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+    );
+    expect(cards).toHaveLength(1);
+    await writesIn(phone, 'Also I can smell gas in the kitchen');
+    await workDeskQueue(t.db, business, unsure);
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body.replace(/\s+/g, ' ')),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, SAFETY_LINES.gas]);
+  });
+
   it('asks which job for an ambiguous message and lands it on neither case', async () => {
     const phone = mobile();
     const first = await writesIn(phone, 'Please fix my tap');
     await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
     await writesIn(phone, 'A separate fence enquiry please');
     await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
     const question = await writesIn(phone, 'Can you update me please?');
     const client = models(() => reading({ intent: 'unclear' }));
     await workDeskQueue(t.db, business, worker(client));
@@ -585,8 +642,10 @@ it('acknowledges an ambiguous complaint without asking which job', async () => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   await writesIn(phone, 'A separate fence enquiry please');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   const count = sentTo(phone).length;
   const turn = await writesIn(phone, 'I want to complain about the visit');
   const client = models(() => reading({ intent: 'complaint' }));
@@ -659,8 +718,10 @@ it('lands the original held message and photo on the case selected by the clarif
   const tap = await writesIn(phone, 'Please fix my tap');
   await workDeskQueue(t.db, business, worker(models()));
   const target = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+  aWeekLater();
   await writesIn(phone, 'A separate fence enquiry please');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   const original = await receiveMessage(
     t.db,
     business,
@@ -749,8 +810,10 @@ it('an escalated burst that names no one case gets the safety line when it is a 
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   await writesIn(phone, 'A separate fence enquiry please');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   const count = sentTo(phone).length;
   await writesIn(phone, 'Water is pouring through the kitchen ceiling, can you update me?');
   const pass = await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
@@ -771,8 +834,10 @@ it.each([
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   await writesIn(phone, 'A separate fence enquiry please');
   await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
   const count = sentTo(phone).length;
   const first = await writesIn(
     phone,

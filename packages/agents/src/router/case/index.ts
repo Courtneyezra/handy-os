@@ -10,8 +10,8 @@
  *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
  *                   raise the reading; an urgent reading of ordinary fence damage is held at none; a
  *                   greeting and nothing else from someone with no open case is a first contact; a
- *                   message to the only open case while it is still being scoped carries on with it
- *                   (`./belts.ts`)
+ *                   message to the only open case while it is still being scoped carries on with it,
+ *                   and so does more work read as a new enquiry (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
  *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
  *                   any reply beyond an acknowledgement (`./escalate.ts`)
@@ -215,10 +215,23 @@ async function readRoute(
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
   const beltDecided = customer && (forBen || greeting || !!continuing);
   const toHuman = confidence < floor && !beltDecided;
+  // More work while the only open case is still being scoped is that case's: every job a customer
+  // lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026). "Some jobs"
+  // then "a toilet seat and a picture" opened a second case beside the first on the bench.
+  const addedWork =
+    customer &&
+    !continuing &&
+    !toHuman &&
+    intent === 'new_enquiry' &&
+    input.channel === 'whatsapp' &&
+    !input.openCases.some((c) => c.ref === reading?.case_id)
+      ? scopingContinuation(input.openCases, input.at)
+      : null;
   // A continuation is the enquiry still being scoped, on the case it carries on with.
   const routed: RouterIntent = continuing ? 'new_enquiry' : intent;
-  const attached = continuing
-    ? { caseId: continuing.ref, attachment: 'only_open' as const }
+  const carriedOn = continuing ?? addedWork;
+  const attached = carriedOn
+    ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
     : attachCase({
         intent: toHuman ? 'unclear' : intent,
         readCaseId: reading?.case_id ?? null,

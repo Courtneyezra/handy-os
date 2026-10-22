@@ -298,7 +298,6 @@ describe('the V1 journeys', () => {
         'goes-quiet-then-returns',
         'greeting-then-enquiry-opens-one-case',
         'ben-lifts-a-stop-messages-flow-again',
-        'ben-marks-case-scoped',
         'two-small-jobs-one-visit',
       ].sort(),
     );
