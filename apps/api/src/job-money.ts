@@ -15,6 +15,7 @@ import {
   type ManualPayoutRequest,
   type PayoutRecipientRequest,
   type PayoutRecipientView,
+  type WelcomeGiftGrant,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -27,6 +28,7 @@ import {
   latestAcceptedAgreement,
   latestCisVerification,
   listPayoutRuns,
+  loadPaidCheckout,
   invoiceBalance,
   markPayoutPaid,
   MoneyRuleError,
@@ -48,16 +50,27 @@ import {
   waitingPayouts,
 } from '@handy-os/money';
 import { loadCurrentQuoteVersions, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
-import { handymanPayPence, vatWithin } from '@handy-os/domain';
+import { handymanPayPence, vatWithin, welcomeGiftPayPence } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
-const { assignments, documents, exceptions, invoices, jobCompletions, jobs, parties, payoutRuns, payouts } =
-  schema;
+const {
+  assignments,
+  checkouts,
+  documents,
+  exceptions,
+  invoices,
+  jobCompletions,
+  jobs,
+  parties,
+  payoutRuns,
+  payouts,
+} = schema;
 
 function payAmounts(
   version: QuoteVersionView | null | undefined,
   checks: readonly (typeof exceptions.$inferSelect)[],
+  gift: WelcomeGiftGrant | null = null,
 ) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
@@ -73,7 +86,16 @@ function payAmounts(
           vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
           sharePercent: share,
           receiptCostPence: 0,
-        })
+        }) +
+        // The welcome gift is work like any other: the business funds his pay for it, never the line's £0.
+        (gift
+          ? welcomeGiftPayPence({
+              listPricePence: gift.listPricePence,
+              vatPence: gift.vatPence,
+              sharePercent: share,
+              payBps: gift.handymanPayBps,
+            })
+          : 0)
       : null;
   const receiptCosts = new Map<string, number>();
   for (const line of kept)
@@ -154,7 +176,7 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
         eq(exceptions.kind, 'receipt_to_check'),
       ),
     );
-  const amounts = payAmounts(quote?.current, checks);
+  const amounts = payAmounts(quote?.current, checks, (await loadPaidCheckout(scope, jobId))?.welcomeGift);
   const blockers = [...amounts.blockers];
   const invoiceQuery = scope.tx
     .select()
@@ -312,6 +334,20 @@ export async function jobPays(
         eq(exceptions.kind, 'receipt_to_check'),
       ),
     );
+  const giftOf = new Map(
+    (
+      await scope.tx
+        .select({ jobId: checkouts.jobId, gift: checkouts.welcomeGift })
+        .from(checkouts)
+        .where(
+          and(
+            eq(checkouts.businessId, scope.businessId),
+            inArray(checkouts.jobId, ids),
+            eq(checkouts.status, 'paid'),
+          ),
+        )
+    ).flatMap((row) => (row.gift ? [[row.jobId, row.gift] as const] : [])),
+  );
   const checksOf = new Map<string, (typeof exceptions.$inferSelect)[]>();
   for (const check of checks) {
     if (!check.jobId) continue;
@@ -323,7 +359,7 @@ export async function jobPays(
     result.set(
       id,
       payView({
-        ...payAmounts(versions.get(id), checksOf.get(id) ?? []),
+        ...payAmounts(versions.get(id), checksOf.get(id) ?? [], giftOf.get(id) ?? null),
         payout: payoutOf.get(id),
       }),
     );

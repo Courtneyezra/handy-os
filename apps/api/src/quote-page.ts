@@ -75,6 +75,8 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
   type PricedLine,
+  type QuotePageLine,
+  type WelcomeGiftGrant,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
@@ -139,6 +141,9 @@ import {
   ReissueSpentError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
+  grantWelcomeGift,
+  welcomeGiftOffer,
+  WelcomeGiftUnavailableError,
   type QuoteMessaging,
   type QuoteVersionView,
 } from '@handy-os/quoting';
@@ -369,7 +374,12 @@ async function quoteOnPage(
   scope: BusinessScope,
   version: QuoteVersionView,
   choices: QuoteChoices,
-  options: { charged?: PricedLine[]; dates?: { dates: DiaryDate[]; firstDay: string } } = {},
+  options: {
+    charged?: PricedLine[];
+    dates?: { dates: DiaryDate[]; firstDay: string };
+    /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
+    gift?: WelcomeGiftGrant | null;
+  } = {},
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
   const terms = await paymentTerms(scope);
@@ -400,13 +410,64 @@ async function quoteOnPage(
     bullets: (Array.isArray(messaging?.valueBullets) ? messaging.valueBullets : []).filter(
       (bullet): bullet is string => typeof bullet === 'string' && bullet.trim() !== '',
     ),
-    lines: linesOnPage(version, answers),
+    lines: options.gift
+      ? [...linesOnPage(version, answers), giftLine(options.gift)]
+      : linesOnPage(version, answers),
     totalPence: totals.totalPence,
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
-    estimatedMinutes: onSiteMinutes(kept),
+    estimatedMinutes: onSiteMinutes(kept) + (options.gift?.minutes ?? 0),
   };
+}
+
+/** The welcome gift as a line of the visit: free, with what it would have cost. */
+const giftLine = (gift: WelcomeGiftGrant): QuotePageLine => ({
+  key: 'welcome_gift',
+  answer: 'accepted',
+  description: gift.label,
+  pricePence: 0,
+  includesMaterials: false,
+  notIncluded: [],
+  category: gift.category,
+  giftListPricePence: gift.listPricePence,
+});
+
+/** The welcome gift on offer to the customer of a quote, as the page shows it. Absent when none is. */
+async function giftOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  version: QuoteVersionView,
+): Promise<Pick<QuotePageView, 'welcomeGift'>> {
+  const offer = await welcomeGiftOffer(scope, {
+    version,
+    jobId: standing.jobId,
+    customerPartyId: standing.customerPartyId,
+  });
+  return offer ? { welcomeGift: { options: offer.options, minQuotePence: offer.minQuotePence } } : {};
+}
+
+/** The gift a choice names, checked again, or null for none. Refused as the page words it. */
+async function giftFor(
+  scope: BusinessScope,
+  standing: Standing,
+  version: QuoteVersionView,
+  giftId: string | undefined,
+  accepted: readonly string[],
+): Promise<WelcomeGiftGrant | null> {
+  if (!giftId) return null;
+  try {
+    return await grantWelcomeGift(scope, {
+      version,
+      jobId: standing.jobId,
+      customerPartyId: standing.customerPartyId,
+      giftId,
+      acceptedLineKeys: accepted,
+    });
+  } catch (error) {
+    if (error instanceof WelcomeGiftUnavailableError) throw new ChoiceRefused('gift_unavailable');
+    throw error;
+  }
 }
 
 /**
@@ -547,7 +608,10 @@ async function pageOf(
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
       // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
       quote: agreed
-        ? await quoteOnPage(scope, agreed, choices, extended ? {} : { charged: paid.lines as PricedLine[] })
+        ? await quoteOnPage(scope, agreed, choices, {
+            ...(extended ? {} : { charged: paid.lines as PricedLine[] }),
+            gift: paid.welcomeGift,
+          })
         : null,
       booking: {
         days: kept?.days ?? [],
@@ -593,7 +657,10 @@ async function pageOf(
     return {
       ...base,
       state: 'open',
-      quote: await quoteOnPage(scope, version, choices, { charged: open.lines as PricedLine[] }),
+      quote: await quoteOnPage(scope, version, choices, {
+        charged: open.lines as PricedLine[],
+        gift: open.welcomeGift,
+      }),
       priceLockedUntil,
       checkout: {
         day: booking.firstDay,
@@ -615,7 +682,8 @@ async function pageOf(
       ? await diaryDates(scope, standing.handyman.partyId, minutes, now, held?.id)
       : [];
   const quote = await quoteOnPage(scope, version, choices, payable ? { dates: { dates, firstDay } } : {});
-  return { ...base, state: 'open', quote, priceLockedUntil, dates };
+  const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
+  return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift };
 }
 
 /** The days a handyman's diary can take the work, from tomorrow, four weeks ahead, with their parts. */
@@ -688,7 +756,10 @@ async function startCheckout(
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
   const answers = await choices.lineAnswersOf(scope, version);
   const accepted = keptFor(version, request.declined ?? [], answers);
-  const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+  // The welcome gift is done on the same visit: its minutes are booked with the work.
+  const gift = await giftFor(scope, standing, version, request.gift, accepted);
+  const minutes =
+    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) + (gift?.minutes ?? 0);
   const dates = await diaryDates(scope, handyman.partyId, minutes, now, own);
   const choice = await resolveChoice(scope, choices, version, request, dates, addDays(ukDay(now), 1));
 
@@ -700,6 +771,7 @@ async function startCheckout(
       choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot) &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
+      (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
     return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
@@ -748,6 +820,7 @@ async function startCheckout(
         expiresAt: held.holdExpiresAt,
         by,
         terms: await paymentTerms(scope),
+        welcomeGift: gift,
       },
       now,
     );
@@ -1142,9 +1215,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const paidVersion = await loadQuoteVersion(scope, settled.quoteVersionId);
       const answers = paidVersion ? await choices.lineAnswersOf(scope, paidVersion) : new Map();
       const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
+      // The welcome gift booked with the visit is work for the handyman too.
+      const gift = (await loadPaidCheckout(scope, settled.jobId))?.welcomeGift ?? null;
       const { booked, bookingId } = await confirmBooking(
         scope,
-        { bookingId: settled.bookingId, by: PROVIDER_ACTOR, declinedLineKeys },
+        {
+          bookingId: settled.bookingId,
+          by: PROVIDER_ACTOR,
+          declinedLineKeys,
+          ...(gift
+            ? {
+                extraTasks: [
+                  { key: 'welcome_gift', title: `Welcome gift: ${gift.label}`, minutes: gift.minutes },
+                ],
+              }
+            : {}),
+        },
         now,
       );
       await clearPaymentFailed(scope, {
@@ -1234,7 +1320,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
-    const { tier, declined } = parsed.data;
+    const { tier, declined, gift: giftId } = parsed.data;
     try {
       const priced = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
@@ -1248,7 +1334,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
-        const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+        const gift = await giftFor(scope, standing, version, giftId, accepted);
+        const minutes =
+          onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+          (gift?.minutes ?? 0);
         const dates = standing.handyman
           ? await diaryDates(scope, standing.handyman.partyId, minutes, now, own)
           : [];

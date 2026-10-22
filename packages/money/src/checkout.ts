@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
   PricedLine,
+  WelcomeGiftGrant,
   isUuid,
   systemActor,
   type Actor,
@@ -100,6 +101,8 @@ export interface OpenCheckout {
   expiresAt: Date;
   by: Actor;
   terms?: PaymentTerms;
+  /** The welcome gift the customer picked, checked by the caller: done free on the booked visit. */
+  welcomeGift?: WelcomeGiftGrant | null;
 }
 
 export interface OpenedCheckout {
@@ -161,6 +164,9 @@ export async function openCheckout(
 ): Promise<OpenedCheckout> {
   const parsed = PricedLine.array().min(1).safeParse(input.lines);
   if (!parsed.success) throw new InvalidLinesError('a checkout is for priced lines, each with its VAT rate');
+  const gift = input.welcomeGift ? WelcomeGiftGrant.safeParse(input.welcomeGift) : null;
+  if (gift && !gift.success)
+    throw new InvalidLinesError('a welcome gift is one small job, frozen as offered');
   if (!(PAYMENT_OPTIONS as readonly string[]).includes(input.paymentOption))
     throw new InvalidLinesError(`${JSON.stringify(input.paymentOption)} is not a way to pay`);
   if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
@@ -191,7 +197,8 @@ export async function openCheckout(
       open.quoteVersionId === input.quoteVersionId &&
       open.bookingId === input.bookingId &&
       open.paymentOption === input.paymentOption &&
-      open.amountPence === plan.dueOnAcceptancePence;
+      open.amountPence === plan.dueOnAcceptancePence &&
+      (open.welcomeGift?.skuId ?? null) === (gift?.data?.skuId ?? null);
     if (same && (open.payUrl || open.expiresAt.getTime() === input.expiresAt.getTime()))
       return { checkout: open, plan, created: false };
     if (open.payUrl) throw new PaymentInProgressError(input.jobId);
@@ -210,6 +217,7 @@ export async function openCheckout(
       lines: parsed.data,
       terms: { ...terms },
       amountPence: plan.dueOnAcceptancePence,
+      welcomeGift: gift?.data ?? null,
       expiresAt: input.expiresAt,
       createdAt: now,
     })
@@ -239,6 +247,30 @@ export async function openCheckout(
     now,
   );
   return { checkout: checkout!, plan, created: true };
+}
+
+/**
+ * The welcome gift a paid booking carries, on the one ledger: the work at its list price is sold
+ * and given back as a discount the business funds, so `sales` shows the work done and
+ * `welcome_gifts` what winning the customer cost. Net of VAT: nothing was paid for it, so no VAT
+ * arises. The handyman's pay for the work is his payout's, never this entry's, and never less.
+ */
+async function postWelcomeGift(
+  scope: BusinessScope,
+  checkout: Pick<CheckoutRow, 'id' | 'jobId'>,
+  gift: WelcomeGiftGrant,
+  input: CheckoutPayment,
+): Promise<void> {
+  const value = gift.listPricePence - gift.vatPence;
+  if (value <= 0) return;
+  await postEntry(scope, {
+    kind: 'welcome_gift',
+    jobId: checkout.jobId,
+    occurredAt: input.receivedAt,
+    postings: [debit('welcome_gifts', value), credit('sales', value)],
+    by: input.by,
+    idempotencyKey: `welcome_gift:${checkout.id}`,
+  });
 }
 
 /** A checkout by its id, if this business has it. */
@@ -608,6 +640,7 @@ export async function settleCheckout(
     occurredAt: input.receivedAt,
     jobId: checkout.jobId,
   });
+  if (checkout.welcomeGift) await postWelcomeGift(scope, checkout, checkout.welcomeGift, input);
   const other = await loadOpenCheckout(scope, checkout.jobId);
   if (other) await close(scope, other, 'abandoned', input.by, input.receivedAt);
   await noteReplacedPaidVersion(scope, checkout.quoteVersionId, input.by, input.receivedAt);

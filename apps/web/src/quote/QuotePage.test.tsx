@@ -202,6 +202,7 @@ function renderQuote(
           search={options.app.search}
           api={{ fetch }}
           onPay={(url) => harness.paid.push(url)}
+          intro={false}
         />
       </ClockProvider>,
     );
@@ -240,10 +241,11 @@ describe('the address', () => {
 describe('the customer’s quote', () => {
   it('shows the price, the jobs, the handyman and one deposit to pay', async () => {
     renderQuote([OPEN]);
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Taps Fixed, Shelves Up' }),
-    ).toBeInTheDocument();
+    // The old page's value hero: the greeting, the job's outcome in italics, and who checked it.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Hi Test,' })).toBeInTheDocument();
+    expect(screen.getByText('“Taps Fixed, Shelves Up”')).toBeInTheDocument();
     expect(screen.getByText('Your quote, Test')).toBeInTheDocument();
+    expect(screen.getByText('Checked by')).toBeInTheDocument();
     expect(screen.getByText('We will sort the tap and put the shelves up.')).toBeInTheDocument();
 
     const price = screen.getByRole('region', { name: 'Your price' });
@@ -254,7 +256,11 @@ describe('the customer’s quote', () => {
     expect(price).toHaveTextContent('£93');
     expect(price).toHaveTextContent('Materials included');
     expect(price).toHaveTextContent('Put up three shelves');
-    expect(price).toHaveTextContent('Not included: The shelves themselves');
+    expect(
+      within(price).getByRole('list', { name: 'Not included: The shelves themselves' }),
+    ).toBeInTheDocument();
+    expect(price).toHaveTextContent('Test, your quote');
+    expect(price).toHaveTextContent('All-in fixed price. Just £69 to reserve today.');
     expect(price).toHaveTextContent('Sam will do the work, about 3 hours on site.');
 
     const handyman = screen.getByRole('region', { name: 'Your handyman' });
@@ -302,7 +308,7 @@ describe('the customer’s quote', () => {
   it('books the date and pays the deposit in one step', async () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN]);
-    await screen.findByRole('heading', { name: 'Taps Fixed, Shelves Up' });
+    await screen.findByRole('heading', { name: 'Hi Test,' });
     expect(harness.opens).toBe(1);
     expect(harness.views).toBe(0);
 
@@ -617,7 +623,7 @@ describe('the customer’s quote', () => {
     );
     expect(await screen.findByRole('heading', { name: 'We could not load your quote' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Taps Fixed, Shelves Up' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hi Test,' })).toBeInTheDocument();
 
     cleanup();
     const missing: QuoteClient = {

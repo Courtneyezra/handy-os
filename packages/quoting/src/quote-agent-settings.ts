@@ -66,6 +66,31 @@ export const DEFAULT_RATE_CARD: RateCard = {
   materialsMarkupBps: 1500,
 };
 
+/**
+ * The welcome gift's rules (the old app's welcome offer): one small job done free on the same
+ * visit, for a customer the business has had no paid job from, on a quote that comes to at least
+ * `minQuotePence`. The pool is the business's fixed-price services of `maxMinutes` or less, in a
+ * category the quote does not already have. The handyman is paid `handymanPayBps` of his normal
+ * rate for the work, funded by the business; the customer pays nothing for it.
+ */
+export const WelcomeGiftConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  firstTimeOnly: z.boolean(),
+  minQuotePence: z.number().int().min(0),
+  maxMinutes: z.number().int().min(1).max(480),
+  handymanPayBps: z.number().int().min(0).max(10_000),
+});
+export type WelcomeGiftConfig = z.infer<typeof WelcomeGiftConfigSchema>;
+
+/** The old app's rules, the default until the business sets its own. */
+export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
+  enabled: true,
+  firstTimeOnly: true,
+  minQuotePence: 20_000,
+  maxMinutes: 45,
+  handymanPayBps: 10_000,
+};
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -73,6 +98,7 @@ const QUOTING_SETTINGS = {
   'quoting.flex_tiers': FlexConfigSchema,
   'quoting.rate_card': RateCardSchema,
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
+  'quoting.welcome_gift': WelcomeGiftConfigSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 type Value<K extends QuotingSettingKey> = z.input<(typeof QUOTING_SETTINGS)[K]>;
@@ -97,6 +123,9 @@ export const loadFlexConfig = async (scope: BusinessScope): Promise<FlexConfig> 
 
 export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCard> =>
   (await read(scope, 'quoting.rate_card')) ?? DEFAULT_RATE_CARD;
+
+export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<WelcomeGiftConfig> =>
+  (await read(scope, 'quoting.welcome_gift')) ?? DEFAULT_WELCOME_GIFT;
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'engine';

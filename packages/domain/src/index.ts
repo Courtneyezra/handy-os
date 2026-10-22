@@ -104,7 +104,7 @@ export {
   type OfferRankScore,
 } from './offer-rank';
 export { formatPence, roundToWholePounds } from './money';
-export { handymanPayPence } from './pay';
+export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {
   nextReissue,
   priceLockExpiry,

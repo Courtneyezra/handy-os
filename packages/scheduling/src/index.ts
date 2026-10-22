@@ -28,6 +28,7 @@ export {
   BookingNotConfirmedError,
   BookingNotFoundError,
   confirmBooking,
+  type ExtraTask,
   diaryOverlap,
   holdSlot,
   JobAlreadyBookedError,

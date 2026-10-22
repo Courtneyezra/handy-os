@@ -61,6 +61,36 @@ export async function seedFixtureHandyman(
   });
 }
 
+/**
+ * A customer the business has had no job from: an invented person with no history, for the welcome
+ * gift (the seeded customer already has a paid job, so is a returning one).
+ */
+export async function seedFixtureCustomer(
+  db: Database,
+  seeded: SeededBusiness,
+  displayName = 'Nia Newcomer',
+): Promise<string> {
+  return withBusiness(db, seeded, async (scope) => {
+    const partyId = randomUUID();
+    await scope.tx.insert(s.parties).values({
+      id: partyId,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName,
+      createdFrom: 'seed',
+    });
+    await appendEvent(scope, {
+      type: 'party.created',
+      actor: FIXTURES,
+      subjectId: partyId,
+      payload: { kind: 'person', createdFrom: 'seed' },
+      idempotencyKey: `fixtures:party.created:${partyId}`,
+      partyId,
+    });
+    return partyId;
+  });
+}
+
 export interface QuoteFixture {
   jobId: string;
   quoteId: string;
@@ -80,6 +110,8 @@ export async function seedQuoteFixture(
   seeded: SeededBusiness,
   options: {
     handyman: string;
+    /** The job's customer: the seeded one, a returning customer, unless another is given. */
+    customer?: string;
     title?: string;
     approve?: boolean;
     assumptions?: string[];
@@ -100,7 +132,7 @@ export async function seedQuoteFixture(
       id: objectiveId,
       businessId: scope.businessId,
       title: options.title ?? 'Fix the tap and put up shelves',
-      requestedByPartyId: seeded.parties.customer,
+      requestedByPartyId: options.customer ?? seeded.parties.customer,
     });
     await appendEvent(scope, {
       type: 'objective.created',
@@ -115,7 +147,7 @@ export async function seedQuoteFixture(
       businessId: scope.businessId,
       objectiveId,
       propertyId: seeded.propertyId,
-      customerPartyId: seeded.parties.customer,
+      customerPartyId: options.customer ?? seeded.parties.customer,
       stage: 'quoted',
     });
     await appendEvent(scope, {

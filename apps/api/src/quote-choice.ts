@@ -59,10 +59,21 @@ export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): Qu
     description: line.description,
     pricePence: line.linePence,
     includesMaterials: line.materialsPence > 0,
-    notIncluded: (Array.isArray(line.notIncluded) ? line.notIncluded : []).filter(
-      (item): item is string => typeof item === 'string',
-    ),
+    notIncluded: wordsIn(line.notIncluded),
+    category: line.category,
+    assumptions: wordsIn(line.assumptions),
+    // Name and quantity only: the material's cost, supplier, code and receipt stay inside.
+    materials: line.materials
+      .filter((material) => material.name.trim() !== '' && material.quantity > 0)
+      .map((material) => ({ name: material.name.trim(), quantity: material.quantity })),
+    materialsPence: line.materialsPence,
   }));
+
+/** The non-blank words of a stored list. */
+const wordsIn = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : []).filter(
+    (item): item is string => typeof item === 'string' && item.trim() !== '',
+  );
 
 /** The keys of the lines declined in recorded answers. */
 const declinedIn = (answers: LineAnswers): string[] =>
