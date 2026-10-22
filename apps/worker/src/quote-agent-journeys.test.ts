@@ -1,13 +1,14 @@
 /**
  * The WP5 journeys on a quote agent door: `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1, fixture `scoped-job`). Scripted beats, fakes
- * only: the quote agent's answers are a scripted model, the routing sidecar is a invented vroom-express-shaped
- * answer (`fixtures/vroom-quote-journeys.json`), messages go to fake providers. Everything else is
- * the production path: the desk's quoting lane (`draftScopedQuote`) with the business switched to
- * the quote agent, the queue's offer chain and redraft, the price writer, the offer answer and the
- * quote link through the outbound gate.
+ * only: the quote agent's answers are a scripted model, the routing sidecar answers from recorded
+ * vroom-express answers (`fixtures/vroom-quote-journeys.json`), messages go to fake providers.
+ * Everything else is the production path: the desk's quoting lane (`draftScopedQuote`) with the
+ * business switched to the quote agent, the queue's offer chain and redraft, the price writer, the
+ * offer answer and the quote link through the outbound gate.
  */
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -45,7 +46,7 @@ import {
   type FlexOptions,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import invented from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
+import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
 import { quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
@@ -119,23 +120,15 @@ function changesAnything(diff: unknown): boolean {
   );
 }
 
-type Invented = { response: unknown; request_shape: { vehicles: number; jobs: number; service: number } };
-
-/** An invented vroom-express-shaped sidecar answer for each problem size. */
-function inventedVroom() {
-  const answers = invented.responses as Record<string, Invented>;
+/** The sidecar, answering only a problem it was recorded answering. */
+function recordedVroom() {
   const asked: Array<{ vehicles: number; jobs: number }> = [];
   const fetch: VroomFetch = async (_url, init) => {
-    const problem = JSON.parse(String(init?.body)) as {
-      vehicles: unknown[];
-      jobs: Array<{ service: number }>;
-    };
-    const shape = { vehicles: problem.vehicles.length, jobs: problem.jobs.length };
-    asked.push(shape);
-    const answer = answers[`${shape.vehicles}x${problem.jobs[0]?.service}`];
-    if (!answer || answer.request_shape.jobs !== shape.jobs)
-      throw new Error(`no invented vroom-express-shaped answer for ${JSON.stringify(shape)}`);
-    return new Response(JSON.stringify(answer.response), { status: 200 });
+    const problem = JSON.parse(String(init?.body)) as { vehicles: unknown[]; jobs: unknown[] };
+    asked.push({ vehicles: problem.vehicles.length, jobs: problem.jobs.length });
+    const exchange = recorded.exchanges.find((e) => isDeepStrictEqual(e.request, problem));
+    if (!exchange) throw new Error(`no recorded vroom-express answer for ${String(init?.body)}`);
+    return new Response(JSON.stringify(exchange.response), { status: 200 });
   };
   return { vroom: vroomRouting('http://vroom.railway.internal:3000', fetch), asked };
 }
@@ -143,7 +136,7 @@ function inventedVroom() {
 function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
   const providers = createFakeProviders('quote-agent-');
   const notifier = createFakeNotifier();
-  const { vroom, asked } = inventedVroom();
+  const { vroom, asked } = recordedVroom();
   const client = new FakeModelClient({
     specialist: ({ user }) => (user.includes("The handyman's clarification") ? REDRAFT : FIRST),
   });
@@ -347,7 +340,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the WP5 journeys on the quote agent door', () => {
-  it('plays the scoped-job journeys green against a invented vroom-express-shaped answer', async () => {
+  it('plays the scoped-job journeys green against recorded vroom-express answers', async () => {
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);
     const journeys = loaded.journeys.filter((j) => j.fixture === 'scoped-job');
@@ -356,7 +349,7 @@ describe('the WP5 journeys on the quote agent door', () => {
     const failures: string[] = [];
     for (const journey of journeys) failures.push(...(await playJourney(door, journey)).failures);
     expect(failures).toEqual([]);
-    // Every tier's days came from the invented sidecar, never the estimate.
+    // Every tier's days came from the recorded sidecar, never the estimate.
     expect(door.asked.length).toBeGreaterThanOrEqual(6);
     const stored = await t.admin<{ flex_options: FlexOptions | null }>(
       'select flex_options from quote_versions where business_id = $1 and flex_options is not null',
@@ -1112,7 +1105,7 @@ describe('the WP5 journeys on the quote agent door', () => {
       [business.businessId, decision.versionId],
     );
     expect(queued).toHaveLength(1);
-    const { vroom, asked } = inventedVroom();
+    const { vroom, asked } = recordedVroom();
     const client = new FakeModelClient({});
     const handler = queueHandlers({
       db: t.db,

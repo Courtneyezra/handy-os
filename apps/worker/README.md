@@ -192,7 +192,8 @@ Ambiguous calls lose their provisional attribution until Ben explicitly selects 
 customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.
 
-Capturing a real VROOM response from invented inputs remains a follow-up.
+The WP5 journeys' suggested days come from recorded vroom-express answers to the journeys' invented
+problems (`src/fixtures/vroom-quote-journeys.json`, re-recorded as `deploy/vroom/README.md` says).
 
 For queued Flex regeneration and inherited-day revalidation, see the
 [quoting contract](../../packages/quoting/README.md#the-quote-agents-draft-wp5).

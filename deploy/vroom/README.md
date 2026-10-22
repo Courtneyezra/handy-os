@@ -15,3 +15,45 @@ decision 15 chose VROOM, and decision 19 makes it a private service.
 - **Without it, nothing stops.** When `HANDY_VROOM_URL` is unset, or the sidecar fails, suggested
   days fall back to the estimate (`packages/orchestration/src/suggest-slots.ts`).
 - **A person deploys it.** Agents write this config and never deploy it.
+
+## Recorded answers for the tests
+
+The tests never call the sidecar. They answer from real vroom-express answers recorded for their
+own invented problems, matrix indices and seconds only: `packages/orchestration/src/fixtures/vroom-solution.json`
+and `apps/worker/src/fixtures/vroom-quote-journeys.json`. A test's fake answers only a request that
+is exactly one recorded there, so a changed problem fails and names itself until it is recorded.
+
+They were recorded from VROOM v1.15.0 behind vroom-express v0.12.0 with `config.yml`, built from
+the same tags as the Dockerfile but without Docker or root, in a prefix outside the repository:
+
+```
+P=~/opt/vroom-build
+git clone --branch v1.15.0 --depth 1 --recurse-submodules https://github.com/VROOM-Project/vroom.git $P/src/vroom
+git clone --branch v0.12.0 --depth 1 https://github.com/VROOM-Project/vroom-express.git $P/src/vroom-express
+# Into $P/prefix: asio 1.28.0's headers; glpk 5.0 (./configure --disable-shared CFLAGS=-std=gnu17);
+# OpenSSL 3.0.15 (./Configure no-shared no-tests --libdir=lib, make install_sw).
+# VROOM's makefile reads neither CPPFLAGS nor LDFLAGS and looks for /usr/include/glpk.h, so the
+# prefix is passed as make variables; VROOM's source is not changed.
+make -C $P/src/vroom/src -j8 CXX="g++ -I$P/prefix/include -L$P/prefix/lib" GLPK_HEADER=$P/prefix/include/glpk.h
+cd $P/src/vroom-express && npm install --omit=dev --ignore-scripts && cp <repo>/deploy/vroom/config.yml .
+# vroom-express listens on every interface; this preload binds it to 127.0.0.1 instead.
+cat > $P/loopback.cjs <<'JS'
+const net = require('net');
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function (port, ...rest) {
+  if (typeof port !== 'number') return listen.call(this, port, ...rest);
+  return listen.call(this, port, '127.0.0.1', ...rest.filter((arg) => typeof arg === 'function'));
+};
+JS
+PATH=$P/src/vroom/bin:$PATH NODE_ENV=production node -r $P/loopback.cjs src/index.js
+```
+
+Then, from the repository, with the sidecar on port 3000:
+
+```
+node tools/vroom-record.mjs http://127.0.0.1:3000 packages/orchestration/src/fixtures/vroom-solution.json apps/worker/src/fixtures/vroom-quote-journeys.json
+pnpm exec prettier --write packages/orchestration/src/fixtures/vroom-solution.json apps/worker/src/fixtures/vroom-quote-journeys.json
+```
+
+The recorder asks only a sidecar on this machine and keeps each answer verbatim, `computing_times`
+included. A new problem is added to a fixture's `exchanges` with its request, then recorded.
