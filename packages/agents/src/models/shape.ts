@@ -10,13 +10,11 @@
  *   structured   text in, a schema's object out - the router, the composer and every specialist
  *                (`desk/models.ts` holds which model each of those runs on: answers 30, 189, 190).
  *   describe     a photo or a video on a turn, in words (`desk/scoping-tools.ts` describe_media).
- *   transcribe   a voice note's audio, in words, at the gateway (`desk/whatsapp-adapter.ts`).
+ *   transcribe   a voice note's audio, in words, through the injected audio route.
  *   recording    a recorded phone call's audio, in words, with the options the call record is built
  *                from (`server/call-batch-transcribe.ts`; answer 197 keeps it on its own route).
  *
- * Which route serves each of them is the layer's decision alone (`models/layer.ts`): the gateway by
- * default, the providers directly only on a process that opted out (`models/gateway-switch.ts`,
- * answers 193 and 199).
+ * `models/layer.ts` owns routing policy, including the audio routes that bypass the gateway.
  *
  * Nothing in this file names a provider, and nothing in it reads a key or opens a client: a module
  * that only describes a call must load in a test run with no credentials present.

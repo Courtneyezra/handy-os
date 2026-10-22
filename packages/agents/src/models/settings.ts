@@ -5,7 +5,9 @@
  * photos and videos), and a deploy may name another with `HANDY_MODEL_<ROLE>`. A setting is taken
  * only when it names a model this product can both reach through the gateway (`GATEWAY_SLUGS`) and
  * price (`./cost.ts`), so a changed model never runs unpriced past the spend caps. Anything else is
- * ignored with a warning and the default stands: a typo must not stop the desk.
+ * ignored with a warning and the default stands. Production boot separately rejects settings
+ * incompatible with the direct provider or configured standby before a role uses this fallback
+ * (`@handy-os/contracts` `loadProductionConfig`).
  *
  * Read once, when the module that names the role is loaded. No key is read here.
  */

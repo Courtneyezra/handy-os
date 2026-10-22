@@ -680,10 +680,8 @@ export interface ModelCallRecord {
   turnId?: string | null;
   runId?: string;
   /**
-   * Which road the call took (`models/layer.ts`, answer 199's off-by-default gateway switch):
-   * `direct` the provider that served it before M1b, `gateway` the model gateway, `standby` the
-   * direct Anthropic key the layer falls back to when the gateway cannot be reached on a customer
-   * turn (answer 198). Absent on a record kept before the gateway landed, which reads as `direct`,
+   * Which road the call took; `packages/agents/src/models/layer.ts` owns routing policy.
+   * Absent on a record kept before the gateway landed, which reads as `direct`,
    * and on a description served from the cache, which carries `cached` instead.
    */
   route?: ModelRoute;

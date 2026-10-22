@@ -6,11 +6,8 @@
  */
 
 /**
- * Which road a call took. `direct` is the provider that served it before the gateway landed;
- * `gateway` is the model gateway (answer 193), the layer's default route once its switch is on; and
- * `standby` is the direct Anthropic key the layer falls back to, silently, when the gateway cannot
- * be reached on one of the three calls inside a customer's turn (answer 198). The call site never
- * chooses: the layer does, and the record says which it was.
+ * Which road a call took. Routing and standby policy live in
+ * `packages/agents/src/models/layer.ts`; the call site never chooses the route.
  */
 export type ModelRoute = 'direct' | 'gateway' | 'standby';
 

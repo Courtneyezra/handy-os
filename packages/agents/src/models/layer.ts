@@ -40,8 +40,8 @@
  * gateway reports instead" (answer 199). `model` stays the id we asked for, which is what
  * ./cost.ts prices and what rulings 30 and 189 are written in.
  *
- * Every provider is loaded on first use and every key is read inside that load, so importing this
- * module, or the whole desk above it, needs no credentials: the test suite runs with none present.
+ * Providers load on first use; layer construction checks whether a standby key is present.
+ * Importing this module needs no credentials: the test suite runs with none present.
  */
 import {
   emptyRecord,
@@ -589,7 +589,7 @@ class TranslatingModelLayer implements ModelLayer {
 }
 
 /**
- * The layer every call site asks for. Nothing is opened and no key is read until a call is made, so
+ * The layer every call site asks for. No provider connection opens until a call is made, so
  * a caller that never calls a model, and a test run with no credentials, cost nothing. The switch and
  * whether a standby key is present are read here, once per layer, so a process that changes either
  * mid-life is the next layer's problem and never one turn's.
