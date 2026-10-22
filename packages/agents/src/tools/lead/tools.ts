@@ -26,6 +26,7 @@ import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   contentWords,
+  internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
   sentencesOf,
@@ -34,6 +35,7 @@ import {
 } from '@handy-os/desk';
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
+import { jobPhrasesOf } from '../../job-coverage';
 import { FACT_TOPICS } from './business-facts';
 import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
 import type {
@@ -41,6 +43,7 @@ import type {
   BriefValue,
   EscalationReason,
   FlagReason,
+  LeadCase,
   LeadToolContext,
   LeadToolDef,
   ToolRun,
@@ -117,6 +120,33 @@ export function isCallInvitation(text: string, when?: 'now' | 'next_working_morn
 
 export function scopingQuestionsIn(text: string): string[] {
   return questionsIn(text).filter((q) => !isCallInvitation(q));
+}
+
+/** The one "is that everything?" before a draft (answer 187), as the agent may word it. */
+const RE_JOB_LIST_QUESTION =
+  /\b(?:is that (?:everything|all|it)|anything else|any other (?:jobs?|work|bits)|any more (?:jobs?|work|bits))\b/i;
+/** The customer saying the list is complete without being asked. */
+const RE_JOB_LIST_DONE =
+  /\b(?:that['\u2019]?s (?:all|everything|it)|that is (?:all|everything|it)|just (?:those|these|the two|both)|nothing else)\b/i;
+
+/** The jobs a brief's job_type names: several jobs are one value, separated by semicolons. */
+export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
+  const value = leadCase.brief.fields.job_type?.value;
+  return typeof value === 'string' ? jobPhrasesOf(value) : [];
+}
+
+/**
+ * Whether the job list is settled for a draft (answer 187: one "is that everything?" only when
+ * there is more than one job): one job needs no check; several need the question asked on an
+ * earlier turn, or the customer to have said that is all.
+ */
+export function jobListSettled(leadCase: Pick<LeadCase, 'brief' | 'thread'>): boolean {
+  if (briefJobs(leadCase).length < 2) return true;
+  return leadCase.thread.some(
+    (m) =>
+      (m.from === 'agent' && questionsIn(m.text).some((q) => RE_JOB_LIST_QUESTION.test(q))) ||
+      (m.from === 'customer' && RE_JOB_LIST_DONE.test(m.text)),
+  );
 }
 
 /** Whether two questions ask the same thing: most of their content words in common. */
@@ -487,7 +517,7 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per case.',
+    'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per conversation.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -495,7 +525,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     if ((await ladderLevel(ctx, 'offer_call')) === 'never')
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
-      return refuse('a call has already been offered on this case');
+      return refuse('a call has already been offered in this conversation: do not offer it again');
     if (args.when === 'now' && !c.workingHours)
       return refuse('outside working hours the call is offered for the next working morning');
     if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
@@ -509,6 +539,15 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   },
 };
 
+/**
+ * What `business_facts` says of the services topic while it holds no approved answer (the captain's
+ * bench, 22 Oct 2026: "Ben will confirm whether we can do the toilet seat"). The line between what we
+ * do and what we do not is the system prompt's, not an unapproved fact: everyday handyman work is
+ * scoped, and only regulated or excluded work is proposed as not_serviceable.
+ */
+export const SERVICES_SCOPE =
+  'no approved wording, but the scope is settled: everyday handyman work in a home (a toilet seat, a picture, shelves, a door, a tap, flat-pack, sealant, small repairs) is ours, so scope it under the closest category or odd_jobs and do not tell the customer Ben will confirm it; gas work, electrical installation and other regulated or structural work is not ours: say so kindly and propose not_serviceable';
+
 const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
   name: 'business_facts',
   description:
@@ -521,6 +560,13 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
         'tell the customer Ben will confirm, and flag_human with fact_not_approved',
       );
     const answers = await ctx.ports.facts(args.topic);
+    // Whether we do a job is not a fact to put off to Ben: everyday work in a home is ours.
+    if (!answers.length && args.topic === 'services')
+      return ok({
+        topic: args.topic,
+        answers: [],
+        note: SERVICES_SCOPE,
+      });
     if (!answers.length)
       return ok({
         topic: args.topic,
@@ -573,6 +619,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
       return refuse(
         'a reply never carries a phone number or an email address; contact runs through the business number',
+      );
+    const mechanics = safety ? null : internalMechanicsMatch(text);
+    if (mechanics)
+      return refuse(
+        `"${mechanics}" tells the customer the desk's own mechanics: never say a job or case was opened or split, that something was flagged or passed on, or that someone will check whether we do ordinary work; say what happens next for them`,
       );
     const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
@@ -660,6 +711,10 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       )
         return refuse(
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
+        );
+      if (ctx.trigger !== 'scoped' && !jobListSettled(c))
+        return refuse(
+          'the customer listed several jobs: ask once whether that is everything before the case is ready (answer 187)',
         );
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);
@@ -777,11 +832,18 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Record a side matter without stopping current scoping: new_job opens a separate case with the job description in note; other reasons put a question or photo on Ben’s list.',
+    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; other reasons put a question or photo on Ben’s list.',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
     if (!note) return refuse('say in a few words what Ben needs to look at');
+    // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
+    if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
+      return refuse(
+        ctx.leadCase.state === 'chat_scoping' || ctx.leadCase.state === 'ready'
+          ? 'every job the customer lists stays on this case, one visit and one quote: add it to job_type with update_brief (several jobs separated by semicolons, category odd_jobs when they differ) and keep scoping'
+          : 'more work on a quoted or booked job changes its scope, which Ben reviews: use flag_human with question_for_ben instead',
+      );
     ctx.effects.push({ kind: 'flag_human', reason: args.reason, note });
     return ok(args.reason === 'new_job' ? { new_case: 'staged' } : { flagged: args.reason });
   },

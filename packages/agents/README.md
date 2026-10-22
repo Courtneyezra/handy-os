@@ -202,9 +202,22 @@ below names the test or journey that proves it.
   a refusal it made (`declined`) is kept. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
   none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
-  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, a second
-  job flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the stable system
-  prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and adversarial suites.
+  from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
+  once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
+  stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
+  adversarial suites.
+- **Several jobs are one visit and one quote** (the captain, 22 Oct 2026: jobs are not split by
+  trade). Every job a customer lists stays on the case, in one `job_type` value separated by
+  semicolons, under `odd_jobs` when they share no category. `flag_human` refuses `new_job` before the
+  job is done, and a case naming several jobs moves to ready only once the agent has asked whether
+  that is everything (answer 187), so the intake does not ask again or hold the draft for Ben.
+  Whether we do everyday work is never put off to Ben: `business_facts` on `services` returns the
+  scope rule, not "Ben will confirm". `send_message` refuses the desk's own mechanics
+  (`internalMechanicsMatch` in @handy-os/desk: a job opened or split, a case, a handoff), and a call
+  offered on any case of the conversation counts (the worker's `enrich`). Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts), the bench transcript in
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts)
+  and the V1 journey `two-small-jobs-one-visit`.
 - **The decision log.** Every change a tool made and every turn is an `agent.decided` with the
   turn's one-line rationale in its erasable row, its autonomy level (the ladder's, as the turn read
   it, for an action on the ladder; `LEAD_AUTONOMY_AT_LAUNCH` and `LEAD_TRANSITION_AUTONOMY` for the

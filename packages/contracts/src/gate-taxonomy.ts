@@ -9,6 +9,10 @@
  * confirms them the file says `status: draft`, and every category, field and threshold in it is the
  * WP4 starting assumption.
  *
+ * `odd_jobs` (version 3) is the eleventh: several small jobs a customer lists for one visit, or one
+ * everyday job no other category names (a toilet seat, a picture to hang), so neither is left
+ * without a category and handed to Ben to ask whether we do it.
+ *
  * The file is snake_case like the fixtures; the parsed value is the shape the gate in
  * @handy-os/domain reads (`GateRules`). `GateBrief` is the brief as the gate reads it, the shape a
  * gate fixture's `brief` holds.

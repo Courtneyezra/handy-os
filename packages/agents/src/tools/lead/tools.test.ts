@@ -612,8 +612,12 @@ describe('the guards', () => {
     const ctx = toolContext();
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(
-      /already been offered/,
+      /already been offered in this conversation/,
     );
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ callOffered: true }))))
+        .refused,
+    ).toMatch(/already been offered in this conversation/);
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ prefersText: true }))))
         .refused,
@@ -622,6 +626,115 @@ describe('the guards', () => {
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ workingHours: false }))))
         .refused,
     ).toMatch(/next working morning/);
+  });
+
+  it('keeps every job the customer lists on this case: new_job opens a case only once the job is done', async () => {
+    const note = 'Hang a picture on the wall';
+    const scoping = toolContext();
+    expect((await runLeadTool('flag_human', { reason: 'new_job', note }, ALL, scoping)).refused).toMatch(
+      /stays on this case, one visit and one quote/,
+    );
+    const quoted = toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }));
+    expect((await runLeadTool('flag_human', { reason: 'new_job', note }, ALL, quoted)).refused).toMatch(
+      /changes its scope, which Ben reviews/,
+    );
+    expect([...scoping.effects, ...quoted.effects]).toEqual([]);
+    const done = toolContext(leadCase({ state: 'post_job' }));
+    expect((await runLeadTool('flag_human', { reason: 'new_job', note }, ALL, done)).result).toEqual({
+      new_case: 'staged',
+    });
+    expect(done.effects).toEqual([{ kind: 'flag_human', reason: 'new_job', note }]);
+  });
+
+  it('never puts off to Ben whether we do everyday work (the bench, 22 Oct 2026)', async () => {
+    const ctx = toolContext();
+    const services = (await runLeadTool('business_facts', { topic: 'services' }, ALL, ctx)).result as {
+      note: string;
+    };
+    expect(services.note).toMatch(/toilet seat/);
+    expect(services.note).toMatch(/do not tell the customer Ben will confirm/);
+    expect(services.note).toMatch(/not_serviceable/);
+    // Another topic with no approved answer still says Ben will confirm.
+    const insurance = (await runLeadTool('business_facts', { topic: 'insurance' }, ALL, ctx)).result as {
+      note: string;
+    };
+    expect(insurance.note).toMatch(/Ben will confirm/);
+  });
+
+  it('refuses a reply that tells the customer the desk’s own mechanics', async () => {
+    for (const text of [
+      "Thanks for that. I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat.",
+      "I've set the picture up as its own case.",
+      "I've flagged that for Ben.",
+      "It's in the queue for Ben now.",
+    ]) {
+      const ctx = toolContext();
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused, text).toMatch(
+        /desk's own mechanics/,
+      );
+      expect(ctx.state.reply).toBeNull();
+    }
+    const fine = toolContext();
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Happy to do both on one visit. In that case, is that everything?', template: null },
+          ALL,
+          fine,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('asks once whether that is everything before a case with several jobs is ready (answer 187)', async () => {
+    const brief = {
+      category: 'odd_jobs',
+      fields: {
+        job_type: { value: 'replace toilet seat; hang picture', confidence: 0.9, evidence: 1 },
+        customer_supplies_materials: { value: true, confidence: 0.9, evidence: 3 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+      },
+      questions: [],
+    };
+    const ports = { facts: () => [], gate: () => ({ pass: true, missing: [] }) };
+    const unasked = toolContext(
+      leadCase({
+        brief,
+        thread: thread(
+          ['customer', 'A toilet seat that needs changing and a picture to put up'],
+          ['agent', "What's the postcode, and have you got the new seat?"],
+          ['customer', 'NG9 2AB, yes I have the seat'],
+        ),
+      }),
+      { ports },
+    );
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, unasked)).refused).toMatch(
+      /ask once whether that is everything/,
+    );
+    const asked = toolContext(
+      leadCase({
+        brief,
+        thread: thread(
+          ['customer', 'A toilet seat that needs changing and a picture to put up'],
+          ['agent', "Happy to do both on one visit. Is that everything, and what's the postcode?"],
+          ['customer', 'That is all. NG9 2AB, and I have the seat'],
+        ),
+      }),
+      { ports },
+    );
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, asked)).refused).toBeUndefined();
+    // One job needs no check.
+    const one = toolContext(
+      leadCase({
+        brief: {
+          ...brief,
+          fields: { ...brief.fields, job_type: { ...brief.fields.job_type, value: 'hang picture' } },
+        },
+      }),
+      { ports },
+    );
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, one)).refused).toBeUndefined();
   });
 
   it.each(['ben', 'handyman'] as const)(

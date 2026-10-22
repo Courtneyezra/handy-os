@@ -295,6 +295,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   for approval or decline. Unsupported estimates go to Ben. Postcode placement
   follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
+  Every job she lists is one visit and one quote with a line for each, whatever the trade; it is
+  never opened as a separate job. Everyday handyman work no category names is scoped as an odd job,
+  never put off to Ben; only work Handy does not do, such as gas, is said kindly and left out. The
+  desk asks once whether that is everything when she lists several jobs (answer 187). Replies never
+  describe the desk's own mechanics: a job or case opened, split or filed, or a handoff.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
   She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
@@ -977,7 +982,7 @@ including its variables, retain their punctuation.
   owns the operative-first bridge and missed-call policy.
 - The lead agent offers a short, optional call once the customer has described the job, and
   offers a call when the scoping question budget is spent. Text-only preference or an offer already
-  made on the case suppresses another offer. Inside working hours the offer is for now; outside
+  made in the conversation, on any of its cases, suppresses another offer. Inside working hours the offer is for now; outside
   them it is for the next working morning. Offer a call without a clock-slot menu. A ready quote
   proceeds without waiting for a call.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.

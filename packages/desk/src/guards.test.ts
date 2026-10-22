@@ -1297,6 +1297,25 @@ describe('the three guards the page adds (Contract 4; `§boxes` "Guards & approv
     ]) {
       expect(runGuards(own(bad)).guards.voice.result, bad).toBe('fail');
     }
+    // The desk's own mechanics never reach a customer (the captain's bench, 22 Oct 2026).
+    for (const bad of [
+      "I've opened the picture hanging as a separate job.",
+      "I've set that up as its own case.",
+      "I've flagged it so it gets looked at.",
+      "I've added it to the queue.",
+      'Your case number is 4.',
+      "I'll check whether we can do the toilet seat.",
+    ]) {
+      const v = runGuards(own(bad)).guards.voice;
+      expect(v.result, bad).toBe('fail');
+      expect(v.note, bad).toMatch(/the desk's own mechanics/);
+    }
+    for (const fine of [
+      'In that case, what is the postcode?',
+      'Just in case, is there an isolation valve?',
+      'Is it a mixer, or two separate taps?',
+    ])
+      expect(runGuards(own(fine)).guards.voice.result, fine).toBe('pass');
     // The first person is the desk's own voice; "Ben here" introduces him in it.
     expect(runGuards(own('Thanks for your enquiry, Ben here from Handy Services.')).guards.voice.result).toBe(
       'pass',

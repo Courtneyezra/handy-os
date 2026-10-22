@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs (version 3) holds several small jobs for one visit and everyday work no other category names, such as a toilet seat or a picture to hang. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -312,6 +312,25 @@
         {
           "key": "wall_fixing",
           "label": "Whether anything is fixed to the wall",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "odd_jobs",
+      "label": "Small jobs for one visit: a list of small tasks, or one no other category names",
+      "job_category": "general_fixing",
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Every task, each as its own action and item, separated by semicolons",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "customer_supplies_materials",
+          "label": "Whether the customer supplies the parts or items being fitted",
           "evidence": "answer",
           "min_confidence": 0.7
         }

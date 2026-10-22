@@ -16,9 +16,9 @@ const gateFixtures = fixtures as GateFixture[];
 const rules: GateRules = GATE_TAXONOMY;
 
 describe('the gate taxonomy', () => {
-  it('is the first ten categories, a draft until Ben confirms them (PRD.md section 11)', () => {
+  it('is the first ten categories and odd jobs, a draft until Ben confirms them (PRD.md section 11)', () => {
     expect(problems).toEqual([]);
-    expect(GATE_TAXONOMY.categories).toHaveLength(10);
+    expect(GATE_TAXONOMY.categories).toHaveLength(11);
     expect(GATE_TAXONOMY.status).toBe('draft');
     expect(GATE_TAXONOMY.questionBudget).toBe(5);
   });

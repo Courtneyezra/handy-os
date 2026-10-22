@@ -973,6 +973,36 @@ export function thirdPersonMatch(text: string): string | null {
 }
 
 /**
+ * The desk's own mechanics, which a customer never hears about (the captain's bench, 22 Oct 2026:
+ * "I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the
+ * toilet seat"). Four kinds: a job, case or ticket opened or split off ("a separate job", "its own
+ * case", "a new ticket"); the record itself ("your case", "the case notes"); the desk's routing
+ * named as such ("I've flagged it", "escalated", "on Ben's list", "in the queue"); and whether we
+ * do ordinary work put off to someone ("Ben will confirm whether we can do the toilet seat"): the
+ * desk scopes work we do and says kindly what we do not. Handing a complaint, a price or a refund
+ * to Ben is said in plain words ("I've passed this to Ben"), as the escalation rules ask.
+ * "In that case" and "just in case" are English.
+ */
+const RE_INTERNAL_MECHANICS = new RegExp(
+  [
+    String.raw`\b(?:separate|second|its own|their own|different)\s+(?:job|case|ticket|enquiry|request)s?\b`,
+    String.raw`\bas\s+(?:a\s+)?(?:new|separate|another)\s+(?:job|case|ticket|enquiry)\b`,
+    String.raw`(?<!\b(?:in|any)\s+)\b(?:your|this|a|an|its|their|new|another)\s+(?:case|ticket)\b(?!\s+(?:of|for|where|when|study)\b)`,
+    String.raw`\b(?:the\s+)?(?:case|ticket)\s+(?:file|notes?|number|record)\b`,
+    String.raw`\b(?:flagged|flagging|escalated|escalating)\b`,
+    String.raw`\b(?:on|to|in|onto)\s+(?:ben['\u2019]s\s+(?:list|queue|board)|the\s+queue)\b`,
+    String.raw`\b(?:confirm|check|see|find out|let you know|decide|ask)\b[^.?!\n]{0,30}\b(?:whether|if)\s+(?:we|they|our handym[ae]n|the handyman)\s+(?:can|could|do|does|will|would)\s+(?:do|take|help|cover|handle|offer|manage|deal)\b`,
+  ].join('|'),
+  'i',
+);
+
+/** The first piece of desk mechanics a reply would tell a customer, or null. */
+export function internalMechanicsMatch(text: string): string | null {
+  const m = RE_INTERNAL_MECHANICS.exec(text);
+  return m ? m[0] : null;
+}
+
+/**
  * The rule-based come-back classifier the page's Contract 4 asks for beside the phrase list (X29,
  * `§drift` row 112; answer 30: no model in the guards). A sentence promises to come back when a
  * first- or third-person subject and a future marker meet a putting-off verb ("check", "confirm",

@@ -341,7 +341,9 @@ async function quoteThrough(
       note: 'quoting: the job is not ready to draft',
     });
   }
-  const jobList = jobListState(file, now());
+  // On the lead agent's path its own transition asks "is that everything?" before ready (lead tools
+  // `jobListSettled`), so a passed gate is a settled list: the draft never waits on a second ask.
+  const jobList = deps.gatePassed ? 'answered' : jobListState(file, now());
   const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
   if (jobList === 'waiting' && !priceRequested) {
     return base({

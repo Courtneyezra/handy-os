@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  leadCaseOf,
   loadStateConfigFile,
   runLeadTool,
   stateConfigMap,
@@ -476,6 +477,58 @@ describe('lead service boundaries', () => {
     expect(cases.find((c) => c.file.id === id)?.jobId).toBe(stored.jobId);
     expect(cases.find((c) => c.file.id !== id)?.file.job.type).toBe('Repair a separate garden gate');
     expect(new Set(cases.map((c) => c.jobId)).size).toBe(2);
+  });
+
+  it('counts a call offered on another case of the conversation, so the call is offered once', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                { name: 'offer_call', input: { when: 'now' } },
+                { name: 'send_message', input: { text: 'Thanks. Fancy a quick call?', template: null } },
+              ],
+            },
+    });
+    await writesIn(phone, 'My tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(wiresTo(phone).at(-1)?.body).toMatch(/Fancy a quick call\?/);
+    const firstId = await openCaseOf(phone);
+    const first = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, firstId));
+    const lead = leadAgentFor(t.db, business, now);
+    later(1_000);
+    await lead.openCase!(
+      first!.file,
+      first!.file.turns.find((turn) => turn.direction === 'inbound')!,
+      'Repair the garden gate',
+    );
+    const secondId = await openCaseOf(phone);
+    expect(secondId).not.toBe(firstId);
+    const second = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
+    const read = leadCaseOf(second!.file, second!.file.turns.at(-1)!, second!.file.parties[0]!, {
+      now: now(),
+      jobId: second!.jobId,
+    });
+    // The new case's own record has no offer on it; the conversation's does.
+    expect(read.callOffered).toBe(false);
+    const enriched = await lead.enrich!(second!.file, read);
+    expect(enriched.callOffered).toBe(true);
+    const ctx: LeadToolContext = {
+      leadCase: enriched,
+      config: stateConfigMap().get('chat_scoping')!,
+      ports: { facts: () => [] },
+      effects: [],
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    expect((await runLeadTool('offer_call', { when: 'now' }, ['offer_call'], ctx)).refused).toMatch(
+      /already been offered in this conversation/,
+    );
   });
 });
 

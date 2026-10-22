@@ -57,6 +57,7 @@ const PLAYED = [
   'goes-quiet-then-returns',
   'ben-lifts-a-stop-messages-flow-again',
   'ben-marks-case-scoped',
+  'two-small-jobs-one-visit',
 ];
 
 let t: TestDatabase;
