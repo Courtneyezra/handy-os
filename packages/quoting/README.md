@@ -13,7 +13,7 @@ writer.
 - **Engine pricing.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
   and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
   same arithmetic for an engine quote a person has edited; it takes no model, so it cannot call one.
-  Agent quotes use the [rate-card pricing contract](#the-quote-agents-draft-wp5).
+  Agent quotes use the [quote-agent pricing contract](#the-quote-agents-draft-wp5).
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
@@ -121,7 +121,13 @@ The assigned handyman may change, on his own job's quote, two things only (PRD r
 The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
 what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
 or a redraft. His labour rate and the materials markup are shown read-only on the quote check
-(`HandymanQuoteView.rates`, read by `profileRates`: the recorded card for rate-card quotes, or the reference engine and business settings for legacy quotes, with VAT and the applicable labour share converted through `handymanPayOf`). Approved versions use their recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
+(`HandymanQuoteView.rates`, read by `profileRates`). Versions with `pricing.payRateCard` show
+his recorded hourly pay rate and the materials markup from the recorded price card. Older versions
+use their recorded rate card, or the reference engine and business settings, with VAT and the
+applicable labour share converted through `handymanPayOf`. Approved legacy versions use their
+recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy
+lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly
+rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
 refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
 version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
 only") and the V1 journey `handyman-edits-times-and-materials-only`.

@@ -590,26 +590,24 @@ describe('the quote agent’s draft', () => {
           };
         }),
       };
-      await t.admin(
-        `UPDATE quote_versions
-         SET total_pence = 106000, labour_pence = 6000, materials_pence = 100000,
-             flex_options = $3::jsonb
-         WHERE business_id = $1 AND id = $2`,
-        [scope.businessId, version.id, JSON.stringify(options)],
-      );
-      await appendEvent(scope, {
-        type: 'quote.flex_options_set',
-        actor: TEST,
-        subjectId: version.id,
-        payload: { quoteId: version.quoteId, versionNo: version.versionNo },
-        idempotencyKey: `test:legacy-options:${version.id}`,
-        jobId,
-      });
       return {
         options,
         minutes: version.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
       };
     });
+    // Admin fixture setup must run outside PGlite's active business transaction.
+    await t.admin('SET session_replication_role = replica');
+    try {
+      await t.admin(
+        `UPDATE quote_versions
+         SET total_pence = 106000, labour_pence = 6000, materials_pence = 100000,
+             flex_options = $3::jsonb
+         WHERE business_id = $1 AND id = $2`,
+        [seeded.first.businessId, draft.versionId, JSON.stringify(legacy.options)],
+      );
+    } finally {
+      await t.admin('SET session_replication_role = origin');
+    }
     const days = { flex: [{ date: '2026-11-10', slot: 'am', routeReason: 'Updated route' }] };
     await withBusiness(t.db, seeded.first, (scope) =>
       setTypedDay(
