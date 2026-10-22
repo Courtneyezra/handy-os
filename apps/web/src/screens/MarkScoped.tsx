@@ -1,8 +1,8 @@
 /**
  * Ben marks a case scoped (PRD.md section 6, requirement 12): the second way past the scoping gate,
  * and the way on when the questions have run out. He confirms first, because the quote is then drafted
- * on what the brief holds and nothing more is asked of the customer. Shown only while the job is still
- * being scoped.
+ * on what the brief holds; quoter questions can reopen the gate and clear the mark. Shown only while
+ * the job is still being scoped.
  */
 import type { JobStage } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
