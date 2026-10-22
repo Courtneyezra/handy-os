@@ -864,14 +864,14 @@ async function prepare(
           !turnIds.includes(heldTurnId) &&
           (await joinWhichJobHold(scope, { heldTurnId, turnIds, jobIds, by: DESK_INTAKE }))
         ) {
-          await joinEscalation(scope, {
+          const joined = await joinEscalation(scope, {
             key: card.key,
             escalations: classification.escalations,
             turnId: burst.at(-1)!.id,
             by: DESK_INTAKE,
             at: now,
           });
-          return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
+          if (joined) return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
         }
       }
       await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });

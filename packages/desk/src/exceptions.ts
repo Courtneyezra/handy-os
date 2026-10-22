@@ -716,7 +716,8 @@ export async function openConversationEscalation(
       ),
     )
     .orderBy(desc(exceptions.raisedAt), desc(exceptions.id))
-    .limit(1);
+    .limit(1)
+    .for('update');
   return row ? toOpen({ ...row, kind: 'escalation' as const }) : null;
 }
 
