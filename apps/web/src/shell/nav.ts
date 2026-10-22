@@ -16,6 +16,7 @@ export const NAV: readonly NavItem[] = [
   { href: '/statements', label: 'Statements', route: 'handymanStatements' },
   { href: '/desk', label: 'Needs you', route: 'deskExceptions' },
   { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
+  { href: '/desk/erasure', label: 'Erasure', route: 'deskErasurePerson' },
   { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
 ];
 

@@ -1,6 +1,5 @@
 /**
- * Every open job in the business, with a route to Ben's manual quote builder, and the one tap that
- * takes the customer's thread.
+ * Every open job in the business, with manual quoting, thread takeover and customer erasure.
  */
 import { Link } from 'wouter';
 import { Chip } from '@handy-os/ui';
@@ -10,6 +9,7 @@ import { plural, STAGE_LABELS, timeLabel } from '../lib/format';
 import { CardLink, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
+import { EraseCustomer } from './EraseCustomer';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { ThreadControl } from './ThreadControl';
@@ -17,10 +17,12 @@ import { ThreadControl } from './ThreadControl';
 export function DeskJobs({
   canBuildQuote = false,
   canTakeThread = false,
+  canErase = false,
 }: {
   canBuildQuote?: boolean;
   /** Ben may take any customer's thread from the list, and give it back (PRD 11, non-negotiable 7). */
   canTakeThread?: boolean;
+  canErase?: boolean;
 }) {
   const list = useRoute('deskJobs');
   const now = useNow();
@@ -61,6 +63,7 @@ export function DeskJobs({
                   Build a quote
                 </Link>
               )}
+              {canErase && <EraseCustomer partyId={job.customerPartyId} name={job.customerName} />}
             </li>
           ))}
         </ul>

@@ -25,14 +25,14 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { addressesOfParty, optOutBarring } from '@handy-os/identity';
+import { addressesOfParty, findPartyByAddress, parseAddress, optOutBarring } from '@handy-os/identity';
 import {
   listOpenExceptions,
   readCommunicationRecovery,
   refundedOnJob,
   type OpenException,
 } from '@handy-os/desk';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { speedToLead } from './speed-to-lead';
@@ -556,8 +556,39 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
     jobs: jobIds.flatMap((jobId) => {
       const record = records.get(jobId);
       return record
-        ? [{ ...record.card, customerName: record.customerName, leadName: leadOf.get(jobId) ?? null }]
+        ? [
+            {
+              ...record.card,
+              customerName: record.customerName,
+              customerPartyId: record.customerPartyId,
+              leadName: leadOf.get(jobId) ?? null,
+            },
+          ]
         : [];
     }),
+  };
+}
+
+export async function deskErasurePerson(scope: BusinessScope, identifier: string) {
+  const address = parseAddress(identifier);
+  const match = address ? await findPartyByAddress(scope, address) : null;
+  if (!match) return { person: null };
+  const [person] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, match.partyId)));
+  if (!person) return { person: null };
+  const [total] = await scope.tx
+    .select({ value: count() })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, match.partyId)));
+  const contacts = await addressesOfParty(scope, match.partyId);
+  return {
+    person: {
+      partyId: match.partyId,
+      name: person.name,
+      jobCount: total?.value ?? 0,
+      contactCount: contacts.length,
+    },
   };
 }

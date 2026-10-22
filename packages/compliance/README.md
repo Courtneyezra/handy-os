@@ -41,6 +41,8 @@ Kept elsewhere, by ownership:
 | STOP handling                                                                                                                        | `packages/comms/src/opt-out-detect.ts`, `packages/identity/src/consent.ts`            | `packages/comms/src/inbound.test.ts` (a STOP is recorded); `gate.test.ts` "a plain STOP bars marketing…" |
 | The recorded-call notice is configuration and is played before a recorded call connects                                              | `packages/comms/src/call-settings.ts` (`call.recording_notice`), `call-bridge.ts`     | `packages/comms/src/call-bridge.test.ts` "reads the notice when it is spoken…"                           |
 
+For the desk’s lookup and confirmation controls, see [the web guide](../../apps/web/README.md).
+
 The erasure request body names `verifiedBy`: `same_number` for a request from the number on record,
 `call_back` for a call back to that number, or `written` for a written request matched to the address
 on record. Verification evidence stays outside the event payload.
@@ -99,4 +101,3 @@ const admitted = stampReviewed(fixture, { by: 'ben', on: '2026-11-03', retention
 - Stripping photo metadata on intake (only fixtures are stripped).
 - Deleting Twilio's own copy of a recording after the worker copies it.
 - Erasure of a handyman's or staff member's records (tax and pay obligations; by hand, with the adviser).
-- A desk page for the erasure command; the API route is built and the web app does not call it yet.

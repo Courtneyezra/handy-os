@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import type { HandymanStatementsView } from '@handy-os/contracts';
+import type { HandymanStatementsView, HandymanWeeklyStatementsView } from '@handy-os/contracts';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
@@ -57,12 +57,129 @@ const statements: HandymanStatementsView = {
   ],
 };
 
+const line = (
+  n: number,
+  over: Partial<HandymanWeeklyStatementsView['weeks'][number]['lines'][number]> = {},
+) => ({
+  payoutId: `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`,
+  jobId: `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`,
+  statementNumber: n,
+  signedOffOn: '2026-10-12',
+  paidOn: '2026-10-16' as string | null,
+  status: 'paid' as const,
+  labourPence: 5000,
+  materialsPence: 1200,
+  cisDeductionPence: 1000,
+  vatPence: 0,
+  netPence: 5200,
+  ...over,
+});
+
+const weekly: HandymanWeeklyStatementsView = {
+  nextRunOn: '2026-10-09',
+  weeks: [
+    {
+      weekEndingOn: '2026-10-09',
+      upcoming: true,
+      run: null,
+      paidPence: 0,
+      owedPence: 4000,
+      lines: [
+        line(5, {
+          status: 'due',
+          paidOn: null,
+          labourPence: 4000,
+          materialsPence: 0,
+          cisDeductionPence: 0,
+          netPence: 4000,
+        }),
+      ],
+    },
+    {
+      weekEndingOn: '2026-10-02',
+      upcoming: false,
+      run: { runId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab', status: 'reconciled' },
+      paidPence: 10400,
+      owedPence: 0,
+      lines: [line(4), line(3)],
+    },
+    {
+      weekEndingOn: '2026-09-25',
+      upcoming: false,
+      run: null,
+      paidPence: 5200,
+      owedPence: 0,
+      lines: [line(2, { paidOn: '2026-09-23' })],
+    },
+  ],
+};
+const NO_WEEKS = answer('handymanWeeklyStatements', { weeks: [], nextRunOn: '2026-10-09' });
+
+it('shows his pay week by week: each run that paid him, line by line, and what waits for the next', async () => {
+  renderApp({
+    at: '/statements',
+    answers: {
+      ...answer('me', meAs('contractor')),
+      ...answer('handymanStatements', { monthly: [], jobs: [] }),
+      ...answer('handymanWeeklyStatements', weekly),
+    },
+  });
+  const weeks = within(await screen.findByRole('list', { name: 'Weeks' }));
+  const next = screen.getByRole('heading', { name: 'Week ending 2026-10-09' }).closest('li')!;
+  expect(next).toHaveTextContent('Goes with the run on 2026-10-09');
+  expect(next).toHaveTextContent('Paid to you £0.00 · Still owed £40.00');
+  expect(next).toHaveTextContent('Statement 5 · Owed, goes with the next weekly run');
+  const run = screen.getByRole('heading', { name: 'Week ending 2026-10-02' }).closest('li')!;
+  expect(run).toHaveTextContent('Paid by the weekly run');
+  expect(run).toHaveTextContent('Paid to you £104.00');
+  expect(run).not.toHaveTextContent('Still owed');
+  const lines = within(
+    within(run).getByRole('list', { name: 'Payouts in the week ending 2026-10-02' }),
+  ).getAllByRole('listitem');
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toHaveTextContent('Statement 4 · Paid');
+  expect(lines[0]).toHaveTextContent(
+    'Labour £50.00 · Materials £12.00 · Tax withheld £10.00 · To you £52.00',
+  );
+  expect(lines[0]).toHaveTextContent('Signed off 2026-10-12, paid 2026-10-16');
+  const manual = screen.getByRole('heading', { name: 'Week ending 2026-09-25' }).closest('li')!;
+  expect(manual).toHaveTextContent('Paid by bank transfer');
+  expect(weeks.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+    'Week ending 2026-10-09',
+    'Week ending 2026-10-02',
+    'Week ending 2026-09-25',
+  ]);
+  expect(screen.getByText('Next run 2026-10-09')).toBeInTheDocument();
+});
+
+it('says when no week has any pay of his yet', async () => {
+  renderApp({
+    at: '/statements',
+    answers: {
+      ...answer('me', meAs('contractor')),
+      ...answer('handymanStatements', statements),
+      ...NO_WEEKS,
+    },
+  });
+  expect(await screen.findByText('No weekly pay yet')).toBeInTheDocument();
+});
+
+it('keeps his monthly and job statements when the weekly read fails', async () => {
+  renderApp({
+    at: '/statements',
+    answers: { ...answer('me', meAs('contractor')), ...answer('handymanStatements', statements) },
+  });
+  expect(await screen.findByText('Could not load your weekly pay.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Statement 3' })).toBeInTheDocument();
+});
+
 it('shows the handyman his monthly deduction statement and each job statement, with what is paid and owed', async () => {
   renderApp({
     at: '/statements',
     answers: {
       ...answer('me', meAs('contractor')),
       ...answer('handymanStatements', statements),
+      ...NO_WEEKS,
     },
   });
   const monthly = await screen.findByRole('heading', { name: 'Tax month 2026-10-06 to 2026-11-05' });
@@ -85,6 +202,7 @@ it('says when no statement has been issued yet', async () => {
     answers: {
       ...answer('me', meAs('contractor')),
       ...answer('handymanStatements', { monthly: [], jobs: [] }),
+      ...NO_WEEKS,
     },
   });
   expect(await screen.findByText('No monthly statement yet')).toBeInTheDocument();
@@ -110,6 +228,7 @@ it('labels the corrected version current and retains the superseded statement', 
         ],
         jobs: [],
       }),
+      ...NO_WEEKS,
     },
   });
   expect(await screen.findByText('Version 2 · Current')).toBeInTheDocument();
@@ -117,3 +236,37 @@ it('labels the corrected version current and retains the superseded statement', 
   expect(screen.getByText(/Gross £72.00/)).toBeInTheDocument();
   expect(screen.getByText(/Gross £62.00/)).toBeInTheDocument();
 });
+
+it.each(['failed', 'sending', 'reversed'] as const)(
+  'does not call a reconciled run paid when his payout is %s',
+  async (status) => {
+    renderApp({
+      at: '/statements',
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanStatements', { monthly: [], jobs: [] }),
+        ...answer('handymanWeeklyStatements', {
+          nextRunOn: weekly.nextRunOn,
+          weeks: [
+            {
+              ...weekly.weeks[1]!,
+              paidPence: 0,
+              owedPence: status === 'reversed' ? 0 : 5200,
+              lines: [line(1, { status, paidOn: null })],
+            },
+          ],
+        }),
+      },
+    });
+    const weeks = await screen.findByRole('list', { name: 'Weeks' });
+    expect(weeks).not.toHaveTextContent('Paid by the weekly run');
+    expect(weeks).not.toHaveTextContent('Paid by bank transfer');
+    expect(weeks).toHaveTextContent(
+      status === 'failed'
+        ? 'The bank refused a payment'
+        : status === 'sending'
+          ? 'With the bank'
+          : 'Reversed by Handy',
+    );
+  },
+);

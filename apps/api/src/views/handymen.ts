@@ -1,12 +1,20 @@
 /**
  * The handymen Ben can offer work to. A profile is what makes him onboarded. Identity documents and
- * insurance are not on this record, so the read never says they are on file.
+ * insurance are not on this record, so the read never says they are on file. What the weekly run
+ * needs to pay him is: his tax profile, HMRC's latest answer about him, and the banks that know him.
  */
 import { ROLES, roleGrants, type DeskHandymenView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-const { contractorProfiles, parties, roleAssignments } = schema;
+const {
+  cisVerifications,
+  contractorProfiles,
+  contractorTaxProfiles,
+  parties,
+  payoutRecipients,
+  roleAssignments,
+} = schema;
 
 /** Everyone who may be offered work, onboarded people first. */
 export async function deskHandymen(scope: BusinessScope): Promise<DeskHandymenView> {
@@ -40,14 +48,73 @@ export async function deskHandymen(scope: BusinessScope): Promise<DeskHandymenVi
       ),
     );
 
-  const people = rows.map((row) => ({
-    partyId: row.partyId,
-    name: row.name,
-    stage: row.profileId ? ('onboarded' as const) : ('applied' as const),
-    identityOnFile: false,
-    insuranceOnFile: false,
-    insuranceExpiresOn: null,
-  }));
+  const partyIds = [...new Set(rows.map((row) => row.partyId))];
+  const taxProfiles = partyIds.length
+    ? await scope.tx
+        .select({ partyId: contractorTaxProfiles.partyId })
+        .from(contractorTaxProfiles)
+        .where(
+          and(
+            eq(contractorTaxProfiles.businessId, scope.businessId),
+            inArray(contractorTaxProfiles.partyId, partyIds),
+          ),
+        )
+    : [];
+  const withProfile = new Set(taxProfiles.map((row) => row.partyId));
+  // Newest first, so the first seen for each person is HMRC's latest answer.
+  const verifications = partyIds.length
+    ? await scope.tx
+        .select({
+          partyId: cisVerifications.partyId,
+          cisStatus: cisVerifications.cisStatus,
+          rateBps: cisVerifications.rateBps,
+          verifiedOn: cisVerifications.verifiedOn,
+          source: cisVerifications.source,
+        })
+        .from(cisVerifications)
+        .where(
+          and(eq(cisVerifications.businessId, scope.businessId), inArray(cisVerifications.partyId, partyIds)),
+        )
+        .orderBy(desc(cisVerifications.verifiedOn), desc(cisVerifications.createdAt))
+    : [];
+  const latest = new Map<string, (typeof verifications)[number]>();
+  for (const row of verifications) if (!latest.has(row.partyId)) latest.set(row.partyId, row);
+  const recipients = partyIds.length
+    ? await scope.tx
+        .select({
+          partyId: payoutRecipients.partyId,
+          provider: payoutRecipients.provider,
+          createdAt: payoutRecipients.createdAt,
+        })
+        .from(payoutRecipients)
+        .where(
+          and(
+            eq(payoutRecipients.businessId, scope.businessId),
+            inArray(payoutRecipients.partyId, partyIds),
+            isNull(payoutRecipients.endedAt),
+          ),
+        )
+        .orderBy(payoutRecipients.provider)
+    : [];
+
+  const people = rows.map((row) => {
+    const cis = latest.get(row.partyId);
+    return {
+      partyId: row.partyId,
+      name: row.name,
+      stage: row.profileId ? ('onboarded' as const) : ('applied' as const),
+      identityOnFile: false,
+      insuranceOnFile: false,
+      insuranceExpiresOn: null,
+      taxProfileOnFile: withProfile.has(row.partyId),
+      cis: cis
+        ? { cisStatus: cis.cisStatus, rateBps: cis.rateBps, verifiedOn: cis.verifiedOn, source: cis.source }
+        : null,
+      payoutRecipients: recipients
+        .filter((recipient) => recipient.partyId === row.partyId)
+        .map((recipient) => ({ provider: recipient.provider, since: recipient.createdAt.toISOString() })),
+    };
+  });
   people.sort(
     (a, b) =>
       Number(b.stage === 'onboarded') - Number(a.stage === 'onboarded') ||

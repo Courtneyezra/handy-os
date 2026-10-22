@@ -223,6 +223,43 @@ export const HandymanStatementsView = z.object({
 });
 export type HandymanStatementsView = z.infer<typeof HandymanStatementsView>;
 
+/** One payout on his weekly statement: the job it pays and how it was worked out. */
+export const WeeklyStatementLine = JobStatementCard.pick({
+  payoutId: true,
+  jobId: true,
+  statementNumber: true,
+  signedOffOn: true,
+  paidOn: true,
+  status: true,
+  labourPence: true,
+  materialsPence: true,
+  cisDeductionPence: true,
+  vatPence: true,
+  netPence: true,
+});
+export type WeeklyStatementLine = z.infer<typeof WeeklyStatementLine>;
+
+/**
+ * One week of his pay. `run` identifies the bank attempt, not proof of payment; null for manual
+ * payments, unassigned reversals and payouts waiting for the next run (`upcoming`).
+ */
+export const WeeklyStatement = z.object({
+  weekEndingOn: z.iso.date(),
+  upcoming: z.boolean(),
+  run: z.object({ runId: id, status: z.enum(PAYOUT_RUN_STATUSES) }).nullable(),
+  paidPence: z.number().int().nonnegative(),
+  owedPence: z.number().int().nonnegative(),
+  lines: z.array(WeeklyStatementLine),
+});
+export type WeeklyStatement = z.infer<typeof WeeklyStatement>;
+
+/** His pay week by week, newest first, read from the weekly payout runs and his payouts. */
+export const HandymanWeeklyStatementsView = z.object({
+  weeks: z.array(WeeklyStatement),
+  nextRunOn: z.iso.date(),
+});
+export type HandymanWeeklyStatementsView = z.infer<typeof HandymanWeeklyStatementsView>;
+
 export const PayoutRunCard = z.object({
   runId: id,
   provider: z.enum(BANK_PAYOUT_PROVIDERS),
@@ -761,6 +798,8 @@ export const BenCallsView = z.object({
 
 export const DeskJobCard = JobCard.extend({
   customerName: z.string(),
+  /** Whose job it is: the person a verified erasure request is carried out for. */
+  customerPartyId: id,
   /** The handyman who holds the job; null while nobody does. */
   leadName: z.string().nullable(),
 });
@@ -821,6 +860,19 @@ export const DeskHandyman = z.object({
   identityOnFile: z.boolean(),
   insuranceOnFile: z.boolean(),
   insuranceExpiresOn: z.iso.date().nullable(),
+  /** His name and address for paperwork are on record: what a verification is recorded against. */
+  taxProfileOnFile: z.boolean(),
+  /** HMRC's latest answer about him; null when he has never been verified, and cannot be paid. */
+  cis: z
+    .object({
+      cisStatus: z.enum(CIS_STATUSES),
+      rateBps: z.number().int().min(0).max(10_000),
+      verifiedOn: z.iso.date(),
+      source: z.enum(CIS_VERIFICATION_SOURCES),
+    })
+    .nullable(),
+  /** The banks that know him as a payee, and since when. Never his account number. */
+  payoutRecipients: z.array(z.object({ provider: z.enum(BANK_PAYOUT_PROVIDERS), since: at })),
 });
 export type DeskHandyman = z.infer<typeof DeskHandyman>;
 
@@ -2060,6 +2112,23 @@ export const API_ROUTES = {
     }),
     response: ExceptionActionResult,
   },
+  /** Read-only exact identifier lookup; the body keeps phone and email out of HTTP URLs and spans. */
+  deskErasurePerson: {
+    path: '/v1/desk/erasure/people',
+    method: 'POST',
+    body: z.object({ identifier: z.string().trim().min(1).max(320) }),
+    anyOf: ['data.erase'],
+    response: z.object({
+      person: z
+        .object({
+          partyId: id,
+          name: z.string(),
+          jobCount: z.number().int().nonnegative(),
+          contactCount: z.number().int().nonnegative(),
+        })
+        .nullable(),
+    }),
+  },
   /**
    * Carry out a customer's verified request to erase their personal data (@handy-os/compliance
    * `eraseParty`). Cannot be undone. 409 `not_a_customer` for a handyman or staff, 409
@@ -2239,6 +2308,12 @@ export const API_ROUTES = {
     path: '/v1/handyman/statements',
     anyOf: ['jobs.view_assigned'],
     response: HandymanStatementsView,
+  },
+  /** His pay week by week, including failed attempts, manual payments and reversals. */
+  handymanWeeklyStatements: {
+    path: '/v1/handyman/statements/weekly',
+    anyOf: ['jobs.view_assigned'],
+    response: HandymanWeeklyStatementsView,
   },
   deskPayoutRuns: { path: '/v1/desk/payout-runs', anyOf: ['desk.view_all'], response: DeskPayoutRunsView },
   /** The monthly return's figures for the tax month a date falls in. `:date` is any day in it. */

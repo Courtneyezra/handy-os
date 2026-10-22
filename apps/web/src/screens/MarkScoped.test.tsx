@@ -145,7 +145,16 @@ describe('taking a thread from All jobs', () => {
     const { calls } = renderApp({
       answers: {
         ...answer('me', meAs('operator', 'Test Operator')),
-        ...answer('deskJobs', { jobs: [{ ...scoping, customerName: 'Sam Example', leadName: null }] }),
+        ...answer('deskJobs', {
+          jobs: [
+            {
+              ...scoping,
+              customerPartyId: '00000000-0000-4000-8000-000000000800',
+              customerName: 'Sam Example',
+              leadName: null,
+            },
+          ],
+        }),
         ...answer('deskJobThread', free, { jobId: scoping.jobId }),
         ...answer(
           'deskTakeThread',

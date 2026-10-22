@@ -123,6 +123,7 @@ import {
   deskPayoutRuns,
   deskPayouts,
   handymanStatements,
+  handymanWeeklyStatements,
   jobPay,
   recordManualFromDesk,
   recordVerificationFromDesk,
@@ -134,7 +135,14 @@ import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
 import { mountObjectRoutes } from './object-routes';
-import { deskJobs, exceptionsQueue, heldTurn, withReceiptPhotos, type ExceptionSource } from './views/desk';
+import {
+  deskErasurePerson,
+  deskJobs,
+  exceptionsQueue,
+  heldTurn,
+  withReceiptPhotos,
+  type ExceptionSource,
+} from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanInbox } from './views/inbox';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
@@ -373,6 +381,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
   serve('deskPayoutRuns', ({ scope, now }) => deskPayoutRuns(scope, now));
   serve('handymanStatements', ({ scope, principal }) => handymanStatements(scope, principal.partyId));
+  serve('handymanWeeklyStatements', ({ scope, principal, now }) =>
+    handymanWeeklyStatements(scope, principal.partyId, now),
+  );
   serve('deskCisReturn', ({ scope, params }) =>
     /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? '')
       ? deskCisReturn(scope, params.date!)
@@ -665,7 +676,8 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
   const servePost = <
-    K extends 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
+    K extends
+      'deskErasurePerson' | 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
   >(
     key: K,
     act: (ask: {
@@ -693,6 +705,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   };
+
+  servePost('deskErasurePerson', ({ principal, body }) =>
+    withBusiness(auth.db, principal, (scope) =>
+      deskErasurePerson(scope, API_ROUTES.deskErasurePerson.body.parse(body).identifier),
+    ),
+  );
 
   servePost('deskCallFacts', async ({ principal, params, body, now }) => {
     if (!isUuid(params.bridgeId)) throw new DeskActionError(404, 'not_found');

@@ -17,7 +17,16 @@ const start = {
 };
 const base = {
   ...answer('me', meAs('operator')),
-  ...answer('deskJobs', { jobs: [{ ...work, customerName: 'Taylor Sample', leadName: null }] }),
+  ...answer('deskJobs', {
+    jobs: [
+      {
+        ...work,
+        customerName: 'Taylor Sample',
+        customerPartyId: '00000000-0000-4000-8000-000000000800',
+        leadName: null,
+      },
+    ],
+  }),
   ...answer('deskManualQuote', start, params),
 };
 it('opens the builder from an existing desk job', async () => {

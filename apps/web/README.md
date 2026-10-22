@@ -84,8 +84,12 @@ tracker and the web form:
   Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
   See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
-- **The handyman's Statements** (`/statements`), opened from his avatar account sheet, shows monthly
-  deduction statements and per-job statements or self-billed invoices. See
+- **The handyman's Statements** (`/statements`), opened from his avatar account sheet, shows weekly pay, monthly
+  deduction statements and per-job statements or self-billed invoices. Weekly pay lists each job’s
+  labour, materials, tax withheld, VAT and net pay, with paid and still-owed totals. Bank failures,
+  transfers in flight and reversals have their own labels; reconciliation alone does not mean he was paid.
+  Manual payments appear separately from runs, in the week ending on the first run day on or after
+  payment, even after an earlier failed run. Reversed payments are neither upcoming nor owed. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
   pay against the aim, with stops labelled Held while the customer pays and Booked once confirmed.
@@ -123,9 +127,21 @@ tracker and the web form:
   see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts
   sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
-  (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
+  (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
+  payees. **Record HMRC verification** records HMRC’s answer after verification outside Handy;
+  legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
+  payee reference after setting him up in that bank, never a sort code or account number; a new
+  reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
+  from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
+  The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
+- **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,
+  including people without jobs, and shows their job and contact counts. The lookup sends the identifier
+  in a POST body, keeping it out of the URL. The same erasure control is available on All jobs for
+  each customer. It explains what is removed and retained, requires a verification method and an
+  irreversible-action acknowledgement, then reports the redacted and kept record counts.
+  [The compliance guide](../../packages/compliance/README.md) owns eligibility, verification and retention rules.
 - **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
   **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
   Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy

@@ -1,6 +1,7 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
+import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -75,6 +76,10 @@ const scoping = {
     now: now(),
   }),
 };
+// The desk's money and compliance screens: a customer free to erase, and a weekly run that paid
+// the seeded handyman's approved payout.
+const erasable = await seedErasableCustomer(database.db, business);
+await seedWeeklyRun(database.db, business);
 const people = {
   handyman: business.parties.contractor,
   operator: business.parties.operator,
@@ -159,7 +164,15 @@ const server = serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice, scoping });
+      return Response.json({
+        businessId: business.businessId,
+        quote,
+        draft,
+        dashboard,
+        choice,
+        scoping,
+        erasable,
+      });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(

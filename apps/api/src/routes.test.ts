@@ -259,6 +259,8 @@ describe('every route under /v1', () => {
       ['deskBrief', 'handyman'],
       ['deskBrief', 'customer'],
       ['deskHandymen', 'handyman'],
+      ['handymanWeeklyStatements', 'operator'],
+      ['handymanWeeklyStatements', 'customer'],
       ['founderView', 'handyman'],
       ['founderView', 'operator'],
       ['founderView', 'customer'],

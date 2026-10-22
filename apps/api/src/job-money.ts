@@ -9,6 +9,8 @@ import {
   type DeskPayoutRunsView,
   type DeskPayoutsView,
   type HandymanStatementsView,
+  type HandymanWeeklyStatementsView,
+  type WeeklyStatement,
   type JobPayView,
   type ManualPayoutRequest,
   type PayoutRecipientRequest,
@@ -17,6 +19,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
+  addDays,
   cisReturnFor,
   cisStatementsFor,
   getContractorTaxProfile,
@@ -39,6 +42,7 @@ import {
   setPayoutRecipient,
   signOffJob,
   PayoutNotDueError,
+  PAYOUT_RUN_WEEKDAY,
   requireDocumentFacts,
   ukDate,
   waitingPayouts,
@@ -48,7 +52,8 @@ import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
-const { assignments, documents, exceptions, invoices, jobCompletions, jobs, parties, payouts } = schema;
+const { assignments, documents, exceptions, invoices, jobCompletions, jobs, parties, payoutRuns, payouts } =
+  schema;
 
 function payAmounts(
   version: QuoteVersionView | null | undefined,
@@ -502,6 +507,91 @@ export async function handymanStatements(
         };
       }),
   };
+}
+
+/** The run day on or after a date: the week a payment made by hand belongs to. */
+function weekEndingOf(date: string): string {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return addDays(date, (PAYOUT_RUN_WEEKDAY - weekday + 7) % 7);
+}
+
+/**
+ * His pay week by week, newest first. A payout belongs to the weekly run that last asked the bank
+ * for it; manual settlement takes precedence over an earlier run. Unassigned unpaid payouts go to
+ * the next run, except reversals, which use their sign-off week and promise no payment.
+ */
+export async function handymanWeeklyStatements(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+): Promise<HandymanWeeklyStatementsView> {
+  const next = nextRunOn(now);
+  const records = await payoutRecords(scope, partyId);
+  const held = await scope.tx
+    .select({ id: payouts.id, status: payouts.status, runId: payouts.runId, provider: payouts.provider })
+    .from(payouts)
+    .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.contractorPartyId, partyId)));
+  const payoutOf = new Map(held.map((row) => [row.id, row]));
+  const runIds = [...new Set(held.flatMap((row) => (row.runId ? [row.runId] : [])))];
+  const runs = new Map(
+    (runIds.length
+      ? await scope.tx
+          .select({ id: payoutRuns.id, weekEndingOn: payoutRuns.weekEndingOn, status: payoutRuns.status })
+          .from(payoutRuns)
+          .where(and(eq(payoutRuns.businessId, scope.businessId), inArray(payoutRuns.id, runIds)))
+      : []
+    ).map((run) => [run.id, run]),
+  );
+
+  const weeks = new Map<string, WeeklyStatement>();
+  for (const record of records) {
+    const payout = payoutOf.get(record.payoutId);
+    const status = payout?.status ?? 'due';
+    const run =
+      payout?.provider !== 'manual_bank_transfer' && payout?.runId ? runs.get(payout.runId) : undefined;
+    const upcoming = status !== 'reversed' && !run && !record.paidOn;
+    const weekEndingOn =
+      run?.weekEndingOn ??
+      (record.paidOn
+        ? weekEndingOf(record.paidOn)
+        : status === 'reversed'
+          ? weekEndingOf(record.signedOffOn)
+          : next);
+    // A week paid by hand and the run still to come can end on the same day; they stay apart.
+    const key = run ? `run:${run.id}` : upcoming ? 'next' : `manual:${weekEndingOn}`;
+    const week = weeks.get(key) ?? {
+      weekEndingOn,
+      upcoming,
+      run: run ? { runId: run.id, status: run.status } : null,
+      paidPence: 0,
+      owedPence: 0,
+      lines: [],
+    };
+    if (status === 'paid') week.paidPence += record.netPence;
+    if (status === 'due' || status === 'sending' || status === 'failed') week.owedPence += record.netPence;
+    week.lines.push({
+      payoutId: record.payoutId,
+      jobId: record.jobId,
+      statementNumber: record.statementNumber,
+      signedOffOn: record.signedOffOn,
+      paidOn: record.paidOn,
+      status,
+      labourPence: record.labourPence,
+      materialsPence: record.materialsPence,
+      cisDeductionPence: record.cisDeductionPence,
+      vatPence: record.vatPence,
+      netPence: record.netPence,
+    });
+    weeks.set(key, week);
+  }
+  const ordered = [...weeks.values()].sort(
+    (a, b) =>
+      b.weekEndingOn.localeCompare(a.weekEndingOn) ||
+      Number(b.upcoming) - Number(a.upcoming) ||
+      Number(b.run !== null) - Number(a.run !== null),
+  );
+  for (const week of ordered) week.lines.sort((a, b) => b.statementNumber - a.statementNumber);
+  return { weeks: ordered, nextRunOn: next };
 }
 
 /** The weekly runs, newest first, with when the next goes and how many payouts wait for it. */
