@@ -104,12 +104,12 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
 `draftWithQuoteAgent` (`src/quote-agent-lane.ts`) drafts a scoped job's quote with the quote agent.
 
 - **Who the draft is for.** The draft is for the handyman the job is with, or else the first one the
-  matcher would offer it to. The desk's quoting lane (`src/quote-draft.ts`) runs it only where the
-  business's `quoting.drafter` is `quote_agent`. Anywhere else, or when the agent's run fails, the
+  matcher would offer it to. The desk's quoting lane (`src/quote-draft.ts`) runs it unless the
+  business's `quoting.drafter` is `engine` (the quote agent is the default). Then, or when the agent's run fails, the
   engine drafts as before, except that a gate redraft must produce a replacement version: failure
   holds the turn for Ben and preserves the reopen.
-- **Where the tools are answered.** Each tool is answered in its own short transaction: the rate
-  card, the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
+- **Where the tools are answered.** Each tool is answered in its own short transaction: Handy's
+  price card (the `rate_card` tool), the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
   routing sidecar (`HANDY_VROOM_URL`). The model is called outside every transaction, and
   `draftAgentQuote` writes the result.
 - **What a redraft is.** When the handyman answers a draft (`recordQuoteClarification`), the queue's

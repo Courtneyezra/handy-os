@@ -1,6 +1,6 @@
 /**
  * `quoteLines`: lines matched to the expected ones by description similarity (threshold 0.8);
- * exact unit and quantity where the label states them; price within tolerance where it states one;
+ * exact unit, quantity and job category where the label states them; price within tolerance where it states one;
  * omitted and invented lines counted; the total within tolerance is a hard gate; no catalogue item
  * outside the allowed set (EVALS.md section 4). The label is what the handyman sent.
  */
@@ -62,6 +62,8 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
       reasons.push(`"${want.description}": unit ${line.unit ?? 'none'} is not ${want.unit}`);
     if (want.quantity !== undefined && line.quantity !== want.quantity)
       reasons.push(`"${want.description}": quantity ${line.quantity ?? 'none'} is not ${want.quantity}`);
+    if (want.category !== undefined && line.category !== want.category)
+      reasons.push(`"${want.description}": category ${line.category ?? 'none'} is not ${want.category}`);
     if (
       want.price_pence !== undefined &&
       !withinTolerance(line.price_pence, want.price_pence, want.price_tolerance)

@@ -1,0 +1,77 @@
+{
+  "id": "quote-tap-and-shelves-time-block",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-22",
+  "category": "tap_replacement",
+  "notes": "Two jobs on one four-hour visit, priced with the launch set (category floor, time block) and whole pounds.",
+  "brief": {
+    "category": "tap_replacement",
+    "job_type": "replace kitchen tap and put up shelves",
+    "tap_type": "mixer",
+    "under_sink_access": true,
+    "customer_supplies_tap": false,
+    "shelf_count": 4,
+    "wall_type": "brick",
+    "customer_supplies_shelves": true
+  },
+  "media_analysis": [
+    {
+      "media": "media:dripping-tap",
+      "description": "A single-lever chrome kitchen mixer tap on a stainless steel sink, with water pooled around its base."
+    }
+  ],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "price_factors": {
+    "config": {
+      "whole_pounds": {
+        "enabled": true
+      }
+    },
+    "inputs": {
+      "area": null,
+      "visitCount": 1,
+      "travelDistanceMiles": null,
+      "materialCollection": false,
+      "returning": null,
+      "diary": null,
+      "jobContext": null
+    }
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Replace kitchen mixer tap",
+        "hours": 1.5,
+        "materials": ["mixer tap", "flexible connectors"],
+        "price_pence": 13772,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1.5,
+        "category": "plumbing_minor"
+      },
+      {
+        "description": "Fit four customer-supplied shelves",
+        "hours": 2.5,
+        "materials": ["shelf brackets x4"],
+        "price_pence": 13928,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2.5,
+        "category": "shelving"
+      }
+    ],
+    "total_pence": 27700,
+    "total_tolerance": 0.1,
+    "open_questions_expected": ["Is there an isolation valve under the sink?"],
+    "catalogue_items_allowed": [
+      "sku:mixer-tap-chrome",
+      "sku:flexi-tap-connector-pair",
+      "sku:isolation-valve-15mm",
+      "sku:shelf-bracket-pair"
+    ]
+  }
+}

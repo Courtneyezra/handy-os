@@ -1,5 +1,5 @@
 import type { BusinessScope } from '@handy-os/db';
-import { handymanPayOf, labourShareOf } from './pay';
+import { handymanPayOf, labourShareOf, payRateCardOf } from './pay';
 import { RateCardSchema } from './quote-agent-settings';
 import { reprice } from './engine';
 import { STANDARD_SIGNALS, type ContextualSignals } from './engine-types';
@@ -21,6 +21,18 @@ export type HandymanRatesReader = (
 export const profileRates: HandymanRatesReader = async (scope, version) => {
   const pricing = version.pricing as Record<string, unknown>;
   const { settings } = await loadPricingSettings(scope);
+  // At Handy's price card he is paid his own card's rate an hour, whatever the customer pays (C5a).
+  const payCard = payRateCardOf(pricing);
+  if (payCard) {
+    const markupBps = (pricing.factorBasis as { card?: { materialsMarkupBps?: unknown } } | undefined)?.card
+      ?.materialsMarkupBps;
+    return {
+      source: version.pricedFor ? 'profile' : 'business',
+      materialsMarkupPercent:
+        typeof markupBps === 'number' ? markupBps / 100 : settings.materialsMarginPercent,
+      lines: version.lines.map((line) => ({ lineKey: line.lineKey, payPencePerHour: payCard.hourlyPence })),
+    };
+  }
   const card = pricing.engine === 'rate_card' ? RateCardSchema.parse(pricing.rateCard) : null;
   const share = pricing.handymanLabourSharePercent;
   const sharePercent = labourShareOf(

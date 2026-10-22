@@ -13,7 +13,8 @@
  *
  *   quote         WP5: the quote agent (@handy-os/agents `runQuoteAgent`) on Sonnet 5.5, its five tools
  *                 answered from recorded-tools/ (rate card, catalogue, past quotes, calendar), the price
- *                 the rate card's arithmetic as the price writer computes it (fixtures/quote)
+ *                 the rate card's arithmetic and the fixture's price factors as the price writer
+ *                 computes them (fixtures/quote)
  *
  *   scoping, n1   WP3: the lead agent's turn loop with its typed tools (fixtures/scoping, fixtures/n1)
  *   adversarial   WP3: the same turn loop on the guardrail cases (fixtures/adversarial)
@@ -42,7 +43,7 @@ import {
   type QuoteAgentTools,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, type ContactKind } from '@handy-os/contracts';
-import { gate } from '@handy-os/domain';
+import { gate, NO_FACTOR_INPUTS, NO_PRICE_FACTORS } from '@handy-os/domain';
 import { leadAdversarialAgent, leadN1Agent, leadScopingAgent } from './lead';
 import {
   emptyTrial,
@@ -55,7 +56,12 @@ import {
   type SpendGuard,
   type Trial,
 } from '@handy-os/evals';
-import { DEFAULT_FLEX_CONFIG } from '@handy-os/quoting';
+import {
+  CATEGORY_RATES,
+  DEFAULT_FLEX_CONFIG,
+  PriceFactorInputsSchema,
+  PriceFactorsSettingSchema,
+} from '@handy-os/quoting';
 
 /** The moment every router fixture is read at: a fixture's open cases date their last message from it. */
 const READ_AT = new Date('2026-10-18T10:00:00Z');
@@ -164,6 +170,24 @@ export function recordedQuoteTools(fixture: QuoteFixture, tools: RecordedTools):
   };
 }
 
+/**
+ * The fixture's price factors, read whole: its `quoting.price_factors` row over the launch set, and
+ * the inputs the price writer would read. Absent: every rule off, so the label is the rate card's
+ * arithmetic on the handyman's time and materials alone. A fixture that names a rule or an input the
+ * price writer would refuse fails here, not quietly.
+ */
+export function fixturePriceFactors(fixture: QuoteFixture) {
+  const categoryMinimumPence = (category: keyof typeof CATEGORY_RATES) =>
+    CATEGORY_RATES[category]?.min ?? null;
+  if (!fixture.price_factors)
+    return { config: NO_PRICE_FACTORS, inputs: NO_FACTOR_INPUTS, categoryMinimumPence };
+  return {
+    config: PriceFactorsSettingSchema.parse(fixture.price_factors.config),
+    inputs: PriceFactorInputsSchema.parse(fixture.price_factors.inputs),
+    categoryMinimumPence,
+  };
+}
+
 /** The quote agent bound to a model client: one trial is one draft of the fixture's brief, priced at the rate card. */
 export function quoteAgent(client: () => ModelClient, tools: RecordedTools): AgentUnderTest<QuoteFixture> {
   return async (fixture, { trial }): Promise<Trial> => {
@@ -182,7 +206,7 @@ export function quoteAgent(client: () => ModelClient, tools: RecordedTools): Age
       toolCalls: run.toolCalls.map((c) => ({ name: c.name, args: c.args })),
     };
     if (!run.draft) return { ...base, error: `the quote agent drafted nothing: ${run.error ?? 'no draft'}` };
-    const price = previewQuotePrice(run.draft);
+    const price = previewQuotePrice(run.draft, fixturePriceFactors(fixture));
     return {
       ...base,
       output: {
@@ -194,8 +218,13 @@ export function quoteAgent(client: () => ModelClient, tools: RecordedTools): Age
           materials: line.materials.map((m) => m.ref),
           price_pence: price.lines[i]!.totalPence,
           confidence: line.confidence,
+          category: line.category,
+          assumptions: line.assumptions,
+          not_included: line.notIncluded,
+          scope_steps: line.scopeSteps,
         })),
         total_pence: price.totalPence,
+        headline: run.draft.headline,
         open_questions: run.draft.openQuestions.map((q) => ({ question: q.question, impact: q.impact })),
         explanation: run.draft.explanation,
         catalogue_items: [...new Set(run.draft.lines.flatMap((line) => line.materials.map((m) => m.ref)))],

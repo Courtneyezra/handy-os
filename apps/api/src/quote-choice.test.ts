@@ -27,7 +27,8 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
-  handymanPayOf,
+  payAtRateCard,
+  payRateCardOf,
   previewQuoteEdit,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
@@ -165,12 +166,18 @@ describe('the quote page with line answers and date tiers', () => {
     ]);
     expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
     const [pickADay, flex, relax] = quote.dateTiers;
-    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off, to the pound.
+    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off the labour, to the pound.
+    const version = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+    );
+    const labour = quote.totalPence - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence * 0.9) / 100) * 100);
+    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
     expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence * 0.85) / 100) * 100);
+    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Pick a Day offers every diary day within its 14; Flex only the route's days the diary has, in the route's order.
     expect(pickADay!.days.every((day) => day.day <= '2026-10-20')).toBe(true);
@@ -447,8 +454,11 @@ describe('the quote page with line answers and date tiers', () => {
         ['Fix the dripping kitchen tap', 'Put up three shelves', 'Paint the patch'].sort(),
       );
       const share = (original.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
-      const added = current.lines.slice(3);
-      expect(payOf(current, share)).toBe(payOf(original, share) + handymanPayOf(added, share));
+      // An agent draft pays him at his own card on the time kept, the extra work's included (C5a).
+      const card = payRateCardOf(current.pricing)!;
+      const kept = current.lines.filter((line) => line.status !== 'declined');
+      expect(payOf(current, share)).toBe(payAtRateCard(kept, card));
+      expect(payOf(current, share)).toBeGreaterThan(payOf(original, share));
       const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
       expect(paid!.approvedPayPence).toBe(payOf(current, share));
       const preview = await previewQuoteEdit(t.db, business, {

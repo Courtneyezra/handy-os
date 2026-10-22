@@ -1,9 +1,10 @@
 /**
  * The worker's quoting lane: the job a conversation was opened for, and a draft of its quote.
  *
- * The draft is `draftQuoteFromIntake`, or the quote agent's (WP5) where the business's
- * `quoting.drafter` setting says `quote_agent`; a quote agent run that fails falls back to the
- * engine's draft. A draft the desk asks for once its case passed the gate is asked for in the gate's
+ * The draft is the quote agent's (WP5), priced at Handy's price card with no model in the price,
+ * unless the business's `quoting.drafter` setting says `engine` or the worker has no quote agent;
+ * then, and when a quote agent run fails, it is `draftQuoteFromIntake`, the engine's draft. The
+ * quote agent is the default (call C4a, 22 Oct 2026). A draft the desk asks for once its case passed the gate is asked for in the gate's
  * terms: a quote agent draft whose questions reopen the gate waits for the customer's answers, and
  * the draft after them redrafts it (WP4). The price is written only by the quoting package's price
  * writer. This file never writes a price of its own. The model is the desk's client, through the

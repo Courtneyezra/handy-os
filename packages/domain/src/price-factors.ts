@@ -1,0 +1,695 @@
+/**
+ * The price factors: the customer's price for a quote agent draft, from Handy's own versioned price
+ * card, through a fixed pipeline of named, versioned, deterministic rules, each switched on and
+ * configured per business. Every rule that runs, the base ones included, is an entry of the record a
+ * version keeps (`pricing.factors`): its name, version, stage, what it applies to, the inputs it
+ * read (ids, enums and numbers only), its effect and its effect on each line. The basis it kept
+ * prices the same again (`replayPriceFactors`).
+ *
+ * No model is in here, and no rule is keyed on who the customer is (PRD section 7, non-negotiable 1;
+ * the pricing-strategy calls of 22 Oct 2026): the inputs are the work, Handy's price card, the area
+ * the work is in, the diary and the account the job is booked under. Never a person's age, sex,
+ * circumstances or a guess at what they would pay, and never a surge: demand moves only the date
+ * tiers' discounts, within published bounds (`tierCapacityDiscounts`). The handyman's own rate card
+ * sets his pay, never this price.
+ *
+ * The stages run in this order, and the order is the rule:
+ *
+ *   base         rate_card_labour   each line's minutes at the price card's rate for its category
+ *                area_rate          the rate for the area the work is in (a hook, off)
+ *                category_floor     a line's labour at least its category's minimum
+ *                minimum_margin     and at least the least an hour the business works for
+ *                job_context        the account or contract the job is booked under (a hook, off)
+ *   line         materials_markup   price-list materials at the card's markup; a receipt at cost
+ *   structural   structural_costs   attendance per visit, one collection trip, travel by distance
+ *   bundle       time_block         a percentage off labour for a long job: 4 hours, 8 hours
+ *   base         minimum_charge     the card's least a job is charged
+ *   protection   returning_cap      at most a set percentage above what the customer paid before
+ *   rounding     whole_pounds       the total in whole pounds
+ *
+ * The date tier (Flex, Relax) is the customer's choice, applied after this to labour only
+ * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer.
+ *
+ * With every switchable rule off and no per-category rates, the price is `priceAtRateCard`'s at the
+ * card, penny for penny. Proved by `price-factors.test.ts`.
+ */
+import { allocateBucketsToLines, computeStructuralBuckets, type TravelBand } from './cost-buckets';
+import { formatPence, roundToWholePounds } from './money';
+import { labourAtRate, materialAtMarkup, type RateCardMaterial } from './rate-card';
+
+/** The pipeline's own version: a basis from another pipeline is not replayed by this one. */
+export const PRICE_FACTOR_PIPELINE = 2;
+
+/** The rules a business can switch on or configure. A closed list: nothing else prices. */
+export const PRICE_FACTOR_NAMES = [
+  'category_floor',
+  'minimum_margin',
+  'job_context',
+  'structural_costs',
+  'time_block',
+  'returning_cap',
+  'whole_pounds',
+  'tier_capacity',
+] as const;
+export type PriceFactorName = (typeof PRICE_FACTOR_NAMES)[number];
+
+/** Every entry a record can carry: the switchable rules and the price card's own. */
+export type PriceFactorEntryName =
+  | Exclude<PriceFactorName, 'tier_capacity'>
+  | 'rate_card_labour'
+  | 'area_rate'
+  | 'materials_markup'
+  | 'minimum_charge';
+
+export type PriceFactorStage =
+  'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
+
+/** The version of each rule this code implements. A record of another is not replayed. */
+export const PRICE_FACTOR_VERSIONS: Readonly<
+  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier', number>
+> = {
+  rate_card_labour: 1,
+  area_rate: 1,
+  category_floor: 1,
+  minimum_margin: 1,
+  job_context: 1,
+  materials_markup: 1,
+  structural_costs: 1,
+  time_block: 1,
+  minimum_charge: 1,
+  returning_cap: 1,
+  whole_pounds: 1,
+  tier_capacity: 1,
+  date_tier: 1,
+};
+
+/** What kind of account the job is booked under: a contract relationship, never a guess. */
+export const JOB_ACCOUNT_TYPES = ['individual', 'landlord', 'letting_agent', 'commercial'] as const;
+export type JobAccountType = (typeof JOB_ACCOUNT_TYPES)[number];
+
+// ---------------------------------------------------------------- Handy's price card
+
+/**
+ * Handy's own price card: what the customer pays, the same whoever does the work (call C5a). One
+ * rate and minimum for the business, a rate per category where it differs, and the per-area hook.
+ */
+export interface PriceCard {
+  /** Bumped when the card changes; a version keeps the version it was priced at. */
+  version: number;
+  hourlyPence: number;
+  minimumChargePence: number;
+  materialsMarkupBps: number;
+  /** A category's own rate, where it is not the card's. */
+  categoryHourlyPence: Partial<Record<string, number>>;
+  /** A category's own minimum for the category floor, where it is not the market's. */
+  categoryMinimumPence: Partial<Record<string, number>>;
+  /** The per-area hook: a percentage on the rate in a named area. Off until an area's costs differ. */
+  areas: {
+    enabled: boolean;
+    rules: Array<{ area: string; postcodePrefixes: string[]; hourlyPercent: number }>;
+  };
+}
+
+// ---------------------------------------------------------------- configuration
+
+interface FactorSwitch {
+  enabled: boolean;
+  /** The version of the rule this configuration is for. */
+  version: number;
+}
+
+export interface JobContextRule {
+  percent: number;
+  accountTypes?: JobAccountType[];
+  underContract?: boolean;
+}
+
+/** A date tier's discount bounds for the capacity hook. Pick a Day is never in it: it never rises. */
+export interface TierCapacityBound {
+  tier: 'flex' | 'relax';
+  minDiscountBps: number;
+  maxDiscountBps: number;
+}
+
+export interface PriceFactorsConfig {
+  category_floor: FactorSwitch;
+  minimum_margin: FactorSwitch & { pencePerHour: number };
+  /** Every matching rule's percentage on labour, summed, held within plus or minus `maxPercent`. */
+  job_context: FactorSwitch & { rules: JobContextRule[]; maxPercent: number };
+  structural_costs: FactorSwitch & {
+    attendanceFeePence: number;
+    materialCollectionFeePence: number;
+    travelBands: TravelBand[];
+  };
+  /** The highest block the job's minutes reach, off labour; never above `maxPercent`. */
+  time_block: FactorSwitch & { blocks: Array<{ minMinutes: number; percent: number }>; maxPercent: number };
+  returning_cap: FactorSwitch & { percentAbovePrevious: number };
+  whole_pounds: FactorSwitch;
+  /**
+   * The Flex and Relax discounts move within their bounds with the diary's forward utilisation:
+   * deepest when it is under `lowUtilisationBps`, shallowest when over `highUtilisationBps`.
+   */
+  tier_capacity: FactorSwitch & {
+    lowUtilisationBps: number;
+    highUtilisationBps: number;
+    bounds: TierCapacityBound[];
+  };
+}
+
+/**
+ * The launch set (the pricing-strategy calls of 22 Oct 2026, all answered (a)): the category floor
+ * and the time-block discount on, everything else off at the figures it runs at once switched on.
+ * The account hook and the tier-capacity hook have empty rules until the business publishes them.
+ */
+export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
+  category_floor: { enabled: true, version: 1 },
+  minimum_margin: { enabled: false, version: 1, pencePerHour: 6_000 },
+  job_context: { enabled: false, version: 1, rules: [], maxPercent: 0 },
+  structural_costs: {
+    enabled: false,
+    version: 1,
+    attendanceFeePence: 2_500,
+    materialCollectionFeePence: 2_000,
+    travelBands: [
+      { maxMiles: 8, feePence: 0 },
+      { maxMiles: 14, feePence: 2_000 },
+      { maxMiles: 20, feePence: 4_000 },
+      { maxMiles: 9999, feePence: 6_000 },
+    ],
+  },
+  time_block: {
+    enabled: true,
+    version: 1,
+    blocks: [
+      { minMinutes: 240, percent: 5 },
+      { minMinutes: 480, percent: 10 },
+    ],
+    maxPercent: 15,
+  },
+  returning_cap: { enabled: false, version: 1, percentAbovePrevious: 15 },
+  whole_pounds: { enabled: false, version: 1 },
+  tier_capacity: {
+    enabled: false,
+    version: 1,
+    lowUtilisationBps: 6_000,
+    highUtilisationBps: 8_500,
+    bounds: [
+      { tier: 'flex', minDiscountBps: 500, maxDiscountBps: 1_000 },
+      { tier: 'relax', minDiscountBps: 0, maxDiscountBps: 2_000 },
+    ],
+  },
+};
+
+/** Every switchable rule off: the price card's arithmetic alone. */
+export const NO_PRICE_FACTORS: PriceFactorsConfig = Object.fromEntries(
+  Object.entries(DEFAULT_PRICE_FACTORS).map(([name, factor]) => [name, { ...factor, enabled: false }]),
+) as unknown as PriceFactorsConfig;
+
+// ---------------------------------------------------------------- inputs
+
+export interface PriceFactorInputs {
+  /** The area the property is in, as the price card names it; null when none matched. */
+  area: string | null;
+  /** Separate visits the job needs. */
+  visitCount: number;
+  /** Miles from the handyman's base to the property; null when not measured, which charges no travel. */
+  travelDistanceMiles: number | null;
+  /** A line needs a trip to collect materials. */
+  materialCollection: boolean;
+  /** The customer's earlier jobs' standing quotes; null for a first job, or when the cap is off. */
+  returning: { previousJobCount: number; previousAvgPricePence: number } | null;
+  /** The diary's booked share over the coming fortnight, when the tier-capacity hook is on. */
+  diary: { utilisationBps: number | null } | null;
+  /** What the job is booked under, when the account hook is on. */
+  jobContext: { accountType: JobAccountType | null; underContract: boolean } | null;
+}
+
+export const NO_FACTOR_INPUTS: PriceFactorInputs = {
+  area: null,
+  visitCount: 1,
+  travelDistanceMiles: null,
+  materialCollection: false,
+  returning: null,
+  diary: null,
+  jobContext: null,
+};
+
+export interface FactorLineInput {
+  key: string;
+  category: string;
+  minutes: number;
+  materials: readonly RateCardMaterial[];
+  /** The category's minimum, as read when the quote was priced: the card's, else the market's. */
+  categoryMinimumPence: number | null;
+}
+
+// ---------------------------------------------------------------- output
+
+export interface PriceFactorEntry {
+  name: PriceFactorEntryName;
+  version: number;
+  stage: PriceFactorStage;
+  appliesTo: 'labour' | 'materials' | 'total';
+  /** What the rule read: ids, enums and numbers only, never words a person wrote. */
+  inputs: Record<string, unknown>;
+  /** What it put on the total (negative takes off). */
+  effectPence: number;
+  /** What it put on each line, in the lines' order. */
+  perLinePence: number[];
+  /** In words, for whoever reads the record. */
+  label: string;
+}
+
+export interface FactoredLinePrice {
+  key: string;
+  /** Labour at the card's rate for the line's category, before any rule. */
+  baseLabourPence: number;
+  /** Labour after the base rules. */
+  labourPence: number;
+  materialsCostPence: number;
+  materialsPence: number;
+  /** The line's share of the job's rules: structural costs, the time block, the minimum, the cap, rounding. */
+  adjustmentPence: number;
+  totalPence: number;
+}
+
+export interface FactoredPrice {
+  lines: FactoredLinePrice[];
+  baseLabourPence: number;
+  labourPence: number;
+  materialsPence: number;
+  /** The time-block discount taken off labour. */
+  discountPence: number;
+  discountPercent: number;
+  structural: {
+    attendancePence: number;
+    visitCount: number;
+    travelPence: number;
+    travelDistanceMiles: number;
+    materialCollectionPence: number;
+    totalBucketsPence: number;
+  } | null;
+  minimumTopUpPence: number;
+  returningCapTriggered: boolean;
+  totalPence: number;
+  /** Every rule that ran; their effects add up to the total. */
+  entries: PriceFactorEntry[];
+}
+
+/** What a version keeps so its price can be computed again. */
+export interface PriceFactorBasis {
+  pipeline: number;
+  card: PriceCard;
+  config: PriceFactorsConfig;
+  inputs: PriceFactorInputs;
+  lines: FactorLineInput[];
+}
+
+export class PriceFactorVersionError extends Error {
+  constructor(factor: string, version: number) {
+    super(`price factor ${factor} has no rule at version ${version}`);
+    this.name = 'PriceFactorVersionError';
+  }
+}
+
+// ---------------------------------------------------------------- the pipeline
+
+const percentOf = (pence: number, percent: number) => Math.round((pence * percent) / 100);
+
+/** A delta shared over the lines by weight, to the penny, summing exactly. */
+function shareOut(delta: number, weights: readonly number[]): number[] {
+  const shares = allocateBucketsToLines(Math.abs(delta), [...weights]);
+  return delta < 0 ? shares.map((s) => -s) : shares;
+}
+
+/** The rate a line is priced at: the card's for its category, then the area's percentage on it. */
+export function lineHourlyPence(card: PriceCard, category: string, area: string | null): number {
+  const base = card.categoryHourlyPence[category] ?? card.hourlyPence;
+  const rule = card.areas.enabled && area ? card.areas.rules.find((r) => r.area === area) : undefined;
+  return rule ? Math.round((base * (100 + rule.hourlyPercent)) / 100) : base;
+}
+
+/** The area a postcode is in, by the card's prefixes, longest first; null when the hook is off or none match. */
+export function areaOf(card: PriceCard, postcode: string | null): string | null {
+  if (!card.areas.enabled || !postcode) return null;
+  const code = postcode.replace(/\s+/g, '').toUpperCase();
+  let best: { area: string; length: number } | null = null;
+  for (const rule of card.areas.rules)
+    for (const prefix of rule.postcodePrefixes) {
+      const p = prefix.replace(/\s+/g, '').toUpperCase();
+      if (p && code.startsWith(p) && (!best || p.length > best.length))
+        best = { area: rule.area, length: p.length };
+    }
+  return best?.area ?? null;
+}
+
+export function priceWithFactors(
+  input: readonly FactorLineInput[],
+  card: PriceCard,
+  config: PriceFactorsConfig,
+  factorInputs: PriceFactorInputs,
+): FactoredPrice {
+  for (const name of PRICE_FACTOR_NAMES) {
+    const f = config[name];
+    if (f.enabled && f.version !== PRICE_FACTOR_VERSIONS[name])
+      throw new PriceFactorVersionError(name, f.version);
+  }
+  const entries: PriceFactorEntry[] = [];
+  const lines: FactoredLinePrice[] = input.map((line) => ({
+    key: line.key,
+    baseLabourPence: 0,
+    labourPence: 0,
+    materialsCostPence: 0,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    totalPence: 0,
+  }));
+  const total = () => lines.reduce((sum, l) => sum + l.labourPence + l.materialsPence + l.adjustmentPence, 0);
+  const lineTotals = () => lines.map((l) => l.labourPence + l.materialsPence + l.adjustmentPence);
+  const record = (
+    name: PriceFactorEntryName,
+    stage: PriceFactorStage,
+    appliesTo: PriceFactorEntry['appliesTo'],
+    inputs: Record<string, unknown>,
+    perLinePence: number[],
+    label: string,
+  ) =>
+    entries.push({
+      name,
+      version: PRICE_FACTOR_VERSIONS[name],
+      stage,
+      appliesTo,
+      inputs,
+      effectPence: perLinePence.reduce((sum, d) => sum + d, 0),
+      perLinePence,
+      label,
+    });
+  /** A base rule on each line's labour. */
+  const onLabour = (
+    name: PriceFactorEntryName,
+    inputs: Record<string, unknown>,
+    by: (line: FactoredLinePrice, i: number) => number,
+    label: (delta: number) => string,
+  ) => {
+    const moved = lines.map((line, i) => {
+      const delta = Math.max(-line.labourPence, by(line, i));
+      line.labourPence += delta;
+      return delta;
+    });
+    record(name, 'base', 'labour', inputs, moved, label(moved.reduce((sum, d) => sum + d, 0)));
+  };
+  /** A job rule: the delta shared over the lines by weight, into their adjustments. */
+  const onJob = (
+    name: PriceFactorEntryName,
+    stage: PriceFactorStage,
+    appliesTo: PriceFactorEntry['appliesTo'],
+    inputs: Record<string, unknown>,
+    delta: number,
+    weights: number[],
+    label: string,
+  ) => {
+    const moved = shareOut(delta, weights);
+    lines.forEach((line, i) => (line.adjustmentPence += moved[i] ?? 0));
+    record(name, stage, appliesTo, inputs, moved, label);
+  };
+
+  // ------------------------------------------------ base: labour
+  const cardRates = input.map((line) => card.categoryHourlyPence[line.category] ?? card.hourlyPence);
+  onLabour(
+    'rate_card_labour',
+    {
+      cardVersion: card.version,
+      minutes: input.map((l) => l.minutes),
+      hourlyPence: cardRates,
+    },
+    (_, i) => labourAtRate(input[i]!.minutes, cardRates[i]!),
+    (d) => `Labour at price card v${card.version}: ${formatPence(d)}`,
+  );
+  lines.forEach((line) => (line.baseLabourPence = line.labourPence));
+  if (card.areas.enabled) {
+    const rule = factorInputs.area ? card.areas.rules.find((r) => r.area === factorInputs.area) : undefined;
+    onLabour(
+      'area_rate',
+      { area: factorInputs.area, hourlyPercent: rule?.hourlyPercent ?? 0 },
+      (_, i) =>
+        labourAtRate(input[i]!.minutes, lineHourlyPence(card, input[i]!.category, factorInputs.area)) -
+        labourAtRate(input[i]!.minutes, cardRates[i]!),
+      (d) =>
+        d
+          ? `Area rate for ${factorInputs.area}: ${d > 0 ? '+' : '-'}${formatPence(Math.abs(d))}`
+          : 'Area rate: none',
+    );
+  }
+  if (config.category_floor.enabled) {
+    onLabour(
+      'category_floor',
+      { categoryMinimumPence: input.map((l) => l.categoryMinimumPence) },
+      (line, i) => Math.max(0, (input[i]!.categoryMinimumPence ?? 0) - line.labourPence),
+      (d) =>
+        d
+          ? `Category floor: labour raised by ${formatPence(d)} to each category's minimum`
+          : 'Category floor: every line is above its minimum',
+    );
+  }
+  if (config.minimum_margin.enabled) {
+    const { pencePerHour } = config.minimum_margin;
+    onLabour(
+      'minimum_margin',
+      { pencePerHour },
+      (line, i) => Math.max(0, labourAtRate(input[i]!.minutes, pencePerHour) - line.labourPence),
+      (d) =>
+        d
+          ? `Minimum margin: labour raised by ${formatPence(d)} to ${formatPence(pencePerHour)}/hr`
+          : `Minimum margin: every line earns ${formatPence(pencePerHour)}/hr`,
+    );
+  }
+  if (config.job_context.enabled) {
+    const c = factorInputs.jobContext;
+    const matched = c
+      ? config.job_context.rules.filter(
+          (r) =>
+            (!r.accountTypes?.length || (c.accountType != null && r.accountTypes.includes(c.accountType))) &&
+            (r.underContract == null || r.underContract === c.underContract),
+        )
+      : [];
+    const cap = Math.max(0, config.job_context.maxPercent);
+    const percent = Math.max(
+      -cap,
+      Math.min(
+        cap,
+        matched.reduce((sum, r) => sum + r.percent, 0),
+      ),
+    );
+    onLabour(
+      'job_context',
+      { jobContext: c, matchedRules: matched.length, percent },
+      (line) => percentOf(line.labourPence, percent),
+      (d) =>
+        d
+          ? `Account terms: ${percent}% on labour, ${d > 0 ? '+' : '-'}${formatPence(Math.abs(d))}`
+          : 'Account terms: none apply',
+    );
+  }
+
+  // ------------------------------------------------ line: materials
+  const materials = input.map((line, i) => {
+    lines[i]!.materialsCostPence = line.materials.reduce((sum, m) => sum + m.unitCostPence * m.quantity, 0);
+    lines[i]!.materialsPence = line.materials.reduce(
+      (sum, m) => sum + materialAtMarkup(m.unitCostPence, m.quantity, m.atCost ? 0 : card.materialsMarkupBps),
+      0,
+    );
+    return lines[i]!.materialsPence;
+  });
+  record(
+    'materials_markup',
+    'line',
+    'materials',
+    {
+      markupBps: card.materialsMarkupBps,
+      receipts: input.map((l) => l.materials.filter((m) => m.atCost).length),
+    },
+    materials,
+    `Materials at ${card.materialsMarkupBps / 100}% on cost; receipts at cost`,
+  );
+
+  // ------------------------------------------------ structural
+  let structural: FactoredPrice['structural'] = null;
+  if (config.structural_costs.enabled) {
+    structural = computeStructuralBuckets(
+      { ...config.structural_costs, bracketCeilingMultiplier: 0 },
+      {
+        visitCount: factorInputs.visitCount,
+        travelDistanceMiles: factorInputs.travelDistanceMiles ?? 0,
+        anyLineNeedsCollection: factorInputs.materialCollection,
+      },
+    );
+    onJob(
+      'structural_costs',
+      'structural',
+      'total',
+      {
+        visitCount: factorInputs.visitCount,
+        travelDistanceMiles: factorInputs.travelDistanceMiles,
+        materialCollection: factorInputs.materialCollection,
+      },
+      structural.totalBucketsPence,
+      lineTotals(),
+      `Structural costs: +${formatPence(structural.totalBucketsPence)} (attendance ${formatPence(structural.attendancePence)} for ${structural.visitCount} visit(s), travel ${formatPence(structural.travelPence)}, collection ${formatPence(structural.materialCollectionPence)})`,
+    );
+  }
+
+  // ------------------------------------------------ bundle: time block
+  let discountPence = 0;
+  let discountPercent = 0;
+  if (config.time_block.enabled) {
+    const minutes = input.reduce((sum, l) => sum + Math.max(0, l.minutes), 0);
+    const block = [...config.time_block.blocks]
+      .filter((b) => minutes >= b.minMinutes)
+      .sort((a, b) => b.minMinutes - a.minMinutes)[0];
+    discountPercent = Math.min(Math.max(0, block?.percent ?? 0), Math.max(0, config.time_block.maxPercent));
+    const labour = lines.reduce((sum, l) => sum + l.labourPence, 0);
+    discountPence = roundToWholePounds(labour * (discountPercent / 100));
+    onJob(
+      'time_block',
+      'bundle',
+      'labour',
+      { minutes, percent: discountPercent },
+      -discountPence,
+      lines.map((l) => l.labourPence),
+      discountPence
+        ? `Time block: ${discountPercent}% off labour for ${minutes} minutes on site, -${formatPence(discountPence)}`
+        : `Time block: none for ${minutes} minutes`,
+    );
+  }
+
+  // ------------------------------------------------ the minimum, the cap, rounding
+  const minimumTopUpPence = lines.length ? Math.max(0, card.minimumChargePence - total()) : 0;
+  if (minimumTopUpPence > 0) lines[0]!.adjustmentPence += minimumTopUpPence;
+  record(
+    'minimum_charge',
+    'base',
+    'total',
+    { minimumChargePence: card.minimumChargePence },
+    lines.map((_, i) => (i === 0 ? minimumTopUpPence : 0)),
+    minimumTopUpPence ? `topped up to the minimum charge of ${card.minimumChargePence}p` : '',
+  );
+  let returningCapTriggered = false;
+  if (config.returning_cap.enabled) {
+    const r = factorInputs.returning;
+    const { percentAbovePrevious } = config.returning_cap;
+    const cap =
+      r && r.previousJobCount > 0 && r.previousAvgPricePence > 0
+        ? Math.max(
+            card.minimumChargePence,
+            Math.round((r.previousAvgPricePence * lines.length * (100 + percentAbovePrevious)) / 100),
+          )
+        : null;
+    const before = total();
+    const over = cap != null ? Math.max(0, before - cap) : 0;
+    returningCapTriggered = over > 0;
+    onJob(
+      'returning_cap',
+      'protection',
+      'total',
+      { returning: r, percentAbovePrevious, capPence: cap },
+      -over,
+      lineTotals(),
+      over
+        ? `Returning customer cap: ${formatPence(before)} held to ${formatPence(cap!)} (${percentAbovePrevious}% above ${lines.length}x their average)`
+        : 'Returning customer cap: the price is inside it',
+    );
+  }
+  if (config.whole_pounds.enabled) {
+    const before = total();
+    const delta = roundToWholePounds(before) - before;
+    const totals = lineTotals();
+    const heaviest = totals.reduce((best, t, i) => (t > (totals[best] ?? 0) ? i : best), 0);
+    if (lines.length) lines[heaviest]!.adjustmentPence += delta;
+    record(
+      'whole_pounds',
+      'rounding',
+      'total',
+      {},
+      lines.map((_, i) => (i === heaviest ? delta : 0)),
+      delta
+        ? `Whole pounds: ${formatPence(before)} to ${formatPence(before + delta)}`
+        : 'Whole pounds: already whole',
+    );
+  }
+
+  for (const line of lines) line.totalPence = line.labourPence + line.materialsPence + line.adjustmentPence;
+  return {
+    lines,
+    baseLabourPence: lines.reduce((sum, l) => sum + l.baseLabourPence, 0),
+    labourPence: lines.reduce((sum, l) => sum + l.labourPence, 0),
+    materialsPence: lines.reduce((sum, l) => sum + l.materialsPence, 0),
+    discountPence,
+    discountPercent,
+    structural,
+    minimumTopUpPence,
+    returningCapTriggered,
+    totalPence: lines.reduce((sum, l) => sum + l.totalPence, 0),
+    entries,
+  };
+}
+
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** What a version keeps to price the same again: the card, the configuration, the inputs and the lines. */
+export function priceFactorBasis(
+  lines: readonly FactorLineInput[],
+  card: PriceCard,
+  config: PriceFactorsConfig,
+  inputs: PriceFactorInputs,
+): PriceFactorBasis {
+  return {
+    pipeline: PRICE_FACTOR_PIPELINE,
+    card: copy(card),
+    config: copy(config),
+    inputs: copy(inputs),
+    lines: lines.map((l) => ({ ...l, materials: l.materials.map((m) => ({ ...m })) })),
+  };
+}
+
+/**
+ * Price a basis again: the same lines, card, configuration and inputs give the same price, entry for
+ * entry. Refuses a basis from another pipeline, or entries of a rule version this code does not have.
+ */
+export function replayPriceFactors(
+  basis: PriceFactorBasis,
+  entries: readonly Pick<PriceFactorEntry, 'name' | 'version'>[] = [],
+): FactoredPrice {
+  if (basis.pipeline !== PRICE_FACTOR_PIPELINE) throw new PriceFactorVersionError('pipeline', basis.pipeline);
+  for (const entry of entries)
+    if (PRICE_FACTOR_VERSIONS[entry.name] !== entry.version)
+      throw new PriceFactorVersionError(entry.name, entry.version);
+  return priceWithFactors(basis.lines, basis.card, basis.config, basis.inputs);
+}
+
+/**
+ * The tier-capacity hook (call C1a): with the diary's forward utilisation, each bounded tier's
+ * discount moves to the deepest of its bounds when the diary is quiet and the shallowest when it is
+ * full; in between, the published discount stands. Pick a Day is never touched, so no price rises.
+ * Off, or with no utilisation read, every tier keeps its configured discount.
+ */
+export function tierCapacityDiscounts<T extends { tier: string; discountBps: number }>(
+  tiers: readonly T[],
+  hook: PriceFactorsConfig['tier_capacity'],
+  utilisationBps: number | null,
+): { tiers: T[]; moved: boolean } {
+  if (!hook.enabled || utilisationBps == null) return { tiers: tiers.map((t) => ({ ...t })), moved: false };
+  let moved = false;
+  const next = tiers.map((t) => {
+    const bound = hook.bounds.find((b) => b.tier === t.tier);
+    if (!bound || t.tier === 'pick_a_day') return { ...t };
+    const bps =
+      utilisationBps < hook.lowUtilisationBps
+        ? bound.maxDiscountBps
+        : utilisationBps > hook.highUtilisationBps
+          ? bound.minDiscountBps
+          : Math.min(bound.maxDiscountBps, Math.max(bound.minDiscountBps, t.discountBps));
+    if (bps !== t.discountBps) moved = true;
+    return { ...t, discountBps: bps };
+  });
+  return { tiers: next, moved };
+}

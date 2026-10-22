@@ -1538,6 +1538,8 @@ export const quoteLines = pgTable(
       .default(sql`'{}'::text[]`),
     assumptions: jsonb('assumptions').notNull().default([]),
     notIncluded: jsonb('not_included').notNull().default([]),
+    /** What the work is, in three to five short steps for the customer; empty when none was drafted. */
+    scopeSteps: jsonb('scope_steps').notNull().default([]),
     /** What the estimator could not resolve for this line, for a person to source. */
     unresolved: text('unresolved'),
     requiresMaterialCollection: boolean('requires_material_collection').notNull().default(false),

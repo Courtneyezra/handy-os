@@ -309,7 +309,8 @@ invoice collection and its stricter opt-out rules are owned by
   its lines to this invoice, with VAT on every line, and the balance becomes the new outstanding.
   Accepted work that would take the invoice below what the customer has already paid is refused
   (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
-  The handyman's pay is still his share of the labour net of VAT.
+  The handyman's pay is unchanged by it: his own rate card on the time kept for a quote agent
+  version priced at Handy's price card, else his share of the labour net of VAT.
 - A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
   Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,

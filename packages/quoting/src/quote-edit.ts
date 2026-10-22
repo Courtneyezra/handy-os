@@ -208,6 +208,8 @@ export interface BaseLine {
   flags: string[];
   assumptions: string[];
   notIncluded: string[];
+  /** What the work is, step by step; carried to the next version as it stands. */
+  scopeSteps?: string[];
   unresolved: string | null;
   requiresMaterialCollection: boolean;
   aiLabourPence: number | null;
@@ -234,6 +236,8 @@ export interface LineFacts {
   flags: string[];
   assumptions: string[];
   notIncluded: string[];
+  /** What the work is, step by step, for the customer. Absent is none. */
+  scopeSteps?: string[];
   unresolved: string | null;
   aiLabourPence: number | null;
 }
@@ -379,6 +383,7 @@ export async function planEdit(
         flags: line.flags,
         assumptions,
         notIncluded,
+        scopeSteps: line.scopeSteps ?? [],
         unresolved: line.unresolved,
         aiLabourPence: line.aiLabourPence,
       },

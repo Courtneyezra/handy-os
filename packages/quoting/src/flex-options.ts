@@ -7,7 +7,16 @@
  * to offer and who picks the day. Proved by `agent-quote.test.ts`.
  */
 import { FLEX_TIERS, type FlexTier } from '@handy-os/contracts';
-import { depositFor, flexTierPrices, type FlexChooser, type FlexConfig } from '@handy-os/domain';
+import { z } from 'zod';
+import {
+  depositFor,
+  flexTierPrices,
+  PRICE_FACTOR_VERSIONS,
+  tierCapacityDiscounts,
+  tierDiscountLabel,
+  type FlexChooser,
+  type FlexConfig,
+} from '@handy-os/domain';
 
 export interface FlexDay {
   date: string;
@@ -33,6 +42,8 @@ export interface FlexOption {
   popular: boolean;
   totalPence: number;
   discountPence: number;
+  /** How the discount is shown: "−10% on labour"; empty at full price. */
+  discountLabel: string;
   depositPence: number;
   days: FlexDay[];
 }
@@ -43,13 +54,18 @@ export interface FlexOptions {
   tiers: FlexOption[];
 }
 
+/**
+ * The tiers' prices for a version. The discount is on labour only (call C6a): the labour is the total
+ * less the materials at their markup, so its share of the job's adjustments is discounted with it.
+ */
 export function flexOptionsFor(
   config: FlexConfig,
   totals: { finalPricePence: number; totalMaterialsWithMarginPence: number },
   depositPercent: number,
   days: FlexDays,
 ): FlexOptions {
-  const prices = new Map(flexTierPrices(config, totals.finalPricePence).map((p) => [p.tier, p]));
+  const labourPence = totals.finalPricePence - totals.totalMaterialsWithMarginPence;
+  const prices = new Map(flexTierPrices(config, totals.finalPricePence, labourPence).map((p) => [p.tier, p]));
   return {
     baseTotalPence: totals.finalPricePence,
     tiers: config.tiers.map((rule) => {
@@ -58,6 +74,7 @@ export function flexOptionsFor(
         ...rule,
         totalPence: price.totalPence,
         discountPence: price.discountPence,
+        discountLabel: price.discountLabel,
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
         days: (days[rule.tier] ?? []).map((d) => ({ ...d })),
       };
@@ -120,24 +137,101 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
     if (typeof o.label !== 'string' || typeof o.summary !== 'string') return [];
     if (o.chooser !== 'exact_date' && o.chooser !== 'up_to_dates' && o.chooser !== 'business_picks')
       return [];
-    return [{ ...(o as FlexOption), popular: o.popular === true, days: days[o.tier as FlexTier] ?? [] }];
+    return [
+      {
+        ...(o as FlexOption),
+        popular: o.popular === true,
+        // A version stored before the label was kept: the label from its discount.
+        discountLabel:
+          typeof o.discountLabel === 'string' ? o.discountLabel : tierDiscountLabel(o.discountBps!),
+        days: days[o.tier as FlexTier] ?? [],
+      },
+    ];
   });
   return { baseTotalPence: baseTotalPence as number, tiers: options };
 }
 
 /**
  * What the lines a customer keeps cost at a tier (WP7, PRD requirements 20 and 21): the tier's
- * discount, as stored on the version, off the kept lines' total, rounded as the config rounds. All
+ * discount, as stored on the version, off the kept lines' labour, rounded as the config rounds. All
  * lines kept, it is the tier's own stored price, so the page charges what the quote showed.
  */
 export function keptTierPrice(
   options: FlexOptions,
   option: FlexOption,
   keptBasePence: number,
+  keptLabourPence: number,
   roundToWholePounds: boolean,
 ): { totalPence: number; discountPence: number } {
   if (keptBasePence === options.baseTotalPence)
     return { totalPence: option.totalPence, discountPence: option.discountPence };
-  const [price] = flexTierPrices({ roundToWholePounds, tiers: [option] }, keptBasePence);
+  const [price] = flexTierPrices({ roundToWholePounds, tiers: [option] }, keptBasePence, keptLabourPence);
   return { totalPence: price!.totalPence, discountPence: price!.discountPence };
+}
+
+const TierCapacityHook = z.object({
+  enabled: z.boolean(),
+  version: z.number(),
+  lowUtilisationBps: z.number(),
+  highUtilisationBps: z.number(),
+  bounds: z.array(
+    z.object({ tier: z.enum(['flex', 'relax']), minDiscountBps: z.number(), maxDiscountBps: z.number() }),
+  ),
+});
+const PricedWithBasis = z.object({
+  factorBasis: z.object({
+    config: z.object({ tier_capacity: TierCapacityHook }),
+    inputs: z.object({ diary: z.object({ utilisationBps: z.number().nullable() }).nullable() }),
+  }),
+});
+
+/**
+ * The date tiers a version offers: the business's, with the tier-capacity hook applied where the
+ * version was priced with it on (call C1a). It reads the diary as the draft read it, never again,
+ * so the version's tiers do not move under the customer.
+ */
+export function flexConfigForPricing(
+  config: FlexConfig,
+  pricing: unknown,
+): { config: FlexConfig; utilisationBps: number | null; moved: boolean } {
+  const parsed = PricedWithBasis.safeParse(pricing);
+  if (!parsed.success) return { config, utilisationBps: null, moved: false };
+  const hook = parsed.data.factorBasis.config.tier_capacity;
+  const utilisationBps = parsed.data.factorBasis.inputs.diary?.utilisationBps ?? null;
+  const { tiers, moved } = tierCapacityDiscounts(config.tiers, hook, utilisationBps);
+  return { config: { ...config, tiers }, utilisationBps, moved };
+}
+
+/**
+ * The date tier's entry on a version's price record: the customer's choice, on labour only, with
+ * each tier's effect and label. It moves nothing until the customer chooses, so its effect is 0.
+ */
+export function dateTierEntry(
+  options: FlexOptions,
+  capacity: { utilisationBps: number | null; moved: boolean },
+  settingsVersion: string,
+) {
+  return {
+    name: 'date_tier' as const,
+    version: PRICE_FACTOR_VERSIONS.date_tier,
+    stage: 'customer_choice' as const,
+    appliesTo: 'labour' as const,
+    inputs: {
+      tiers: options.tiers.map((t) => ({ tier: t.tier, discountBps: t.discountBps })),
+      utilisationBps: capacity.utilisationBps,
+      capacityMoved: capacity.moved,
+    },
+    effectPence: 0,
+    perLinePence: [] as number[],
+    options: options.tiers.map((t) => ({
+      tier: t.tier,
+      effectPence: -t.discountPence,
+      label: t.discountLabel,
+    })),
+    label: options.tiers
+      .filter((t) => t.discountBps > 0)
+      .map((t) => `${t.label} ${t.discountLabel}`)
+      .join('; '),
+    settingsVersion,
+  };
 }

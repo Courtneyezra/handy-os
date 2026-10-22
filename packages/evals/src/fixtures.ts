@@ -21,9 +21,11 @@ import {
   FIXTURE_SOURCES,
   GateBrief,
   GATE_TAXONOMY,
+  JOB_CATEGORIES,
   ROUTER_INTENTS,
   URGENCY_LEVELS,
 } from '@handy-os/contracts';
+import { PRICE_FACTOR_NAMES } from '@handy-os/domain';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -273,6 +275,8 @@ export const ExpectedQuoteLine = z.strictObject({
   price_pence: pence.optional(),
   /** The price may be this far from the label, as a fraction. */
   price_tolerance: z.number().min(0).max(1).default(0.1),
+  /** The job category the line should be matched to, where the label states one. */
+  category: z.enum(JOB_CATEGORIES).optional(),
 });
 export type ExpectedQuoteLine = z.infer<typeof ExpectedQuoteLine>;
 
@@ -294,6 +298,16 @@ export const QuoteFixture = withProvenanceRule(
       rate_card_ref: z.string().regex(/^ratecard:[a-z0-9][a-z0-9_-]*$/),
       markup: z.number().min(0).max(1),
     }),
+    /**
+     * The business's price factors the label was priced with: a `quoting.price_factors` row and the
+     * inputs the price writer would read. Absent: every factor off. The binding checks both whole.
+     */
+    price_factors: z
+      .strictObject({
+        config: z.partialRecord(z.enum(PRICE_FACTOR_NAMES), z.record(z.string(), z.unknown())),
+        inputs: z.record(z.string(), z.unknown()),
+      })
+      .optional(),
     expected_quote: ExpectedQuote,
   }).strict(),
 );

@@ -752,7 +752,8 @@ export function createV1Door(
     },
   };
   let currentText = '';
-  let quoteAgentOn = false;
+  // Unknown until the first journey sets it: the business starts on the default drafter.
+  let quoteAgentOn: boolean | null = null;
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
@@ -2768,9 +2769,10 @@ export function createV1Door(
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
-      // The business drafts with the quote agent for its journeys only, and with the engine again after.
+      // The business drafts with the quote agent for its journeys only, and with the engine for every
+      // other: the quote agent is the default drafter, so the engine is named, not assumed.
       const quoteAgent = QUOTE_AGENT_JOURNEYS.includes(journey.id);
-      if (quoteAgent || quoteAgentOn)
+      if (quoteAgent !== quoteAgentOn)
         await withBusiness(db, business, (scope) =>
           setQuotingSetting(scope, 'quoting.drafter', quoteAgent ? 'quote_agent' : 'engine', FIXTURE),
         );

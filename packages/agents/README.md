@@ -68,8 +68,13 @@ The worker answers the tools from the services (`apps/worker/src/quote-agent-lan
 binding answers them from `recorded-tools/`. The rules are held in code:
 
 - **The model is shown no money and writes none.** The catalogue is shown by name and unit, and past
-  quotes by time and materials. The price is the rate card's arithmetic, written by the price writer
-  in `@handy-os/quoting`. Proved by `src/quoting/quote-agent.test.ts`.
+  quotes by time and materials. The price is Handy's price card and the business's price factors
+  (`priceWithFactors`), written by the price writer in `@handy-os/quoting`; `rate_card` answers with
+  that card. Proved by `src/quoting/quote-agent.test.ts`.
+- **Each line is the whole of what the customer reads.** Its category from the closed list, its
+  time, materials, what it is priced assuming, what it does not include and three to five scope
+  steps; the quote has a headline and a one-line summary beside its explanation. What the photos and
+  videos showed reaches the call. Proved by `src/quoting/quote-agent.test.ts`.
 - **It never invents a catalogue item.** A ref that is not in the catalogue is taken off its line
   and becomes an open question, and so does a material the model says no item matches. The quote
   suite's "zero invented catalogue items" therefore rests on code. Proved by

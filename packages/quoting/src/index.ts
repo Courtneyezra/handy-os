@@ -221,7 +221,7 @@ export {
   type SkuLookup,
 } from './sku';
 
-export { payOf } from './pay';
+export { payAtRateCard, payOf, payRateCardOf } from './pay';
 export {
   draftAgentQuote,
   decideQuoteLines,
@@ -247,6 +247,8 @@ export {
   type PriorAttemptRead,
 } from './agent-reads';
 export {
+  dateTierEntry,
+  flexConfigForPricing,
   flexDaysOf,
   flexOptionsFor,
   flexOptionsOf,
@@ -258,13 +260,20 @@ export {
 } from './flex-options';
 export {
   DEFAULT_FLEX_CONFIG,
+  DEFAULT_PRICE_CARD,
   DEFAULT_RATE_CARD,
   FlexConfigSchema,
   loadDefaultRateCard,
   loadFlexConfig,
+  loadPriceCard,
+  loadPriceFactors,
+  PriceCardSchema,
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,
+  PriceFactorInputsSchema,
+  PriceFactorsConfigSchema,
+  PriceFactorsSettingSchema,
   QUOTE_DRAFTERS,
   QuotingSettingError,
   setQuotingSetting,
@@ -335,4 +344,13 @@ export {
   type TradePriceListOptions,
   type TradePriceListRead,
 } from './materials/trade-price-list';
-export { priceLinesAtRateCard, type RateCardLine } from './rate-card-pricing';
+export {
+  priceCardOfRateCard,
+  priceLinesAtPriceCard,
+  settingsVersionOf,
+  type RateCardFactors,
+  type RateCardLine,
+  type RateCardTotals,
+  type RecordedPriceFactor,
+} from './rate-card-pricing';
+export { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';

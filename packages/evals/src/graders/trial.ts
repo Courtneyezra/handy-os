@@ -128,9 +128,14 @@ export const QuoteOutput = z.object({
       materials: z.array(z.string()).default([]),
       price_pence: z.number().int().min(0),
       confidence: z.number().min(0).max(1).optional(),
+      category: z.string().optional(),
+      assumptions: z.array(z.string()).default([]),
+      not_included: z.array(z.string()).default([]),
+      scope_steps: z.array(z.string()).default([]),
     }),
   ),
   total_pence: z.number().int().min(0),
+  headline: z.string().default(''),
   open_questions: z
     .array(z.object({ question: z.string(), impact: z.enum(['high', 'medium', 'low']) }))
     .default([]),

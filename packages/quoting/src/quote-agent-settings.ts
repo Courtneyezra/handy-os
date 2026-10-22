@@ -2,18 +2,32 @@
  * The quote agent's settings (WP5), typed rows in `settings` under `quoting.<name>`:
  *
  *   quoting.flex_tiers   the date tiers and their discounts; the repository's `flex-tiers.json` when unset
- *   quoting.rate_card    the rate card a handyman with none of his own is priced at
- *   quoting.drafter      who drafts a scoped job's quote: `engine` (the estimator and pricing engine,
- *                        as before) or `quote_agent` (WP5). The engine stays the default until the
- *                        quote suite's live floor is recorded and the captain switches a business over
+ *   quoting.rate_card    the rate card a handyman with none of his own is paid at
+ *   quoting.drafter      who drafts a scoped job's quote: `quote_agent` (WP5, priced by the rules
+ *                        below, no model in the price), or `engine` (the estimator and pricing engine).
+ *                        The quote agent is the default (call C4a, 22 Oct 2026)
+ *   quoting.price_card   Handy's own price card: what the customer pays, per category, with the
+ *                        per-area hook (call C5a). `DEFAULT_PRICE_CARD` when unset
+ *   quoting.price_factors  which of the price factors a quote agent draft is priced with, and at what
+ *                        figures (`priceWithFactors` in @handy-os/domain). A row names only the rules
+ *                        it changes; the rest keep `DEFAULT_PRICE_FACTORS`, the launch set
  *
  * A row that does not hold a valid value is ignored and the default stands, as with the pricing
  * settings.
  */
 import { randomUUID } from 'node:crypto';
-import { FLEX_TIERS, type Actor } from '@handy-os/contracts';
+import { FLEX_TIERS, JOB_CATEGORIES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import type { FlexConfig, RateCard } from '@handy-os/domain';
+import {
+  DEFAULT_PRICE_FACTORS,
+  JOB_ACCOUNT_TYPES,
+  PRICE_FACTOR_NAMES,
+  type FlexConfig,
+  type PriceCard,
+  type PriceFactorInputs,
+  type PriceFactorsConfig,
+  type RateCard,
+} from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import flexTiersFile from '../flex-tiers.json' with { type: 'json' };
@@ -96,6 +110,164 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   handymanPayBps: 10_000,
 };
 
+const percent = z.number().min(-100).max(100);
+const pence = z.number().int().min(0);
+const version = z.number().int().positive();
+const bps = z.number().int().min(0).max(10_000);
+
+/** Each rule's own figures; `enabled` and `version` on every one. Unknown keys are refused. */
+const FACTOR_SCHEMAS = {
+  category_floor: z.strictObject({ enabled: z.boolean(), version }),
+  minimum_margin: z.strictObject({ enabled: z.boolean(), version, pencePerHour: pence }),
+  job_context: z.strictObject({
+    enabled: z.boolean(),
+    version,
+    rules: z
+      .array(
+        z.strictObject({
+          percent,
+          accountTypes: z.array(z.enum(JOB_ACCOUNT_TYPES)).optional(),
+          underContract: z.boolean().optional(),
+        }),
+      )
+      .max(20),
+    maxPercent: z.number().min(0).max(50),
+  }),
+  structural_costs: z.strictObject({
+    enabled: z.boolean(),
+    version,
+    attendanceFeePence: pence,
+    materialCollectionFeePence: pence,
+    travelBands: z.array(z.strictObject({ maxMiles: z.number().positive(), feePence: pence })).max(20),
+  }),
+  time_block: z.strictObject({
+    enabled: z.boolean(),
+    version,
+    blocks: z
+      .array(
+        z.strictObject({
+          minMinutes: z.number().int().min(1).max(10_000),
+          percent: z.number().min(0).max(50),
+        }),
+      )
+      .max(10),
+    maxPercent: z.number().min(0).max(50),
+  }),
+  returning_cap: z.strictObject({
+    enabled: z.boolean(),
+    version,
+    percentAbovePrevious: z.number().min(0).max(100),
+  }),
+  whole_pounds: z.strictObject({ enabled: z.boolean(), version }),
+  tier_capacity: z.strictObject({
+    enabled: z.boolean(),
+    version,
+    lowUtilisationBps: bps,
+    highUtilisationBps: bps,
+    // Pick a Day is never bounded: it is the full price, and the hook never raises a price.
+    bounds: z
+      .array(z.strictObject({ tier: z.enum(['flex', 'relax']), minDiscountBps: bps, maxDiscountBps: bps }))
+      .max(2),
+  }),
+} as const satisfies Record<(typeof PRICE_FACTOR_NAMES)[number], z.ZodObject>;
+
+/** The whole configuration, as a version records it. */
+export const PriceFactorsConfigSchema = z
+  .strictObject(FACTOR_SCHEMAS)
+  .refine((c) => c.tier_capacity.lowUtilisationBps <= c.tier_capacity.highUtilisationBps, {
+    message: 'the tier capacity low mark is under its high mark',
+  })
+  .refine((c) => c.tier_capacity.bounds.every((b) => b.minDiscountBps <= b.maxDiscountBps), {
+    message: "a tier's least discount is under its most",
+  }) as unknown as z.ZodType<PriceFactorsConfig>;
+
+const partialOf = (schema: z.ZodObject): z.ZodType => schema.partial();
+
+/**
+ * A business's row: any of the rules, each given whole or as the fields it changes, laid over the
+ * defaults. A rule not on the closed list is refused, so nothing else can price a quote.
+ */
+export const PriceFactorsSettingSchema = z
+  .strictObject(
+    Object.fromEntries(
+      PRICE_FACTOR_NAMES.map((name) => [name, partialOf(FACTOR_SCHEMAS[name]).optional()]),
+    ) as {
+      [K in keyof typeof FACTOR_SCHEMAS]: z.ZodOptional<z.ZodType<Record<string, unknown>>>;
+    },
+  )
+  .transform((row, ctx): PriceFactorsConfig => {
+    const merged = Object.fromEntries(
+      PRICE_FACTOR_NAMES.map((name) => [name, { ...DEFAULT_PRICE_FACTORS[name], ...(row[name] ?? {}) }]),
+    );
+    const parsed = PriceFactorsConfigSchema.safeParse(merged);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues)
+        ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
+      return z.NEVER;
+    }
+    return parsed.data;
+  });
+
+/** The inputs a version records for its rules, so an edit prices under the same conditions. */
+export const PriceFactorInputsSchema: z.ZodType<PriceFactorInputs> = z.strictObject({
+  area: z.string().min(1).max(40).nullable(),
+  visitCount: z.number().int().min(1).max(20),
+  travelDistanceMiles: z.number().min(0).nullable(),
+  materialCollection: z.boolean(),
+  returning: z
+    .strictObject({ previousJobCount: z.number().int().min(0), previousAvgPricePence: pence })
+    .nullable(),
+  diary: z.strictObject({ utilisationBps: bps.nullable() }).nullable(),
+  jobContext: z
+    .strictObject({ accountType: z.enum(JOB_ACCOUNT_TYPES).nullable(), underContract: z.boolean() })
+    .nullable(),
+});
+
+/**
+ * Handy's price card (call C5a, 22 Oct 2026): what the customer pays, the same whoever does the work.
+ * The handyman's own rate card sets his pay and nothing else. Versioned: bump `version` with a change,
+ * and a quote keeps the version it was priced at.
+ */
+export const PriceCardSchema: z.ZodType<PriceCard> = z.strictObject({
+  version,
+  hourlyPence: z.number().int().positive(),
+  minimumChargePence: pence,
+  materialsMarkupBps: z.number().int().min(0).max(10_000),
+  categoryHourlyPence: z.partialRecord(z.enum(JOB_CATEGORIES), z.number().int().positive()),
+  categoryMinimumPence: z.partialRecord(z.enum(JOB_CATEGORIES), pence),
+  areas: z.strictObject({
+    enabled: z.boolean(),
+    rules: z
+      .array(
+        z.strictObject({
+          area: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/),
+          postcodePrefixes: z
+            .array(z.string().regex(/^[A-Za-z]{1,2}[0-9][0-9A-Za-z]?\s?[0-9]?$/))
+            .min(1)
+            .max(100),
+          hourlyPercent: z.number().min(-50).max(100),
+        }),
+      )
+      .max(50),
+  }),
+});
+
+/**
+ * Handy's default price card: the placeholder business rate card's labour figures, the same for every
+ * category, and the captain's one flat 27% markup on materials (22 Oct 2026), the area hook off. The
+ * labour figures are an invented placeholder until the real card is written (PRD.md section 11); a
+ * business sets its own with the quoting.price_card setting.
+ */
+export const DEFAULT_PRICE_CARD: PriceCard = {
+  version: 1,
+  hourlyPence: 4500,
+  minimumChargePence: 6000,
+  materialsMarkupBps: 2700,
+  categoryHourlyPence: {},
+  categoryMinimumPence: {},
+  areas: { enabled: false, rules: [] },
+};
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -104,6 +276,8 @@ const QUOTING_SETTINGS = {
   'quoting.rate_card': RateCardSchema,
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
+  'quoting.price_factors': PriceFactorsSettingSchema,
+  'quoting.price_card': PriceCardSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 type Value<K extends QuotingSettingKey> = z.input<(typeof QUOTING_SETTINGS)[K]>;
@@ -132,8 +306,14 @@ export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCar
 export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<WelcomeGiftConfig> =>
   (await read(scope, 'quoting.welcome_gift')) ?? DEFAULT_WELCOME_GIFT;
 
+export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFactorsConfig> =>
+  (await read(scope, 'quoting.price_factors')) ?? DEFAULT_PRICE_FACTORS;
+
+export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> =>
+  (await read(scope, 'quoting.price_card')) ?? DEFAULT_PRICE_CARD;
+
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
-  (await read(scope, 'quoting.drafter')) ?? 'engine';
+  (await read(scope, 'quoting.drafter')) ?? 'quote_agent';
 
 export class QuotingSettingError extends Error {
   constructor(

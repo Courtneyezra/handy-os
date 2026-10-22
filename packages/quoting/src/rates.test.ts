@@ -11,8 +11,8 @@ import {
 import { setHandymanRateCard } from './rate-cards';
 import { loadQuoteVersion } from './quotes';
 import { profileRates } from './rates';
-import { handymanPayOf } from './pay';
-import { priceLinesAtRateCard } from './rate-card-pricing';
+import { handymanPayOf, payOf } from './pay';
+import { LEGACY_RATE_CARD_FACTORS, priceCardOfRateCard, priceLinesAtPriceCard } from './rate-card-pricing';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -128,7 +128,7 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
       const rates = await profileRates(scope, version);
       expect(rates.materialsMarkupPercent).toBe(15);
       expect(rates.lines.map((line) => line.payPencePerHour)).toEqual([2500, 2900]);
-      const priced = priceLinesAtRateCard(
+      const priced = priceLinesAtPriceCard(
         [
           {
             lineId: 'hour',
@@ -138,7 +138,8 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
             materials: [],
           },
         ],
-        rate,
+        priceCardOfRateCard(rate),
+        LEGACY_RATE_CARD_FACTORS,
       );
       expect(
         handymanPayOf(
@@ -146,6 +147,31 @@ describe('his rates on the quote check (PRD requirement 17)', () => {
           70,
         ),
       ).toBe(rates.lines[0]!.payPencePerHour);
+    });
+  });
+
+  it('pays him at his own card on a version priced at Handy’s price card, whatever the customer pays', async () => {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const version = (await loadQuoteVersion(scope, seeded.first.quoteVersionId))!;
+      version.pricedFor = partyActor(seeded.first.parties.contractor);
+      version.pricing = {
+        engine: 'rate_card',
+        payRateCard: { hourlyPence: 3000, minimumChargePence: 0, materialsMarkupBps: 0 },
+        factorBasis: { card: { materialsMarkupBps: 1500 } },
+        handymanLabourSharePercent: 50,
+      };
+      const rates = await profileRates(scope, version);
+      expect(rates).toMatchObject({ source: 'profile', materialsMarkupPercent: 15 });
+      expect(rates.lines.every((line) => line.payPencePerHour === 3000)).toBe(true);
+      const kept = version.lines.filter((line) => line.status !== 'declined');
+      const labour = kept.reduce(
+        (sum, line) => sum + Math.round(((line.minutes + line.allowanceMinutes) * 3000) / 60),
+        0,
+      );
+      const receipts = kept
+        .flatMap((line) => line.materials)
+        .reduce((sum, m) => sum + (m.receiptDocumentId ? m.unitCostPence * m.quantity : 0), 0);
+      expect(payOf(version, 50)).toBe(Math.round(labour / 100) * 100 + receipts);
     });
   });
 
