@@ -299,7 +299,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   never opened as a separate job. Everyday handyman work no category names is scoped as an odd job,
   never put off to Ben; only work Handy does not do, such as gas, is said kindly and left out. The
   desk asks once whether that is everything when she lists several jobs (answer 187). Replies never
-  describe the desk's own mechanics: a job or case opened, split or filed, or a handoff.
+  describe the desk's own mechanics: a job or case opened, split or filed, or routing jargon.
+  Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
   She is not shown an error code. A photo that did not arrive is asked for once, in plain words.

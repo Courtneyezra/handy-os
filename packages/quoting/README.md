@@ -77,6 +77,12 @@ The model is called between two transactions, never inside one. If the estimator
 still gets a draft: every line priced from the reference rate and flagged, with the failure as the
 reason.
 
+Internal intake `reviewNote` metadata survives estimation and both draft writers as the
+handyman's `checkThis` / `checkReason` review flag. It is kept out of quote-agent generation and
+customer-facing title, detail, assumptions and exclusions. Proved by
+[writer tests](src/price-writer.test.ts), [worker draft tests](../../apps/worker/src/quote-draft.test.ts)
+and [customer quote tests](../../apps/api/src/quote-choice.test.ts).
+
 ## Ben's manual quote
 
 From All jobs, Ben can build a quote for an existing customer/job while it is in enquiry or scoping
