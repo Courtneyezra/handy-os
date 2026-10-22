@@ -343,9 +343,7 @@ function toItem(
         reason: row.context.escalations[0]!,
         escalations: row.context.escalations,
         conversationId: row.conversationId,
-        ...(row.context.turnIds?.at(-1) || row.context.turnId
-          ? { turnId: row.context.turnIds?.at(-1) ?? row.context.turnId }
-          : {}),
+        ...(row.context.turnId ? { turnId: row.context.turnId } : {}),
       };
     case 'payment_failed':
       return {

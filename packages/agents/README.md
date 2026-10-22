@@ -399,10 +399,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
   hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
   safety line still goes. Proved by the worker's `case-routing.test.ts` ("while the case has an
-  escalation open…"). The same holds for a message that names no one case: while the conversation has a router
-  escalation open, a later ambiguous escalated message is held for "which job" with it, with every later message attached to the open card and its link updated to the latest message,
-  with no second `escalation_ack`, on a retry too; complaints, safety and urgency still raise their own cards and lines. Proved
-  by the worker's `case-routing.test.ts` ("while an ambiguous escalation is open…").
+  escalation open…").
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

@@ -57,15 +57,8 @@ import {
   turnWords,
   unendedJob,
 } from '@handy-os/comms';
+import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
-  EXCEPTION_CONTEXT,
-  DESK_INBOUND_TOPIC,
-  systemActor,
-  type Actor,
-  type Channel,
-} from '@handy-os/contracts';
-import {
-  appendEvent,
   queueSchema,
   schema,
   withBusiness,
@@ -111,7 +104,7 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, not, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import { safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
@@ -694,17 +687,6 @@ async function prepare(
             .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
         : [];
       const safety = safetyEmergencyIn(held.map(turnWords).join('\n'))?.kind;
-      // A message that joined an open escalation unacknowledged is not acknowledged on a retry either.
-      const joined =
-        classification.escalations.length > 0 &&
-        !safety &&
-        classification.escalations.every((reason) => reason === 'low_confidence') &&
-        (await openConversationEscalation(scope, row.conversationId, pending.turnIds, now));
-      if (joined)
-        return {
-          go: false,
-          outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
-        };
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
@@ -860,23 +842,6 @@ async function prepare(
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });
-      const words = burst.map(turnWords).join('\n');
-      const safety = classification.escalations.length ? safetyEmergencyIn(words)?.kind : undefined;
-      if (
-        classification.escalations.length &&
-        !safety &&
-        classification.escalations.every((reason) => reason === 'low_confidence') &&
-        (await openConversationEscalation(
-          scope,
-          row.conversationId,
-          burst.map((t) => t.id),
-          now,
-        ))
-      )
-        return {
-          go: false,
-          outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
-        };
       if (classification.escalations.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
@@ -887,6 +852,9 @@ async function prepare(
           by: DESK_INTAKE,
           at: now,
         });
+      const safety = classification.escalations.length
+        ? safetyEmergencyIn(burst.map(turnWords).join('\n'))?.kind
+        : undefined;
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
@@ -1605,46 +1573,4 @@ export async function reviewCommunicationScope(
     if (evidence && (await loadQuoteForJob(scope, jobId)))
       await reviewQuoteScope(scope, { jobId, turnId, by: DESK_INTAKE, pendingOnly: evidence !== 'explicit' });
   }
-}
-
-async function openConversationEscalation(
-  scope: BusinessScope,
-  conversationId: string,
-  turnIds: readonly string[],
-  at: Date,
-): Promise<boolean> {
-  const [open] = await scope.tx
-    .select({ id: schema.exceptions.id, context: schema.exceptions.context })
-    .from(schema.exceptions)
-    .where(
-      and(
-        eq(schema.exceptions.businessId, scope.businessId),
-        eq(schema.exceptions.conversationId, conversationId),
-        eq(schema.exceptions.kind, 'escalation'),
-        isNull(schema.exceptions.resolvedAt),
-        sql`coalesce(${schema.exceptions.context}->>'turnId', '') not in (${sql.join(
-          turnIds.map((id) => sql`${id}`),
-          sql`, `,
-        )})`,
-      ),
-    )
-    .limit(1);
-  if (!open) return false;
-  const context = EXCEPTION_CONTEXT.escalation.parse(open.context);
-  const joined = [...new Set([...(context.turnIds ?? []), ...turnIds])];
-  if (joined.length !== (context.turnIds ?? []).length) {
-    await scope.tx
-      .update(schema.exceptions)
-      .set({ context: { ...context, turnIds: joined } })
-      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, open.id)));
-    await appendEvent(scope, {
-      type: 'exception.context_changed',
-      subjectId: open.id,
-      actor: DESK_INTAKE,
-      payload: {},
-      idempotencyKey: `exception.context_changed:${open.id}:joined:${turnIds.at(-1)}`,
-      occurredAt: at,
-    });
-  }
-  return true;
 }
