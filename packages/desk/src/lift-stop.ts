@@ -61,12 +61,23 @@ export async function liftStop(
 ): Promise<StopLiftOutcome> {
   requireCapability(input.principal, 'contacts.lift_stop');
   const by = partyActor(input.principal.partyId);
+  const files = await openCaseFilesOf(scope, input.partyId, true);
+  const jobIds = [...new Set(files.flatMap((file) => (file.jobId ? [file.jobId] : [])))].sort();
+  for (const jobId of jobIds)
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+      .for('no key update');
   // One lift of a person at a time, against the stop the intake records under the same lock.
   await scope.tx
     .select({ id: schema.parties.id })
     .from(schema.parties)
     .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, input.partyId)))
     .for('update');
+  const currentFiles = await openCaseFilesOf(scope, input.partyId, true);
+  if (currentFiles.some((file) => file.jobId && !jobIds.includes(file.jobId)))
+    throw new TypeError('the customer jobs changed; retry the lift');
   const addresses = new Set((await addressesOfParty(scope, input.partyId)).map((a) => a.identifierId));
   if (!input.identifierIds.length || input.identifierIds.some((id) => !addresses.has(id)))
     throw new TypeError("a lift names only the person's own addresses");
@@ -79,7 +90,7 @@ export async function liftStop(
     await liftOptOut(scope, { consentId: stop.consentId, by, reason: input.reason, at: input.at });
 
   const words = `Stop lifted (${input.reason})`;
-  for (const stored of await openCaseFilesOf(scope, input.partyId, true)) {
+  for (const stored of currentFiles) {
     // An uncertain reading waits on its own confirm-or-decline card; only confirmed stops are released.
     const holds = stored.file.held.filter(
       (item) => item.reason.includes(OPT_OUT_HOLD) && !item.reason.startsWith('confirm_opt_out:'),
