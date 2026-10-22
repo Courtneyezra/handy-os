@@ -136,7 +136,8 @@ export async function recordMaterialImport(
             eq(skus.supplier, input.supplier),
             inArray(skus.supplierItemNumber, numbers.slice(i, i + IN_CHUNK)),
           ),
-        );
+        )
+        .for('update');
       for (const row of rows) existing.set(row.supplierItemNumber!, row);
     }
 
