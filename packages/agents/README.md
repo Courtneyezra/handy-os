@@ -226,7 +226,7 @@ below names the test or journey that proves it.
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
-  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; automatic settlement requires a later sourced brief fact about the question’s property and item (a generic fact can cover an unnamed item only on a single-job case), or a plain all-done answer to a single job-list question; a brief field only from a message a customer, a call or a person wrote, never a price;
+  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; automatic settlement is limited to a plain all-done answer to a message whose only question is “is that everything?”; recording facts never settles questions; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes, no scoping question is still being asked (a validated optional call
   invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed for Ben to approve at the

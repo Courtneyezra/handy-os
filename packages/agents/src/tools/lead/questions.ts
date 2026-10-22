@@ -14,7 +14,6 @@
  * Pure: it reads the case and nothing else.
  */
 import { contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
-import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import type { LeadCase } from './types';
 
 /** A question the agent asked that is still waiting on the customer. */
@@ -38,9 +37,8 @@ export const RE_QUOTE_PROMISE =
 const RE_JOB_LIST_ANSWER =
   /^\s*(?:(?:yes[, ]+)?that(?:['’]s| is) (?:all|everything)|nothing else)[.! ]*(?:thanks|thank you)?[.! ]*$/i;
 
-/** One word for supplying something, so "will you supply" meets "have you got" and "do you need us to provide". */
 const RE_SUPPLY_WORDS =
-  /\b(?:suppl(?:y|ies|ied|ying)|provid(?:e|es|ed|ing)|bought|buy(?:ing)?|purchas(?:e|ed|ing)|sourc(?:e|ed|ing)|got|getting)\b/gi;
+  /\b(?:suppl(?:y|ies|ied|ying)|provid(?:e|es|ed|ing)|bought|buy(?:ing)?|purchas(?:e|ed|ing)|sourc(?:e|ed|ing))\b/gi;
 
 /** The words a question is about, with every way of saying "supply" as one. */
 export function askWords(text: string): Set<string> {
@@ -56,7 +54,6 @@ const subjectWords = (text: string, job: string) => {
   };
 };
 
-const singleJob = (job: string) => job.split(';').filter((part) => part.trim()).length === 1;
 const includesAll = (a: Set<string>, b: Set<string>) => [...a].every((word) => b.has(word));
 const matchingWords = (a: Set<string>, b: Set<string>) =>
   a.size > 0 && b.size > 0 && (a.size <= b.size ? includesAll(a, b) : includesAll(b, a));
@@ -64,8 +61,11 @@ const matchingWords = (a: Set<string>, b: Set<string>) =>
 export function sameAsk(a: string, b: string, job: string): boolean {
   const x = subjectWords(a, job);
   const y = subjectWords(b, job);
+  for (const property of ['count', ...askWords('supply')])
+    if (x.property.has(property) !== y.property.has(property)) return false;
   if (!matchingWords(x.property, y.property)) return false;
-  if (!x.item.size || !y.item.size) return singleJob(job);
+  if (!x.item.size && !y.item.size)
+    return job.split(';').filter((part) => part.trim()).length === 1 && x.property.size === y.property.size;
   return matchingWords(x.item, y.item);
 }
 
@@ -85,7 +85,6 @@ export function openQuestionsOf(
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
   const job = String(c.brief.fields.job_type?.value ?? '');
-  const facts = [...Object.entries(c.brief.fields), ...Object.entries(c.brief.notes ?? {})];
   let open: OpenQuestion[] = [];
   let lastAsked: OpenQuestion[] = [];
   let singleAsk = false;
@@ -110,29 +109,12 @@ export function openQuestionsOf(
       });
       continue;
     }
-    if (!['customer', 'call', 'ben'].includes(m.from)) continue;
-    open = open.filter((q) => {
-      if (
-        m.from === 'customer' &&
-        singleAsk &&
-        lastAsked[0] === q &&
-        !RE_COMPOUND_ASK.test(q.text) &&
-        RE_JOB_LIST_QUESTION.test(q.text) &&
-        RE_JOB_LIST_ANSWER.test(m.text)
-      )
-        return false;
-      if (RE_COMPOUND_ASK.test(q.text)) return true;
-      const subject = subjectWords(q.text, job);
-      if (!subject.property.size) return true;
-      return !facts.some(([key, fact]) => {
-        if (fact.evidence !== m.n || m.n <= q.message || key === 'job_type') return false;
-        const words = askWords(`${key.replace(/_/g, ' ')} ${String(fact.value)}`);
-        if (![...subject.property].some((word) => words.has(word))) return false;
-        const factItem = subjectWords(`${key.replace(/_/g, ' ')} ${String(fact.value)}`, job).item;
-        if (!subject.item.size || !factItem.size) return singleJob(job);
-        return includesAll(subject.item, factItem);
-      });
-    });
+    if (m.from !== 'customer') continue;
+    if (singleAsk && RE_JOB_LIST_ANSWER.test(m.text))
+      open = open.filter(
+        (q) => !(lastAsked[0] === q && /^\s*(?:just checking,?\s*)?is that everything\?\s*$/i.test(q.text)),
+      );
   }
+
   return open.filter((q) => !settled.has(q.id));
 }

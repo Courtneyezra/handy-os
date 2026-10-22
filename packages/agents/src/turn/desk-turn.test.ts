@@ -449,7 +449,7 @@ describe('the lead agent on the desk', () => {
         fields: [{ key: 'isolation_valve', value: 'yes', confidence: 0.9, evidence_message: evidence }],
       },
     });
-    const answer = valve(0);
+    const answer = { ...valve(0), input: { ...valve(0).input, settled_questions: ['q2.1'] } };
     const ready = { name: 'transition', input: { to_stage: 'ready' } };
     const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
     onReady
@@ -1035,7 +1035,7 @@ describe('the lead agent on the desk', () => {
               ],
             },
           },
-          send('Happy to help with the shelves. Will you be supplying them?'),
+          send('Happy to help with the shelves. Will you be supplying the shelves?'),
         ],
       },
       final(),
@@ -1048,7 +1048,7 @@ describe('the lead agent on the desk', () => {
       from: DRAMA_PHONE,
       text: 'Can you put up 3 shelves in my living room?',
     });
-    expect(step2.received).toEqual(['Happy to help with the shelves. Will you be supplying them?']);
+    expect(step2.received).toEqual(['Happy to help with the shelves. Will you be supplying the shelves?']);
     const step4 = await door.message({
       from: DRAMA_PHONE,
       text: 'They are going in the alcove by the fireplace',
