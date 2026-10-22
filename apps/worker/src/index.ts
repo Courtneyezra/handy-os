@@ -46,4 +46,4 @@ export {
   type QueueDeps,
   type QueuePass,
 } from './desk-queue';
-export { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+export { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';

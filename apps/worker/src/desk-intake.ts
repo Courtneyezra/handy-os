@@ -149,7 +149,9 @@ export type IntakeSkip =
   | 'masked_relay'
   /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
   | 'not_conversational'
-  | 'communication_held';
+  | 'communication_held'
+  /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
+  | 'greeting';
 
 export type IntakeOutcome =
   /** The desk read the turn. `result.decision` says what it did: a reply, a hold, or nothing. */
@@ -198,20 +200,23 @@ export interface IntakeDeps {
    */
   holdingReply?: (reply: HoldingReply, claim?: ClaimGuard) => Promise<void>;
   /**
-   * The case router's own reply where the desk does not run: the which-job question, or the
-   * acknowledgement of an escalation, which for a safety emergency is the fixed safety line of
-   * `safety`'s kind (@handy-os/desk `SAFETY_LINES`, ruling 256).
+   * The case router's own reply where the desk does not run: the which-job question, the greeting
+   * line to a greeting alone, or the acknowledgement of an escalation, which for a safety emergency
+   * is the fixed safety line of `safety`'s kind (@handy-os/desk `SAFETY_LINES`, ruling 256).
    */
   routerReply?: (
     partyId: string,
     turnId: string,
-    kind: 'question' | 'acknowledgement',
+    kind: RouterReplyKind,
     safety?: SafetyEmergencyKind,
     claim?: ClaimGuard,
   ) => Promise<void>;
 }
 
 type TurnRow = typeof turns.$inferSelect;
+
+/** What the case router itself says where the desk does not run. */
+export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting';
 
 const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => ({
   go: false,
@@ -228,7 +233,7 @@ type Prepared =
       routerReply?: {
         partyId: string;
         turnId: string;
-        kind: 'question' | 'acknowledgement';
+        kind: RouterReplyKind;
         safety?: SafetyEmergencyKind;
       };
     }
@@ -826,6 +831,14 @@ async function prepare(
       now,
     );
     if (classification.prefiltered || classification.attachment === 'none') return skipped('prefiltered');
+    // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
+    // person's next message is the one that opens their case.
+    if (classification.greeting && !standing && !openCases.length)
+      return {
+        go: false,
+        outcome: { outcome: 'skipped', reason: 'greeting' },
+        routerReply: { partyId: from.partyId, turnId: burst.at(-1)!.id, kind: 'greeting' },
+      };
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       await holdForWhichJob(scope, { turnIds: burst.map((t) => t.id), jobIds, by: DESK_INTAKE });

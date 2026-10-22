@@ -1,0 +1,53 @@
+{
+  "id": "pre-quote-correction-gets-a-reply",
+  "title": "A correction before any quote gets a reply, and no scope review is opened",
+  "kind": "regression",
+  "note": "The local messaging bench (22 October 2026) found that ordinary scoping detail before any quote (\"two shelves not three, and the wall is brick\") was classified as a scope amendment, and the desk opened a scope review against a quote that did not exist (\"possible amendment to quote null\"): the customer got no reply and Ben got a card. A scope review is opened only against a quote; before one exists, a correction is scoping input the lead agent answers like any other message. The scripted classifiers read the correction as an amendment, as the live ones did.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner who corrects the job while describing it.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "correction-before-quote",
+      "title": "The enquiry is answered, then the correction is answered too",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Can you put up three floating shelves in my living room?",
+          "checkpoints": [
+            {
+              "id": "enquiry-answered",
+              "title": "The enquiry opens a case and gets a reply",
+              "replied": true,
+              "caseOpened": true,
+              "openCases": 1,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Sorry, two shelves not three, and the wall is brick",
+          "checkpoints": [
+            {
+              "id": "correction-answered",
+              "title": "The correction gets a reply on the same case",
+              "replied": true,
+              "sameCase": true,
+              "openCases": 1,
+              "noPrice": true
+            },
+            {
+              "id": "no-scope-hold",
+              "title": "No scope review is opened and nothing waits on Ben, because there is no quote to amend",
+              "forBen": false,
+              "quote": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -936,8 +936,8 @@ retain their exact text. Internal bubble markers become paragraph breaks before 
 Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
 including its variables, retain their punctuation.
 
-- A bare greeting in intake gets “Hi, how can I help?”, with a wait acknowledgement if the reply
-  is late. Unclassified openings stay neutral, without requests for work details, a postcode or
+- A bare WhatsApp greeting with no open case gets the [case router's greeting reply](packages/agents/README.md#the-case-router-wp1).
+  Unclassified openings stay neutral, without requests for work details, a postcode or
   photos, or a call offer. Quote intake starts when the customer describes work or asks for a
   quote; a general question stays conversational.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
@@ -967,8 +967,9 @@ including its variables, retain their punctuation.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
-  scope and price review, preserving the old quote history. The
-  [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
+  scope and price review, preserving the old quote history. Before any quote exists, a correction
+  ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
+  The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)

@@ -6,6 +6,8 @@ import {
   enableSpendMeter,
   spendSince,
   withProviderSpendGuard,
+  type AgentStepCall,
+  type AgentStepResult,
   type ModelClient,
   type StructuredCall,
   type StructuredResult,
@@ -28,75 +30,102 @@ import {
   payOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { workDeskQueue } from '@handy-os/worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from '@handy-os/worker';
 import { runQuality, type QualityReport, type QualityObservation } from './quality-run';
 import { QUALITY_SCENARIOS, TONE_SCENARIOS } from './quality-scenarios';
 
-/** Book every provider call, including unusable responses and retries, before another can start. */
+/**
+ * Book every provider call, including unusable responses and retries, before another can start: the
+ * structured calls and each round of the lead agent's tool loop (`step`), which production runs.
+ */
 export function guardedClient(
   inner: ModelClient,
   guard: SpendGuard,
   keep: (value: unknown) => void,
 ): ModelClient {
   let failed: string | null = null;
-  return {
-    async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
-      if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
-      const cursor = spendSince()?.cursor ?? 0;
-      let result: StructuredResult<T> | null = null;
-      let pending = false;
-      try {
-        result = await withProviderSpendGuard(
-          {
-            before: () => {
-              if (pending) failed ??= 'Unaccounted provider request; cannot certify spend';
-              if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
-              pending = true;
-            },
-            after: (measured, response) => {
-              pending = false;
-              const stopped = guard.add(measured.costPence ?? 0).stop;
-              if (measured.costPence === null) failed = 'Unpriced model call; cannot certify spend';
-              else if (stopped) failed = 'Quality spend cap reached';
-              keep({
-                role: call.role,
-                model: measured.model,
-                provider: measured.provider,
-                response,
-                measured,
-                ...(failed ? { output: null, error: failed } : {}),
-              });
-            },
+  const guarded = async <R extends { output: unknown; raw?: unknown; record: unknown; error: string | null }>(
+    call: { role: string; model: string },
+    run: () => Promise<R>,
+    /** A result the run cannot be certified on: no closing answer and nothing else to go on. */
+    unusable: (result: R) => boolean,
+    extra: (result: R) => object = () => ({}),
+  ): Promise<R> => {
+    if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
+    const cursor = spendSince()?.cursor ?? 0;
+    let result: R | null = null;
+    let pending = false;
+    try {
+      result = await withProviderSpendGuard(
+        {
+          before: () => {
+            if (pending) failed ??= 'Unaccounted provider request; cannot certify spend';
+            if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
+            pending = true;
           },
-          () => inner.structured(call),
-        );
-        keep({
-          role: call.role,
-          model: call.model,
-          output: result.output,
-          raw: result.raw,
-          record: result.record,
-          error: result.error,
-        });
-        if (result.output === null) failed ??= 'Production model call failed; quality run is incomplete';
-      } catch (error) {
-        failed ??= error instanceof Error ? error.message : String(error);
-        keep({ role: call.role, model: call.model, output: null, error: failed });
-      } finally {
-        const measured = spendSince(cursor);
-        if (measured) {
-          if (pending || !measured.total.calls || measured.total.unpricedCalls)
-            failed = 'Unpriced model call; cannot certify spend';
-        } else failed = 'Missing spend meter; cannot certify spend';
-      }
-      if (failed || guard.add(0).stop || !result) {
-        const message = failed ?? 'Quality spend cap reached';
-        if (result?.output != null)
-          keep({ role: call.role, model: call.model, output: null, error: message });
-        throw new Error(message);
-      }
-      return result;
-    },
+          after: (measured, response) => {
+            pending = false;
+            const stopped = guard.add(measured.costPence ?? 0).stop;
+            if (measured.costPence === null) failed = 'Unpriced model call; cannot certify spend';
+            else if (stopped) failed = 'Quality spend cap reached';
+            keep({
+              role: call.role,
+              model: measured.model,
+              provider: measured.provider,
+              response,
+              measured,
+              ...(failed ? { output: null, error: failed } : {}),
+            });
+          },
+        },
+        run,
+      );
+      keep({
+        role: call.role,
+        model: call.model,
+        output: result.output,
+        raw: result.raw,
+        record: result.record,
+        error: result.error,
+        ...extra(result),
+      });
+      if (unusable(result)) failed ??= 'Production model call failed; quality run is incomplete';
+    } catch (error) {
+      failed ??= error instanceof Error ? error.message : String(error);
+      keep({ role: call.role, model: call.model, output: null, error: failed });
+    } finally {
+      const measured = spendSince(cursor);
+      if (measured) {
+        if (pending || !measured.total.calls || measured.total.unpricedCalls)
+          failed = 'Unpriced model call; cannot certify spend';
+      } else failed = 'Missing spend meter; cannot certify spend';
+    }
+    if (failed || guard.add(0).stop || !result) {
+      const message = failed ?? 'Quality spend cap reached';
+      if (result?.output != null) keep({ role: call.role, model: call.model, output: null, error: message });
+      throw new Error(message);
+    }
+    return result;
+  };
+  return {
+    structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
+      guarded(
+        call,
+        () => inner.structured(call),
+        (result) => result.output === null,
+      ),
+    ...(inner.step
+      ? {
+          step: <T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> =>
+            guarded(
+              call,
+              () => inner.step!(call),
+              // A round that asks for tools has no closing answer yet; one with neither has failed.
+              (result) => result.output === null && !result.toolUses.length,
+              (result) => ({ toolUses: result.toolUses, text: result.text, refused: result.refused }),
+            ),
+        }
+      : {}),
   };
 }
 
@@ -171,8 +200,10 @@ export async function qualityMain(
         const layer = runtime.client ?? modelLayer();
         let modelFailure: string | null = null;
         const client = guardedClient(layer, guard, (value) => {
-          if ((value as { output?: unknown }).output === null)
-            modelFailure = (value as { error?: string }).error ?? 'Production model failed';
+          const kept = value as { output?: unknown; error?: string; toolUses?: unknown[] };
+          // A lead agent's round that asks for tools has no closing output yet, and has not failed.
+          if (kept.output === null && !kept.toolUses?.length)
+            modelFailure = kept.error ?? 'Production model failed';
           calls.push({ scenarioId: scenario.id, ...(value as object) });
           writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2) + '\n');
         });
@@ -216,6 +247,8 @@ export async function qualityMain(
             desk: { client },
             media: { store, provider: { read: async () => ({ bytes, contentType: 'image/jpeg' }) } },
             publicBaseUrl: 'https://quotes.example.invalid',
+            // The desk as production runs it: the case router, the holding reply and the lead agent.
+            ...PRODUCTION_DESK_FLAGS,
           });
           for (const message of providers.messaging.sent.slice(before)) {
             deliveredMessages.push({ channel: message.channel, body: message.body });
@@ -257,7 +290,16 @@ export async function qualityMain(
               recordedAskCount: stored?.file.ledger.reduce((n, entry) => n + entry.askCount, 0) ?? 0,
               mediaRequested:
                 stored?.file.ledger.some((entry) => entry.subject === 'media' && entry.askCount > 0) ?? false,
-              tasks: assessment?.lines ?? [],
+              // The lead agent records no scoping assessment: its work is the quote's lines.
+              tasks:
+                assessment?.lines ??
+                version?.lines.map((line) => ({
+                  task: line.description,
+                  category: line.category,
+                  minutesLow: line.minutes,
+                  minutesHigh: line.minutes,
+                })) ??
+                [],
               quote: version
                 ? {
                     pricing: version.pricing,

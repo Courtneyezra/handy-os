@@ -72,8 +72,10 @@ the working-hours count across a weekend and the October clock change.
   recorded first on the inbound turn, as `router.decided` (agent `router`, the intent, urgency, confidence, attachment and
   escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
 
-`startWorker` switches routing and the holding reply on (`caseRouter`, `holdingReply` on
-`workDeskQueue`), and so does the V1 door. Proved by `src/case-routing.test.ts`, which covers the
+`PRODUCTION_DESK_FLAGS` in `src/desk-worker.ts` enables `caseRouter`, `holdingReply` and
+`leadAgent` on `workDeskQueue`. `startWorker`, the V1 door and the live messaging runners spread
+this shared value. The [agents guide](../../packages/agents/README.md#the-case-router-wp1)
+owns the greeting exception that opens no case. Proved by `src/case-routing.test.ts`, which covers the
 pre-filter, the holding reply on SMS and on an email thread, the decision record, an escalation's
 acknowledgement and hold, the confidence floor setting, and a failed reading. Also by the V1
 journeys

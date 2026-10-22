@@ -1,14 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import {
-  FakeModelClient,
-  routerReading,
-  scopingReading,
-  composerWrites,
-  boundedScope,
-} from '@handy-os/agents/testing';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, scopingReading, composerWrites, boundedScope } from '@handy-os/agents/testing';
 import { CANDIDATES } from './eval-evidence';
+import { leadScript, leadSend, routerScript } from './scripted-production';
 import { baselineMain, chooseBranch, outcomeChecks, type BaselineTurn } from './comms-baseline';
 
 it('branches only on captured messages and stops an unrecognised ask', () => {
@@ -67,8 +63,10 @@ it('keeps critical consent/recipient failures separate from missing quality evid
 it('runs a branched scripted conversation through the real worker and retains internal hold versus public evidence', async () => {
   mkdirSync('eval-results', { recursive: true });
   const dir = mkdtempSync(join('eval-results', 'comms-test-'));
+  // The desk as production runs it: the case router reads first, and the lead agent replies.
   const fake = new FakeModelClient({
-    router: () => routerReading(),
+    router: routerScript,
+    lead: leadScript(() => [leadSend("What's the full postcode for the job?")]),
     specialist: () =>
       scopingReading({
         facts: [{ key: 'job_type', value: 'remove one curtain bracket' }],
@@ -93,6 +91,9 @@ it('runs a branched scripted conversation through the real worker and retains in
     expect(saved.cases[0].output.deterministic.checks.handset_delivery.status).toBe('unobservable');
     expect(saved.run.passed).toBe(false);
     expect(result.exitCode).toBe(1);
+    // The production desk ran: the case router read the turn and the lead agent answered it.
+    expect(fake.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(true);
+    expect(fake.calls.some((call) => call.role === 'lead')).toBe(true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

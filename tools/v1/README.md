@@ -41,8 +41,9 @@ pnpm evals:quality --only 9,20,25  # replay selected outliers within the same ma
 
 This is outside CI. Supply the same model credentials/routes used by the production model layer:
 `ANTHROPIC_API_KEY`, or `COMMS_MODEL_GATEWAY=1` with `OPENROUTER_API_KEY`. Never commit a credential.
-Every scenario enters through real WhatsApp intake and the worker's production router, scoping,
-composer, estimator and engine. External messaging and object storage stay local. Scenario 1 imports
+Every scenario enters through real WhatsApp intake and the worker's desk with the
+[shared production flags](../../apps/worker/README.md#the-case-router-at-the-intake-wp1), then the
+estimator and engine. External messaging and object storage stay local. Scenario 1 imports
 the licensed tap image through the real inbound-media storage seam; this runner does not wire the production worker’s
 stored-media describer, so the model layer refuses description when no route is configured.
 [The media guide](../../docs/object-storage.md) owns production description wiring. The
@@ -61,7 +62,9 @@ leave it at the machine's shared location outside isolated guard tests. Every ac
 call is booked from the existing spend meter immediately after it, even when its schema fails.
 The scoped provider guard books responses before fallback and disables direct SDK retries;
 outside this eval scope, production routing and retry settings are unchanged. Missing or unusable
-provider usage is unpriced, never certified as zero cost.
+provider usage is unpriced, never certified as zero cost. Each round of the lead agent's tool loop
+(`step`) is booked the same way as a structured call; a round that asks for tools has no closing
+answer yet and is not a failure.
 The next provider call cannot start after a cap or an accounting failure. A failed final model
 result stops the run; a priced gateway failure may use the production standby within the cap.
 The estimate before starting is 15p/scoped-job scenario; actual metered costs determine when to stop. An in-flight call can
@@ -124,7 +127,8 @@ The [evals guide](../../packages/evals/README.md#nightly-langfuse-and-the-baseli
 the retirement condition for the Braintrust publishers below.
 
 `pnpm evals:comms:baseline --only C01 --credentials /private/model.env` runs a small,
-explicit synthetic pilot through the existing intake, worker, model layer and quote services.
+explicit synthetic pilot through the existing intake, worker (with `PRODUCTION_DESK_FLAGS`, as
+production runs it), model layer and quote services.
 The credential loader accepts only model keys and the existing gateway switch from a mode-0600
 file. It never loads database or channel credentials. Existing `beginGuard` and `guardedClient`
 own the shared lock, £20 rolling day limit, US$5/£3.90 run cap and attempt accounting. There are

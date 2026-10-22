@@ -68,7 +68,8 @@ export type FixedLineKind =
   | 'bridge_ben_missed'
   | 'bridge_customer_missed'
   | 'escalation_ack'
-  | 'which_job';
+  | 'which_job'
+  | 'greeting';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable:
@@ -110,6 +111,10 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // The one question the case router asks when a message could belong to more than one open case
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
+  // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
+  // router sends it as the whole reply to a first contact that says only hello, so no model
+  // writes it and no case is opened for a turn with nothing in it.
+  greeting: 'Hi, how can I help?',
 };
 
 /** The five whose words are Ben's to review; a default for one of these sends in dry run only. The other kinds are Goal 1 wording and send live. */

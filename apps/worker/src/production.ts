@@ -54,7 +54,7 @@ import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { postcodeLocations } from './postcode-locations';
-import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -201,9 +201,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     desk: { scoping, communicationThreshold: confidenceThreshold },
     publicBaseUrl: config.webBaseUrl,
     bridge,
-    caseRouter: true,
-    holdingReply: true,
-    leadAgent: true,
+    ...PRODUCTION_DESK_FLAGS,
     onError: (error, { turnId, attempts, gaveUp }) =>
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
   };
