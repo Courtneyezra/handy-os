@@ -1311,7 +1311,7 @@ export const skus = pgTable(
 /**
  * One run of the materials import: a supplier's items brought onto the price list, from Apify's
  * Screwfix scrape or a merchant's trade price list. Counts only; each item's own change is its
- * `sku.added` or `sku.priced` event, which names this run.
+ * `sku.added` or `sku.priced` event; `sku.priced` names this run.
  */
 export const materialImports = pgTable(
   'material_imports',

@@ -30,7 +30,8 @@ export interface CatalogueEntry {
  * `materials.catalogue_limit`. An imported item is left out when its price is older than
  * `materials.stale_after_days`, or when the sourcing setting routes its group to another kind of
  * supplier: the quote agent cites only a price a supplier stands behind. An item a person entered has
- * no captured price and is always shown.
+ * no captured price and is exempt from the freshness check; active status, routing and the
+ * catalogue limit still apply.
  */
 export async function materialsCatalogue(
   scope: BusinessScope,
