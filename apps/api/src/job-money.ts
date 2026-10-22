@@ -517,8 +517,8 @@ function weekEndingOf(date: string): string {
 
 /**
  * His pay week by week, newest first. A payout belongs to the weekly run that last asked the bank
- * for it; one paid by hand, to the week it was paid in; one no run has picked up yet, to the next
- * run. A week is only his when something of his is in it.
+ * for it; manual settlement takes precedence over an earlier run. Unassigned unpaid payouts go to
+ * the next run, except reversals, which use their sign-off week and promise no payment.
  */
 export async function handymanWeeklyStatements(
   scope: BusinessScope,

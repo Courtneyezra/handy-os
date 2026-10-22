@@ -240,8 +240,8 @@ export const WeeklyStatementLine = JobStatementCard.pick({
 export type WeeklyStatementLine = z.infer<typeof WeeklyStatementLine>;
 
 /**
- * One week of his pay. `run` is the weekly payout run that sent it; null for a week paid by hand,
- * or for the next run that has not gone yet (`upcoming`).
+ * One week of his pay. `run` identifies the bank attempt, not proof of payment; null for manual
+ * payments, unassigned reversals and payouts waiting for the next run (`upcoming`).
  */
 export const WeeklyStatement = z.object({
   weekEndingOn: z.iso.date(),
@@ -2309,7 +2309,7 @@ export const API_ROUTES = {
     anyOf: ['jobs.view_assigned'],
     response: HandymanStatementsView,
   },
-  /** His pay week by week: each weekly payout run that paid him, and what waits for the next. */
+  /** His pay week by week, including failed attempts, manual payments and reversals. */
   handymanWeeklyStatements: {
     path: '/v1/handyman/statements/weekly',
     anyOf: ['jobs.view_assigned'],
