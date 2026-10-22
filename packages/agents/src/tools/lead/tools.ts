@@ -35,7 +35,7 @@ import {
 } from '@handy-os/desk';
 import { transition as jobTransition } from '@handy-os/domain';
 import { z } from 'zod';
-import { jobListConfirmed, RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
+import { jobListConfirmed } from '../../quoting/job-list';
 import { jobPhrasesOf } from '../../job-coverage';
 import { FACT_TOPICS } from './business-facts';
 import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
