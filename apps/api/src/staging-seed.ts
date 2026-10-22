@@ -78,7 +78,7 @@ export async function seedStaging(
       if (role === 'contractor' && handymanPhone) {
         const holder = await findPartyByAddress(scope, handymanPhone);
         if (holder && holder.partyId !== id)
-          throw new Error('STAGING_TEST_HANDYMAN_PHONE is already another party\'s number');
+          throw new Error("STAGING_TEST_HANDYMAN_PHONE is already another party's number");
         if (!holder) await addIdentifier(scope, { partyId: id, address: handymanPhone, source: 'staff', by });
       }
       if (role === 'contractor') {

@@ -2,11 +2,19 @@
  * The ops console (WP9): one-tap takeover and release of a customer's thread (PRD.md requirement 11,
  * non-negotiable 7). Through the desk's `ThreadHolds` seam, implemented by WP3 over
  * `human_holds_thread` and the human takeover and release events. Proved by apps/api/src/ops/threads.test.ts and the journey
- * `ben-takes-thread-agent-muted-releases`.
+ * `ben-takes-thread-agent-muted-releases`. The thread also shows the customer's all-contact stop, and
+ * Ben lifts it from here through the desk's `liftStop` (ruling 131; journey `ben-lifts-a-stop-messages-flow-again`).
  */
-import { isUuid, partyActor, type Actor, type ThreadView } from '@handy-os/contracts';
+import { isUuid, partyActor, type Actor, type StopLiftReason, type ThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { loadCaseFile, threadHolds, type ThreadHoldState, type ThreadHolds } from '@handy-os/desk';
+import {
+  allContactStops,
+  liftStop,
+  loadCaseFile,
+  threadHolds,
+  type ThreadHoldState,
+  type ThreadHolds,
+} from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
@@ -14,7 +22,15 @@ const { conversations, jobs, parties, caseFiles } = schema;
 
 /** The thread as the console shows it: who changed it last, by name when that was a person. */
 async function viewOf(scope: BusinessScope, state: ThreadHoldState): Promise<ThreadView> {
+  const [contact] = await scope.tx
+    .select({ partyId: conversations.partyId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, state.conversationId)));
+  if (!contact) throw new OpsRefusal(404, 'not_found');
+  const stopped = await allContactStops(scope, contact.partyId);
   return {
+    partyId: contact.partyId,
+    stop: stopped.length ? { addresses: stopped } : null,
     conversationId: state.conversationId,
     jobId: state.jobId,
     control: state.control,
@@ -109,4 +125,14 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
       if (!result) throw new OpsRefusal(404, 'not_found');
       return { ...(await viewOf(scope, result.state)), changed: result.changed };
     });
+  opsWrite(ctx, 'deskLiftStop', async ({ scope, params, principal, now, body }) => {
+    if (!isUuid(params.partyId)) throw new OpsRefusal(404, 'not_found');
+    const { identifierIds, reason } = body as { identifierIds: string[]; reason: StopLiftReason };
+    return liftStop(scope, { principal, partyId: params.partyId!, identifierIds, reason, at: now }).catch(
+      (error: unknown) => {
+        if (error instanceof TypeError) throw new OpsRefusal(400, 'bad_request');
+        throw error;
+      },
+    );
+  });
 }

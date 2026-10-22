@@ -62,6 +62,8 @@ it("lets Ben read a thread's decisions after the fact and record a tagged verdic
           held: false,
           by: null,
           since: null,
+          partyId: '00000000-0000-4000-8000-0000000000d4',
+          stop: null,
           messages: [
             {
               id: 'turn-1',

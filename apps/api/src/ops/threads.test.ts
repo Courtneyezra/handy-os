@@ -15,7 +15,14 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createParty, createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import {
+  addIdentifier,
+  createParty,
+  createStubAuthProvider,
+  linkLogin,
+  recordOptOut,
+  type AuthIdentity,
+} from '@handy-os/identity';
 import {
   createCaseFile,
   holdItem,
@@ -371,4 +378,52 @@ it('shares holds between console actions and direct thread commands in both dire
     held: false,
     control: 'desk',
   });
+});
+
+it("shows a customer's all-contact stop on the thread, and Ben lifts it only fully named and confirmed", async () => {
+  const stopped = await withBusiness(t.db, seeded.first, async (scope) => {
+    const partyId = await createParty(scope, { displayName: 'Opal Testwell', createdFrom: 'staff', by });
+    const identifierId = await addIdentifier(scope, {
+      partyId,
+      address: { kind: 'phone_e164', value: '+447700900948' },
+      source: 'staff',
+      by,
+    });
+    await recordOptOut(scope, { identifierId, partyId, scope: 'all', by });
+    return {
+      partyId,
+      identifierId,
+      conversationId: (await ensureConversation(scope, partyId, by)).conversationId,
+    };
+  });
+  const lift = (body: unknown, as = 'operator') =>
+    createApp({ auth }).request(
+      `${ORIGIN}${API_ROUTES.deskLiftStop.path.replace(':partyId', stopped.partyId)}`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${as}`,
+          [BUSINESS_HEADER]: seeded.first.businessId,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  const view = async () =>
+    API_ROUTES.deskThread.response.parse(
+      await (await ask('deskThread', { conversationId: stopped.conversationId })).json(),
+    );
+  expect(await view()).toMatchObject({
+    partyId: stopped.partyId,
+    stop: { addresses: [{ identifierId: stopped.identifierId, kind: 'phone_e164', value: '+447700900948' }] },
+  });
+  const named = { identifierIds: [stopped.identifierId], reason: 'sent_in_error' };
+  expect((await lift(named)).status).toBe(400);
+  expect((await lift({ ...named, confirmed: true }, 'handyman')).status).toBe(403);
+  expect((await view()).stop).not.toBeNull();
+  const lifted = await lift({ ...named, confirmed: true });
+  expect(lifted.status).toBe(200);
+  expect(await lifted.json()).toEqual({ outcome: 'lifted', lifted: 1 });
+  expect((await view()).stop).toBeNull();
+  expect(await (await lift({ ...named, confirmed: true })).json()).toEqual({ outcome: 'no_stop' });
 });

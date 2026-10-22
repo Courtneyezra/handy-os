@@ -16,6 +16,7 @@ import {
   CHANNELS,
   CONSENT_KINDS,
   CONSENT_SCOPES,
+  STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
   ERASURE_VERIFICATIONS,
@@ -421,7 +422,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ kind: z.enum(CONSENT_KINDS), scope: z.enum(CONSENT_SCOPES) }),
   },
-  'consent.lifted': { subject: 'consents', version: 1, payload: none },
+  /** An opt-out lifted. A person lifting a stop by hand names why (ruling 131); the ledger's own lifts name nothing. */
+  'consent.lifted': {
+    subject: 'consents',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(STOP_LIFT_REASONS).optional() }),
+  },
   'document.recorded': {
     subject: 'documents',
     version: 1,

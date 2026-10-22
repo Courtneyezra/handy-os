@@ -122,6 +122,14 @@ export type ConsentKind = (typeof CONSENT_KINDS)[number];
 export const CONSENT_SCOPES = ['marketing', 'all', 'call'] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
+/**
+ * Why a person lifted an all-contact stop (ruling 131): the customer sent it by mistake, the desk
+ * read a stop into words that were not one, or the customer asked to hear from the business again.
+ * A closed word, so the event that records it carries no words a person wrote.
+ */
+export const STOP_LIFT_REASONS = ['sent_in_error', 'misread', 'customer_asked_to_resume'] as const;
+export type StopLiftReason = (typeof STOP_LIFT_REASONS)[number];
+
 export const DOCUMENT_KINDS = [
   'customer_photo',
   'customer_video',

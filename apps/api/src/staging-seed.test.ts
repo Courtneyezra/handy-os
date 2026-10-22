@@ -153,6 +153,10 @@ it('gives the demo handyman an allowlisted test phone, once, and refuses any oth
   expect(await test.admin('select count(*)::int as count from events')).toEqual(before);
   expect(await phones()).toEqual([{ party_id: contractor, value: '+447700900123' }]);
   await expect(
-    seedStaging(test.db, { ...phoned, stagingAllowlist: undefined }, { STAGING_TEST_HANDYMAN_PHONE: '+447700900123' }),
+    seedStaging(
+      test.db,
+      { ...phoned, stagingAllowlist: undefined },
+      { STAGING_TEST_HANDYMAN_PHONE: '+447700900123' },
+    ),
   ).rejects.toThrow('must be one of STAGING_ALLOWED_PHONES');
 });

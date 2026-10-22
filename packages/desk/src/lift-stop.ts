@@ -1,0 +1,125 @@
+/**
+ * Lifting a person's all-contact stop by hand (ruling 131, "only fully named"). A STOP sent by
+ * mistake, or a stop the desk read into words that were not one, is otherwise undone only in the
+ * database. The lift names the person and every address a live all-contact stop is on; one left
+ * unnamed is reported and nothing is lifted. Each stop is lifted through the ledger's `liftOptOut`
+ * with a closed reason word on its event. The desk's stop holds on the person's open files are then
+ * released, the stop's review card is closed, and the thread goes back to whoever had it before the
+ * stop, unless someone has changed it since. Proved by `lift-stop.test.ts` and the journey
+ * `ben-lifts-a-stop-messages-flow-again`.
+ */
+import { partyActor, type StopLiftReason } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  addressesOfParty,
+  liftOptOut,
+  optOutsOfParty,
+  requireCapability,
+  type Principal,
+} from '@handy-os/identity';
+import { conversationControl, setConversationControl } from '@handy-os/comms';
+import { and, eq } from 'drizzle-orm';
+import { OPT_OUT_HOLD, releaseItem } from './case-file';
+import { openCaseFilesOf, saveCaseFile } from './database-store';
+import { listOpenExceptions, resolveException } from './exceptions';
+
+export type StopLiftOutcome =
+  /** Every all-contact stop on the person is lifted. */
+  | { outcome: 'lifted'; lifted: number }
+  /** A stop is on an address the lift did not name: reported, and nothing lifted (ruling 131). */
+  | { outcome: 'not_fully_named'; unnamed: number }
+  /** The person has no live all-contact stop. */
+  | { outcome: 'no_stop' };
+
+/** The person's all-contact stops, by the address each is on: what a lift must name. */
+export async function allContactStops(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ identifierId: string; kind: 'phone_e164' | 'email'; value: string }[]> {
+  const addresses = await addressesOfParty(scope, partyId);
+  const stopped = new Set(
+    (await optOutsOfParty(scope, partyId)).filter((o) => o.scope === 'all').map((o) => o.identifierId),
+  );
+  return addresses
+    .filter((address) => stopped.has(address.identifierId))
+    .map(({ identifierId, kind, value }) => ({ identifierId, kind, value }));
+}
+
+/**
+ * Lift the person's all-contact stop. Refuses a principal without `contacts.lift_stop`, and an
+ * address that is not the person's (a TypeError). Marketing and call-only withdrawals stay.
+ */
+export async function liftStop(
+  scope: BusinessScope,
+  input: {
+    principal: Principal;
+    partyId: string;
+    identifierIds: readonly string[];
+    reason: StopLiftReason;
+    at: Date;
+  },
+): Promise<StopLiftOutcome> {
+  requireCapability(input.principal, 'contacts.lift_stop');
+  const by = partyActor(input.principal.partyId);
+  // One lift of a person at a time, against the stop the intake records under the same lock.
+  await scope.tx
+    .select({ id: schema.parties.id })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, input.partyId)))
+    .for('update');
+  const addresses = new Set((await addressesOfParty(scope, input.partyId)).map((a) => a.identifierId));
+  if (!input.identifierIds.length || input.identifierIds.some((id) => !addresses.has(id)))
+    throw new TypeError("a lift names only the person's own addresses");
+  const named = new Set(input.identifierIds);
+  const stops = (await optOutsOfParty(scope, input.partyId)).filter((o) => o.scope === 'all');
+  if (!stops.length) return { outcome: 'no_stop' };
+  const unnamed = new Set(stops.filter((o) => !named.has(o.identifierId)).map((o) => o.identifierId));
+  if (unnamed.size) return { outcome: 'not_fully_named', unnamed: unnamed.size };
+  for (const stop of stops)
+    await liftOptOut(scope, { consentId: stop.consentId, by, reason: input.reason, at: input.at });
+
+  const words = `Stop lifted (${input.reason})`;
+  for (const stored of await openCaseFilesOf(scope, input.partyId, true)) {
+    // An uncertain reading waits on its own confirm-or-decline card; only confirmed stops are released.
+    const holds = stored.file.held.filter(
+      (item) => item.reason.includes(OPT_OUT_HOLD) && !item.reason.startsWith('confirm_opt_out:'),
+    );
+    if (!holds.length) continue;
+    for (const item of holds) {
+      // The capability check above authorizes the person; the item keeps its approver slot.
+      const released = releaseItem(stored.file, item.id, item.approver, words, { now: () => input.at });
+      if (!released.ok) throw new TypeError(released.reason);
+    }
+    await saveCaseFile(scope, stored, { by, now: input.at });
+  }
+
+  const conversations = await scope.tx
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(
+      and(
+        eq(schema.conversations.businessId, scope.businessId),
+        eq(schema.conversations.partyId, input.partyId),
+      ),
+    );
+  const mine = new Set(conversations.map((c) => c.id));
+  for (const open of await listOpenExceptions(scope)) {
+    if (open.kind !== 'held' || !open.conversationId || !mine.has(open.conversationId)) continue;
+    const review = open.context.recovery?.communicationReview;
+    if (!review || review.requiresConfirmation || review.proposedKind !== 'all_contact') continue;
+    await resolveException(scope, { key: open.key, resolution: 'cleared', by, at: input.at, note: words });
+    const current = await conversationControl(scope, open.conversationId);
+    if (
+      review.previousControl !== 'human' &&
+      current.control === 'human' &&
+      current.revision === review.reviewRevision
+    )
+      await setConversationControl(scope, {
+        conversationId: open.conversationId,
+        control: review.previousControl,
+        by,
+        at: input.at,
+      });
+  }
+  return { outcome: 'lifted', lifted: stops.length };
+}
