@@ -43,6 +43,10 @@ import {
   SEND_REFUSALS,
   SENDER_CHANNELS,
   SKU_KINDS,
+  MATERIAL_SUPPLIERS,
+  MATERIAL_GROUPS,
+  MATERIAL_IMPORT_SOURCES,
+  MATERIAL_IMPORT_OUTCOMES,
   TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
@@ -145,6 +149,7 @@ export const DOMAIN_TABLES = [
   'decision_rationales',
   'state_config',
   'masked_sessions',
+  'material_imports',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -958,6 +963,35 @@ export const EVENT_REGISTRY = {
       code: z.string().min(1),
       kind: z.enum(SKU_KINDS),
       category: z.enum(JOB_CATEGORIES),
+    }),
+  },
+  /**
+   * A price-list material's trade cost as a supplier stood behind it at `capturedAt`, by an import
+   * run. Recorded on every run that sees the item, so an unchanged price still says it was confirmed.
+   */
+  'sku.priced': {
+    subject: 'skus',
+    version: 1,
+    payload: z.strictObject({
+      importId: id,
+      supplier: z.enum(MATERIAL_SUPPLIERS),
+      group: z.enum(MATERIAL_GROUPS),
+      unitCostPence: pence,
+      previousUnitCostPence: pence.nullable(),
+      capturedAt: z.iso.datetime(),
+    }),
+  },
+  /** A run of the materials import: what it brought in, counted. */
+  'material_import.recorded': {
+    subject: 'material_imports',
+    version: 1,
+    payload: z.strictObject({
+      supplier: z.enum(MATERIAL_SUPPLIERS),
+      source: z.enum(MATERIAL_IMPORT_SOURCES),
+      outcome: z.enum(MATERIAL_IMPORT_OUTCOMES),
+      added: z.number().int().min(0),
+      priced: z.number().int().min(0),
+      skipped: z.number().int().min(0),
     }),
   },
   'quote.opened': { subject: 'quotes', version: 1, payload: z.strictObject({ jobId: id }) },

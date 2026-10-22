@@ -57,13 +57,15 @@ export const RateCardSchema = z.strictObject({
 });
 
 /**
- * The business's default rate card: an invented placeholder until the real rate card is written
- * (PRD.md section 11, "Rate card and materials catalogue"). A handyman's own card overrides it.
+ * The business's default rate card: the labour figures are an invented placeholder until the real
+ * rate card is written (PRD.md section 11, "Rate card and materials catalogue"). The materials markup
+ * is the captain's one flat 27% on the cost ex VAT (22 Oct 2026), the same as the pricing engine's
+ * `materialsMarginPercent`. A handyman's own card overrides it.
  */
 export const DEFAULT_RATE_CARD: RateCard = {
   hourlyPence: 4500,
   minimumChargePence: 6000,
-  materialsMarkupBps: 1500,
+  materialsMarkupBps: 2700,
 };
 
 /**

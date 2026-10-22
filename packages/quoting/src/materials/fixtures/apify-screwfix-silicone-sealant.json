@@ -1,0 +1,58 @@
+{
+  "note": "A run-sync-get-dataset-items answer of the Screwfix actor (sian.agency~screwfix-product-scraper, overview mode) for one keyword, in the shape the old app's materials-service.ts typed it. The items are INVENTED for this repository: no live scrape has been run (none without firstmate's go-ahead), so this is a constructed recording, not a captured one. Replace it with a captured answer after the first sanctioned run. No item names a person.",
+  "keyword": "silicone sealant",
+  "response": [
+    {
+      "item_id": "1234A",
+      "productTitle": "Example Sanitary Silicone Sealant White 310ml",
+      "brand": "Fixture Brand",
+      "price": 5.99,
+      "price_ex_vat": 4.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/1234A",
+      "url": "https://www.screwfix.com/p/example-1234a",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives"
+    },
+    {
+      "item_id": "1234B",
+      "productTitle": "Example Sanitary Silicone Sealant Clear 310ml",
+      "brand": "Fixture Brand",
+      "price": 5.99,
+      "price_ex_vat": 4.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/1234B",
+      "url": "https://www.screwfix.com/p/example-1234b",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives"
+    },
+    {
+      "item_id": "5678C",
+      "productTitle": "Example Low Modulus Silicone Sealant Grey 290ml",
+      "brand": "Other Fixture Brand",
+      "price": 8.39,
+      "price_ex_vat": 6.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/5678C",
+      "url": "https://www.screwfix.com/p/example-5678c",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives"
+    },
+    {
+      "item_id": null,
+      "productTitle": "Example listing with no item number",
+      "price": 3.0,
+      "price_ex_vat": 2.5,
+      "currency": "GBP"
+    },
+    {
+      "item_id": "9999Z",
+      "productTitle": "Example listing with no trade price",
+      "price": 4.2,
+      "currency": "GBP"
+    }
+  ]
+}

@@ -123,6 +123,15 @@ export const QUEUE_REGISTRY = {
    * week's run. This is the seam a durable scheduled workflow replaces.
    */
   'payout.weekly_run': { payload: z.strictObject({ weekEndingOn: z.iso.date() }) },
+  /**
+   * The weekly Screwfix import: the seed keywords are searched through Apify and the price list's
+   * Screwfix items added or re-priced. The handler enqueues the next run. Tried few times: a failed
+   * scrape is not retried into the supplier's rate limit, the next week's run picks it up.
+   */
+  'materials.import': {
+    payload: z.strictObject({ supplier: z.literal('screwfix'), runOn: z.iso.date() }),
+    maxAttempts: 3,
+  },
 } as const satisfies Record<string, QueueJobDefinition>;
 
 export type QueueJobType = keyof typeof QUEUE_REGISTRY;

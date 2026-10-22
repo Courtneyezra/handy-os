@@ -266,12 +266,82 @@ The tier defaults, booking-choice rules, legacy provenance and unsigned assumpti
 [`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
 a business can override them through `quoting.flex_tiers`.
 
+## The materials database
+
+The quote agent's `materials_catalogue` reads the price list (`skus`, `kind = 'material'`). The
+materials database is the catalogue in that same table, supporting supplier imports alongside manually
+entered items. The
+quote agent never calls a supplier. It reads what the last runs left on the price list. Supplier latency does not block quoting; stale items are filtered as described below. A quote's materials are copied onto
+its lines when it is priced, so a run never moves a price a customer has seen.
+
+- **Where items come from.** The `materials.sourcing` setting routes each material group
+  (`MATERIAL_GROUPS` in `packages/contracts`) to `screwfix` or `merchant`. Timber, sheet,
+  plasterboard, aggregates and bulk paint go to a merchant. Fixings, fittings, sealants, small
+  electrical, small plumbing, decorating, tiling and consumables go to Screwfix (the captain's split,
+  22 Oct 2026). A run brings in only the groups its supplier is routed, and counts the rest as
+  `routed_elsewhere`. For recognised suppliers with a material group, the agent sees only items
+  whose group is routed to that supplier. Active, fresh items are ordered by matching job category
+  first, then SKU code, and capped by `materials.catalogue_limit`.
+- **Screwfix, through Apify** (`src/materials/screwfix-apify.ts`). This is the actor the old app's
+  materials picker used (`sian.agency~screwfix-product-scraper`, overview mode). It searches routed seed keywords in list order within a two-minute search budget. Returned
+  results are imported and remaining keywords are counted as `unsearchedKeywords` in the run detail. The trade cost is the item's price ex VAT, and an
+  item without one is left out rather than worked back from the counter price. The token is
+  `APIFY_TOKEN`, sent in the Authorization header; see
+  [deployment configuration](../../docs/deploy.md#materials-import) for enabling the import.
+- **A merchant's trade price list** (`src/materials/trade-price-list.ts`). This is a CSV export from
+  the business's trade account, for any merchant in `MATERIAL_SUPPLIERS` (Travis Perkins, Jewson,
+  Selco). Which merchant is still open with the captain. The file's headings can be mapped to `sku`,
+  `name`, `trade_price` (£ ex VAT), `unit`, `price_inc_vat`, `category`, `group`, `brand`, `url` and
+  `supplier_category`. A category or group can also be given for the whole file. To bring one in, run
+  `pnpm exec tsx tools/materials/import-price-list.ts --business <uuid> --by <party uuid> --supplier selco --file prices.csv`.
+  It previews by default and writes only with `--apply`, which requires `DATABASE_URL`.
+  Use repeatable `--column "sku=Product Code"` options to map headings, `--category` and `--group`
+  for file-wide defaults, and `--exported-at <ISO timestamp>` for the price capture time. Without
+  `--exported-at`, the import time is used.
+- **One write path** (`src/materials/catalogue-import.ts`, `recordMaterialImport`):
+  - An item is found again by its supplier and item number.
+  - A new item gets the code `<PREFIX>-<item number>` (`SFX-469JE`) and a `sku.added` event.
+  - Each added or refreshed item gets a `sku.priced` event naming the run, with the previous cost.
+    Existing items are locked before deriving updates and the previous cost. An older capture leaves
+    the stored item unchanged, emits no price event, and is counted as `older_snapshot`; the update
+    also guards the capture timestamp. The price history is therefore the event record.
+  - The run itself is a `material_imports` row with supplier, source, outcome, counts, timestamps
+    and the initiating actor. Its detail holds skip and search counts and any failure reason,
+    never item contents or personal details. Its `material_import.recorded` event holds supplier,
+    source, outcome and counts.
+  - When every attempted search fails, or no keyword is routed to Screwfix, the run is recorded as failed and the price list is left alone.
+  - Nothing is deleted. An item a supplier stops listing simply goes stale.
+- **Staleness.** An imported price older than `materials.stale_after_days` (30) is hidden from the
+  agent. An item a person entered has no captured price and never goes stale.
+- **The clock** (`apps/worker/src/materials-import.ts`). With `APIFY_TOKEN` set, the worker enqueues
+  `materials.import` at startup. Startup and each completed handler schedule the first grid day
+  after the current day, at 03:00 UTC, using `materials.reprice_interval_days` (7). A delayed run
+  therefore skips past grid days. Startup does not scrape immediately. The run days sit on a fixed grid, so a redeploy never starts a second chain. The
+  worker checks its queue claim inside the import write transaction and again when scheduling the
+  next run; loss of the lease prevents that transaction from committing.
+- **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
+  engine's `pricing.materials_margin_percent` and the default rate card's `materialsMarkupBps`
+  (`quoting.rate_card`). A handyman's own rate card can override it (PRD requirement 17).
+- **The seed keywords** (`materials-seed.json`) are a draft for the captain's review. The list holds
+  keywords by job category, each with its group. A business can replace it through
+  `materials.seed_keywords`.
+- **Proof.** `src/materials/materials.test.ts` covers the import, the trade price list, the settings
+  and what the agent is shown. It replays recorded Apify answers (`src/materials/fixtures/`), which
+  are constructed because no live scrape has been run yet. `apps/worker/src/materials-import.test.ts`
+  covers the clock.
+
+Provenance: the old app's `server/materials-service.ts`, `materials-routes.ts` and `cron.ts` were
+read for the actor's input and output shape only. No file, item, price or credential was copied, and
+none of what was read names a person. The old app scraped live on every search and refreshed nothing
+on a schedule. Here the scrape runs only on the clock.
+
 ## Settings
 
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
 does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
 agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
-`quoting.rate_card` and `quoting.flex_tiers`, validated the same way.
+`quoting.rate_card` and `quoting.flex_tiers`, validated the same way. The materials database's
+settings are under `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
 ## VAT
 
@@ -289,7 +359,7 @@ script, and the fixture price list. No test calls a model.
 ## Not here
 
 The customer's quote page (`apps/api`, `apps/web`), the deposit (`packages/money`), matching a
-service SKU to free text, the real catalogue, and the model client itself (`packages/agents` supplies
+service SKU to free text, a live run of the materials import (none has been run), and the model client itself (`packages/agents` supplies
 it). Sending the approved quote's link is `deliverApprovedQuote`: the quote's own token, through the
 outbound gate. Production supplies the public site origin derived from `SITE_ADDRESS`; service callers
 may supply `publicSiteOrigin` or use the business setting `app.public_origin`. The supplied origin takes

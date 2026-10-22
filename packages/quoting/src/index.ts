@@ -283,4 +283,56 @@ export {
   type WelcomeGiftOption,
 } from './welcome-gift';
 export { rateCardFor, setHandymanRateCard, type RateCardRead } from './rate-cards';
+export {
+  countSkip,
+  recordMaterialImport,
+  SUPPLIER_CODE_PREFIX,
+  supplierSkuCode,
+  suppliesGroup,
+  type ImportRunInput,
+  type ImportRunResult,
+  type SkipCounts,
+  type SupplierProduct,
+} from './materials/catalogue-import';
+export {
+  importTradePriceList,
+  MATERIALS_IMPORT_ACTOR,
+  materialsImportRunAt,
+  nextMaterialsImportOn,
+  runScrewfixImport,
+  type ScrewfixImportResult,
+} from './materials/imports';
+export {
+  createScrewfixApifySearch,
+  normaliseScrewfixItem,
+  SCREWFIX_ACTOR,
+  ScrewfixSearchError,
+  screwfixSearchFromEnv,
+  type ScrewfixApifyOptions,
+  type ScrewfixSearch,
+} from './materials/screwfix-apify';
+export {
+  DEFAULT_MATERIALS_SETTINGS,
+  DEFAULT_SEED_KEYWORDS,
+  DEFAULT_SOURCING,
+  loadMaterialsSettings,
+  materialsSettingKey,
+  MaterialsSettingError,
+  MATERIALS_SETTING_NAMES,
+  resolveMaterialsSettings,
+  setMaterialsSetting,
+  type MaterialsSettings,
+  type ResolvedMaterialsSettings,
+  type SeedKeyword,
+} from './materials/settings';
+export {
+  parseCsv,
+  poundsToPence,
+  readTradePriceList,
+  TRADE_PRICE_LIST_COLUMNS,
+  TradePriceListError,
+  type TradePriceListColumn,
+  type TradePriceListOptions,
+  type TradePriceListRead,
+} from './materials/trade-price-list';
 export { priceLinesAtRateCard, type RateCardLine } from './rate-card-pricing';

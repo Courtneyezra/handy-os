@@ -1,0 +1,480 @@
+{
+  "note": "What the weekly Screwfix import searches for, per job category, with the material group each keyword's items are in. A DRAFT for the captain's review (22 Oct 2026): written for this repository from the job categories, not taken from the old app. Data, reviewed like code (docs/handover/README.md rule 7). Only keywords whose group the materials.sourcing setting routes to Screwfix are searched there; the merchant groups' keywords wait for a merchant route. The materials.seed_keywords setting replaces this list for a business.",
+  "keywords": [
+    {
+      "category": "general_fixing",
+      "group": "fixings",
+      "keyword": "wall plugs"
+    },
+    {
+      "category": "general_fixing",
+      "group": "fixings",
+      "keyword": "wood screws"
+    },
+    {
+      "category": "general_fixing",
+      "group": "fixings",
+      "keyword": "frame fixings"
+    },
+    {
+      "category": "general_fixing",
+      "group": "fixings",
+      "keyword": "plasterboard fixings"
+    },
+    {
+      "category": "general_fixing",
+      "group": "sealants",
+      "keyword": "grab adhesive"
+    },
+    {
+      "category": "general_fixing",
+      "group": "consumables",
+      "keyword": "masking tape"
+    },
+    {
+      "category": "flat_pack",
+      "group": "fittings",
+      "keyword": "cam lock fittings"
+    },
+    {
+      "category": "flat_pack",
+      "group": "fittings",
+      "keyword": "furniture anti tip kit"
+    },
+    {
+      "category": "flat_pack",
+      "group": "sealants",
+      "keyword": "wood glue"
+    },
+    {
+      "category": "tv_mounting",
+      "group": "fittings",
+      "keyword": "tv wall bracket"
+    },
+    {
+      "category": "tv_mounting",
+      "group": "small_electrical",
+      "keyword": "cable trunking"
+    },
+    {
+      "category": "tv_mounting",
+      "group": "fixings",
+      "keyword": "heavy duty wall plugs"
+    },
+    {
+      "category": "carpentry",
+      "group": "timber",
+      "keyword": "sawn timber 47 x 100"
+    },
+    {
+      "category": "carpentry",
+      "group": "timber",
+      "keyword": "planed timber 18 x 44"
+    },
+    {
+      "category": "carpentry",
+      "group": "timber",
+      "keyword": "architrave"
+    },
+    {
+      "category": "carpentry",
+      "group": "timber",
+      "keyword": "skirting board"
+    },
+    {
+      "category": "carpentry",
+      "group": "decorating",
+      "keyword": "wood filler"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "tap cartridge"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "ptfe tape"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "15mm compression fittings"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "15mm isolating valve"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "flexible tap connector"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "sink waste trap"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "toilet fill valve"
+    },
+    {
+      "category": "plumbing_minor",
+      "group": "small_plumbing",
+      "keyword": "toilet flush valve"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "double socket"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "light switch"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "back box"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "twin and earth cable 2.5mm"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "ceiling rose"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "lever connectors"
+    },
+    {
+      "category": "electrical_minor",
+      "group": "small_electrical",
+      "keyword": "led downlight"
+    },
+    {
+      "category": "painting",
+      "group": "bulk_paint",
+      "keyword": "trade emulsion 10l"
+    },
+    {
+      "category": "painting",
+      "group": "bulk_paint",
+      "keyword": "masonry paint 10l"
+    },
+    {
+      "category": "painting",
+      "group": "decorating",
+      "keyword": "gloss paint 750ml"
+    },
+    {
+      "category": "painting",
+      "group": "decorating",
+      "keyword": "paint roller kit"
+    },
+    {
+      "category": "painting",
+      "group": "decorating",
+      "keyword": "sandpaper"
+    },
+    {
+      "category": "painting",
+      "group": "consumables",
+      "keyword": "dust sheets"
+    },
+    {
+      "category": "painting",
+      "group": "sealants",
+      "keyword": "decorators caulk"
+    },
+    {
+      "category": "tiling",
+      "group": "tiling",
+      "keyword": "tile adhesive"
+    },
+    {
+      "category": "tiling",
+      "group": "tiling",
+      "keyword": "tile grout"
+    },
+    {
+      "category": "tiling",
+      "group": "tiling",
+      "keyword": "tile spacers"
+    },
+    {
+      "category": "tiling",
+      "group": "tiling",
+      "keyword": "tile trim"
+    },
+    {
+      "category": "plastering",
+      "group": "plasterboard",
+      "keyword": "plasterboard 12.5mm"
+    },
+    {
+      "category": "plastering",
+      "group": "plasterboard",
+      "keyword": "multi-finish plaster"
+    },
+    {
+      "category": "plastering",
+      "group": "plasterboard",
+      "keyword": "angle bead"
+    },
+    {
+      "category": "plastering",
+      "group": "decorating",
+      "keyword": "one coat filler"
+    },
+    {
+      "category": "plastering",
+      "group": "consumables",
+      "keyword": "scrim tape"
+    },
+    {
+      "category": "lock_change",
+      "group": "fittings",
+      "keyword": "euro cylinder lock"
+    },
+    {
+      "category": "lock_change",
+      "group": "fittings",
+      "keyword": "nightlatch"
+    },
+    {
+      "category": "lock_change",
+      "group": "fittings",
+      "keyword": "mortice sashlock"
+    },
+    {
+      "category": "lock_change",
+      "group": "fittings",
+      "keyword": "door handles"
+    },
+    {
+      "category": "guttering",
+      "group": "fittings",
+      "keyword": "gutter bracket"
+    },
+    {
+      "category": "guttering",
+      "group": "fittings",
+      "keyword": "gutter union"
+    },
+    {
+      "category": "guttering",
+      "group": "fittings",
+      "keyword": "downpipe clip"
+    },
+    {
+      "category": "guttering",
+      "group": "sealants",
+      "keyword": "gutter sealant"
+    },
+    {
+      "category": "pressure_washing",
+      "group": "consumables",
+      "keyword": "patio cleaner"
+    },
+    {
+      "category": "pressure_washing",
+      "group": "aggregates",
+      "keyword": "kiln dried sand"
+    },
+    {
+      "category": "fencing",
+      "group": "timber",
+      "keyword": "fence panel"
+    },
+    {
+      "category": "fencing",
+      "group": "timber",
+      "keyword": "fence post 100 x 100"
+    },
+    {
+      "category": "fencing",
+      "group": "timber",
+      "keyword": "gravel board"
+    },
+    {
+      "category": "fencing",
+      "group": "aggregates",
+      "keyword": "postcrete"
+    },
+    {
+      "category": "fencing",
+      "group": "decorating",
+      "keyword": "fence paint"
+    },
+    {
+      "category": "garden_maintenance",
+      "group": "consumables",
+      "keyword": "weed membrane"
+    },
+    {
+      "category": "garden_maintenance",
+      "group": "consumables",
+      "keyword": "garden waste bags"
+    },
+    {
+      "category": "bathroom_fitting",
+      "group": "small_plumbing",
+      "keyword": "shower hose"
+    },
+    {
+      "category": "bathroom_fitting",
+      "group": "small_plumbing",
+      "keyword": "basin waste"
+    },
+    {
+      "category": "bathroom_fitting",
+      "group": "small_plumbing",
+      "keyword": "pan connector"
+    },
+    {
+      "category": "bathroom_fitting",
+      "group": "sealants",
+      "keyword": "bathroom silicone sealant"
+    },
+    {
+      "category": "kitchen_fitting",
+      "group": "sheet",
+      "keyword": "kitchen worktop"
+    },
+    {
+      "category": "kitchen_fitting",
+      "group": "fittings",
+      "keyword": "kitchen cabinet hinges"
+    },
+    {
+      "category": "kitchen_fitting",
+      "group": "fittings",
+      "keyword": "worktop joint strip"
+    },
+    {
+      "category": "kitchen_fitting",
+      "group": "small_plumbing",
+      "keyword": "kitchen sink waste kit"
+    },
+    {
+      "category": "door_fitting",
+      "group": "fittings",
+      "keyword": "door hinges"
+    },
+    {
+      "category": "door_fitting",
+      "group": "fittings",
+      "keyword": "door stop"
+    },
+    {
+      "category": "door_fitting",
+      "group": "timber",
+      "keyword": "door lining"
+    },
+    {
+      "category": "door_fitting",
+      "group": "timber",
+      "keyword": "internal door"
+    },
+    {
+      "category": "flooring",
+      "group": "sheet",
+      "keyword": "plywood 18mm"
+    },
+    {
+      "category": "flooring",
+      "group": "sheet",
+      "keyword": "osb 18mm"
+    },
+    {
+      "category": "flooring",
+      "group": "consumables",
+      "keyword": "flooring underlay"
+    },
+    {
+      "category": "flooring",
+      "group": "fittings",
+      "keyword": "door threshold strip"
+    },
+    {
+      "category": "flooring",
+      "group": "aggregates",
+      "keyword": "floor levelling compound"
+    },
+    {
+      "category": "curtain_blinds",
+      "group": "fittings",
+      "keyword": "curtain pole"
+    },
+    {
+      "category": "curtain_blinds",
+      "group": "fittings",
+      "keyword": "curtain pole brackets"
+    },
+    {
+      "category": "curtain_blinds",
+      "group": "fittings",
+      "keyword": "blind brackets"
+    },
+    {
+      "category": "silicone_sealant",
+      "group": "sealants",
+      "keyword": "silicone sealant"
+    },
+    {
+      "category": "silicone_sealant",
+      "group": "consumables",
+      "keyword": "sealant remover"
+    },
+    {
+      "category": "silicone_sealant",
+      "group": "consumables",
+      "keyword": "caulking gun"
+    },
+    {
+      "category": "shelving",
+      "group": "fittings",
+      "keyword": "shelf brackets"
+    },
+    {
+      "category": "shelving",
+      "group": "fittings",
+      "keyword": "floating shelf"
+    },
+    {
+      "category": "shelving",
+      "group": "fittings",
+      "keyword": "twin slot uprights"
+    },
+    {
+      "category": "shelving",
+      "group": "sheet",
+      "keyword": "mdf board 18mm"
+    },
+    {
+      "category": "furniture_repair",
+      "group": "sealants",
+      "keyword": "furniture glue"
+    },
+    {
+      "category": "furniture_repair",
+      "group": "fixings",
+      "keyword": "furniture fixings"
+    },
+    {
+      "category": "waste_removal",
+      "group": "consumables",
+      "keyword": "rubble sacks"
+    }
+  ]
+}

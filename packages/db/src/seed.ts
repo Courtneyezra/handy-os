@@ -1161,6 +1161,26 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       await record('sku.added', id, { code: sku.code, kind: sku.kind, category: sku.category });
       skuIds[sku.code] = id;
     }
+    // A Screwfix import run that found nothing new: the fixture catalogue is typed, not imported.
+    const materialImportId = randomUUID();
+    await tx.insert(s.materialImports).values({
+      id: materialImportId,
+      businessId,
+      supplier: 'screwfix',
+      source: 'apify',
+      outcome: 'completed',
+      startedAt: new Date('2026-10-05T03:00:00Z'),
+      finishedAt: new Date('2026-10-05T03:04:00Z'),
+      startedBy: SEED,
+    });
+    await record('material_import.recorded', materialImportId, {
+      supplier: 'screwfix',
+      source: 'apify',
+      outcome: 'completed',
+      added: 0,
+      priced: 0,
+      skipped: 0,
+    });
     const sku = (code: string) => {
       const id = skuIds[code];
       if (!id) throw new Error(`the fixture catalogue has no ${code}`);
