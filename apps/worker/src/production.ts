@@ -45,11 +45,11 @@ import {
 } from '@handy-os/money';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
-import { leadNudgeDue } from './lead-agent';
+import { leadNudgeDue, leadScopedTurn } from './lead-agent';
 import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
-import { deadQueueHandlers, queueHandlers } from './handlers';
+import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
@@ -65,6 +65,7 @@ export function workerComposition(
   fetchImpl?: typeof fetch,
   env: NodeJS.ProcessEnv = process.env,
   leadNudges?: () => LeadNudges | undefined,
+  scopedCase?: HandlerDependencies['scopedCase'],
 ) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const payouts = bankPayoutProviderFromEnv(env);
@@ -145,6 +146,7 @@ export function workerComposition(
     handlers: queueHandlers({
       db,
       leadNudges,
+      scopedCase,
       recordings: {
         store: documents,
         provider: createTwilioRecordingProvider(twilio),
@@ -175,6 +177,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     undefined,
     env,
     () => deskDeps.leadNudges,
+    () => (context, caseFileId) =>
+      leadScopedTurn(handle.db, context, () => deskFor(handle.db, context, deskDeps))(caseFileId),
   );
   let started = false;
   const server = startHealthServer({

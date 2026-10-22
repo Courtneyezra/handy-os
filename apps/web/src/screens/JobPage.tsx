@@ -26,13 +26,16 @@ export function JobPage({
   jobId,
   backHref,
   handyman,
+  canDecide = false,
 }: {
   jobId: string;
   backHref: string;
   /** He may be offered work: the offer states are his. Anyone else gets the sheet. */
   handyman: boolean;
+  /** Ben, who may take the customer's thread and mark the case scoped from the sheet. */
+  canDecide?: boolean;
 }) {
-  const sheet = <JobSheet jobId={jobId} backHref={backHref} />;
+  const sheet = <JobSheet jobId={jobId} backHref={backHref} canDecide={canDecide} />;
   const [, navigate] = useLocation();
   const work = useRoute('handymanWork', undefined, {
     refetchInterval: LIVE_REFRESH_MS,

@@ -1,5 +1,6 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
+import { seedScopingCase } from './scoping-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -63,6 +64,17 @@ const draft = await seedQuoteFixture(database.db, business, {
   assumptions: ['The isolation valve works.'],
   notIncluded: ['Making good the tiles.'],
 });
+// PRD 11 and 12: enquiries held at the scoping gate, for Ben to take over and to mark scoped.
+const scoping = {
+  takeover: await seedScopingCase(database.db, business, {
+    name: 'Sam Example',
+    now: now(),
+  }),
+  marked: await seedScopingCase(database.db, business, {
+    name: 'Robin Example',
+    now: now(),
+  }),
+};
 const people = {
   handyman: business.parties.contractor,
   operator: business.parties.operator,
@@ -147,7 +159,7 @@ const server = serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice });
+      return Response.json({ businessId: business.businessId, quote, draft, dashboard, choice, scoping });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(

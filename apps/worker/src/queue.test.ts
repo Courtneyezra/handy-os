@@ -50,6 +50,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
   };
   const handlers: QueueHandlers = {
     'lead.nudges.start': note,
+    'case.scoped': note,
     'media.review_due': note,
     'communication.confirm_preference': note,
     'assignment.review': note,

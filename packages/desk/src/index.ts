@@ -70,6 +70,7 @@ export {
 export {
   GATE_ACTIONS,
   closeCaseGateReopen,
+  markCaseScoped,
   readGatePrecision,
   recordGateDecision,
   reopenAnswers,
@@ -77,6 +78,8 @@ export {
   type GateAction,
   type GateDecision,
   type GatePrecisionWindow,
+  type MarkScopedOutcome,
+  type MarkScopedRefusal,
 } from './gate';
 export {
   AutonomyChangeRefusedError,

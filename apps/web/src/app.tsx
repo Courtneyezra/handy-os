@@ -165,6 +165,7 @@ function Screens({ me }: { me: MeView }) {
               jobId={jobId}
               backHref={home?.href ?? '/'}
               handyman={routeOpenTo('handymanWork', me.capabilities)}
+              canDecide={routeOpenTo('deskTakeThread', me.capabilities)}
             />
           </Gate>
         )}
@@ -215,7 +216,10 @@ function Screens({ me }: { me: MeView }) {
       </Route>
       <Route path="/desk/jobs">
         <Gate me={me} route="deskJobs">
-          <DeskJobs canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)} />
+          <DeskJobs
+            canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)}
+            canTakeThread={routeOpenTo('deskTakeThread', me.capabilities)}
+          />
         </Gate>
       </Route>
       <Route path="/desk/ladder">

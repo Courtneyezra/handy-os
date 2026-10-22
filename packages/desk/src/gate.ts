@@ -19,8 +19,13 @@
  * the draft that asked, and the case back at scoping, so the next reading of the case asks only
  * those. `closeCaseGateReopen` takes it off once the redraft that followed the answers is drafted.
  * Proved by the journey `gate-reopens-on-quoter-questions` (packages/evals/v1).
+ *
+ * `markCaseScoped` is the gate's second pass (PRD.md section 6, requirement 12): Ben marks the case
+ * scoped, the gate passes on what the brief holds, and the worker runs the lead agent's turn on the
+ * case (`case.scoped`) so it moves to ready and the draft starts without waiting for the customer.
+ * A reopen takes the mark off. Proved by the journey `ben-marks-case-scoped` (packages/evals/v1).
  */
-import type { AutonomyLevel, EventPayload } from '@handy-os/contracts';
+import type { Actor, AutonomyLevel, EventPayload } from '@handy-os/contracts';
 import {
   gatePrecision,
   quoteEditSeverity,
@@ -30,7 +35,7 @@ import {
   type GateResult,
   type QuoteSnapshot,
 } from '@handy-os/domain';
-import { schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
   turnsAsRead,
@@ -40,6 +45,7 @@ import {
   type GateReopenRecord,
   type Outcome,
 } from './case-file';
+import { caseFileOfJob, saveCaseFile } from './database-store';
 import { recordAgentDecision } from './decision-log';
 
 const { caseFiles, events, quoteLines } = schema;
@@ -271,6 +277,8 @@ export function reopenCaseGate(
     at: (deps.now ?? (() => new Date()))().toISOString(),
   };
   file.gateReopen = record;
+  // The quoter asked something Ben's mark did not settle; he may mark the case again.
+  file.benMarkedScoped = null;
   return { ok: true, value: record };
 }
 
@@ -303,6 +311,59 @@ export function reopenAnswers(file: CaseFile): Array<{ question: string; answer:
     });
     return fact ? [{ question: field.label, answer: fact.value }] : [];
   });
+}
+
+/** Why Ben's mark was refused: the case is past the gate, or it cannot be ready without its type and location. */
+export type MarkScopedRefusal = 'past_the_gate' | 'needs_type_and_location';
+
+export type MarkScopedOutcome =
+  | { ok: true; caseFileId: string; jobId: string; changed: boolean; at: Date }
+  | { ok: false; reason: MarkScopedRefusal };
+
+/**
+ * Ben marks the job's case scoped: the mark goes on the record with its event, and the lead agent's
+ * turn is queued on the case. A case already marked changes nothing. Null when the job has no case.
+ */
+export async function markCaseScoped(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at: Date },
+): Promise<MarkScopedOutcome | null> {
+  const held = await caseFileOfJob(scope, input.jobId);
+  if (!held) return null;
+  const { file } = held;
+  if (file.stage !== 'first_contact' && file.stage !== 'scoping')
+    return { ok: false, reason: 'past_the_gate' };
+  if (file.benMarkedScoped)
+    return {
+      ok: true,
+      caseFileId: file.id,
+      jobId: input.jobId,
+      changed: false,
+      at: new Date(file.benMarkedScoped.at),
+    };
+  if (!(file.job.type && file.job.location)) return { ok: false, reason: 'needs_type_and_location' };
+  file.benMarkedScoped = { by: input.by, at: input.at.toISOString() };
+  const saved = await saveCaseFile(scope, held, { by: input.by, now: input.at });
+  await appendEvent(scope, {
+    type: 'casefile.marked_scoped',
+    actor: input.by,
+    subjectId: file.id,
+    payload: { revision: saved.revision },
+    idempotencyKey: `casefile.marked_scoped:${file.id}:${saved.revision}`,
+    occurredAt: input.at,
+    partyId: held.partyId,
+    jobId: input.jobId,
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'case.scoped',
+      payload: { caseFileId: file.id },
+      dedupeKey: `case.scoped:${file.id}:${saved.revision}`,
+    },
+    input.at,
+  );
+  return { ok: true, caseFileId: file.id, jobId: input.jobId, changed: true, at: input.at };
 }
 
 /** Take the reopen off the conversation: the answers closed it and the redraft is drafted. */

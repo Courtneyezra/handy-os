@@ -1,4 +1,7 @@
-/** Every open job in the business, with a route to Ben's manual quote builder. */
+/**
+ * Every open job in the business, with a route to Ben's manual quote builder, and the one tap that
+ * takes the customer's thread.
+ */
 import { Link } from 'wouter';
 import { Chip } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
@@ -9,8 +12,16 @@ import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
+import { ThreadControl } from './ThreadControl';
 
-export function DeskJobs({ canBuildQuote = false }: { canBuildQuote?: boolean }) {
+export function DeskJobs({
+  canBuildQuote = false,
+  canTakeThread = false,
+}: {
+  canBuildQuote?: boolean;
+  /** Ben may take any customer's thread from the list, and give it back (PRD 11, non-negotiable 7). */
+  canTakeThread?: boolean;
+}) {
   const list = useRoute('deskJobs');
   const now = useNow();
 
@@ -44,6 +55,7 @@ export function DeskJobs({ canBuildQuote = false }: { canBuildQuote?: boolean })
                 </div>
                 <JobFacts job={job} />
               </CardLink>
+              {canTakeThread && <ThreadControl jobId={job.jobId} compact />}
               {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
                 <Link className="hs-tap" href={`/desk/jobs/${job.jobId}/manual-quote`}>
                   Build a quote

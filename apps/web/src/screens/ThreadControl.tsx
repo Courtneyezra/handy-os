@@ -3,6 +3,7 @@
  * agent is muted until he releases it. Found by the job the card is about, or by the conversation
  * when there is no job yet. With no thread to hold, nothing is shown. When the customer has stopped
  * all contact, the thread says so and Ben can lift the stop: he names why, and confirms (ruling 131).
+ * `compact` shows who holds it and the one tap, without the messages: a row in a list.
  */
 import { STOP_LIFT_REASONS, type StopLiftReason, type ThreadView } from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
@@ -10,7 +11,15 @@ import { useState } from 'react';
 import { usePost, useRoute } from '../api/hooks';
 import { ConversationThread } from './ConversationThread';
 
-export function ThreadControl({ jobId, conversationId }: { jobId?: string; conversationId?: string }) {
+export function ThreadControl({
+  jobId,
+  conversationId,
+  compact = false,
+}: {
+  jobId?: string;
+  conversationId?: string;
+  compact?: boolean;
+}) {
   const byJob = useRoute('deskJobThread', { jobId: jobId ?? '' }, { enabled: !!jobId && !conversationId });
   const byConversation = useRoute(
     'deskThread',
@@ -27,7 +36,7 @@ export function ThreadControl({ jobId, conversationId }: { jobId?: string; conve
   const busy = take.isPending || release.isPending;
   return (
     <>
-      <ConversationThread conversationId={thread.conversationId} />
+      {!compact && <ConversationThread conversationId={thread.conversationId} />}
       <div className="hs-row" aria-label="The thread">
         {thread.held ? (
           <Chip tone="a">{thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}</Chip>

@@ -871,6 +871,17 @@ export interface CaseFile {
    * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.
    */
   gateReopen?: GateReopenRecord | null;
+  /**
+   * Ben marked the case scoped (WP4, `markCaseScoped` in ./gate.ts): the gate passes on what the
+   * brief holds. The quoter's questions reopening the gate take it off. Absent or null while unmarked.
+   */
+  benMarkedScoped?: BenScopedMark | null;
+}
+
+/** Who marked the case scoped, as an actor, and when. */
+export interface BenScopedMark {
+  by: string;
+  at: string;
 }
 
 /** One field the quoter's questions put back, as the gate rule reads it. */

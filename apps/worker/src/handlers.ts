@@ -69,6 +69,11 @@ export interface HandlerDependencies {
   bridge?: BridgeDeps;
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
+  /**
+   * The lead agent's turn on a case Ben marked scoped (`leadScopedTurn` in ./lead-agent.ts), for
+   * the business the work is for. Absent, the work is retried until the desk is configured.
+   */
+  scopedCase?: () => ((context: { businessId: string }, caseFileId: string) => Promise<unknown>) | undefined;
 }
 
 export function queueHandlers({
@@ -86,6 +91,7 @@ export function queueHandlers({
   quoteAgent,
   leadNudges,
   communicationClient,
+  scopedCase,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -100,6 +106,11 @@ export function queueHandlers({
         client: communicationClient,
         gate: comms ?? { providers: providers! },
       });
+    },
+    'case.scoped': async (work) => {
+      const run = scopedCase?.();
+      if (!run) throw new Error('the scoped turn is not configured');
+      return run({ businessId: work.businessId }, work.payload.caseFileId);
     },
     'media.review_due': (work, now) => mediaReviewDue(db, { businessId: work.businessId }, work.payload, now),
     'call.recording.store': async (work) => {

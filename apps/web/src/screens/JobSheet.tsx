@@ -1,7 +1,7 @@
 /**
  * The job sheet: one job with its scope, its tasks, the materials to bring and its photos, and, for
  * whoever may see them, the customer and the door. The desk also sees who was offered the job and
- * what has happened to it.
+ * what has happened to it, and Ben takes the customer's thread or marks the case scoped from here.
  *
  * What is shown is what the API sent for this viewer. The screen hides nothing itself: a handyman
  * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
@@ -30,7 +30,9 @@ import { JobDay } from './JobDay';
 import { JobFacts } from './JobFacts';
 import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
+import { MarkScoped } from './MarkScoped';
 import { ScopeChecks } from './ScopeChecks';
+import { ThreadControl } from './ThreadControl';
 
 const ON_THE_DAY = new Set(['scheduled', 'in_progress', 'verifying']);
 
@@ -177,7 +179,16 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
   );
 }
 
-export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string }) {
+export function JobSheet({
+  jobId,
+  backHref,
+  canDecide = false,
+}: {
+  jobId: string;
+  backHref: string;
+  /** Ben: he may take the customer's thread (PRD 11) and mark the case scoped (PRD 12). */
+  canDecide?: boolean;
+}) {
   const sheet = useRoute('jobSheet', { jobId });
   const now = useNow();
   const [packed, setPacked] = useState<Record<number, boolean>>({});
@@ -329,6 +340,14 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
 
       {viewer === 'desk' && (
         <>
+          {canDecide && (
+            <Section title="The customer">
+              <Card className="hs-stack">
+                <ThreadControl jobId={job.jobId} />
+                <MarkScoped jobId={job.jobId} stage={job.stage} />
+              </Card>
+            </Section>
+          )}
           <ForBen jobId={job.jobId} />
           {['done', 'closed'].includes(job.stage) && <DeskJobMoney jobId={jobId} />}
           <Section title="Who holds it">

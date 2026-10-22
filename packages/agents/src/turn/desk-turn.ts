@@ -493,7 +493,12 @@ export async function leadDeskTurn(
     return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
   }
   const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
-  const key = hooks.nudge ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}` : `${turn.id}:lead`;
+  // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
+  const key = hooks.nudge
+    ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
+    : trigger === 'scoped'
+      ? `${turn.id}:lead:scoped:${file.benMarkedScoped?.at ?? 'unmarked'}`
+      : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(

@@ -220,6 +220,8 @@ export type Beat =
   | (BeatBase & { do: 'ben_take_thread' })
   /** Ben releases the thread he took. */
   | (BeatBase & { do: 'ben_release_thread' })
+  /** Ben marks the case scoped: the gate passes on the brief as it stands and the quote follows (PRD.md requirement 12). */
+  | (BeatBase & { do: 'ben_mark_scoped' })
   | (BeatBase & { do: 'ben_manual_quote'; lines: ManualInputs['lines'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
@@ -347,6 +349,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_reply',
   'ben_take_thread',
   'ben_release_thread',
+  'ben_mark_scoped',
   'ben_manual_quote',
   'ben_send_quote',
   'clock',
@@ -381,6 +384,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
 export const REPLYING_BEATS: readonly BeatKind[] = [
   'customer',
   'ben_reply',
+  'ben_mark_scoped',
   'ben_manual_quote',
   'ben_send_quote',
   'run',

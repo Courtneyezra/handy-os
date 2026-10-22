@@ -39,13 +39,22 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
   const c = leadCase;
   const category = GATE_TAXONOMY.categories.find((entry) => entry.id === c.brief.category);
   const facts = [
-    `trigger: ${trigger === 'nudge' ? 'no reply since your last message; this is a nudge whose scheduled wait has elapsed; use send_message to send one short friendly follow-up. Earlier nudges in the thread do not make this scheduled follow-up premature' : "the customer's latest message"}`,
+    `trigger: ${
+      trigger === 'nudge'
+        ? 'no reply since your last message; this is a nudge whose scheduled wait has elapsed; use send_message to send one short friendly follow-up. Earlier nudges in the thread do not make this scheduled follow-up premature'
+        : trigger === 'scoped'
+          ? 'Ben marked this case scoped; there is no new message from the customer. Ask nothing more: move the case to ready and tell the customer, in one short message, that their quote will follow'
+          : "the customer's latest message"
+    }`,
     `channel: ${c.channel}`,
     `window: ${c.window.open ? 'open' : `shut; only these approved templates may be sent: ${LEAD_TEMPLATES.join(', ')}`}`,
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
     `call: ${c.prefersText ? 'customer asked for text only' : c.callOffered ? 'already offered' : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
     `questions asked on this case: ${c.questionsAsked} of ${config.questionBudget}`,
+    ...(c.benMarkedScoped
+      ? ['scoped: Ben marked this case scoped; the gate passes on the brief as it stands']
+      : []),
     `quote: ${c.quote ? `${c.quote.status} (${c.quote.ref})` : 'none'}`,
   ];
   const brief = Object.entries(c.brief.fields).map(

@@ -21,6 +21,7 @@ interface Fixture {
   draft: { jobId: string };
   dashboard: { jobs: { worktop: string; doors: string } };
   choice: { token: string; jobId: string };
+  scoping: { takeover: string; marked: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -361,4 +362,36 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();
   await shot(page, info, 'founder-week');
+});
+
+test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await person(page, 'operator');
+  await page.goto('/desk/jobs');
+  const row = page.getByRole('listitem').filter({ hasText: 'For Sam Example' });
+  const thread = row.getByLabel('The thread');
+  await expect(thread).toContainText('The desk is replying');
+  await thread.getByRole('button', { name: 'Take over' }).tap();
+  await expect(thread).toContainText('holds this thread');
+  await shot(page, info, 'ben-all-jobs-takeover');
+
+  await page.goto(`/jobs/${fixture.scoping.takeover}`);
+  const customer = page.getByRole('region', { name: 'The customer' });
+  await expect(customer.getByLabel('The thread')).toContainText('holds this thread');
+  await customer.getByRole('button', { name: 'Release' }).tap();
+  await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
+  await shot(page, info, 'ben-job-thread-released');
+
+  await page.goto('/desk');
+  const held = page.locator('.hs-ex').filter({ hasText: 'For Robin Example' });
+  const gate = held.getByLabel('The scoping gate');
+  await gate.getByRole('button', { name: 'Mark scoped' }).tap();
+  await expect(gate).toContainText('nothing more is asked of the customer');
+  await shot(page, info, 'ben-mark-scoped-confirm');
+  await gate.getByRole('button', { name: 'Yes, mark scoped' }).tap();
+  await expect(held.getByRole('status')).toContainText('Marked scoped. The quote is being drafted.');
+  await shot(page, info, 'ben-marked-scoped');
 });

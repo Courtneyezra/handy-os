@@ -37,7 +37,7 @@ import {
   type BriefFieldKind,
 } from '../tools/lead/brief-schema';
 import { RE_CONTACT_DETAIL } from '../tools/lead/tools';
-import type { LeadCase, LeadPorts } from '../tools/lead/types';
+import type { LeadCase, LeadPorts, LeadTrigger } from '../tools/lead/types';
 
 /** How a value was given, and so how sure the brief is of it. */
 export const BASES = ['said', 'hedged', 'photo'] as const;
@@ -431,7 +431,7 @@ function repairNote(missing: z.infer<typeof Statement>[]): string {
 export function extractionDue(
   leadCase: LeadCase,
   mounted: readonly LeadTool[],
-  trigger: 'inbound' | 'nudge',
+  trigger: LeadTrigger,
   escalated: boolean,
 ): boolean {
   const last = leadCase.thread.at(-1);

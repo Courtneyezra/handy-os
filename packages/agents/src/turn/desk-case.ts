@@ -158,6 +158,7 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
       ]),
     ),
     questionsAsked: leadCase.questionsAsked,
+    benMarkedScoped: leadCase.benMarkedScoped ?? false,
     reopened: leadCase.brief.reopened ?? null,
   };
 }
@@ -215,6 +216,7 @@ export function leadCaseOf(
       : null,
     repliesToday: file.sends.filter((s) => Date.parse(s.at) >= since).length,
     humanHoldsThread: opts.humanHoldsThread ?? false,
+    benMarkedScoped: !!file.benMarkedScoped,
   };
 }
 
