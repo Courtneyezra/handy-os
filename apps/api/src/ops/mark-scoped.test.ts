@@ -15,7 +15,15 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createParty, createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { createCaseFile, loadCaseFile, openEnquiryJob, setStage, type Stage } from '@handy-os/desk';
+import {
+  createCaseFile,
+  loadCaseFile,
+  openEnquiryJob,
+  reopenCaseGate,
+  saveCaseFile,
+  setStage,
+  type Stage,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../app';
@@ -134,6 +142,39 @@ describe('Ben marks a case scoped', () => {
       [seeded.first.businessId, caseFileId],
     );
     expect(queued).toEqual([{ type: 'case.scoped', payload: { caseFileId } }]);
+  });
+
+  it('records a fresh mark and queue job after quote questions reopen the same case', async () => {
+    const { jobId, caseFileId } = await caseAt('scoping');
+    expect(API_ROUTES.deskMarkScoped.response.parse(await (await mark(jobId)).json()).changed).toBe(true);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const held = (await loadCaseFile(scope, caseFileId))!;
+      expect(setStage(held.file, 'ready', 'Ben marked scoped').ok).toBe(true);
+      expect(
+        reopenCaseGate(held.file, {
+          versionId: randomUUID(),
+          fields: [{ key: 'tap_type', label: 'Which kind of tap?', evidence: 'photo', minConfidence: 0.7 }],
+        }).ok,
+      ).toBe(true);
+      await saveCaseFile(scope, held, { by });
+    });
+    const second = API_ROUTES.deskMarkScoped.response.parse(await (await mark(jobId)).json());
+    expect(second.changed).toBe(true);
+    const events = await t.admin<{ revision: number }>(
+      `select (payload->>'revision')::int as revision from events
+       where business_id = $1 and subject_id = $2 and type = 'casefile.marked_scoped' order by seq`,
+      [seeded.first.businessId, caseFileId],
+    );
+    expect(events).toEqual([{ revision: 2 }, { revision: 4 }]);
+    const queued = await t.admin<{ dedupe_key: string }>(
+      `select dedupe_key from queue.jobs where business_id = $1 and type = 'case.scoped'
+       and payload->>'caseFileId' = $2`,
+      [seeded.first.businessId, caseFileId],
+    );
+    expect(queued.map((job) => job.dedupe_key).sort()).toEqual([
+      `case.scoped:${caseFileId}:2`,
+      `case.scoped:${caseFileId}:4`,
+    ]);
   });
 
   it('refuses a case past the gate, and one without its type and location', async () => {
