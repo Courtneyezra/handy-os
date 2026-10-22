@@ -549,8 +549,14 @@ export async function handymanWeeklyStatements(
     const status = payout?.status ?? 'due';
     const run =
       payout?.provider !== 'manual_bank_transfer' && payout?.runId ? runs.get(payout.runId) : undefined;
-    const upcoming = !run && !record.paidOn;
-    const weekEndingOn = run?.weekEndingOn ?? (record.paidOn ? weekEndingOf(record.paidOn) : next);
+    const upcoming = status !== 'reversed' && !run && !record.paidOn;
+    const weekEndingOn =
+      run?.weekEndingOn ??
+      (record.paidOn
+        ? weekEndingOf(record.paidOn)
+        : status === 'reversed'
+          ? weekEndingOf(record.signedOffOn)
+          : next);
     // A week paid by hand and the run still to come can end on the same day; they stay apart.
     const key = run ? `run:${run.id}` : upcoming ? 'next' : `manual:${weekEndingOn}`;
     const week = weeks.get(key) ?? {

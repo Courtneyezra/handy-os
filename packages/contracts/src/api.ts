@@ -2118,8 +2118,9 @@ export const API_ROUTES = {
    * `work_in_hand` while a job of theirs is accepted, booked, in progress or awaiting sign-off.
    */
   deskErasurePerson: {
-    path: '/v1/desk/erasure/people/:identifier',
-    method: 'GET',
+    path: '/v1/desk/erasure/people',
+    method: 'POST',
+    body: z.object({ identifier: z.string().trim().min(1).max(320) }),
     anyOf: ['data.erase'],
     response: z.object({
       person: z

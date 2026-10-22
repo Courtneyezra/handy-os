@@ -24,6 +24,7 @@ import {
   createRecordedBankProvider,
   markPayoutPaid,
   runWeeklyPayouts,
+  reversePayout,
   setContractorTaxProfile,
   setMoneySetting,
   setPayoutRecipient,
@@ -259,11 +260,12 @@ it('finds exact identifiers independently of jobs and within the business', asyn
 });
 
 it('places a failed run payout settled manually in the settlement week without run metadata', async () => {
-  const now = new Date('2026-10-16T07:00:00Z');
+  const other = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.second, work);
+  const now = new Date('2026-10-09T07:00:00Z');
   const run = await runWeeklyPayouts(
     t.db,
-    seeded.first,
-    { weekEndingOn: '2026-10-16', now },
+    seeded.second,
+    { weekEndingOn: '2026-10-09', now },
     {
       provider: createRecordedBankProvider(
         {
@@ -276,19 +278,41 @@ it('places a failed run payout settled manually in the settlement week without r
   );
   const failed = run.failed[0]!;
   expect(failed).toBeDefined();
-  await first((scope) =>
+  await other((scope) =>
     markPayoutPaid(scope, {
       payoutId: failed.payoutId,
       provider: 'manual_bank_transfer',
       providerReference: 'manual_after_failure',
-      paidAt: new Date('2026-10-20T12:00:00Z'),
+      paidAt: new Date('2026-10-13T12:00:00Z'),
       by: TEST,
     }),
   );
-  const view = await first((scope) =>
-    handymanWeeklyStatements(scope, seeded.first.parties.contractor, new Date('2026-10-21T10:00:00Z')),
+  const view = await other((scope) =>
+    handymanWeeklyStatements(scope, seeded.second.parties.contractor, new Date('2026-10-14T10:00:00Z')),
   );
   const week = view.weeks.find((week) => week.lines.some((line) => line.payoutId === failed.payoutId));
-  expect(week).toMatchObject({ weekEndingOn: '2026-10-23', upcoming: false, run: null, owedPence: 0 });
+  expect(week).toMatchObject({ weekEndingOn: '2026-10-16', upcoming: false, run: null, owedPence: 0 });
   expect(week!.paidPence).toBeGreaterThan(0);
+  await other((scope) =>
+    reversePayout(scope, {
+      payoutId: failed.payoutId,
+      reason: 'paid_in_error',
+      by: partyActor(seeded.second.parties.operator),
+      at: new Date('2026-10-14T12:00:00Z'),
+    }),
+  );
+  for (const now of [new Date('2026-10-14T13:00:00Z'), new Date('2026-10-21T13:00:00Z')]) {
+    const reversed = await other((scope) =>
+      handymanWeeklyStatements(scope, seeded.second.parties.contractor, now),
+    );
+    expect(reversed.weeks).toEqual([
+      expect.objectContaining({
+        upcoming: false,
+        run: null,
+        paidPence: 0,
+        owedPence: 0,
+        lines: [expect.objectContaining({ payoutId: failed.payoutId, status: 'reversed' })],
+      }),
+    ]);
+  }
 });

@@ -550,7 +550,6 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
-  serve('deskErasurePerson', ({ scope, params }) => deskErasurePerson(scope, params.identifier ?? ''));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -677,7 +676,8 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
   const servePost = <
-    K extends 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
+    K extends
+      'deskErasurePerson' | 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
   >(
     key: K,
     act: (ask: {
@@ -705,6 +705,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   };
+
+  servePost('deskErasurePerson', ({ principal, body }) =>
+    withBusiness(auth.db, principal, (scope) =>
+      deskErasurePerson(scope, API_ROUTES.deskErasurePerson.body.parse(body).identifier),
+    ),
+  );
 
   servePost('deskCallFacts', async ({ principal, params, body, now }) => {
     if (!isUuid(params.bridgeId)) throw new DeskActionError(404, 'not_found');
