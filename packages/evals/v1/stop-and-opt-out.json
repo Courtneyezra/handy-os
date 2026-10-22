@@ -7,7 +7,7 @@
     "about": "A homeowner in Long Eaton who asked about clearing her gutters, then went with someone else.",
     "style": "Curt WhatsApp messages."
   },
-  "note": "The signed journey played on the worker's door. The signed stages seed a sent quote, which the door cannot place, so the enquiry is played first and the stop follows on the same thread. The desk reads the stop through the communication classifier, scripted here as a confident all-contact reading (answers 179, 196, 247, 254).",
+  "note": "PARTIAL play of the signed journey: the by-stage seeded sent quote is not placed; the stages are played in one thread. The signed journey played on the worker's door. The signed stages seed a sent quote, which the door cannot place, so the enquiry is played first and the stop follows on the same thread. The desk reads the stop through the communication classifier, scripted here as a confident all-contact reading (answers 179, 196, 247, 254).",
   "stages": [
     {
       "id": "says-stop",

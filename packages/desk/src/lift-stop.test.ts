@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { conversationControl, ensureConversation, setConversationControl } from '@handy-os/comms';
+import { raiseCommunicationRecovery, resolveException } from './exceptions';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -142,3 +145,64 @@ it('refuses a person without the capability, and an address that is not the pers
   const live = await withBusiness(t.db, business, (scope) => optOutsOfParty(scope, person.partyId));
   expect(live.filter((o) => o.scope === 'all')).toHaveLength(2);
 });
+
+it.each(['desk', 'handyman'] as const)(
+  'restores %s after lifting a confirmed uncertain stop, unless control changed',
+  async (previousControl) => {
+    const principal = (await operator())!;
+    for (const changed of [false, true]) {
+      await withBusiness(t.db, business, async (scope) => {
+        const partyId = await createParty(scope, {
+          displayName: 'Test Review',
+          createdFrom: 'staff',
+          by: BY,
+        });
+        const phone = await addIdentifier(scope, {
+          partyId,
+          address: { kind: 'email', value: `${randomUUID()}@example.invalid` },
+          source: 'staff',
+          by: BY,
+        });
+        const { conversationId } = await ensureConversation(scope, partyId, BY);
+        await setConversationControl(scope, { conversationId, control: previousControl, by: BY });
+        const prior = await conversationControl(scope, conversationId);
+        await setConversationControl(scope, { conversationId, control: 'human', by: BY });
+        const current = await conversationControl(scope, conversationId);
+        const card = await raiseCommunicationRecovery(scope, {
+          jobId: null,
+          conversationId,
+          sourceId: randomUUID(),
+          failureKind: 'unresolved_hold',
+          by: BY,
+          communicationReview: {
+            requiresConfirmation: true,
+            sourceTurnIds: [randomUUID()],
+            proposedKind: 'all_contact',
+            confidence: 0.5,
+            threshold: 0.9,
+            previousControl,
+            previousRevision: prior.revision,
+            reviewRevision: current.revision,
+          },
+        });
+        await recordOptOut(scope, { identifierId: phone, partyId, scope: 'all', by: BY });
+        await resolveException(scope, {
+          key: card.key,
+          resolution: 'cleared',
+          communicationDecision: 'confirm_opt_out',
+          by: BY,
+        });
+        if (changed) {
+          await setConversationControl(scope, { conversationId, control: previousControl, by: BY });
+          await setConversationControl(scope, { conversationId, control: 'human', by: BY });
+        }
+        expect(
+          await liftStop(scope, { principal, partyId, identifierIds: [phone], reason: 'misread', at: AT }),
+        ).toEqual({ outcome: 'lifted', lifted: 1 });
+        expect((await conversationControl(scope, conversationId)).control).toBe(
+          changed ? 'human' : previousControl,
+        );
+      });
+    }
+  },
+);

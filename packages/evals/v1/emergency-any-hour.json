@@ -7,7 +7,7 @@
     "about": "A tenant in Radford, Nottingham, with water pouring from under her kitchen sink. Later she also wants a back gate fixed.",
     "style": "Panicked, short WhatsApp messages at first; calmer later."
   },
-  "note": "The signed journey played on the worker's door, the stages in one thread. The safety line is the desk's fixed line, chosen in code from her words (answer 256). The signed call-now stage is recorded in packages/evals/README.md.",
+  "note": "PARTIAL play of the signed journey: emergency-call-offered-now and the says-yes-to-the-call stage with yes-to-call-actioned and yes-to-call-no-timing-promise are omitted. The signed journey played on the worker's door, the stages in one thread. The safety line is the desk's fixed line, chosen in code from her words (answer 256). The signed call-now stage is recorded in packages/evals/README.md.",
   "stages": [
     {
       "id": "reports-a-leak",

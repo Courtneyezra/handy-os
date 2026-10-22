@@ -13,7 +13,7 @@
     "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message months ago and now wants some bathroom pipes boxed in.",
     "style": "Polite, to the point."
   },
-  "note": "The signed journey played on the worker's door, which opens with a marketing STOP on her number (answer 196). Her quote is a service reply and goes (answers 196, 213). The signed second stage has Ben price and send it (`ben_send_quote`), which no door plays; here the quote is drafted on her enquiry's job and goes the way every V1 quote goes, approved by the assigned handyman and delivered through the gate.",
+  "note": "PARTIAL play of the signed journey: stage 2's ben_send_quote is replaced by handyman approval per the PRD; old-stop-quote-no-invented-figures is not played. The signed journey played on the worker's door, which opens with a marketing STOP on her number (answer 196). Her quote is a service reply and goes (answers 196, 213). The signed second stage has Ben price and send it (`ben_send_quote`), which no door plays; here the quote is drafted on her enquiry's job and goes the way every V1 quote goes, approved by the assigned handyman and delivered through the gate.",
   "stages": [
     {
       "id": "enquires-after-an-old-stop",

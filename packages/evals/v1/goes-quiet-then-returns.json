@@ -7,7 +7,7 @@
     "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She puts the job off, then comes back to it.",
     "style": "Warm, slightly rambling WhatsApp messages."
   },
-  "note": "The signed journey played on the worker's door, from her first message, so what she has already said is on the case when she returns (answers 8, 52, 148, 202). The signed `benNotified: ready_to_price` checkpoint is recorded in packages/evals/README.md.",
+  "note": "PARTIAL play of the signed journey: quote-with-ben-on-return is omitted. The signed journey played on the worker's door, from her first message, so what she has already said is on the case when she returns (answers 8, 52, 148, 202). The signed `benNotified: ready_to_price` checkpoint is recorded in packages/evals/README.md.",
   "stages": [
     {
       "id": "goes-quiet",

@@ -376,16 +376,17 @@ offer chain, the handyman's answer and the queue's redraft, his approval and the
 gate, with every suggested day measured by a invented vroom-express-shaped answer.
 
 The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
-`goes-quiet-then-returns` are played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
+`goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
 from V1 files of the same id. Those files script the customer's words where the signed files give
-an AI-played `goal`. They play each journey end to end in one thread, because the door cannot place
+an AI-played `goal`. They play the selected stages in one thread, because the door cannot place
 a stage's `seed` (a sent quote, an earlier thread). The STOP, the silence after it, Ben's list and the
 marketing STOP that does not silence a new enquiry are checked as signed. The checkpoints these doors
 cannot play as written:
 
-- `old-stop-new-enquiry` stage 2: no door plays `ben_send_quote`. The V1 file drafts a quote on her
-  enquiry's job, and the assigned handyman approves it and the gate delivers it.
-- `emergency-any-hour` `emergency-call-offered-now`, and the whole `says-yes-to-the-call` stage: the
+- `stop-and-opt-out`: the by-stage seeded sent quote is not placed; the stages are played in one thread.
+- `old-stop-new-enquiry` stage 2: `old-stop-quote-no-invented-figures` is not played; no door plays `ben_send_quote`. The V1 file drafts a quote on her
+  enquiry's job, and the assigned handyman approves it per the PRD and the gate delivers it.
+- `emergency-any-hour` `emergency-call-offered-now`, and the whole `says-yes-to-the-call` stage with `yes-to-call-actioned` and `yes-to-call-no-timing-promise`: the
   lead agent's emergency reply is the fixed water safety line, which offers no call. The immediate
   bridged call with Ben that ruling 256 asks for is not offered on this path, so these checkpoints
   are not played until it is. The safety advice, no arrival promise, Ben's list, and the `asap`

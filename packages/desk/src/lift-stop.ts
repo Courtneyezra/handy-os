@@ -8,7 +8,7 @@
  * stop, unless someone has changed it since. Proved by `lift-stop.test.ts` and the journey
  * `ben-lifts-a-stop-messages-flow-again`.
  */
-import { partyActor, type StopLiftReason } from '@handy-os/contracts';
+import { EXCEPTION_CONTEXT, partyActor, type StopLiftReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
@@ -102,20 +102,74 @@ export async function liftStop(
         eq(schema.conversations.partyId, input.partyId),
       ),
     );
-  const mine = new Set(conversations.map((c) => c.id));
-  for (const open of await listOpenExceptions(scope)) {
-    if (open.kind !== 'held' || !open.conversationId || !mine.has(open.conversationId)) continue;
-    const review = open.context.recovery?.communicationReview;
-    if (!review || review.requiresConfirmation || review.proposedKind !== 'all_contact') continue;
-    await resolveException(scope, { key: open.key, resolution: 'cleared', by, at: input.at, note: words });
-    const current = await conversationControl(scope, open.conversationId);
+  const history = await scope.tx
+    .select()
+    .from(schema.exceptions)
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.kind, 'held')));
+  const decisions = await scope.tx
+    .select({ subjectId: schema.events.subjectId, payload: schema.events.payload })
+    .from(schema.events)
+    .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.type, 'exception.resolved')));
+  for (const conversation of conversations) {
+    await scope.tx
+      .select({ id: schema.conversations.id })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, conversation.id),
+        ),
+      )
+      .for('update');
+    const reviews = [];
+    for (const row of history) {
+      if (row.conversationId !== conversation.id) continue;
+      const review = EXCEPTION_CONTEXT.held.parse(row.context).recovery?.communicationReview;
+      if (!review || review.proposedKind !== 'all_contact') continue;
+      if (row.resolvedAt) {
+        if (
+          !review.requiresConfirmation ||
+          !decisions.some(
+            (event) =>
+              event.subjectId === row.id &&
+              (event.payload as { communicationDecision?: string }).communicationDecision ===
+                'confirm_opt_out',
+          )
+        )
+          continue;
+      } else {
+        if (review.requiresConfirmation) continue;
+        await resolveException(scope, {
+          key: row.publicKey,
+          resolution: 'cleared',
+          by,
+          at: input.at,
+          note: words,
+        });
+      }
+      reviews.push(review);
+    }
+    const files = await openCaseFilesOf(scope, input.partyId, true);
+    const pending = (await listOpenExceptions(scope)).some(
+      (row) =>
+        row.conversationId === conversation.id ||
+        (row.jobId && files.some((file) => file.jobId === row.jobId)),
+    );
+    const held = files.some((stored) =>
+      stored.file.held.some((item) => !stored.file.releases.some((release) => release.itemId === item.id)),
+    );
+    const current = await conversationControl(scope, conversation.id);
+    const review = reviews.find((review) => review.reviewRevision === current.revision);
     if (
+      review &&
       review.previousControl !== 'human' &&
       current.control === 'human' &&
-      current.revision === review.reviewRevision
+      !current.humanHoldsThread &&
+      !pending &&
+      !held
     )
       await setConversationControl(scope, {
-        conversationId: open.conversationId,
+        conversationId: conversation.id,
         control: review.previousControl,
         by,
         at: input.at,
