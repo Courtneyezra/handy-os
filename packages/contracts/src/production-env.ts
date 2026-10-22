@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { isCanonicalEmail, isE164, isUuid } from './ids';
+import { DIRECT_TEXT_KEY_ENV, modelsDirect } from './model-route';
 import {
   DATABASE_URL_ENV,
   HANDY_HOST_ENV,
@@ -39,7 +40,6 @@ export const PRODUCTION_ENV_KEYS = [
   'RESEND_FROM_EMAIL',
   'DEEPGRAM_API_KEY',
   'OPENROUTER_API_KEY',
-  'ANTHROPIC_API_KEY',
   'OBJECT_STORAGE_ENDPOINT',
   'OBJECT_STORAGE_BUCKET',
   'OBJECT_STORAGE_REGION',
@@ -86,7 +86,6 @@ export const productionEnvSchema = z
     RESEND_FROM_EMAIL: required,
     DEEPGRAM_API_KEY: required,
     OPENROUTER_API_KEY: required,
-    ANTHROPIC_API_KEY: required,
     OBJECT_STORAGE_ENDPOINT: required,
     OBJECT_STORAGE_BUCKET: required,
     OBJECT_STORAGE_REGION: required,
@@ -246,6 +245,10 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     if (!stagingAllowlist.emails.length || !stagingAllowlist.emails.every(isCanonicalEmail))
       problems.add('STAGING_ALLOWED_EMAILS');
   }
+  // OpenRouter is the one model key (answer 193). The direct Anthropic key is optional: it is the
+  // silent standby when present (answer 198), and the text route itself only on a process that
+  // opted out of the gateway, which therefore cannot start without it.
+  if (modelsDirect(env) && !env[DIRECT_TEXT_KEY_ENV]?.trim()) problems.add(DIRECT_TEXT_KEY_ENV);
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
   if (port === null) problems.add('PORT');

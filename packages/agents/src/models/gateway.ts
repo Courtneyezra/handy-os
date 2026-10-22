@@ -1,11 +1,11 @@
 /**
- * The gateway the model layer routes to when its switch is on: OpenRouter.
+ * The gateway the model layer routes every model call to by default: OpenRouter.
  *
  * "Can we use openrouter for the ai models on this project so we can be ai agnostic. this applies
  * to all models on the project" (the captain, answer 193, 23 Sep 2026). This file is the gateway
  * half of answer 194's "small translation": `models/layer.ts` decides WHICH route serves a call,
  * and this file is what one of those routes says on the wire. Nothing above the layer knows it
- * exists, and with `COMMS_MODEL_GATEWAY` off nothing reaches it at all
+ * exists, and only a process that opted out with `HANDY_MODELS_DIRECT=1` never reaches it
  * (`models/gateway-switch.ts`).
  *
  * What it holds, and why each line is here:
@@ -36,11 +36,10 @@
  *                      (answer 198, `models/balance-alarm.ts`), and this file hands it over rather
  *                      than deciding anything about it.
  *
- * Two shapes are served from the one wire call: our own structured call (`ModelClient`), and an
- * Anthropic-shaped facade (`gatewayMessagesClient`) for the shared agent runner
- * `server/agent-runner/runner.ts`, whose loop is written against Anthropic's message format and serves
- * agents outside this tree. That facade is how M1b covers the two calls M1a left speaking a
- * provider: the Handy Desk ask agent's reasoning loop and the Quoting estimator.
+ * Two shapes are served from the one wire call: our own structured call, and one round of the lead
+ * agent's tool loop (`step`), the tools in the gateway's function format and the closing answer as
+ * its JSON schema. The gateway lists tool calling and structured outputs for every Claude model the
+ * desk runs, so the lead agent takes the gateway like every other role.
  *
  * Nothing is read at import time: no key, no client, no network. The suite runs with no
  * credentials present, and `OPENROUTER_API_KEY` is never logged.
@@ -49,6 +48,11 @@ import {
   emptyRecord,
   recordFromUsage,
   supportsEffort,
+  type AgentMessage,
+  type AgentStepCall,
+  type AgentStepResult,
+  type AgentToolUse,
+  type Effort,
   type ModelUsage,
   type StructuredCall,
   type StructuredResult,
@@ -57,6 +61,7 @@ import {
 } from './shape';
 import { cacheWriteTtlOf } from './cost';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
+import type { ProviderToolDefinition } from './provider-tools';
 import { tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
@@ -79,6 +84,7 @@ export const GATEWAY_SLUGS: Record<string, string> = {
   'claude-sonnet-5': 'anthropic/claude-sonnet-5',
   'claude-opus-5': 'anthropic/claude-opus-5',
   'gemini-3.6-flash': 'google/gemini-3.6-flash',
+  'gemini-3.1-pro-preview': 'google/gemini-3.1-pro-preview',
 };
 
 /** The gateway's spelling of one of our model ids, or null when it has none and the call must take its direct line. */
@@ -168,8 +174,19 @@ export type GatewayResponse = {
   model?: unknown;
   usage?: GatewayUsage | null;
   error?: { code?: unknown; message?: unknown } | null;
-  choices?: Array<{ finish_reason?: string | null; message?: { content?: unknown } | null } | null> | null;
+  choices?: Array<{ finish_reason?: string | null; message?: GatewayMessage | null } | null> | null;
 } | null;
+
+/** An answer's message, as far as it is read: its words, the tools it asked for, and its reasoning to hand back. */
+export interface GatewayMessage {
+  content?: unknown;
+  tool_calls?: Array<{
+    id?: unknown;
+    type?: unknown;
+    function?: { name?: unknown; arguments?: unknown } | null;
+  } | null> | null;
+  reasoning_details?: unknown;
+}
 
 /** What a thrown value says of itself: its message where it carries one, else the value itself. */
 const thrownMessage = (error: unknown): unknown =>
@@ -218,7 +235,7 @@ export async function gatewayPost(
     // Before the upstream check, so a 200 carrying an upstream error is metered with the tokens it was billed.
     noteModelCall({
       provider: 'gateway',
-      model: String(parsed?.model ?? (body as { model?: unknown } | null)?.model ?? 'unknown'),
+      model: meteredModel(parsed?.model, (body as { model?: unknown } | null)?.model),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
       cacheWriteTtl: cacheWriteTtlOf(body),
@@ -237,6 +254,18 @@ export async function gatewayPost(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The model the spend meter prices a gateway call as: our own id for the model the gateway reports
+ * serving it with, so `./cost.ts` reads it as it reads a direct call. A reported model that is none
+ * of ours is metered under its own name, and so unpriced, rather than as the one asked for; with no
+ * report at all, the one asked for.
+ */
+export function meteredModel(reported: unknown, asked: unknown): string {
+  if (typeof reported === 'string' && reported) return modelServedAs(reported) ?? reported;
+  if (typeof asked === 'string' && asked) return modelServedAs(asked) ?? asked;
+  return 'unknown';
 }
 
 /** What a gateway request is, for the spend meter: a tool loop, a schema's object, a photo or video's description. */
@@ -316,8 +345,6 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
   const fallbacks = fallbacksFor(call.role)
     .map(gatewaySlug)
     .filter((s): s is string => !!s && s !== slug);
-  // The SDK's own rendering of the schema, the one the direct route sends (decision 7).
-  const schema = zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]).schema;
   const effort = supportsEffort(call.model) ? call.effort : null;
   return {
     model: slug,
@@ -332,26 +359,108 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
       },
       { role: 'user', content: call.user },
     ],
-    ...(call.tools?.length
-      ? {
-          tools: call.tools.map((tool, i) => ({
-            type: 'function',
-            function: {
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.input_schema,
-              strict: tool.strict,
-            },
-            ...(i === call.tools!.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
-          })),
-          tool_choice: 'none',
-        }
-      : {}),
-    response_format: {
-      type: 'json_schema',
-      json_schema: { name: 'answer', ...strictness(schema), schema },
-    },
+    ...(call.tools?.length ? { tools: gatewayTools(call.tools), tool_choice: 'none' } : {}),
+    response_format: responseFormat(call.schema),
   };
+}
+
+/** The tools in the gateway's function format, the last one closing the cached prefix (decision 8). */
+export function gatewayTools(tools: ProviderToolDefinition[]): Record<string, unknown>[] {
+  return tools.map((tool, i) => ({
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.input_schema,
+      strict: tool.strict,
+    },
+    ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
+  }));
+}
+
+/** A schema as the gateway's response format, rendered by the SDK's helper the direct route uses (decision 7). */
+function responseFormat(schema: StructuredCall<unknown>['schema']): Record<string, unknown> {
+  const rendered = zodOutputFormat(schema as unknown as Parameters<typeof zodOutputFormat>[0]).schema;
+  return { type: 'json_schema', json_schema: { name: 'answer', ...strictness(rendered), schema: rendered } };
+}
+
+/**
+ * One round of the lead agent's tool loop as the gateway takes it: the same system prompt, tools,
+ * cache breakpoint, effort and closing schema the direct route sends (`layer.ts`), the data policy,
+ * and no fallback list, because the lead agent's words reach the customer and answer 199 lets no
+ * other model write them unannounced.
+ */
+export function stepBody<T>(call: AgentStepCall<T>, slug: string): Record<string, unknown> {
+  const effort = supportsEffort(call.model) ? call.effort : null;
+  return {
+    model: slug,
+    max_tokens: call.maxTokens ?? 4000,
+    provider: DATA_POLICY,
+    ...(effort ? { reasoning: { effort } } : {}),
+    messages: [
+      {
+        role: 'system',
+        content: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+      },
+      ...gatewayMessages(call.messages),
+    ],
+    tools: gatewayTools(call.tools),
+    tool_choice: call.toolChoice ?? 'auto',
+    response_format: responseFormat(call.final),
+  };
+}
+
+/**
+ * The turn so far in the gateway's message shape: what the model asked for is an assistant message
+ * of its words and its tool calls, carrying back the reasoning the gateway handed with it (a model
+ * that thought before calling a tool must be given that thinking with the results), and each
+ * tool's result is a message of its own answering its call by id. A refusal's words say it was one
+ * (`turn/loop.ts`), which is all the gateway's format has room for.
+ */
+export function gatewayMessages(messages: AgentMessage[]): Record<string, unknown>[] {
+  return messages.flatMap((m): Record<string, unknown>[] => {
+    if (m.role === 'user') return [{ role: 'user', content: m.text }];
+    if (m.role === 'assistant')
+      return [
+        {
+          role: 'assistant',
+          content: m.text,
+          ...(m.toolUses.length
+            ? {
+                tool_calls: m.toolUses.map((t) => ({
+                  id: t.id,
+                  type: 'function',
+                  function: { name: t.name, arguments: JSON.stringify(t.input) },
+                })),
+              }
+            : {}),
+          ...(m.reasoning != null ? { reasoning_details: m.reasoning } : {}),
+        },
+      ];
+    return m.results.map((r) => ({ role: 'tool', tool_call_id: r.toolUseId, content: r.content }));
+  });
+}
+
+/** The tools an answer asked for, or null when one of them cannot be read: an unusable answer, not a call to run. */
+export function toolUsesOf(message: GatewayMessage | null | undefined): AgentToolUse[] | null {
+  const uses: AgentToolUse[] = [];
+  for (const call of message?.tool_calls ?? []) {
+    const id = call?.id;
+    const name = call?.function?.name;
+    const args = call?.function?.arguments;
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) return null;
+    let input: unknown = {};
+    if (typeof args === 'string' && args.trim()) {
+      try {
+        input = JSON.parse(args);
+      } catch {
+        return null;
+      }
+    } else if (args && typeof args === 'object') input = args;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+    uses.push({ id, name, input: input as Record<string, unknown> });
+  }
+  return uses;
 }
 
 /**
@@ -370,7 +479,7 @@ export function strictness(schema: unknown): { strict: true } | Record<string, n
 }
 
 /**
- * The gateway as a `ModelClient`. Never throws: every outcome is a `StructuredResult`, so the desk
+ * The gateway as a `ModelClient`. Never throws: every outcome is a result in our shape, so the desk
  * reads a refusal, an unusable answer and an unreachable gateway exactly as it reads them today.
  *
  * `failure: 'provider'` is what tells the layer to reach for the standby and `model-health.ts` that
@@ -383,39 +492,17 @@ export class GatewayModelClient implements ModelClient {
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     const t0 = Date.now();
     const slug = gatewaySlug(call.model);
-    const record = (extra?: Partial<ModelCallRecord>) => ({
-      ...emptyRecord(call.role, call.model, call.effort, Date.now() - t0, call.context),
-      route: 'gateway' as ModelRoute,
-      ...extra,
-    });
     if (!slug)
       return {
         output: null,
-        record: record(),
+        record: unanswered(call, t0),
         refused: false,
         error: `the gateway has no slug for ${call.model}`,
         failure: 'provider',
       };
     try {
       const res = await gatewayPost('/chat/completions', structuredBody(call, slug), this.deps);
-      const reportedModel = typeof res?.model === 'string' ? res.model : null;
-      const servedAs = reportedModel ? modelServedAs(reportedModel) : call.model;
-      const usage = recordFromUsage(
-        call.role,
-        servedAs ?? call.model,
-        call.effort,
-        { ...usageOf(res?.usage), cacheWriteTtl: '1h' },
-        Date.now() - t0,
-        call.context,
-      );
-      // A model the gateway names that is none of ours has no rate here, so the record is unpriced rather than priced as the one asked for.
-      const kept: ModelCallRecord = {
-        ...usage,
-        ...(servedAs ? {} : { costPence: null }),
-        model: call.model,
-        route: 'gateway',
-        reportedModel,
-      };
+      const kept = answeredRecord(call, res, t0);
       const choice = res?.choices?.[0];
       const text = choice?.message?.content;
       if (choice?.finish_reason === 'content_filter')
@@ -424,53 +511,175 @@ export class GatewayModelClient implements ModelClient {
       // (`StructuredResult.raw`), on this route as on the direct one: the error names the schema's
       // complaint but never what the model wrote, and the router reads what a failed reading NAMED
       // to decide the turn is a person's (desk/router.ts `fallbackNamed`; answer 212).
-      if (typeof text !== 'string' || !text.trim())
+      const read = readAnswer(text, choice?.finish_reason, call.schema);
+      if (!read.ok)
         return {
           output: null,
           record: kept,
           refused: false,
-          error: `no parseable output (finish_reason ${choice?.finish_reason ?? 'none'})`,
+          error: read.error,
           failure: 'output',
-          raw: typeof text === 'string' ? text : null,
+          raw: read.raw,
         };
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return {
-          output: null,
-          record: kept,
-          refused: false,
-          error: 'the gateway returned text that is not JSON',
-          failure: 'output',
-          raw: text,
-        };
-      }
-      const fit = call.schema.safeParse(parsed);
-      if (!fit.success)
-        return {
-          output: null,
-          record: kept,
-          refused: false,
-          error: `the answer does not fit the schema: ${fit.error.message.slice(0, 300)}`,
-          failure: 'output',
-          raw: text,
-        };
-      return { output: fit.data as T, record: kept, refused: false, error: null };
+      return { output: read.output, record: kept, refused: false, error: null };
     } catch (error) {
-      const err: GatewayError =
-        error instanceof GatewayError ? error : new GatewayError(null, String(thrownMessage(error)));
-      if (err.policyRefusal)
-        return {
-          output: null,
-          record: record(),
-          refused: true,
-          error: `no provider free that will neither store nor train on this call: ${err.message}`,
-        };
-      if (err.creditExhausted) noteCreditExhausted(err.message, this.deps.balance);
-      return { output: null, record: record(), refused: false, error: err.message, failure: 'provider' };
+      return { output: null, ...this.failed(error, call, t0) };
     }
   }
+
+  /**
+   * One round of the lead agent's tool loop. The model either asks for tools, which come back as
+   * `toolUses` with the reasoning the next round must hand back, or calls none and gives its
+   * closing answer, which is parsed against the closing schema exactly as a structured answer is.
+   */
+  async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
+    const t0 = Date.now();
+    const slug = gatewaySlug(call.model);
+    if (!slug)
+      return {
+        toolUses: [],
+        output: null,
+        text: null,
+        record: unanswered(call, t0),
+        refused: false,
+        error: `the gateway has no slug for ${call.model}`,
+        failure: 'provider',
+      };
+    try {
+      const res = await gatewayPost('/chat/completions', stepBody(call, slug), this.deps);
+      const record = answeredRecord(call, res, t0);
+      const choice = res?.choices?.[0];
+      const content = choice?.message?.content;
+      const text = typeof content === 'string' && content.trim() ? content : null;
+      const unusable = (error: string): AgentStepResult<T> => ({
+        toolUses: [],
+        output: null,
+        text,
+        record,
+        refused: false,
+        error,
+        failure: 'output',
+      });
+      if (choice?.finish_reason === 'content_filter')
+        return {
+          toolUses: [],
+          output: null,
+          text,
+          record,
+          refused: true,
+          error: 'the model declined the request',
+        };
+      const toolUses = toolUsesOf(choice?.message);
+      if (!toolUses) return unusable('the gateway returned a tool call that cannot be read');
+      const reasoning = choice?.message?.reasoning_details;
+      if (toolUses.length)
+        return {
+          toolUses,
+          output: null,
+          text,
+          record,
+          refused: false,
+          error: null,
+          ...(reasoning != null ? { reasoning } : {}),
+        };
+      const read = readAnswer(content, choice?.finish_reason, call.final);
+      if (!read.ok) return unusable(read.error);
+      return { toolUses: [], output: read.output, text, record, refused: false, error: null };
+    } catch (error) {
+      return { toolUses: [], output: null, text: null, ...this.failed(error, call, t0) };
+    }
+  }
+
+  /**
+   * A call that never came back usable. A policy refusal takes the desk's refusal path and never
+   * the standby (answer 199); a dry account is told to the balance sink (answer 198); anything else
+   * is a provider failure, which the layer's standby and `model-health.ts` read.
+   */
+  private failed(
+    error: unknown,
+    call: {
+      role: ModelCallRecord['role'];
+      model: string;
+      effort: Effort;
+      context?: StructuredCall<unknown>['context'];
+    },
+    t0: number,
+  ): { record: ModelCallRecord; refused: boolean; error: string; failure?: 'provider' } {
+    const err: GatewayError =
+      error instanceof GatewayError ? error : new GatewayError(null, String(thrownMessage(error)));
+    if (err.policyRefusal)
+      return {
+        record: unanswered(call, t0),
+        refused: true,
+        error: `no provider free that will neither store nor train on this call: ${err.message}`,
+      };
+    if (err.creditExhausted) noteCreditExhausted(err.message, this.deps.balance);
+    return { record: unanswered(call, t0), refused: false, error: err.message, failure: 'provider' };
+  }
+}
+
+type RecordedCall = Pick<StructuredCall<unknown>, 'role' | 'model' | 'effort' | 'context'>;
+
+/** The record of a call no answer came back for: no tokens, the gateway's road. */
+function unanswered(call: RecordedCall, t0: number): ModelCallRecord {
+  return {
+    ...emptyRecord(call.role, call.model, call.effort, Date.now() - t0, call.context),
+    route: 'gateway' as ModelRoute,
+  };
+}
+
+/**
+ * The record of an answered call: its tokens priced as the model the gateway reports serving it
+ * with, the id we asked for, and the id the gateway reported (answer 199). A model the gateway
+ * names that is none of ours has no rate here, so the record is unpriced rather than priced as the
+ * one asked for.
+ */
+function answeredRecord(call: RecordedCall, res: GatewayResponse, t0: number): ModelCallRecord {
+  const reportedModel = typeof res?.model === 'string' ? res.model : null;
+  const servedAs = reportedModel ? modelServedAs(reportedModel) : call.model;
+  const usage = recordFromUsage(
+    call.role,
+    servedAs ?? call.model,
+    call.effort,
+    { ...usageOf(res?.usage), cacheWriteTtl: '1h' },
+    Date.now() - t0,
+    call.context,
+  );
+  return {
+    ...usage,
+    ...(servedAs ? {} : { costPence: null }),
+    model: call.model,
+    route: 'gateway',
+    reportedModel,
+  };
+}
+
+/** An answer's text read against its schema: the object, or why it could not be used and the text it came in. */
+function readAnswer<T>(
+  text: unknown,
+  finishReason: string | null | undefined,
+  schema: StructuredCall<T>['schema'],
+): { ok: true; output: T } | { ok: false; error: string; raw: string | null } {
+  if (typeof text !== 'string' || !text.trim())
+    return {
+      ok: false,
+      error: `no parseable output (finish_reason ${finishReason ?? 'none'})`,
+      raw: typeof text === 'string' ? text : null,
+    };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'the gateway returned text that is not JSON', raw: text };
+  }
+  const fit = schema.safeParse(parsed);
+  if (!fit.success)
+    return {
+      ok: false,
+      error: `the answer does not fit the schema: ${fit.error.message.slice(0, 300)}`,
+      raw: text,
+    };
+  return { ok: true, output: fit.data };
 }
 
 /**

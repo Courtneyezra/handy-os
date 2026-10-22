@@ -8,7 +8,8 @@
  *   pnpm evals:gate --subset all            every fixture, not only the PR subset
  *   pnpm evals:gate --require-bound         an unbound suite fails rather than reporting
  *
- * The mode defaults to live when ANTHROPIC_API_KEY is set and to label when it is not, so CI with
+ * The mode defaults to live when the model route's key is set (OPENROUTER_API_KEY, or
+ * ANTHROPIC_API_KEY on a process that opted out of the gateway) and to label when it is not, so CI with
  * no credential still runs the gate deterministically and says so. Exit 1 when a suite's threshold
  * fails, 2 when Promptfoo could not run.
  *
@@ -20,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { productionHostRefusal } from '@handy-os/contracts';
+import { hasModelKey, productionHostRefusal } from '@handy-os/contracts';
 import { readBaselines } from './baselines';
 import {
   FIXTURES_DIR,
@@ -48,7 +49,7 @@ export interface GateFlags {
 
 export function parseFlags(argv: string[], env: NodeJS.ProcessEnv = process.env): GateFlags {
   const flags: GateFlags = {
-    mode: env.ANTHROPIC_API_KEY ? 'live' : 'label',
+    mode: hasModelKey(env) ? 'live' : 'label',
     suites: [...GATE_SUITES],
     k: 0,
     subset: 'pr_gate',

@@ -1,12 +1,20 @@
-/** Stored media in, a bounded description out. Provider formats stay inside the model layer. */
+/**
+ * Stored media in, a bounded description out. Provider formats stay inside the model layer.
+ *
+ * Gemini reads every photo and video, through the gateway (answer 193) unless the process opted out
+ * of it, when Google's API is called directly with `GEMINI_API_KEY`. The model is a setting
+ * (`HANDY_MODEL_MEDIA`, `./settings.ts`): Gemini Flash by default, Gemini Pro where a deploy names it.
+ */
 import { z } from 'zod';
 import { tracedDescribe } from './traced';
 import { gatewayCarriesMedia, gatewayVisionCall } from './gateway';
 import { gatewayEnabled } from './gateway-switch';
+import { modelSetting } from './settings';
 import { beforeProviderCall, noteModelCall } from './spend-meter';
 import type { DescribeCall, DescribeResult, ModelUsage } from './shape';
 
-const MODEL = 'gemini-3.6-flash';
+/** The default description model. */
+export const MEDIA_MODEL = 'gemini-3.6-flash';
 const TIMEOUT_MS = 30_000;
 // Inline base64 plus the prompt must fit Google's 20 MiB request limit.
 const INLINE_LIMIT = 14 * 1024 * 1024;
@@ -27,6 +35,7 @@ export interface MediaDescriptionDeps {
 /** No URLs from a customer are fetched here: read resolves a business-scoped stored object key. */
 export function createMediaDescriber(deps: MediaDescriptionDeps) {
   const env = deps.env ?? process.env;
+  const MODEL = modelSetting('media', MEDIA_MODEL, env);
   const describe = async (call: DescribeCall): Promise<DescribeResult> => {
     let usage: ModelUsage | undefined;
     let reportedModel: string | undefined;
@@ -97,7 +106,8 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
               generationConfig: {
                 responseMimeType: 'application/json',
                 maxOutputTokens: 2048,
-                thinkingConfig: { thinkingLevel: 'minimal' },
+                // Flash thinks as little as it can; Pro's least is `low`.
+                thinkingConfig: { thinkingLevel: /flash/i.test(MODEL) ? 'minimal' : 'low' },
               },
             }),
           },

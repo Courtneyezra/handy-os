@@ -31,7 +31,7 @@ describe('the stored-media description route', () => {
       const read = vi.fn(async () => ({ ...stored, contentType: mimeType }));
       const result = await createMediaDescriber({
         read,
-        env: { GEMINI_API_KEY: 'test-secret' },
+        env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret' },
         fetch: http,
       })({ ...call, kind, mimeType });
       expect(result).toMatchObject({
@@ -52,7 +52,7 @@ describe('the stored-media description route', () => {
   );
 
   it.each(['image', 'video'] as const)(
-    'describes a stored %s through the gateway without a direct credential',
+    'describes a stored %s through the gateway by default, without a direct credential',
     async (kind) => {
       const mimeType = kind === 'image' ? 'image/jpeg' : 'video/mp4';
       const http = vi.fn<typeof fetch>(
@@ -67,7 +67,7 @@ describe('the stored-media description route', () => {
       );
       const result = await createMediaDescriber({
         read: async () => ({ ...stored, contentType: mimeType }),
-        env: { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'test-key' },
+        env: { OPENROUTER_API_KEY: 'test-key' },
         fetch: http,
       })({ ...call, kind, mimeType });
       expect(result).toMatchObject({
@@ -87,9 +87,39 @@ describe('the stored-media description route', () => {
     },
   );
 
+  it('runs the model the deploy names, Gemini Pro included, and ignores a setting that is not a vision model', async () => {
+    const sent: string[] = [];
+    const http: typeof fetch = async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)).model as string);
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify(summary) } }],
+        usage: { prompt_tokens: 12, completion_tokens: 20 },
+        model: 'google/gemini-3.1-pro-preview',
+      });
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const pro = await createMediaDescriber({
+        read: async () => stored,
+        env: { OPENROUTER_API_KEY: 'test-key', HANDY_MODEL_MEDIA: 'gemini-3.1-pro-preview' },
+        fetch: http,
+      })(call);
+      expect(pro).toMatchObject({ ok: true, model: 'gemini-3.1-pro-preview' });
+      await createMediaDescriber({
+        read: async () => stored,
+        env: { OPENROUTER_API_KEY: 'test-key', HANDY_MODEL_MEDIA: 'claude-haiku-5-5' },
+        fetch: http,
+      })(call);
+      expect(sent).toEqual(['google/gemini-3.1-pro-preview', 'google/gemini-3.6-flash']);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([
-    { env: {}, reason: 'missing_gemini_api_key' },
-    { env: { COMMS_MODEL_GATEWAY: '1' }, reason: 'missing_openrouter_api_key' },
+    { env: { HANDY_MODELS_DIRECT: '1' }, reason: 'missing_gemini_api_key' },
+    { env: {}, reason: 'missing_openrouter_api_key' },
   ])('reports $reason before reading media or making a provider call', async ({ env, reason }) => {
     const read = vi.fn(async () => stored);
     const http = vi.fn<typeof fetch>();
@@ -123,7 +153,7 @@ describe('the stored-media description route', () => {
     const onFailure = vi.fn();
     const result = await createMediaDescriber({
       read: async () => stored,
-      env: { GEMINI_API_KEY: 'test' },
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test' },
       fetch: async () => response(),
       onFailure,
     })(call);
@@ -136,7 +166,7 @@ it.each(['image', 'video'] as const)('keeps known attributes on a failed %s prov
   const trace = new TraceCollector();
   const mimeType = kind === 'image' ? 'image/jpeg' : 'video/mp4';
   const describe = createMediaDescriber({
-    env: { GEMINI_API_KEY: 'invented' },
+    env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented' },
     read: async () => ({ ...stored, contentType: mimeType }),
     fetch: async () => {
       return new Response(null, { status: 500 });
@@ -165,8 +195,8 @@ it.each([
   const trace = new TraceCollector();
   const describe = createMediaDescriber({
     env: gateway
-      ? { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'invented' }
-      : { GEMINI_API_KEY: 'invented' },
+      ? { OPENROUTER_API_KEY: 'invented' }
+      : { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented' },
     read: async () => stored,
     fetch: async () =>
       Response.json(

@@ -17,6 +17,7 @@ import {
   CACHE_WRITE_HOUR_MULTIPLIER,
   type TokenUsage,
 } from './cost';
+import { GATEWAY_SLUGS } from './gateway';
 
 const zero: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
@@ -109,6 +110,15 @@ const PUBLISHED_USD_PER_MTOK: ReadonlyArray<
   ['claude-sonnet-4-5-20250929', { input: 3, output: 15, family: 'sonnet-4-5' }],
   // The describer (server/spine/tools/describe-video.ts, T14).
   ['gemini-3.6-flash', { input: 0.75, output: 3.75, family: 'gemini-3.6-flash' }],
+  // The media model a deploy may name instead (HANDY_MODEL_MEDIA), at the gateway's rate read 22 Oct 2026.
+  ['gemini-3.1-pro-preview', { input: 2, output: 12, family: 'gemini-3.1-pro' }],
+  // The gateway's spelling of the same models, which is how it reports the model that served a call.
+  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, family: 'haiku-5-5' }],
+  ['anthropic/claude-sonnet-5.5-20261001', { input: 2, output: 10, family: 'sonnet-5-5' }],
+  ['anthropic/claude-opus-5.5', { input: 4, output: 20, family: 'opus-5-5' }],
+  ['anthropic/claude-haiku-4.5', { input: 1, output: 5, family: 'haiku-4-5' }],
+  ['google/gemini-3.6-flash', { input: 0.75, output: 3.75, family: 'gemini-3.6-flash' }],
+  ['google/gemini-3.1-pro-preview', { input: 2, output: 12, family: 'gemini-3.1-pro' }],
 ];
 
 describe("the price table matches the provider's published rates (0.4)", () => {
@@ -123,6 +133,15 @@ describe("the price table matches the provider's published rates (0.4)", () => {
   it('the cache multipliers are the published prompt-caching terms', () => {
     expect(CACHE_READ_MULTIPLIER).toBe(0.1);
     expect(CACHE_WRITE_MULTIPLIER).toBe(1.25);
+  });
+
+  it('every model the gateway can reach is priced, as our id and as the gateway spells it, at the same row', () => {
+    for (const [id, slug] of Object.entries(GATEWAY_SLUGS)) {
+      expect(priceForModel(id), `${id} is reachable but unpriced`).not.toBeNull();
+      expect(priceForModel(slug)?.family, `${slug} is priced as another model`).toBe(
+        priceForModel(id)?.family,
+      );
+    }
   });
 
   it('Sonnet 4.5 is NOT priced as Sonnet 5 — the dated row must win on order', () => {

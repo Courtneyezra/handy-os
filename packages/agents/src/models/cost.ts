@@ -22,7 +22,8 @@ export interface ModelPrice {
     | 'sonnet-5'
     | 'opus-5'
     | 'fable-5-1'
-    | 'gemini-3.6-flash';
+    | 'gemini-3.6-flash'
+    | 'gemini-3.1-pro';
   match: RegExp;
   /** USD per million input tokens. */
   input: number;
@@ -34,18 +35,21 @@ export interface ModelPrice {
 
 // ORDER MATTERS: priceForModel takes the FIRST match, so a dated id must come before the family
 // it would otherwise fall into. `claude-sonnet-4-5-*` is not Sonnet 5 and is not priced like it.
+// Each generation matches with a dash or a dot, because the gateway spells our `claude-haiku-5-5`
+// as `anthropic/claude-haiku-5.5` and reports it that way: read with a dash alone, a gateway call
+// fell through to the older family's row and Haiku 5.5 was metered at ten times its price.
 export const MODEL_PRICES_USD_PER_MTOK: readonly ModelPrice[] = [
   // The lineup of TECHNICAL-DECISIONS.md decision 6, at Anthropic's published rates (Oct 2026).
   // Haiku 5.5 is a tenth of Haiku 4.5's price for prompts up to 100K tokens, which every desk call is.
-  { family: 'haiku-5-5', match: /haiku-5-5/i, input: 0.1, output: 0.5 },
-  { family: 'sonnet-5-5', match: /sonnet-5-5/i, input: 2, output: 10 },
-  { family: 'opus-5-5', match: /opus-5-5/i, input: 4, output: 20, cacheRead: 0.2 },
+  { family: 'haiku-5-5', match: /haiku-5[-.]5/i, input: 0.1, output: 0.5 },
+  { family: 'sonnet-5-5', match: /sonnet-5[-.]5/i, input: 2, output: 10 },
+  { family: 'opus-5-5', match: /opus-5[-.]5/i, input: 4, output: 20, cacheRead: 0.2 },
   { family: 'haiku-4-5', match: /haiku/i, input: 1, output: 5 },
   // 0.4 (8 Sep 2026): the one dated model still called anywhere — /api/pricing/parse-job
   // (server/job-parser.ts, `claude-sonnet-4-5-20250929`). Anthropic's published Sonnet 4.5 rate,
   // $3 / $15 per M, which is NOT the Sonnet 5 rate below. Before this row it was priced as
   // Sonnet 5 and understated by a third. Pinned in agent-cost.test.ts.
-  { family: 'sonnet-4-5', match: /sonnet-4-5/i, input: 3, output: 15 },
+  { family: 'sonnet-4-5', match: /sonnet-4[-.]5/i, input: 3, output: 15 },
   { family: 'sonnet-5', match: /sonnet/i, input: 2, output: 10 },
   { family: 'opus-5', match: /opus/i, input: 5, output: 25 },
   // The comms-v2 composer (server/comms-v2/desk/models.ts). Anthropic's published Fable 5.1 rate.
@@ -57,6 +61,10 @@ export const MODEL_PRICES_USD_PER_MTOK: readonly ModelPrice[] = [
   // output). The old row ($0.10 / $0.40) was a working assumption and was wrong even for 2.5 Flash
   // ($0.30 / $2.50). Every vision run's cost_pence is derived from these two numbers.
   { family: 'gemini-3.6-flash', match: /gemini.*flash/i, input: 0.75, output: 3.75 },
+  // Gemini 3.1 Pro, the media description model a deploy may choose instead of Flash
+  // (HANDY_MODEL_MEDIA). The gateway's published rate for prompts up to 200K tokens, read 22 Oct
+  // 2026: $2 / M input, $12 / M output, thinking tokens billed as output.
+  { family: 'gemini-3.1-pro', match: /gemini.*pro/i, input: 2, output: 12 },
 ];
 
 export const CACHE_READ_MULTIPLIER = 0.1;

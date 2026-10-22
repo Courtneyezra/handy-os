@@ -35,7 +35,7 @@ it('runs priority fixtures within unchanged caps and reports omitted trials', as
   const dir = fs.mkdtempSync(path.join(process.cwd(), '.nightly-test-'));
   try {
     vi.stubEnv('EVAL_SPEND_DIR', path.join(dir, 'spend'));
-    vi.stubEnv('ANTHROPIC_API_KEY', 'test');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test');
     vi.stubEnv('LANGFUSE_PUBLIC_KEY', '');
     vi.stubEnv('LANGFUSE_SECRET_KEY', '');
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

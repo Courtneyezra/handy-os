@@ -12,6 +12,7 @@ import {
   type StructuredCall,
   type StructuredResult,
 } from '@handy-os/agents';
+import { hasModelKey, modelKeyEnv } from '@handy-os/contracts';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness } from '@handy-os/db';
@@ -176,14 +177,8 @@ export async function qualityMain(
       save,
       log: console.log,
       drive: async (scenario, guard) => {
-        if (
-          !runtime.client &&
-          !process.env.ANTHROPIC_API_KEY &&
-          !(process.env.COMMS_MODEL_GATEWAY === '1' && process.env.OPENROUTER_API_KEY)
-        )
-          throw new Error(
-            'No model credential configured (ANTHROPIC_API_KEY, or the production gateway switch and OPENROUTER_API_KEY). No model called.',
-          );
+        if (!runtime.client && !hasModelKey(process.env))
+          throw new Error(`No model credential configured (${modelKeyEnv(process.env)}). No model called.`);
         resources.database ??= await createTestDatabase();
         const t = resources.database;
         if (!resources.business) {

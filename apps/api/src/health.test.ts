@@ -30,7 +30,6 @@ function validEnv(): Record<string, string> {
     RESEND_FROM_EMAIL: 'desk@handy.example.invalid',
     DEEPGRAM_API_KEY: 'dg_example',
     OPENROUTER_API_KEY: 'sk-or-example',
-    ANTHROPIC_API_KEY: 'sk-ant-example',
     OBJECT_STORAGE_ENDPOINT: 'https://storage.example.invalid',
     OBJECT_STORAGE_BUCKET: 'handy',
     OBJECT_STORAGE_REGION: 'eu-central-1',

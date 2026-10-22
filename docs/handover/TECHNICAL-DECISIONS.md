@@ -31,7 +31,7 @@ Each decision names what was chosen, why, and what would change it. The evidence
 
 - `packages/agents/src/desk.ts` (about 3,500 lines) and `packages/agents/src/router.ts` (about 1,300) are split by lane as the quoting and scheduling lanes land.
 - Comments referencing the old repository are removed as files are touched.
-- Model identifiers in `packages/agents/src/models/clients.ts` are updated and the live quality runner (`pnpm evals:quality`, under the spend guard) re-run as a step of the first staging deploy, with the `ANTHROPIC_API_KEY` credential; the signed journeys call no model and prove nothing here.
+- Model identifiers in `packages/agents/src/models/clients.ts` are updated and the live quality runner (`pnpm evals:quality`, under the spend guard) re-run as a step of the first staging deploy, with the `OPENROUTER_API_KEY` credential; the signed journeys call no model and prove nothing here.
 - Braintrust publishing scripts in `tools/v1` are retired once Langfuse export is live (WP10).
 - `output-schema.ts` flattening is replaced by `zodOutputFormat`.
 - The in-process trace collector is replaced by OpenTelemetry.

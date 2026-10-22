@@ -18,7 +18,12 @@ const router = loadFixtures('router').fixtures;
 describe('parseFlags', () => {
   it('defaults to label mode with no credential and live with one', () => {
     expect(parseFlags([], {})).toMatchObject({ mode: 'label', k: 1, subset: 'pr_gate', requireBound: false });
-    expect(parseFlags([], { ANTHROPIC_API_KEY: 'x' })).toMatchObject({ mode: 'live', k: 3 });
+    expect(parseFlags([], { OPENROUTER_API_KEY: 'x' })).toMatchObject({ mode: 'live', k: 3 });
+    // The direct key alone is no credential for the gateway; it is on a process that opted out.
+    expect(parseFlags([], { ANTHROPIC_API_KEY: 'x' })).toMatchObject({ mode: 'label' });
+    expect(parseFlags([], { ANTHROPIC_API_KEY: 'x', HANDY_MODELS_DIRECT: '1' })).toMatchObject({
+      mode: 'live',
+    });
     expect(
       parseFlags(
         ['--mode', 'label', '--suite', 'router', '--k', '2', '--subset', 'all', '--require-bound'],

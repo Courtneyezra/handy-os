@@ -19,7 +19,7 @@
  *   tsx tools/evals/gate-mode.ts --files a.ts,b.ts                    dry run: decide for these paths
  *
  * Prints the decision and its reason; in GitHub Actions also writes `mode` to GITHUB_OUTPUT and the
- * reason to the job summary. When `HAS_ANTHROPIC_KEY` is `false` (CI with no secret, as on a fork's
+ * reason to the job summary. When `HAS_MODEL_KEY` is `false` (CI with no secret, as on a fork's
  * pull request) a live decision becomes label, and the summary says the credential was missing.
  */
 import { execFileSync } from 'node:child_process';
@@ -307,12 +307,12 @@ export function withCredential(decision: GateMode, hasKey: boolean): GateMode {
   return {
     ...decision,
     mode: 'label',
-    reason: `${decision.reason}; but the ANTHROPIC_API_KEY secret is not available to this run, so the gate runs in label mode`,
+    reason: `${decision.reason}; but the OPENROUTER_API_KEY secret is not available to this run, so the gate runs in label mode`,
   };
 }
 
 function main(argv: string[]): number {
-  const decision = withCredential(decide(argv), process.env.HAS_ANTHROPIC_KEY !== 'false');
+  const decision = withCredential(decide(argv), process.env.HAS_MODEL_KEY !== 'false');
   console.log(`eval gate mode: ${decision.mode} (${decision.reason})`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `mode=${decision.mode}\n`);
   if (process.env.GITHUB_STEP_SUMMARY)

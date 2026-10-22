@@ -430,7 +430,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }
-    messages.push({ role: 'assistant', text: res.text, toolUses: res.toolUses });
+    messages.push({
+      role: 'assistant',
+      text: res.text,
+      toolUses: res.toolUses,
+      ...(res.reasoning != null ? { reasoning: res.reasoning } : {}),
+    });
     messages.push({ role: 'tool_results', results });
   }
   await recordBrief();

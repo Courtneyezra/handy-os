@@ -175,15 +175,15 @@ describe('the layer is lazy', () => {
   it('builds with no credentials present and opens nothing until a call is made', async () => {
     await withoutKeysOrNetwork(() => {
       expect(() => modelLayer()).not.toThrow();
-      expect(() => modelLayer({}, { COMMS_MODEL_GATEWAY: '1' })).not.toThrow();
+      expect(() => modelLayer({}, { HANDY_MODELS_DIRECT: '1' })).not.toThrow();
     });
   });
 });
 
 describe('a provider that cannot answer comes back in our shape', () => {
-  it('a structured call with no key returns its record and its error rather than throwing', async () => {
+  it('a direct structured call with no key returns its record and its error rather than throwing', async () => {
     const out = await withoutKeysOrNetwork(() =>
-      modelLayer({}, {}).structured({
+      modelLayer({}, { HANDY_MODELS_DIRECT: '1' }).structured({
         role: 'router',
         model: 'claude-haiku-4-5',
         effort: 'low',
@@ -204,9 +204,9 @@ describe('a provider that cannot answer comes back in our shape', () => {
     });
   });
 
-  it("with the gateway switched on and no key anywhere, a customer turn's call still comes back in our shape from the standby", async () => {
+  it("with no key anywhere, a customer turn's call comes back in our shape from the gateway, with no standby to try", async () => {
     const out = await withoutKeysOrNetwork(() =>
-      modelLayer({}, { COMMS_MODEL_GATEWAY: '1' }).structured({
+      modelLayer({}, {}).structured({
         role: 'composer',
         model: 'claude-sonnet-5',
         effort: 'medium',
@@ -217,7 +217,8 @@ describe('a provider that cannot answer comes back in our shape', () => {
     );
     expect(out.output).toBeNull();
     expect(out.error).toBeTruthy();
-    expect(out.record.route).toBe('standby');
+    expect(out.failure).toBe('provider');
+    expect(out.record.route).toBe('gateway');
   });
 });
 
