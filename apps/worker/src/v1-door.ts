@@ -622,10 +622,7 @@ export function createV1Door(
         : scriptRouter(currentText),
     specialist: (call) => {
       // The mistaken-STOP fixture must answer the brief extraction separately from scoping.
-      if (
-        call.system === EXTRACTION_SYSTEM &&
-        call.user.includes('Hi, my kitchen tap drips all the time.')
-      ) {
+      if (call.system === EXTRACTION_SYSTEM && call.user.includes('Hi, my kitchen tap drips all the time.')) {
         if (call.user.startsWith('Choose the job category')) return { category: 'tap_replacement' };
         return {
           statements: [
