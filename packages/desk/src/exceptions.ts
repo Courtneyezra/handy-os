@@ -695,6 +695,66 @@ export const raiseEscalation = (
   });
 };
 
+/**
+ * The router escalation the intake raised for the customer's conversation before there was a case to
+ * hold it (a message that named no one case), still open on Ben's list. Null when there is none.
+ */
+export async function openConversationEscalation(
+  scope: BusinessScope,
+  conversationId: string,
+): Promise<OpenException<'escalation'> | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.conversationId, conversationId),
+        eq(exceptions.kind, 'escalation'),
+        isNull(exceptions.jobId),
+        isNull(exceptions.resolvedAt),
+      ),
+    )
+    .orderBy(desc(exceptions.raisedAt), desc(exceptions.id))
+    .limit(1);
+  return row ? toOpen({ ...row, kind: 'escalation' as const }) : null;
+}
+
+/**
+ * A later message joined an open escalation's card (`openConversationEscalation`): the card names
+ * that message as the latest, and what it flagged with what the card flagged already, the reason and
+ * the urgency the one with the most at stake. The clock it was raised on is kept.
+ */
+export async function joinEscalation(
+  scope: BusinessScope,
+  input: { key: string; escalations: readonly RouterEscalation[]; turnId: string; by: Actor; at?: Date },
+): Promise<OpenException<'escalation'> | null> {
+  const open = await findOpen(scope, input.key, true);
+  if (!open || open.kind !== 'escalation') return null;
+  const before = EXCEPTION_CONTEXT.escalation.parse(open.context);
+  const escalations = ESCALATION_RANK.filter(
+    (e) => before.escalations.includes(e) || input.escalations.includes(e),
+  );
+  const reason = escalations[0]!;
+  const context = { ...before, escalations, turnId: input.turnId };
+  const urgency = Math.max(open.urgency, ESCALATION_URGENCY[reason]);
+  if (isDeepStrictEqual(before, context) && open.reason === reason && open.urgency === urgency)
+    return toOpen({ ...open, kind: 'escalation' as const });
+  await scope.tx
+    .update(exceptions)
+    .set({ reason, urgency, context })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
+  await appendEvent(scope, {
+    type: 'exception.context_changed',
+    actor: input.by,
+    subjectId: open.id,
+    payload: {},
+    idempotencyKey: `exception.context_changed:${open.id}:joined:${input.turnId}`,
+    occurredAt: input.at ?? new Date(),
+  });
+  return toOpen({ ...open, kind: 'escalation' as const, reason, urgency, context });
+}
+
 /** The escalations a hold's reason names (`router_escalation: urgent, complaint`), in the router's words. */
 export function escalationsInHold(reason: string | undefined): RouterEscalation[] {
   const match = /^router_escalation:\s*(.*)$/.exec(reason ?? '');

@@ -439,8 +439,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
   [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
   hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
-  safety line still goes. Proved by the worker's `case-routing.test.ts` ("while the case has an
-  escalation open…").
+  safety line still goes. Between several open cases, a later escalated message that names no one
+  case joins the conversation's open escalation card and its held message the same way. Proved by
+  the worker's `case-routing.test.ts` ("while the case has an escalation open…", "while an ambiguous
+  escalation is open…").
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts),
   [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the

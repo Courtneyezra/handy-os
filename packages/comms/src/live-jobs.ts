@@ -430,6 +430,69 @@ export async function holdForWhichJob(
   return true;
 }
 
+/** The idempotency key's stem for a burst joined to a hold still waiting for Ben (`joinWhichJobHold`). */
+const JOINED_HOLD = 'turn.held_for_job:join:';
+
+/**
+ * Join later turns to a message held for Ben that is still waiting, unplaced: they wait with it, one
+ * hold, and land with it on the job he or the customer picks. False, and nothing joined, when the
+ * hold is no longer waiting or a turn is already on a job.
+ */
+export async function joinWhichJobHold(
+  scope: BusinessScope,
+  input: { heldTurnId: string; turnIds: readonly string[]; jobIds?: readonly string[]; by: Actor },
+): Promise<boolean> {
+  const hold = await holdOf(scope, input.heldTurnId);
+  if (!hold) return false;
+  const held = await readHeldTurn(scope, hold.turnId);
+  if (!held || held.attributedJobId) return false;
+  const added = input.turnIds.filter((id) => !hold.turnIds.includes(id));
+  if (!added.length) return true;
+  const rows = await scope.tx
+    .select({ id: turns.id, jobId: turns.jobId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, added)));
+  if (rows.length !== added.length || rows.some((row) => row.jobId)) return false;
+  for (const id of added) if (await holdOf(scope, id)) return false;
+  await appendEvent(scope, {
+    type: 'turn.held_for_job',
+    actor: input.by,
+    subjectId: hold.turnId,
+    payload: {
+      jobIds: [...new Set([...hold.jobIds, ...(input.jobIds ?? [])])],
+      turnIds: [...hold.turnIds, ...added],
+      ...(hold.materialReviewRequired !== undefined
+        ? { materialReviewRequired: hold.materialReviewRequired }
+        : {}),
+    },
+    idempotencyKey: `${JOINED_HOLD}${hold.turnId}:${added.at(-1)}`,
+  });
+  return true;
+}
+
+/**
+ * The turns a hold was raised with, before any later burst joined it (`joinWhichJobHold`): the
+ * message its reply answered. Null when nothing has joined it.
+ */
+export async function holdBeforeJoins(scope: BusinessScope, heldTurnId: string): Promise<string[] | null> {
+  const hold = await holdOf(scope, heldTurnId);
+  if (!hold) return null;
+  const rows = await scope.tx
+    .select({ payload: events.payload, key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.held_for_job'),
+        eq(events.subjectId, hold.turnId),
+      ),
+    )
+    .orderBy(sql`${events.seq} desc`);
+  if (!rows.some((row) => row.key.startsWith(JOINED_HOLD))) return null;
+  const raised = rows.find((row) => !row.key.startsWith(JOINED_HOLD));
+  return raised ? (raised.payload as { turnIds: string[] }).turnIds : null;
+}
+
 /** Whether Ben has closed the card of the hold its first turn names, without putting it on a job. */
 async function holdDone(scope: BusinessScope, turnId: string): Promise<boolean> {
   const [row] = await scope.tx

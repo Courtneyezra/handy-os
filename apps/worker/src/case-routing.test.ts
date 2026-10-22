@@ -21,7 +21,7 @@ import {
   sendMessage,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor } from '@handy-os/contracts';
+import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -32,6 +32,7 @@ import {
 import {
   listOpenExceptions,
   openCaseFileOf,
+  resolveException,
   openCaseFilesOf,
   readDecisionLog,
   recordAgentDecision,
@@ -501,6 +502,127 @@ describe('case attachment controls intake', () => {
     const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId));
     expect(files).toHaveLength(2);
     expect(files.some((f) => f.file.turns.some((t) => t.id === question.turnId))).toBe(false);
+  });
+
+  // The captain's messaging test (22 Oct 2026): between two open cases, each message the router could
+  // not place sent the acknowledgement again and put another card on Ben's list.
+  it('while an ambiguous escalation is open, later ones join its one card without the acknowledgement again; once Ben closes it the next escalates', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const count = sentTo(phone).length;
+    const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
+    const said = [];
+    for (const body of [
+      'I want them doing together please',
+      'Both of them please',
+      'Same visit if you can',
+    ]) {
+      clock += 60_000;
+      said.push(await writesIn(phone, body));
+      await workDeskQueue(t.db, business, unsure);
+    }
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+      );
+    const [card, ...others] = await cardsOf();
+    expect(others).toEqual([]);
+    expect(card!.key).toBe(`escalation:${said[0]!.turnId}`);
+    expect(card!.context).toMatchObject({ escalations: ['low_confidence'], turnId: said[2]!.turnId });
+    const holds = await withBusiness(t.db, business, (scope) =>
+      unresolvedJobHolds(scope, tap.conversationId, 'whatsapp'),
+    );
+    expect(holds.map((hold) => hold.turnIds)).toEqual([said.map((turn) => turn.turnId)]);
+    expect(holds[0]!.messages.map((m) => m.body)).toEqual([
+      'I want them doing together please',
+      'Both of them please',
+      'Same visit if you can',
+    ]);
+    // A joined turn handled again is answered as the hold was raised: the first acknowledgement, sent once.
+    const replies: [string, RouterReplyKind][] = [];
+    await handleInboundTurn(t.db, business, said[1]!.turnId, {
+      desk: {
+        handleTurn: async () => {
+          throw new Error('a held burst must not reach the desk');
+        },
+        clockPass: async () => {
+          throw new Error('a held burst must not reach the desk');
+        },
+      },
+      now,
+      quietMs: 0,
+      caseRouter: { client: models() },
+      routerReply: async (partyId: string, turnId: string, kind: RouterReplyKind) => {
+        replies.push([turnId, kind]);
+        await sendMessage(
+          t.db,
+          business,
+          {
+            preparedThrough: turnId,
+            sender: 'system.case_router',
+            approver: systemActor('case_router'),
+            toPartyId: partyId,
+            channel: 'whatsapp',
+            body: DEFAULT_FIXED_LINES.escalation_ack,
+            idempotencyKey: `case_${kind}:${turnId}`,
+          },
+          { providers, now },
+        );
+      },
+    });
+    expect(replies).toEqual([[said[0]!.turnId, 'acknowledgement']]);
+    expect(sentTo(phone).length).toBe(count + 1);
+
+    await withBusiness(t.db, business, (scope) =>
+      resolveException(scope, {
+        key: card!.key,
+        resolution: 'cleared',
+        by: partyActor(business.parties.operator),
+      }),
+    );
+    const next = await writesIn(phone, 'Can you do them on Friday?');
+    await workDeskQueue(t.db, business, unsure);
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, DEFAULT_FIXED_LINES.escalation_ack]);
+    expect((await cardsOf()).map((e) => e.key)).toEqual([`escalation:${next.turnId}`]);
+  });
+
+  it('a safety emergency between two cases still gets its line while an ambiguous escalation is open', async () => {
+    const phone = mobile();
+    const tap = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const count = sentTo(phone).length;
+    const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
+    await writesIn(phone, 'I want them doing together please');
+    await workDeskQueue(t.db, business, unsure);
+    await writesIn(phone, 'Also I can smell gas in the kitchen');
+    await workDeskQueue(t.db, business, unsure);
+    expect(
+      sentTo(phone)
+        .slice(count)
+        .map((m) => m.body.replace(/\s+/g, ' ')),
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, SAFETY_LINES.gas]);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
+    );
+    expect(cards).toHaveLength(2);
   });
 
   it('acknowledges a complaint beside new work without scoping or composing', async () => {
