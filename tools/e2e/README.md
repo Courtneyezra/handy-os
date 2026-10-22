@@ -9,6 +9,14 @@ Both ports must be distinct integers between 1024 and 65535. The fixture API, Vi
 payment redirects and browser share these settings; the defaults remain 4173 and 4174.
 An occupied port still fails the run, so it cannot reuse another run's fixture database.
 
+CI runs this lane inside Playwright's own image (`mcr.microsoft.com/playwright`, tagged with the locked
+`@playwright/test` version), which already holds WebKit and its system libraries, so no CI step
+downloads them. When Playwright is upgraded, change the image tag in `.github/workflows/ci.yml` with it;
+`tools/e2e/ci-image.test.ts` fails until they match.
+
+A journey that stalls fails at its own 90-second timeout, naming the test; a stuck tap, wait or page
+load fails sooner, naming its locator or address. The whole run stops after ten minutes.
+
 WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local convenience for machines that cannot install WebKit's system libraries: it runs the same iPhone descriptor in Chromium, which is not Safari's engine, and CI never runs it. It uses Playwright's own Chromium (`pnpm exec playwright install chromium`), or the browser at `PLAYWRIGHT_CHROMIUM_PATH` when that is set.
 
 This lane uses Playwright's WebKit engine and iPhone 15 device descriptor. It emulates the mobile viewport, touch input and browser engine; it is not an Apple iOS Simulator or a physical iPhone test.
