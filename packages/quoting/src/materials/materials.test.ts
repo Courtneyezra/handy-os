@@ -443,12 +443,22 @@ it('leaves every stored field unchanged when a CSV snapshot is older', async () 
     csv: 'sku,name,trade_price,unit,category,group\nOLDER-1,New timber,20.00,length,carpentry,timber',
   };
   await importTradePriceList(t.db, seeded.first, input);
-  const before = await importedSkus(seeded.first);
+  const readItem = () =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select()
+        .from(schema.skus)
+        .where(
+          and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.code, 'SEL-OLDER-1')),
+        ),
+    );
+  const before = await readItem();
+  expect(before).toHaveLength(1);
   const result = await importTradePriceList(t.db, seeded.first, {
     ...input,
     exportedAt: new Date('2026-10-10T10:00:00Z'),
     csv: 'sku,name,trade_price,unit,category,group\nOLDER-1,Old timber,1.00,each,fencing,timber',
   });
   expect(result).toMatchObject({ priced: 0, skippedBy: { older_snapshot: 1 } });
-  expect(await importedSkus(seeded.first)).toEqual(before);
+  expect(await readItem()).toEqual(before);
 });
