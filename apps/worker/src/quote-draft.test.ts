@@ -17,6 +17,7 @@ import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
 import { loadQuoteVersion, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote } from './quote-draft';
 
 const TEST = systemActor('test');
@@ -141,6 +142,52 @@ describe('the worker drafts a scoped job', () => {
     );
     expect(hidden).toBeNull();
   });
+  it('keeps quote-agent review notes in handyman metadata and outside model/customer copy', async () => {
+    const jobId = await newJob(seeded.first);
+    const reviewNote = 'The desk read possibly excluded work; the assigned handyman must decide';
+    const client = new FakeModelClient({
+      specialist: () => ({
+        lines: [
+          {
+            line_key: 'line_1',
+            description: 'Fix the dripping kitchen tap',
+            hours: 1,
+            materials: [],
+            confidence: 0.9,
+            category: 'plumbing_minor',
+            not_included: [],
+            assumptions: [],
+          },
+        ],
+        open_questions: [],
+        no_catalogue_match: [],
+        explanation: 'Repair the kitchen tap.',
+      }),
+    });
+    const drafted = await draftWithQuoteAgent(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        intakeLines: [{ lineKey: 'line_1', title: 'Fix the dripping kitchen tap', reviewNote }],
+      },
+      { client },
+    );
+    expect(drafted.drafted).not.toBeNull();
+    const view = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, drafted.drafted!.versionId),
+    );
+    expect(view!.lines[0]).toMatchObject({ checkThis: true, checkReason: reviewNote });
+    expect(
+      [
+        view!.lines[0]!.description,
+        ...(view!.lines[0]!.assumptions as string[]),
+        ...(view!.lines[0]!.notIncluded as string[]),
+      ].join(' '),
+    ).not.toContain(reviewNote);
+    expect(client.calls.every((call) => !call.user.includes(reviewNote))).toBe(true);
+  });
+
   it('refuses an engine fallback when a gate redraft fails', async () => {
     const jobId = await newJob(seeded.first);
     const deps = {

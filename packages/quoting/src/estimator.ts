@@ -42,6 +42,7 @@ export interface IntakeLine {
   notIncluded?: string[];
   /** The coverage belt added this line because the intake left the job out. */
   addedFromThread?: boolean;
+  reviewNote?: string | null;
   sku?: LineSku;
 }
 
@@ -71,6 +72,7 @@ export interface EstimateLine {
   modelMinutes: number | null;
   /** The coverage belt added this line from a job the intake left out. */
   addedFromThread: boolean;
+  reviewNote?: string | null;
   sku?: LineSku;
 }
 
@@ -353,6 +355,7 @@ export function foldEstimateLines(
       // The minutes the model gave, kept beside whichever source priced the line.
       modelMinutes: rawModel > 0 ? rawModel : null,
       addedFromThread: intake.addedFromThread === true,
+      ...(intake.reviewNote ? { reviewNote: intake.reviewNote } : {}),
       unresolved: built?.unresolved ?? null,
       ...(intake.sku ? { sku: intake.sku } : {}),
     };
@@ -449,6 +452,7 @@ export function fallbackEstimate(intakeLines: readonly IntakeLine[], error: stri
       notIncluded: [...(l.notIncluded ?? [])],
       modelMinutes: null,
       addedFromThread: l.addedFromThread === true,
+      ...(l.reviewNote ? { reviewNote: l.reviewNote } : {}),
       ...(l.sku ? { sku: l.sku } : {}),
     })),
     job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },

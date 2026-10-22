@@ -54,7 +54,7 @@ export interface QuoteAgentLaneInput {
   /** The handyman the draft is for. Absent: whoever holds the job, else the first the matcher would offer it to. */
   handymanPartyId?: string | null;
   /** The intake's lines, where the desk ran it: what the customer described. */
-  intakeLines?: QuoteAgentInput['intakeLines'];
+  intakeLines?: Array<NonNullable<QuoteAgentInput['intakeLines']>[number] & { reviewNote?: string | null }>;
   /** A redraft from the draft that stands and the answer kept on it: the handyman's, or the customer's to a reopened gate. */
   sourceVersionId?: string;
   /**
@@ -240,10 +240,11 @@ export async function draftWithQuoteAgent(
   const now = (deps.now ?? (() => new Date()))();
   const job = await readJob(db, context, input, now);
   const scopeLines = Array.isArray(job.scope.lines)
-    ? (job.scope.lines as NonNullable<QuoteAgentInput['intakeLines']>).filter(
+    ? (job.scope.lines as NonNullable<QuoteAgentLaneInput['intakeLines']>).filter(
         (l) => typeof l.title === 'string',
       )
     : [];
+  const intakeLines = input.intakeLines ?? scopeLines;
   const run = await runQuoteAgent(
     {
       brief: {
@@ -252,7 +253,14 @@ export async function draftWithQuoteAgent(
         ...(typeof job.scope.summary === 'string' ? { summary: job.scope.summary } : {}),
         ...(input.answers?.length ? { customer_answers: input.answers } : {}),
       },
-      intakeLines: input.intakeLines ?? scopeLines,
+      intakeLines: intakeLines.map((line) => ({
+        lineKey: line.lineKey,
+        title: line.title,
+        detail: line.detail,
+        category: line.category,
+        assumptions: line.assumptions,
+        notIncluded: line.notIncluded,
+      })),
       handyman: job.handyman ?? '',
       address: job.postcode,
     },
@@ -284,6 +292,9 @@ export async function draftWithQuoteAgent(
         materials: line.materials,
         confidence: line.confidence,
         assumptions: line.assumptions,
+        reviewNote: intakeLines.find(
+          (source, index) => (source.lineKey ?? `intake-${index + 1}`) === line.lineKey,
+        )?.reviewNote,
       })),
       openQuestions: draft.openQuestions,
       explanation: draft.explanation,

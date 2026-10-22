@@ -173,6 +173,20 @@ describe('the belt: never a price', () => {
 });
 
 describe('the fold', () => {
+  it('preserves handyman review metadata through normal and fallback estimation without changing customer fields', () => {
+    const reviewNote = 'The desk read possibly excluded work; the assigned handyman must decide';
+    const lines = [{ ...intake[0]!, reviewNote }];
+    for (const estimate of [
+      foldEstimateLines(lines, { lines: goodBuild.lines }, [null]),
+      fallbackEstimate(lines, 'failed').lines,
+    ]) {
+      expect(estimate[0]!.reviewNote).toBe(reviewNote);
+      expect(
+        [estimate[0]!.title, ...estimate[0]!.assumptions, ...estimate[0]!.notIncluded].join(' '),
+      ).not.toContain(reviewNote);
+    }
+  });
+
   it('history wins with three or more samples; the model’s range otherwise; no line is a fallback', () => {
     expect(historyRange([50, 70])).toBeNull();
     expect(historyRange([40, 60, 80, 100, 0, Number.NaN])).toEqual({ median: 70, q1: 55, q3: 85, n: 4 });

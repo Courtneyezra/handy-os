@@ -121,6 +121,7 @@ export async function seedQuoteFixture(
     title?: string;
     approve?: boolean;
     assumptions?: string[];
+    reviewNote?: string;
     notIncluded?: string[];
     /** A third line, so the customer has lines to choose between: a sticking door eased (WP7). */
     threeLines?: boolean;
@@ -209,6 +210,7 @@ export async function seedQuoteFixture(
               title: 'Fix the dripping kitchen tap',
               category: 'plumbing_minor',
               assumptions: options.assumptions,
+              reviewNote: options.reviewNote,
               notIncluded: options.notIncluded,
             },
             { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },

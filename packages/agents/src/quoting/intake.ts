@@ -103,19 +103,19 @@ function withoutRegulatedWork(out: IntakeOutput, named: readonly string[] = []):
     missing: [
       ...new Set([
         ...out.missing,
-        ...[...named, ...out.lines.map((line) => line.title)]
+        ...[...named, ...out.lines.map((line) => `${line.title} ${line.detail ?? ''}`)]
           .filter((work) => regulatedMatch(work))
           .map((work) => `gas or asbestos: ${work}`),
       ]),
     ],
-    lines: out.lines.filter((line) => !regulatedMatch(line.title)),
+    lines: out.lines.filter((line) => !regulatedMatch(`${line.title} ${line.detail ?? ''}`)),
   };
 }
 
 function uncoveredWork(named: readonly string[], out: IntakeOutput): string[] {
   return uncoveredJobs(
     named.filter((job) => !regulatedMatch(job)),
-    out.lines,
+    out.lines.map((line) => ({ title: line.title, detail: null })),
   ).filter(
     (job) =>
       !out.missing.some(
@@ -254,9 +254,9 @@ function toIntakeLines(
       title: l.title,
       detail: detail || null,
       category: l.category,
-      assumptions: review ? [...l.assumptions, review] : l.assumptions,
+      assumptions: l.assumptions,
       notIncluded: l.notIncluded,
-      ...(review ? { addedFromThread: true } : {}),
+      ...(review ? { addedFromThread: true, reviewNote: review } : {}),
     };
   });
   for (const title of added) {
@@ -265,9 +265,10 @@ function toIntakeLines(
       title,
       detail: null,
       category: null,
-      assumptions: review ? [review] : [],
+      assumptions: [],
       notIncluded: [],
       addedFromThread: true,
+      ...(review ? { reviewNote: review } : {}),
     });
   }
   return out;
@@ -418,7 +419,7 @@ async function quoteThrough(
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
   const named = await jobsFromTool(conn, file);
-  let out = withoutRegulatedWork(clampIntake(res.output), named);
+  let out = clampIntake(withoutRegulatedWork(res.output, named));
   if (
     !priceRequested &&
     jobList === 'not_asked' &&
@@ -442,7 +443,7 @@ async function quoteThrough(
   if (uncovered.length) {
     const again = [
       user,
-      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title or detail of the line that already covers it. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
+      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
     ].join('\n');
     const retry = await client.structured({
       role: 'specialist',
@@ -455,7 +456,7 @@ async function quoteThrough(
     });
     calls.push(retry.record);
     if (retry.output) {
-      const second = clampIntake(retry.output);
+      const second = clampIntake(withoutRegulatedWork(retry.output));
       const merged = withoutRegulatedWork({
         ...second,
         missing: [...new Set([...out.missing, ...second.missing])],
