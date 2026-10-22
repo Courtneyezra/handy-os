@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { isCanonicalEmail, isE164, isUuid } from './ids';
-import { DIRECT_TEXT_KEY_ENV, modelsDirect } from './model-route';
+import { DIRECT_TEXT_KEY_ENV, MODEL_SETTINGS, modelsDirect } from './model-route';
 import {
   DATABASE_URL_ENV,
   HANDY_HOST_ENV,
@@ -249,6 +249,16 @@ export function loadProductionConfig(env: Env): ProductionConfig {
   // silent standby when present (answer 198), and the text route itself only on a process that
   // opted out of the gateway, which therefore cannot start without it.
   if (modelsDirect(env) && !env[DIRECT_TEXT_KEY_ENV]?.trim()) problems.add(DIRECT_TEXT_KEY_ENV);
+  for (const [role, variable] of Object.entries(MODEL_SETTINGS)) {
+    const model = env[variable]?.trim();
+    if (!model) continue;
+    const provider = role === 'media' ? 'Gemini' : 'Anthropic';
+    const requiresProvider = modelsDirect(env) || (role !== 'media' && !!env[DIRECT_TEXT_KEY_ENV]?.trim());
+    const compatible = model.startsWith(role === 'media' ? 'gemini-' : 'claude-');
+    if (requiresProvider && !compatible) {
+      problems.add(`${variable} (${role}: ${model}) requires ${provider}`);
+    }
+  }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
   if (port === null) problems.add('PORT');

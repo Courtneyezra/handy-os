@@ -12,16 +12,9 @@
 import { GATEWAY_SLUGS } from './gateway';
 import { priceForModel } from './cost';
 
-/** The roles a deploy may set a model for, each with its variable. */
-export const MODEL_SETTINGS = {
-  router: 'HANDY_MODEL_ROUTER',
-  specialist: 'HANDY_MODEL_SPECIALIST',
-  composer: 'HANDY_MODEL_COMPOSER',
-  lead: 'HANDY_MODEL_LEAD',
-  quote: 'HANDY_MODEL_QUOTE',
-  media: 'HANDY_MODEL_MEDIA',
-} as const;
-export type ModelSettingRole = keyof typeof MODEL_SETTINGS;
+import { MODEL_SETTINGS, type ModelSettingRole } from '@handy-os/contracts';
+
+export { MODEL_SETTINGS, type ModelSettingRole };
 
 type EnvLike = Record<string, string | undefined>;
 

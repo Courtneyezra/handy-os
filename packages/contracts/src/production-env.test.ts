@@ -1,3 +1,4 @@
+import { MODEL_SETTINGS } from './model-route';
 import { describe, expect, it } from 'vitest';
 import { PRODUCTION_ENV_KEYS, ProductionConfigError, loadProductionConfig } from './production-env';
 
@@ -53,6 +54,57 @@ describe('loadProductionConfig', () => {
     expect(() => loadProductionConfig(validEnv({ HANDY_MODELS_DIRECT: '1' }))).toThrow(/ANTHROPIC_API_KEY/);
     expect(() =>
       loadProductionConfig(validEnv({ HANDY_MODELS_DIRECT: '1', ANTHROPIC_API_KEY: 'sk-ant-example' })),
+    ).not.toThrow();
+  });
+
+  it.each(Object.entries(MODEL_SETTINGS))('refuses an incompatible direct model for %s', (role, variable) => {
+    const model = role === 'media' ? 'claude-sonnet-5-5' : 'gemini-3.1-pro-preview';
+    expect(() =>
+      loadProductionConfig(
+        validEnv({
+          HANDY_MODELS_DIRECT: '1',
+          ANTHROPIC_API_KEY: 'sk-ant-example',
+          [variable]: model,
+        }),
+      ),
+    ).toThrow(`${variable} (${role}: ${model})`);
+  });
+
+  it.each(Object.entries(MODEL_SETTINGS).filter(([role]) => role !== 'media'))(
+    'refuses an incompatible Anthropic standby model for %s',
+    (role, variable) => {
+      expect(() =>
+        loadProductionConfig(
+          validEnv({
+            ANTHROPIC_API_KEY: 'sk-ant-example',
+            [variable]: 'gemini-3.1-pro-preview',
+          }),
+        ),
+      ).toThrow(`${variable} (${role}: gemini-3.1-pro-preview)`);
+      expect(() =>
+        loadProductionConfig(
+          validEnv({
+            [variable]: 'gemini-3.1-pro-preview',
+          }),
+        ),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(['0', '1'])('boots compatible role settings with direct switch %s', (direct) => {
+    expect(() =>
+      loadProductionConfig(
+        validEnv({
+          HANDY_MODELS_DIRECT: direct,
+          ANTHROPIC_API_KEY: 'sk-ant-example',
+          ...Object.fromEntries(
+            Object.entries(MODEL_SETTINGS).map(([role, variable]) => [
+              variable,
+              role === 'media' ? 'gemini-3.1-pro-preview' : 'claude-opus-5-5',
+            ]),
+          ),
+        }),
+      ),
     ).not.toThrow();
   });
 
