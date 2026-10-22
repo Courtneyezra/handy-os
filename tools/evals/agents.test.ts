@@ -204,7 +204,7 @@ const draftsTheLabel = (overrides: (f: QuoteFixture) => Partial<QuoteAgentOutput
           hours: line.hours,
           materials: line.materials.map(itemOf),
           confidence: 0.8,
-          category: 'plumbing_minor',
+          category: line.category ?? 'plumbing_minor',
           not_included: [],
           assumptions: [],
         })),
@@ -273,6 +273,75 @@ describe('the quote suite binding', () => {
         /No catalogue item matches .*gold-plated-anything/,
       );
     }
+  });
+
+  it('prices a fixture with its business’s price factors, and reports each line’s category, steps and the headline', async () => {
+    const factored = quoteFixtures.filter((f) => f.price_factors);
+    expect(factored.map((f) => f.id).sort()).toEqual([
+      'quote-tap-and-shelves-time-block',
+      'quote-tap-swap-out-of-area',
+    ]);
+    // A recorded answer: the label, with the steps and the headline the agent now drafts.
+    const recorded = draftsTheLabel((fixture) => ({
+      lines: fixture.expected_quote.lines.map((line) => ({
+        line_key: null,
+        description: line.description,
+        hours: line.hours,
+        materials: line.materials.map(itemOf),
+        confidence: 0.8,
+        category: line.category ?? null,
+        not_included: ['Moving furniture'],
+        assumptions: ['Clear access on the day'],
+        scope_steps: ['Set up and protect the area', `${line.description}`, 'Test and clean up'],
+      })),
+      headline: 'Sorted in one visit',
+      job_top_line: fixture.expected_quote.lines.map((l) => l.description).join(' and '),
+    }));
+    for (const fixture of factored) {
+      const { trial, lines } = await playQuote(recorded, fixture);
+      expect(lines, fixture.id).toMatchObject({ pass: true });
+      const output = trial.output as {
+        total_pence: number;
+        headline: string;
+        lines: Array<{
+          category: string;
+          scope_steps: string[];
+          assumptions: string[];
+          not_included: string[];
+        }>;
+      };
+      expect(output.total_pence, fixture.id).toBe(fixture.expected_quote.total_pence);
+      expect(output.headline).toBe('Sorted in one visit');
+      expect(output.lines.map((l) => l.category)).toEqual(
+        fixture.expected_quote.lines.map((l) => l.category),
+      );
+      for (const line of output.lines) {
+        expect(line.scope_steps).toHaveLength(3);
+        expect(line).toMatchObject({
+          assumptions: ['Clear access on the day'],
+          not_included: ['Moving furniture'],
+        });
+      }
+    }
+    // The wrong category is a failed line, where the label states one.
+    const misfiled = draftsTheLabel((fixture) => ({
+      lines: fixture.expected_quote.lines.map((line) => ({
+        line_key: null,
+        description: line.description,
+        hours: line.hours,
+        materials: line.materials.map(itemOf),
+        confidence: 0.8,
+        category: 'general_fixing',
+        not_included: [],
+        assumptions: [],
+      })),
+    }));
+    const { lines } = await playQuote(
+      misfiled,
+      factored.find((f) => f.id === 'quote-tap-and-shelves-time-block')!,
+    );
+    expect(lines.pass).toBe(false);
+    expect(lines.reasons.join('; ')).toMatch(/category general_fixing is not plumbing_minor/);
   });
 
   it('a failed draft is an error on the trial, which fails every grader', async () => {

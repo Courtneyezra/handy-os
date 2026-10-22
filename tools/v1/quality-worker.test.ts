@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   CASE_ROUTER_SYSTEM,
   EXTRACTION_SYSTEM,
+  QUOTE_AGENT_SYSTEM,
   emptyRecord,
   resetSpendMeterForTests,
 } from '@handy-os/agents';
@@ -26,7 +27,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-it('runs a selected scenario through intake, the actual estimator/engine and persisted quality output', async () => {
+it('runs a selected scenario through intake, the production drafter and persisted quality output', async () => {
   const location = mkdtempSync(join(base, 'run-'));
   dirs.push(location);
   const quoting = createFakeModel();
@@ -104,6 +105,28 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
             },
           ],
           missing: [],
+        };
+      // The quote agent drafts the scoped job: it is the production worker's default drafter.
+      if (call.system === QUOTE_AGENT_SYSTEM)
+        return {
+          lines: [
+            {
+              line_key: null,
+              description: 'Put up one customer-supplied shelf',
+              hours: 0.5,
+              materials: [],
+              confidence: 0.8,
+              assumptions: ['Existing wall supports suitable fixings'],
+              category: 'shelving',
+              not_included: [],
+              scope_steps: ['Mark and drill the fixings', 'Fit the shelf level', 'Clear away'],
+            },
+          ],
+          open_questions: [],
+          no_catalogue_match: [],
+          explanation: 'We will put up your shelf on the plasterboard wall.',
+          headline: 'Your shelf, up and level',
+          job_top_line: 'One shelf put up',
         };
       throw new Error('Unscripted specialist request');
     },

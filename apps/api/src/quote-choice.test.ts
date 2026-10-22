@@ -27,12 +27,14 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
-  handymanPayOf,
+  payAtRateCard,
+  payRateCardOf,
   previewQuoteEdit,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
+import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -165,12 +167,21 @@ describe('the quote page with line answers and date tiers', () => {
     ]);
     expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
     const [pickADay, flex, relax] = quote.dateTiers;
-    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off, to the pound.
+    expect(pickADay!.discountLabel).toBe('');
+    expect(flex!.discountLabel).toBe('−10% on labour');
+    expect(relax!.discountLabel).toBe('−15% on labour');
+    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off the labour, to the pound.
+    const version = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+    );
+    const labour = quote.totalPence - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence * 0.9) / 100) * 100);
+    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
     expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence * 0.85) / 100) * 100);
+    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Pick a Day offers every diary day within its 14; Flex only the route's days the diary has, in the route's order.
     expect(pickADay!.days.every((day) => day.day <= '2026-10-20')).toBe(true);
@@ -178,6 +189,45 @@ describe('the quote page with line answers and date tiers', () => {
       [first.dates[2]!.day, 'Already nearby that morning'],
       [first.dates[0]!.day, 'Already nearby that morning'],
     ]);
+  });
+
+  it('keeps legacy whole-price Flex discounts for materials-heavy quotes and partial acceptance', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const stored = current.flexOptions as { baseTotalPence: number; tiers: Array<Record<string, unknown>> };
+      const version = {
+        ...current,
+        flexOptions: {
+          baseTotalPence: 106_000,
+          tiers: stored.tiers.map(({ discountBasis: _basis, discountLabel: _label, ...option }) => ({
+            ...option,
+            totalPence: option.tier === 'flex' ? 95_400 : 106_000,
+            discountPence: option.tier === 'flex' ? 10_600 : 0,
+          })),
+        },
+        lines: current.lines.slice(0, 2).map((line) => ({
+          ...line,
+          labourPence: 3_000,
+          materialsPence: 50_000,
+          adjustmentPence: 0,
+        })),
+      };
+      const tiers = await recordedQuoteChoices.tiersOf(scope, version);
+      expect(tiers.find((tier) => tier.tier === 'flex')!.discountLabel).toBe('−10%');
+      const all = await recordedQuoteChoices.charge(scope, version, {
+        accepted: version.lines.map((line) => line.lineKey),
+        tier: 'flex',
+      });
+      expect(all.discountPence).toBe(10_600);
+      expect(all.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000, 2_700, 45_000]);
+      const partial = await recordedQuoteChoices.charge(scope, version, {
+        accepted: [version.lines[0]!.lineKey],
+        tier: 'flex',
+      });
+      expect(partial.discountPence).toBe(5_300);
+      expect(partial.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000]);
+    });
   });
 
   it('prices the lines kept at a tier, and refuses a tier not on offer or a choice that keeps nothing', async () => {
@@ -447,8 +497,11 @@ describe('the quote page with line answers and date tiers', () => {
         ['Fix the dripping kitchen tap', 'Put up three shelves', 'Paint the patch'].sort(),
       );
       const share = (original.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
-      const added = current.lines.slice(3);
-      expect(payOf(current, share)).toBe(payOf(original, share) + handymanPayOf(added, share));
+      // An agent draft pays him at his own card on the time kept, the extra work's included (C5a).
+      const card = payRateCardOf(current.pricing)!;
+      const kept = current.lines.filter((line) => line.status !== 'declined');
+      expect(payOf(current, share)).toBe(payAtRateCard(kept, card));
+      expect(payOf(current, share)).toBeGreaterThan(payOf(original, share));
       const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
       expect(paid!.approvedPayPence).toBe(payOf(current, share));
       const preview = await previewQuoteEdit(t.db, business, {

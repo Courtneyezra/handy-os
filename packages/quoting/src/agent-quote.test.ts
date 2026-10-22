@@ -28,6 +28,7 @@ import {
   draftAgentQuote,
   reissueQuote,
   retainQuoteFlexDays,
+  setQuoteFlexDays,
   QuoteEditRejectedError,
   recordQuoteClarification,
   StaleQuoteVersionError,
@@ -164,12 +165,12 @@ describe('the quote agent’s draft', () => {
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.versionId),
     ))!;
-    // 1.5 hours at £45 and a £8.99 cartridge at 15%: £67.50 + £10.34.
+    // 1.5 hours at £45 and a £8.99 cartridge at 27%: £67.50 + £11.42.
     expect(version).toMatchObject({
       status: 'draft',
-      totalPence: 7784,
+      totalPence: 7892,
       labourPence: 6750,
-      materialsPence: 1034,
+      materialsPence: 1142,
       createdBy: 'agent:quote-agent',
       pricedFor: partyActor(seeded.first.parties.contractor),
       explanation: 'We will replace the worn cartridge in your kitchen tap.',
@@ -183,9 +184,10 @@ describe('the quote agent’s draft', () => {
     ]);
     const flex = version.flexOptions as FlexOptions;
     expect(flex.tiers.map((o) => [o.tier, o.totalPence, o.discountPence, o.days.length])).toEqual([
-      ['pick_a_day', 7784, 0, 1],
-      ['flex', 7000, 784, 1],
-      ['relax', 6600, 1184, 1],
+      ['pick_a_day', 7892, 0, 1],
+      // The discount is on the £67.50 of labour only: Flex £6.75 off, Relax £10.13 off, to the pound.
+      ['flex', 7200, 692, 1],
+      ['relax', 6900, 992, 1],
     ]);
     expect(flex.tiers[1]).toMatchObject({
       label: 'Flex',
@@ -234,7 +236,8 @@ describe('the quote agent’s draft', () => {
     ))!;
     expect(version.totalPence).toBe(6000);
     expect(version.pricedFor).toBeNull();
-    expect(version.lines[0]!.adjustmentPence).toBe(3750);
+    // Half an hour of plumbing is raised to plumbing's £60 minimum by the category floor first.
+    expect(version.lines[0]!).toMatchObject({ labourPence: 6000, adjustmentPence: 0 });
   });
 
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
@@ -326,12 +329,12 @@ describe('the quote agent’s draft', () => {
       added: [{ lineKey: 'line-2', description: 'Fit an isolation valve under the sink' }],
       removed: [],
       changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }],
-      totalPence: { from: 7784, to: second!.totalPence },
+      totalPence: { from: 7892, to: second!.totalPence },
     });
     expect(second!.openQuestions).toEqual([]);
   });
 
-  it('reprices an unchanged approval and its preview for the actual assignee', async () => {
+  it('keeps the price and pays the actual assignee at his own card on an unchanged approval', async () => {
     const jobId = await newJob(seeded.first);
     const now = new Date('2026-11-04T10:00:00Z');
     const drafted = await draftAgentQuote(
@@ -371,10 +374,15 @@ describe('the quote agent’s draft', () => {
         loadQuoteVersion(scope, decision.versionId),
       ))!;
       expect(version.id).not.toBe(drafted.versionId);
-      expect(version.totalPence).toBe(9000 + 1079);
+      // The price is Handy's card, the same whoever does the work; his own card is his pay (C5a).
+      expect(version.totalPence).toBe(7892);
       expect(version.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
-      expect((version.pricing as { rateCard: { hourlyPence: number } }).rateCard.hourlyPence).toBe(6000);
+      expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
+        6000,
+      );
       expect(preview.status).toBe('approved');
+      // 90 minutes at his £60 an hour.
+      expect(preview.payPence).toBe(9000);
       expect(preview.payPence).toBe(payOf(version, 0));
       const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
       expect(days.some((d) => d.date === '2026-11-05')).toBe(false);
@@ -397,7 +405,7 @@ describe('the quote agent’s draft', () => {
     }
   });
 
-  it('reprices held approvals and extra-work offers after reassignment', async () => {
+  it('keeps the price of held approvals and extra-work offers after reassignment, and moves his pay', async () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       setHandymanRateCard(scope, {
         partyId: seeded.first.parties.vatContractor,
@@ -467,7 +475,11 @@ describe('the quote agent’s draft', () => {
       expect(version.id).not.toBe(held.versionId);
       expect(version.status).toBe(extra ? 'offered' : 'approved');
       expect(version.pricedFor).toBe(partyActor(seeded.first.parties.vatContractor));
-      expect(version.totalPence).toBe(12000 + 1079);
+      // Two hours at Handy's £45 and the cartridge at its 27%: the new handyman's card is his pay only.
+      expect(version.totalPence).toBe(9000 + 1142);
+      expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
+        6000,
+      );
       const predecessor = (await withBusiness(t.db, seeded.first, (scope) =>
         loadQuoteVersion(scope, held.versionId),
       ))!;
@@ -555,6 +567,134 @@ describe('the quote agent’s draft', () => {
     }
   });
 
+  it('preserves legacy tier prices on date refresh and the whole-price basis in successors', async () => {
+    const now = new Date('2026-11-04T10:00:00Z');
+    const jobId = await newJob(seeded.first);
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId), now);
+    const legacy = await withBusiness(t.db, seeded.first, async (scope) => {
+      const version = (await loadQuoteVersion(scope, draft.versionId))!;
+      const stored = version.flexOptions as FlexOptions;
+      const options = {
+        baseTotalPence: 106000,
+        tiers: stored.tiers.map((tier) => {
+          const rest: Partial<typeof tier> = { ...tier };
+          delete rest.discountBasis;
+          delete rest.discountLabel;
+          const discountPence = Math.round((106000 * tier.discountBps) / 10000);
+          const totalPence = discountPence ? Math.round((106000 - discountPence) / 100) * 100 : 106000;
+          return {
+            ...rest,
+            totalPence,
+            discountPence: 106000 - totalPence,
+            depositPence: totalPence,
+          };
+        }),
+      };
+      return {
+        options,
+        minutes: version.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+      };
+    });
+    // Admin fixture setup must run outside PGlite's active business transaction.
+    await t.admin('SET session_replication_role = replica');
+    try {
+      await t.admin(
+        `UPDATE quote_versions
+         SET total_pence = 106000, labour_pence = 6000, materials_pence = 100000,
+             flex_options = $3::jsonb
+         WHERE business_id = $1 AND id = $2`,
+        [seeded.first.businessId, draft.versionId, JSON.stringify(legacy.options)],
+      );
+    } finally {
+      await t.admin('SET session_replication_role = origin');
+    }
+    const days = { flex: [{ date: '2026-11-10', slot: 'am', routeReason: 'Updated route' }] };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        { partyId: seeded.first.parties.contractor, day: '2026-11-10', isAvailable: true, by: TEST },
+        now,
+      ),
+    );
+    const refresh = {
+      versionId: draft.versionId,
+      pricedFor: partyActor(seeded.first.parties.contractor),
+      minutes: legacy.minutes,
+      days,
+    };
+    expect(await setQuoteFlexDays(t.db, seeded.first, refresh, now)).toBe(true);
+    expect(
+      await retainQuoteFlexDays(
+        t.db,
+        seeded.first,
+        { ...refresh, days: { flex: [{ ...days.flex[0]!, slot: 'pm' }] } },
+        now,
+      ),
+    ).toBe(true);
+    const refreshed = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, draft.versionId),
+    ))!;
+    const options = refreshed.flexOptions as FlexOptions;
+    expect(options.tiers.map(({ days: _days, ...tier }) => tier)).toEqual(
+      legacy.options.tiers.map(({ days: _days, ...tier }) => tier),
+    );
+    expect(options.baseTotalPence).toBe(106000);
+    expect(options.tiers.find((tier) => tier.tier === 'flex')!.totalPence).toBe(95400);
+    expect(options.tiers.find((tier) => tier.tier === 'flex')!.days).toEqual([
+      { ...days.flex[0]!, slot: 'pm' },
+    ]);
+    const edited = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+      },
+      now,
+    );
+    const successor = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, edited.versionId),
+    ))!;
+    const assertWholePrice = (version: typeof successor) => {
+      const flex = (version.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!;
+      expect(flex.discountBasis).toBe('total');
+      expect(flex.discountLabel).toBe('−10%');
+      expect(flex.totalPence).toBe(
+        Math.round((version.totalPence - Math.round(version.totalPence * 0.1)) / 100) * 100,
+      );
+    };
+    assertWholePrice(successor);
+    const extra = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: successor.id,
+        byPartyId: seeded.first.parties.contractor,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            { lineKey: 'extra-shelf', add: { title: 'Fit a shelf', category: 'shelving', minutes: 30 } },
+          ],
+        },
+      },
+      now,
+    );
+    assertWholePrice(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, extra.versionId)))!,
+    );
+    await withBusiness(t.db, seeded.first, (scope) => recordQuoteOpened(scope, successor, now));
+    const reissued = await reissueQuote(
+      t.db,
+      seeded.first,
+      { versionId: successor.id, by: TEST },
+      new Date(now.getTime() + 49 * 3600000),
+    );
+    assertWholePrice(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, reissued.versionId)))!,
+    );
+  });
+
   it('carries agent metadata and tier prices through first reissue and renewal', async () => {
     const jobId = await newJob(seeded.first);
     const offered = [
@@ -640,8 +780,11 @@ describe('the quote agent’s draft', () => {
         kind === 'uplift' ? [offered[0], offered[2], offered[3], offered[4]] : [offered[0], offered[2]];
       expect(options.tiers.map((o) => o.days)).toEqual([surviving, surviving, surviving]);
       expect(options.tiers.find((o) => o.tier === 'pick_a_day')!.totalPence).toBe(version.totalPence);
+      // Flex is 10% off the labour only: the total less the materials.
       expect(options.tiers.find((o) => o.tier === 'flex')!.totalPence).toBe(
-        Math.round((version.totalPence * 0.9) / 100) * 100,
+        Math.round(
+          (version.totalPence - Math.round((version.totalPence - version.materialsPence) * 0.1)) / 100,
+        ) * 100,
       );
       expect(version.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(version.totalPence);
       previous = version;
@@ -797,11 +940,11 @@ describe('the quote agent’s draft', () => {
       loadQuoteVersion(scope, decision.versionId),
     ))!;
     // 1.75 hours at £45 and the same cartridge.
-    expect(edited.totalPence).toBe(7875 + 1034);
+    expect(edited.totalPence).toBe(7875 + 1142);
     expect(edited.lines[0]).toMatchObject({ status: 'approved_by_handyman', priceBasis: 'rate_card' });
     expect(edited.diff).toMatchObject({ changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }] });
     const flex = edited.flexOptions as FlexOptions;
-    expect(flex.baseTotalPence).toBe(8909);
+    expect(flex.baseTotalPence).toBe(9017);
     expect(flex.tiers.find((o) => o.tier === 'flex')!.days).toEqual(ranked);
     expect(edited.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
   });

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
   reopensGate,
@@ -201,6 +202,92 @@ describe('the quote agent', () => {
     expect(client.calls[0]!.user).toContain('"description":"Replace kitchen mixer tap"');
     expect(run.draft!.lines.map((l) => l.lineKey)).toEqual(['line-1', 'line-2']);
     expect(Object.keys(run.draft!.flexDates)).toEqual(['flex']);
+  });
+
+  it('drafts each line with its steps, the quote with its headline, from the brief and what the photos showed', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            scope_steps: [
+              'Turn off the water at the isolation valve',
+              'Remove the old tap',
+              'Remove the old tap',
+              'Fit the new mixer tap and connectors',
+              'Test for leaks',
+              'Clean up and take the old tap away',
+              'One step too many',
+            ],
+          },
+        ],
+        headline: 'Kitchen tap swapped, no more drips',
+        job_top_line: 'Kitchen mixer tap replaced',
+      }),
+    });
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'tap_replacement' },
+        mediaAnalysis: ['Photo: a chrome mixer tap dripping from the spout, a valve visible under the sink'],
+        handyman: 'party:h',
+        address: null,
+      },
+      tools(),
+      client,
+    );
+    expect(client.calls[0]!.user).toContain('What the photos show:\nPhoto: a chrome mixer tap dripping');
+    expect(client.calls[0]!.system).toMatch(/^scope_steps: /m);
+    expect(client.calls[0]!.system).toMatch(/^headline: /m);
+    const draft = run.draft!;
+    // Duplicates dropped, at most five, each a short phrase.
+    expect(draft.lines[0]!.scopeSteps).toEqual([
+      'Turn off the water at the isolation valve',
+      'Remove the old tap',
+      'Fit the new mixer tap and connectors',
+      'Test for leaks',
+      'Clean up and take the old tap away',
+    ]);
+    expect(draft.lines[0]).toMatchObject({
+      category: 'plumbing_minor',
+      assumptions: ['Isolation valves work'],
+    });
+    expect(draft.headline).toBe('Kitchen tap swapped, no more drips');
+    expect(draft.jobTopLine).toBe('Kitchen mixer tap replaced');
+  });
+
+  it('reads an older answer with no steps or headline as empty ones', async () => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ANSWER }),
+    );
+    expect(run.draft!.lines[0]!.scopeSteps).toEqual([]);
+    expect(run.draft!).toMatchObject({ headline: '', jobTopLine: '' });
+  });
+
+  it('previews the price as the price writer prices it, with the business’s factors where they are given', async () => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ANSWER }),
+    );
+    const draft = run.draft!;
+    expect(previewQuotePrice(draft).totalPence).toBe(14_110);
+    const rounded = previewQuotePrice(draft, {
+      config: { ...DEFAULT_PRICE_FACTORS, whole_pounds: { enabled: true, version: 1 } },
+      inputs: NO_FACTOR_INPUTS,
+    });
+    // £141.10 to the pound: £141.
+    expect(rounded.totalPence).toBe(14_100);
+    expect(rounded.entries.map((e) => e.name)).toEqual([
+      'rate_card_labour',
+      'category_floor',
+      'materials_markup',
+      'time_block',
+      'minimum_charge',
+      'whole_pounds',
+    ]);
   });
 
   it('comes back with the error and the tool calls when the model fails, and never throws', async () => {

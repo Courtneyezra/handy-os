@@ -80,6 +80,7 @@ export function quoteLabelTrial(f: QuoteFixture, trial = 1): Trial {
     ...(l.quantity !== undefined ? { quantity: l.quantity } : {}),
     materials: l.materials,
     price_pence: l.price_pence ?? 0,
+    ...(l.category ? { category: l.category } : {}),
   }));
   const total = f.expected_quote.total_pence ?? lines.reduce((s, l) => s + l.price_pence, 0);
   return {

@@ -1,10 +1,10 @@
 /**
- * The date tiers (WP5): the price per tier. The
+ * The date tiers (WP5): the price per tier, the discount on labour only (call C6a). The
  * values are the old app's three-tier flex booking (0%, 10%, 15%; 1, 7 and 14 days), as
  * `packages/quoting/flex-tiers.json` carries them.
  */
 import { describe, expect, it } from 'vitest';
-import { flexTierPrices, type FlexConfig } from './flex';
+import { flexTierPrices, tierDiscountLabel, type FlexConfig } from './flex';
 
 const CONFIG: FlexConfig = {
   roundToWholePounds: true,
@@ -49,13 +49,36 @@ const CONFIG: FlexConfig = {
 };
 
 describe('the price of each tier', () => {
-  it('is full price for Pick a Day and 10% and 15% off for Flex and Relax, to the pound', () => {
-    expect(flexTierPrices(CONFIG, 10_000).map((p) => [p.tier, p.totalPence, p.discountPence])).toEqual([
+  it('preserves legacy whole-price rounding separately from labour-only rounding', () => {
+    const unrounded = { ...CONFIG, roundToWholePounds: false };
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'total')[1]?.totalPence).toBe(9_100);
+    expect(flexTierPrices(unrounded, 10_055, 10_055, 'total')[1]?.totalPence).toBe(9_050);
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'labour')[1]?.totalPence).toBe(9_000);
+    expect(flexTierPrices(unrounded, 10_055, 10_055, 'labour')[1]?.totalPence).toBe(9_049);
+    expect(flexTierPrices(CONFIG, 10_055, 10_055, 'total')[0]?.totalPence).toBe(10_055);
+  });
+
+  it('is full price for Pick a Day and 10% and 15% off labour for Flex and Relax, to the pound', () => {
+    // All labour: the discount is on the whole of it.
+    expect(
+      flexTierPrices(CONFIG, 10_000, 10_000).map((p) => [p.tier, p.totalPence, p.discountPence]),
+    ).toEqual([
       ['pick_a_day', 10_000, 0],
       ['flex', 9_000, 1_000],
       ['relax', 8_500, 1_500],
     ]);
-    // £141.10: Pick a Day stays £141.10; Flex is £126.99, so £127; Relax is £119.94, so £120.
-    expect(flexTierPrices(CONFIG, 14_110).map((p) => p.totalPence)).toEqual([14_110, 12_700, 12_000]);
+    // £141.10, of which £67.50 is labour: Flex takes £6.75, so £134; Relax £10.13, so £131.
+    expect(flexTierPrices(CONFIG, 14_110, 6_750).map((p) => p.totalPence)).toEqual([14_110, 13_400, 13_100]);
+  });
+
+  it('never discounts materials, and says so', () => {
+    // Nothing but materials: no tier takes anything off.
+    expect(flexTierPrices(CONFIG, 5_000, 0).map((p) => p.discountPence)).toEqual([0, 0, 0]);
+    expect(flexTierPrices(CONFIG, 10_000, 4_000).map((p) => p.discountLabel)).toEqual([
+      '',
+      '\u221210% on labour',
+      '\u221215% on labour',
+    ]);
+    expect(tierDiscountLabel(1250)).toBe('\u221212.5% on labour');
   });
 });

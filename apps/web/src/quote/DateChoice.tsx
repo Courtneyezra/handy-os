@@ -51,7 +51,7 @@ export function TierCards({
             <span className="hs-row hs-sp">
               <b>{tier.label}</b>
               <span className={tier.discountBps > 0 ? 'hs-pill hs-pill-save' : 'hs-pill'}>
-                {tier.discountBps > 0 ? `−${tier.discountBps / 100}%` : 'Full price'}
+                {tier.discountBps > 0 ? tier.discountLabel : 'Full price'}
               </span>
             </span>
             <span className="hs-tiny hs-mut">{tier.summary}</span>

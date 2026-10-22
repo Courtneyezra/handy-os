@@ -309,16 +309,17 @@ invoice collection and its stricter opt-out rules are owned by
   its lines to this invoice, with VAT on every line, and the balance becomes the new outstanding.
   Accepted work that would take the invoice below what the customer has already paid is refused
   (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
-  The handyman's pay is still his share of the labour net of VAT.
+  The handyman's pay follows the [quote's pay contract](../quoting/README.md#the-quote-agents-draft-wp5).
 - A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
   Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
-- The production desk derives the handyman's pay from his approved quote, preserving its labour
-  share rather than applying a later pricing setting. Revisions with answered lines retain that
-  share through handyman and operator approval, including held extra work; proved by
+- The production desk derives the handyman's pay from his approved quote through
+  [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
+  labour share rather than applying a later pricing setting. Revisions with answered lines retain
+  that share through handyman and operator approval, including held extra work; proved by
   `packages/quoting/src/price-writer.test.ts`. Checked day receipts are reimbursed at cost.
   Ben's **Owed money** queue (`/desk/payouts`) lists jobs at `verifying`, `done` or `closed` whose
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
@@ -392,8 +393,9 @@ there are no live customer jobs and staging was wiped. The migration temporarily
 disables only the quote-version event guard within its transaction to populate
 historical pricing metadata without inventing new approvals, then restores it.
 It must not be reused as a policy for recovering historical live pay. All new
-approvals persist the share; approved pay displays and payouts use the snapshot
-and never substitute the current setting. For cutover approved pay, see
+approvals of share-based versions persist the share; their approved pay displays and payouts use
+the snapshot and never substitute the current setting. Price-card versions follow the
+[quote's pay contract](../quoting/README.md#the-quote-agents-draft-wp5). For cutover approved pay, see
 [the import guide](../../docs/cutover.md#approved-pay-at-import).
 
 Refunds, payout transitions and reversals serialize on the job row before locking payouts or

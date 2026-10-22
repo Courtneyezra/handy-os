@@ -2,12 +2,20 @@
  * The worker's quote agent lane (WP5): a scoped job's draft by the quote agent, and its redraft
  * after the handyman's answer. The agent's tools are answered from the services, each in its own
  * short transaction; the model is called outside every transaction; the price is written only by
- * the quoting package's price writer (`draftAgentQuote`), at the rate card of the handyman the job
- * goes to. A draft the desk asks for once its case passed the gate (`holdForAnswers`) and whose
- * open questions reopen the gate waits for the customer's answers instead of going to a handyman;
+ * the quoting package's price writer (`draftAgentQuote`), at Handy's price card, for the handyman
+ * the job goes to, paid at his own rate card. A draft the desk asks for once its case passed the gate
+ * (`holdForAnswers`) and whose open questions reopen the gate waits for the customer's answers
+ * instead of going to a handyman;
  * the desk's turn reopens the gate and asks them (WP4), and the draft after the answers redrafts it.
  *
- * Which drafter a business runs is its `quoting.drafter` setting: the engine until it is switched.
+ * The agent reads what the photos and videos on the job's conversations showed, as the vision step
+ * described them. Its `rate_card` tool answers with Handy's price card: the customer's price is the
+ * same whoever does the work, and the handyman's own card is only his pay (call C5a). The draft's
+ * travel distance, for the price factors, is the straight line from the handyman's base to the
+ * property, where both are known.
+ *
+ * Which drafter a business runs is its `quoting.drafter` setting: the quote agent unless it says
+ * `engine` (call C4a, 22 Oct 2026).
  * Proved by the journeys `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
  */
@@ -19,9 +27,16 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { isJobCategory, type JobCategory } from '@handy-os/contracts';
+import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { matchJob, suggestSlots, type TravelTimeProvider, type VroomSolver } from '@handy-os/orchestration';
+import { loadCaseFile, type CaseFile } from '@handy-os/desk';
+import {
+  distanceMiles,
+  matchJob,
+  suggestSlots,
+  type TravelTimeProvider,
+  type VroomSolver,
+} from '@handy-os/orchestration';
 import {
   draftAgentQuote,
   QUOTE_AGENT,
@@ -30,10 +45,10 @@ import {
   setQuoteFlexDays,
   retainQuoteFlexDays,
   loadFlexConfig,
+  loadPriceCard,
   loadQuoteVersion,
   materialsCatalogue,
   priorAttempt,
-  rateCardFor,
   similarPastQuotes,
   type DraftedQuote,
   type FlexDays,
@@ -84,6 +99,67 @@ interface JobRead {
   longitude: number | null;
   handyman: string | null;
   category: JobCategory;
+  /** What the photos and videos on the job's conversations showed, as the vision step described them. */
+  mediaAnalysis: string[];
+  /** From the handyman's base to the property in a straight line; null when either is unknown. */
+  travelDistanceMiles: number | null;
+}
+
+/** At most this many media descriptions reach the agent, the latest kept. */
+const MEDIA_FOR_QUOTE = 12;
+
+/** What the photos and videos on these conversations showed, in words, each once, the latest kept. */
+export function mediaDescriptionsOf(files: ReadonlyArray<Pick<CaseFile, 'turns'>>): string[] {
+  const seen = new Set<string>();
+  const described: string[] = [];
+  for (const file of files)
+    for (const turn of file.turns)
+      for (const media of turn.media ?? []) {
+        const words = media.description?.description.trim();
+        if (!words || seen.has(media.id)) continue;
+        seen.add(media.id);
+        described.push(`${media.kind === 'video' ? 'Video' : 'Photo'}: ${words.slice(0, 600)}`);
+      }
+  return described.slice(-MEDIA_FOR_QUOTE);
+}
+
+async function mediaAnalysisOf(scope: BusinessScope, jobId: string): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, jobId)));
+  const files: CaseFile[] = [];
+  for (const { id } of rows) {
+    const stored = await loadCaseFile(scope, id);
+    if (stored) files.push(stored.file);
+  }
+  return mediaDescriptionsOf(files);
+}
+
+async function travelOf(
+  scope: BusinessScope,
+  handyman: string | null,
+  property: { latitude: number | null; longitude: number | null },
+): Promise<number | null> {
+  if (!handyman || !isUuid(handyman) || property.latitude === null || property.longitude === null)
+    return null;
+  const [profile] = await scope.tx
+    .select({
+      latitude: schema.contractorProfiles.baseLatitude,
+      longitude: schema.contractorProfiles.baseLongitude,
+    })
+    .from(schema.contractorProfiles)
+    .where(
+      and(
+        eq(schema.contractorProfiles.businessId, scope.businessId),
+        eq(schema.contractorProfiles.partyId, handyman),
+      ),
+    );
+  if (profile?.latitude == null || profile.longitude == null) return null;
+  return distanceMiles(
+    { latitude: profile.latitude, longitude: profile.longitude },
+    { latitude: property.latitude, longitude: property.longitude },
+  );
 }
 
 async function readJob(
@@ -168,6 +244,11 @@ async function readJob(
       longitude: job.longitude ?? null,
       handyman,
       category,
+      mediaAnalysis: await mediaAnalysisOf(scope, input.jobId),
+      travelDistanceMiles: await travelOf(scope, handyman, {
+        latitude: job.latitude ?? null,
+        longitude: job.longitude ?? null,
+      }),
     };
   });
 }
@@ -187,8 +268,21 @@ export function quoteAgentTools(
 ): QuoteAgentTools {
   const scoped = <T>(run: (scope: BusinessScope) => Promise<T>) => withBusiness(db, context, run);
   return {
-    rate_card: (handyman) => scoped((scope) => rateCardFor(scope, handyman || null)),
-    materials_catalogue: (category) => scoped((scope) => materialsCatalogue(scope, category)),
+    // Handy's price card: the customer's price is the same whoever does the work (call C5a).
+    rate_card: () =>
+      scoped(async (scope) => {
+        const card = await loadPriceCard(scope);
+        return {
+          ref: `pricecard:v${card.version}`,
+          version: card.version,
+          hourlyPence: card.hourlyPence,
+          minimumChargePence: card.minimumChargePence,
+          materialsMarkupBps: card.materialsMarkupBps,
+          categoryHourlyPence: card.categoryHourlyPence,
+          categoryMinimumPence: card.categoryMinimumPence,
+        };
+      }),
+    materials_catalogue: (category) => scoped((scope) => materialsCatalogue(scope, category, deps.now)),
     similar_past_quotes: (category) =>
       scoped((scope) => similarPastQuotes(scope, category, { excludeJobId: job.jobId })),
     prior_attempt: () =>
@@ -261,6 +355,7 @@ export async function draftWithQuoteAgent(
         assumptions: line.assumptions,
         notIncluded: line.notIncluded,
       })),
+      ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,
     },
@@ -295,9 +390,15 @@ export async function draftWithQuoteAgent(
         reviewNote: intakeLines.find(
           (source, index) => (source.lineKey ?? `intake-${index + 1}`) === line.lineKey,
         )?.reviewNote,
+        scopeSteps: line.scopeSteps,
       })),
       openQuestions: draft.openQuestions,
       explanation: draft.explanation,
+      headline:
+        draft.headline || draft.jobTopLine
+          ? { contextualHeadline: draft.headline, jobTopLine: draft.jobTopLine }
+          : null,
+      pricingContext: { travelDistanceMiles: job.travelDistanceMiles },
       flexDays: draft.flexDates as FlexDays,
       attemptKey: `${input.jobId}:${input.sourceVersionId ? `redraft:${input.sourceVersionId}` : 'first'}`,
       sourceVersionId: input.sourceVersionId,

@@ -2,14 +2,18 @@
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
  * scoped job's quote for the handyman to approve. Its tools are read first, in the closed vocabulary
  * (`AGENT_TOOLS`): `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt` and
- * `suggest_slots` (after the call, for the draft's time on site). One call on `QUOTE_MODEL` returns the lines with their time, materials and
- * per-line confidence, the open questions with their impact, and a plain-English explanation.
+ * `suggest_slots` (after the call, for the draft's time on site). One call on `QUOTE_MODEL` returns,
+ * from the brief's words and what the photos and videos showed, each line with its category from the
+ * closed list, its time, its materials, what it is priced assuming, what it does not include and its
+ * steps for the customer, with a per-line confidence; the open questions with their impact; and the
+ * quote's headline, its one-line summary and a plain-English explanation.
  *
  * What the model never decides, because code does:
  *
  * - **A price.** The model is shown no money: catalogue items by name and unit, past quotes by their
- *   time and materials. The price is the rate card's arithmetic, written by the one price writer in
- *   `@handy-os/quoting`; `previewQuotePrice` here is the same arithmetic for the eval trial.
+ *   time and materials. The price is the rate card's arithmetic and the business's price factors
+ *   (`priceWithFactors` in @handy-os/domain), written by the one price writer in `@handy-os/quoting`;
+ *   `previewQuotePrice` here is the same arithmetic for the eval trial.
  * - **A catalogue item.** A material that is not in the catalogue the tool returned is taken off the
  *   line and becomes an open question; the model can also say no item matches. So the draft never
  *   carries an invented item (the quote suite's hard gate, EVALS.md section 5).
@@ -31,16 +35,33 @@ import {
   type FlexTier,
   type OpenQuestionImpact,
 } from '@handy-os/contracts';
-import { priceAtRateCard, type RateCard } from '@handy-os/domain';
+import {
+  DEFAULT_PRICE_FACTORS,
+  NO_FACTOR_INPUTS,
+  priceWithFactors,
+  type PriceCard,
+  type PriceFactorInputs,
+  type PriceFactorsConfig,
+  type RateCard,
+} from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
 import type { ModelCallRecord } from '@handy-os/desk';
 
 // ---------------------------------------------------------------- what the tools answer
 
+/**
+ * Handy's price card as the `rate_card` tool answers it: what the customer pays, the same whoever
+ * does the work (call C5a). Never shown to the model; the preview prices with it.
+ */
 export interface RateCardView extends RateCard {
-  /** Where the rates came from: the handyman's own card, or the business default. */
+  /** Which card: `pricecard:v<version>`. */
   ref: string;
+  version?: number;
+  /** A category's own rate, where it is not the card's. */
+  categoryHourlyPence?: Partial<Record<string, number>>;
+  /** A category's own minimum for the category floor, where it is not the market's. */
+  categoryMinimumPence?: Partial<Record<string, number>>;
 }
 
 export interface CatalogueItem {
@@ -151,6 +172,8 @@ export interface DraftLine {
   materials: Array<{ ref: string; quantity: number }>;
   confidence: number;
   assumptions: string[];
+  /** What the work is, in three to five short steps for the customer. */
+  scopeSteps: string[];
 }
 
 export interface DraftOpenQuestion {
@@ -164,6 +187,9 @@ export interface QuoteAgentDraft {
   lines: DraftLine[];
   openQuestions: DraftOpenQuestion[];
   explanation: string;
+  /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
+  headline: string;
+  jobTopLine: string;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -202,6 +228,8 @@ export const quoteAgentOutputSchema = z.object({
       /** One of the job categories; any other value falls back to the intake line's category, else other. */
       category: z.string().nullable(),
       not_included: z.array(z.string()),
+      /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
+      scope_steps: z.array(z.string()).optional(),
     }),
   ),
   open_questions: z.array(
@@ -214,6 +242,8 @@ export const quoteAgentOutputSchema = z.object({
   /** A material the work needs that no catalogue item matches. Never invent a reference for it. */
   no_catalogue_match: z.array(z.object({ line: z.string(), material: z.string() })),
   explanation: z.string(),
+  headline: z.string().optional(),
+  job_top_line: z.string().optional(),
 });
 export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
@@ -227,6 +257,9 @@ export const QUOTE_AGENT_SYSTEM = [
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
+  'scope_steps: for each line, three to five short steps the customer will see, in the order the work is done, each starting with a verb and at most ten words ("Turn off the water at the isolation valve", "Remove the old tap", "Fit the new mixer tap and connectors", "Test for leaks and clean up"). Only work the line covers: no extra work, no guarantees, no prices, no dates.',
+  'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
+  'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
   `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
   'Reply with the JSON object only.',
@@ -283,7 +316,10 @@ export function settleDraft(
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
-): Pick<QuoteAgentDraft, 'lines' | 'openQuestions' | 'explanation' | 'removedItems'> {
+): Pick<
+  QuoteAgentDraft,
+  'lines' | 'openQuestions' | 'explanation' | 'headline' | 'jobTopLine' | 'removedItems'
+> {
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
@@ -348,6 +384,10 @@ export function settleDraft(
           : 'other',
       assumptions: [...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions])],
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
+      scopeSteps: [...new Set((line.scope_steps ?? []).map((step) => clamp(step, 80)).filter(Boolean))].slice(
+        0,
+        5,
+      ),
     };
   });
   for (const gap of output.no_catalogue_match) {
@@ -360,7 +400,14 @@ export function settleDraft(
       field: null,
     });
   }
-  return { lines, openQuestions, explanation: clamp(output.explanation, 600), removedItems };
+  return {
+    lines,
+    openQuestions,
+    explanation: clamp(output.explanation, 600),
+    headline: clamp(output.headline ?? '', 60),
+    jobTopLine: clamp(output.job_top_line ?? '', 120),
+    removedItems,
+  };
 }
 
 /**
@@ -439,23 +486,46 @@ export async function runQuoteAgent(
 }
 
 /**
- * The draft at its rate card, as the price writer will price it: the same arithmetic
- * (`priceAtRateCard` in @handy-os/domain). For the eval trial and the handyman's preview; nothing
- * here stores a price.
+ * The draft at Handy's price card and the business's price factors, as the price writer will price
+ * it: the same arithmetic (`priceWithFactors` in @handy-os/domain), the launch set unless other rules
+ * are given. For the eval trial and the handyman's preview; nothing here stores a price.
  */
-export function previewQuotePrice(draft: QuoteAgentDraft) {
+export function previewQuotePrice(
+  draft: QuoteAgentDraft,
+  factors: {
+    config: PriceFactorsConfig;
+    inputs: PriceFactorInputs;
+    /** Each category's market minimum, for the category floor; the eval binding reads the price writer's. */
+    categoryMinimumPence?: (category: JobCategory) => number | null;
+  } = { config: DEFAULT_PRICE_FACTORS, inputs: NO_FACTOR_INPUTS },
+) {
   const cost = new Map(draft.catalogue.map((c) => [c.ref, c.unitCostPence]));
-  return priceAtRateCard(
+  const rc = draft.rateCard;
+  const card: PriceCard = {
+    version: rc.version ?? 1,
+    hourlyPence: rc.hourlyPence,
+    minimumChargePence: rc.minimumChargePence,
+    materialsMarkupBps: rc.materialsMarkupBps,
+    categoryHourlyPence: rc.categoryHourlyPence ?? {},
+    categoryMinimumPence: rc.categoryMinimumPence ?? {},
+    areas: { enabled: false, rules: [] },
+  };
+  return priceWithFactors(
     draft.lines.map((line) => ({
       key: line.lineKey,
+      category: line.category,
       minutes: line.minutes,
       materials: line.materials.map((m) => ({
         ref: m.ref,
         quantity: m.quantity,
         unitCostPence: cost.get(m.ref) ?? 0,
       })),
+      categoryMinimumPence:
+        card.categoryMinimumPence[line.category] ?? factors.categoryMinimumPence?.(line.category) ?? null,
     })),
-    draft.rateCard,
+    card,
+    factors.config,
+    factors.inputs,
   );
 }
 

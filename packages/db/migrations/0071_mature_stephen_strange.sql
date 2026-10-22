@@ -1,0 +1,1 @@
+ALTER TABLE "quote_lines" ADD COLUMN "scope_steps" jsonb DEFAULT '[]'::jsonb NOT NULL;

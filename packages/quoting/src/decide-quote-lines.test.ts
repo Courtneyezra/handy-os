@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
-import { flexOptionsOf, keptTierPrice } from './flex-options';
+import { flexOptionsFor, flexOptionsOf, keptTierPrice } from './flex-options';
 import {
   approveOrEditQuote,
   decideQuoteLines,
@@ -25,6 +25,7 @@ import {
 } from './price-writer';
 import { payOf } from './pay';
 import { loadQuoteVersion } from './quotes';
+import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -243,14 +244,64 @@ describe('what the lines kept cost at a tier', () => {
     const options = flexOptionsOf(version!.flexOptions)!;
     expect(options.tiers.map((option) => option.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
     const flex = options.tiers.find((option) => option.tier === 'flex')!;
-    expect(keptTierPrice(options, flex, options.baseTotalPence, true)).toEqual({
+    expect(flex.discountBasis).toBe('labour');
+    expect(keptTierPrice(options, flex, options.baseTotalPence, 0, true)).toEqual({
       totalPence: flex.totalPence,
       discountPence: flex.discountPence,
     });
-    // £123.45 kept, 10% off: £111.105, to the pound £111.
-    expect(keptTierPrice(options, flex, 12_345, true)).toEqual({ totalPence: 11_100, discountPence: 1_245 });
+    // £123.45 kept, £100 of it labour, 10% off the labour: £113.45, to the pound £113.
+    expect(keptTierPrice(options, flex, 12_345, 10_000, true)).toEqual({
+      totalPence: 11_300,
+      discountPence: 1_045,
+    });
+    // Nothing off materials: kept lines that are all materials keep their price.
+    expect(keptTierPrice(options, flex, 12_345, 0, true)).toEqual({ totalPence: 12_345, discountPence: 0 });
     const pickADay = options.tiers.find((option) => option.tier === 'pick_a_day')!;
-    expect(keptTierPrice(options, pickADay, 12_345, true)).toEqual({ totalPence: 12_345, discountPence: 0 });
+    expect(keptTierPrice(options, pickADay, 12_345, 10_000, true)).toEqual({
+      totalPence: 12_345,
+      discountPence: 0,
+    });
+  });
+
+  it('uses legacy rounding for partial acceptance and recomputed successor options', () => {
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      {
+        finalPricePence: 20_110,
+        totalMaterialsWithMarginPence: 10_000,
+      },
+      50,
+      {},
+      'total',
+    );
+    const flex = options.tiers.find((option) => option.tier === 'flex')!;
+    const legacy: Partial<typeof flex> = { ...flex };
+    delete legacy.discountBasis;
+    delete legacy.discountLabel;
+    const stored = flexOptionsOf({ ...options, tiers: [legacy] })!;
+    expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, true)).toEqual({
+      totalPence: 9_100,
+      discountPence: 955,
+    });
+    expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, false)).toEqual({
+      totalPence: 9_050,
+      discountPence: 1_005,
+    });
+    const successor = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      {
+        finalPricePence: 10_055,
+        totalMaterialsWithMarginPence: 10_000,
+      },
+      50,
+      {},
+      'total',
+    );
+    expect(successor.tiers.find((option) => option.tier === 'flex')).toMatchObject({
+      discountBasis: 'total',
+      totalPence: 9_100,
+      discountPence: 955,
+    });
   });
 
   it('reads no tiers from a version that offers none, or from what is not their shape', () => {

@@ -1,12 +1,33 @@
 /**
- * Lines priced at a rate card, in the engine's own shapes (`PricedLine`, `PricedTotals`), so the one
- * price writer stores a rate-card version exactly as it stores the engine's (WP5). The arithmetic is
- * `priceAtRateCard` in @handy-os/domain: labour at his hourly rate, price-list materials at his
- * markup, a receipt at what he paid, and the minimum charge on the first line. Nothing here writes.
+ * Lines priced at Handy's price card, in the engine's own shapes (`PricedLine`, `PricedTotals`), so
+ * the one price writer stores a quote agent version exactly as it stores the engine's (WP5). The
+ * arithmetic is `priceWithFactors` in @handy-os/domain: each line's minutes at the card's rate for
+ * its category, price-list materials at the card's markup, a receipt at what was paid, the
+ * business's price factors, and the minimum charge on the first line. The handyman's own rate card
+ * is not read here: it sets his pay (call C5a, 22 Oct 2026).
+ *
+ * What comes back carries the record the version keeps (`pricing.factors`): every rule that ran,
+ * with its name, version, stage, inputs, effect, per-line effect and the version of the settings it
+ * ran at, and the basis that prices it again (`pricing.factorBasis`). Nothing here writes.
  */
+import { createHash } from 'node:crypto';
 import type { JobCategory } from '@handy-os/contracts';
-import { priceAtRateCard, type RateCard } from '@handy-os/domain';
+import {
+  DEFAULT_PRICE_FACTORS,
+  NO_FACTOR_INPUTS,
+  NO_PRICE_FACTORS,
+  priceFactorBasis,
+  priceWithFactors,
+  type FactorLineInput,
+  type PriceCard,
+  type PriceFactorBasis,
+  type PriceFactorEntry,
+  type PriceFactorInputs,
+  type PriceFactorsConfig,
+  type RateCard,
+} from '@handy-os/domain';
 import type { PricedLine, PricedMaterial, PricedTotals } from './engine-types';
+import { CATEGORY_RATES } from './reference-rates';
 
 export interface RateCardLine {
   lineId: string;
@@ -16,20 +37,77 @@ export interface RateCardLine {
   materials: PricedMaterial[];
 }
 
-export function priceLinesAtRateCard(lines: readonly RateCardLine[], rate: RateCard): PricedTotals {
-  const price = priceAtRateCard(
-    lines.map((line) => ({
-      key: line.lineId,
-      minutes: line.minutes,
-      materials: line.materials.map((m) => ({
-        ref: m.skuCode ?? m.name,
-        quantity: m.quantity,
-        unitCostPence: m.unitCostPence,
-        atCost: !!m.receiptDocumentId,
-      })),
+/** The rules a draft is priced with, and what they read. Absent: the launch set, reading nothing. */
+export interface RateCardFactors {
+  config: PriceFactorsConfig;
+  inputs: PriceFactorInputs;
+}
+
+/** A rule's entry on the version: the domain's, with the version of the settings it ran at. */
+export interface RecordedPriceFactor extends PriceFactorEntry {
+  settingsVersion: string;
+}
+
+export interface RateCardTotals extends PricedTotals {
+  /** Every rule that ran, as the version keeps it. */
+  factors: RecordedPriceFactor[];
+  /** What prices it again. */
+  factorBasis: PriceFactorBasis;
+}
+
+const CARD_ENTRIES = new Set(['rate_card_labour', 'area_rate', 'materials_markup', 'minimum_charge']);
+
+/** A short, stable fingerprint of the settings a rule ran at: the same settings, the same version. */
+export function settingsVersionOf(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12);
+}
+
+/**
+ * A version priced before the price card: its rate card read as a card, every rule off. So an edit
+ * of an old version prices as it always did.
+ */
+export function priceCardOfRateCard(rate: RateCard): PriceCard {
+  return {
+    version: 0,
+    hourlyPence: rate.hourlyPence,
+    minimumChargePence: rate.minimumChargePence,
+    materialsMarkupBps: rate.materialsMarkupBps,
+    categoryHourlyPence: {},
+    categoryMinimumPence: {},
+    areas: { enabled: false, rules: [] },
+  };
+}
+export const LEGACY_RATE_CARD_FACTORS: RateCardFactors = {
+  config: NO_PRICE_FACTORS,
+  inputs: NO_FACTOR_INPUTS,
+};
+
+export function priceLinesAtPriceCard(
+  lines: readonly RateCardLine[],
+  card: PriceCard,
+  factors: RateCardFactors = { config: DEFAULT_PRICE_FACTORS, inputs: NO_FACTOR_INPUTS },
+): RateCardTotals {
+  const input: FactorLineInput[] = lines.map((line) => ({
+    key: line.lineId,
+    category: line.category,
+    minutes: line.minutes,
+    materials: line.materials.map((m) => ({
+      ref: m.skuCode ?? m.name,
+      quantity: m.quantity,
+      unitCostPence: m.unitCostPence,
+      ...(m.receiptDocumentId ? { atCost: true } : {}),
     })),
-    rate,
-  );
+    categoryMinimumPence:
+      card.categoryMinimumPence[line.category] ?? CATEGORY_RATES[line.category]?.min ?? null,
+  }));
+  const price = priceWithFactors(input, card, factors.config, factors.inputs);
+  const cardVersion = `card:v${card.version}:${settingsVersionOf(card)}`;
+  const recorded: RecordedPriceFactor[] = price.entries.map((entry) => ({
+    ...entry,
+    settingsVersion: CARD_ENTRIES.has(entry.name)
+      ? cardVersion
+      : `${entry.name}:${settingsVersionOf(factors.config[entry.name as keyof PriceFactorsConfig])}`,
+  }));
   const lineItems: PricedLine[] = lines.map((line, i) => {
     const priced = price.lines[i]!;
     return {
@@ -39,12 +117,20 @@ export function priceLinesAtRateCard(lines: readonly RateCardLine[], rate: RateC
       pricingModel: 'time',
       priceBasis: 'rate_card',
       timeEstimateMinutes: line.minutes,
-      referencePricePence: priced.labourPence,
-      suggestedPricePence: priced.labourPence,
+      referencePricePence: priced.baseLabourPence,
+      suggestedPricePence: priced.baseLabourPence,
       guardedPricePence: priced.labourPence,
       floorPence: null,
       ceilingPence: null,
-      adjustmentFactors: [],
+      adjustmentFactors: price.entries
+        .filter((entry) => entry.name !== 'rate_card_labour' && entry.name !== 'materials_markup')
+        .filter((entry) => (entry.perLinePence[i] ?? 0) !== 0)
+        .map((entry) => ({
+          factor: entry.name,
+          direction: (entry.perLinePence[i] ?? 0) > 0 ? ('up' as const) : ('down' as const),
+          magnitude: 'small' as const,
+          reasoning: entry.label,
+        })),
       materials: line.materials,
       materialsCostPence: priced.materialsCostPence,
       materialsWithMarginPence: priced.materialsPence,
@@ -54,23 +140,36 @@ export function priceLinesAtRateCard(lines: readonly RateCardLine[], rate: RateC
       adjustmentPence: priced.adjustmentPence,
     };
   });
-  const adjustments = price.minimumTopUpPence
-    ? [`topped up to the minimum charge of ${rate.minimumChargePence}p`]
-    : [];
+  const moved = price.entries.filter(
+    (entry) =>
+      entry.effectPence !== 0 && entry.name !== 'rate_card_labour' && entry.name !== 'materials_markup',
+  );
+  const capped = price.entries.find((entry) => entry.name === 'returning_cap');
+  const timeBlock = price.entries.find((entry) => entry.name === 'time_block');
   return {
     lineItems,
     subtotalPence: price.labourPence,
     totalMaterialsWithMarginPence: price.materialsPence,
-    batchDiscount: { applied: false, discountPercent: 0, savingsPence: 0, reasoning: '' },
+    batchDiscount: {
+      applied: price.discountPence > 0,
+      discountPercent: price.discountPercent,
+      savingsPence: price.discountPence,
+      reasoning: timeBlock?.label ?? '',
+    },
     finalPricePence: price.totalPence,
     guardrails: {
-      floorTriggered: false,
+      floorTriggered: price.entries.some((e) => e.name === 'category_floor' && e.effectPence > 0),
       ceilingTriggered: false,
       marginCheckPassed: true,
-      returningCapTriggered: false,
-      adjustments,
-      originalPricePence: price.totalPence - price.minimumTopUpPence,
+      returningCapTriggered: price.returningCapTriggered,
+      adjustments: moved.map((entry) => entry.label),
+      originalPricePence: price.totalPence - price.minimumTopUpPence - (capped?.effectPence ?? 0),
       adjustedPricePence: price.totalPence,
     },
+    ...(price.structural
+      ? { priceBuckets: { ...price.structural, bracketCeilingPence: 0, bracketCeilingExceeded: false } }
+      : {}),
+    factors: recorded,
+    factorBasis: priceFactorBasis(input, card, factors.config, factors.inputs),
   };
 }

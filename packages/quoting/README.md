@@ -13,7 +13,7 @@ writer.
 - **Engine pricing.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
   and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
   same arithmetic for an engine quote a person has edited; it takes no model, so it cannot call one.
-  Agent quotes use the [rate-card pricing contract](#the-quote-agents-draft-wp5).
+  Agent quotes use the [quote-agent pricing contract](#the-quote-agents-draft-wp5).
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
@@ -121,7 +121,13 @@ The assigned handyman may change, on his own job's quote, two things only (PRD r
 The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
 what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
 or a redraft. His labour rate and the materials markup are shown read-only on the quote check
-(`HandymanQuoteView.rates`, read by `profileRates`: the recorded card for rate-card quotes, or the reference engine and business settings for legacy quotes, with VAT and the applicable labour share converted through `handymanPayOf`). Approved versions use their recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
+(`HandymanQuoteView.rates`, read by `profileRates`). Versions with `pricing.payRateCard` show
+his recorded hourly pay rate and the materials markup from the recorded price card. Older versions
+use their recorded rate card, or the reference engine and business settings, with VAT and the
+applicable labour share converted through `handymanPayOf`. Approved legacy versions use their
+recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy
+lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly
+rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
 refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
 version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
 only") and the V1 journey `handyman-edits-times-and-materials-only`.
@@ -192,24 +198,46 @@ For the share preserved at approval and used for payment, see
 
 ## The quote agent's draft (WP5)
 
-Where a business's `quoting.drafter` setting is `quote_agent`, a scoped job's draft is the quote
-agent's (`packages/agents/src/quoting/quote-agent.ts`) instead of the estimator's. The agent
-proposes time, materials, open questions and an explanation. This package prices them and stores
-them.
+A scoped job's draft is the quote agent's (`packages/agents/src/quoting/quote-agent.ts`) unless
+the business's `quoting.drafter` setting is `engine` (the quote agent is the default, call C4a of
+22 Oct 2026). The agent proposes, per line, the category, time, materials, assumptions, exclusions
+and scope steps, and for the quote its open questions, headline, one-line summary and explanation.
+This package prices them and stores them; no model is in the price.
 
 ```
-draftAgentQuote           the agent's lines -> the handyman's rate card -> a draft version, or a redraft that supersedes
+draftAgentQuote           the agent's lines -> Handy's price card and the price factors -> a draft version, or a redraft that supersedes
 recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
 ```
 
-- **Priced at his rate card.** Each line costs its hours at his hourly rate, plus each price-list
-  material at cost with his markup, and the job is topped up to his minimum charge.
-  - The card is his `contractor_rate_cards` row, or the business default (`quoting.rate_card`).
-  - The arithmetic is `priceAtRateCard` in `@handy-os/domain`. No model sees a figure.
-  - Approval and edit previews resolve the live assignee; a different assignee creates a version priced at his card.
-  - Proved by `src/agent-quote.test.ts` and `packages/domain/src/rate-card.test.ts`.
-  - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, verified in
-    `tools/evals/agents.test.ts`.
+- **Priced at Handy's price card, through the price factors.** The customer's price is the same
+  whoever does the work (call C5a). Each line costs its minutes at the card's rate for its category,
+  plus each price-list material at cost with the card's markup, then the business's rules run in a
+  fixed order, and the job is topped up to the card's minimum charge.
+  - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, a
+    rate per category where it differs, and a per-area hook that is off.
+  - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor and the
+    time block (4 hours on site 5% off labour, 8 hours 10%) are on; the minimum margin, the
+    structural costs, the returning-customer cap, whole pounds, the account-terms hook and the
+    tier-capacity hook are off. No rule reads who the customer is, and none is a surge.
+  - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
+  - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
+    applies to, its inputs, its effect, its effect on each line, the version of the settings it ran
+    at), the date tiers among them, and `pricing.factorBasis`, which prices it again
+    (`replayPriceFactors`). A handyman's edit is priced on the same basis. Carried-forward amounts
+    record the prior version and line key; reissue uplifts are separate adjustments, so replay
+    reproduces the stored total. Per-line effects follow stored line order, including zero positions
+    for declined lines.
+  - The handyman's own card (his `contractor_rate_cards` row, or `quoting.rate_card`) is
+    `pricing.payRateCard`: his pay is its hourly rate on the time kept (`payOf`), never the price.
+    A different assignee moves the pay card, not the price. A version priced before the price card
+    is still priced at its handyman's card, and pays his share of the labour.
+  - Proved by `src/agent-quote.test.ts`, `src/price-factors.test.ts`, `src/rates.test.ts` and
+    `packages/domain/src/price-factors.test.ts`.
+  - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, every rule off
+    unless a fixture names its `price_factors`, verified in `tools/evals/agents.test.ts`.
+- **Each line keeps its scope steps, and the draft its headline.** The steps are on
+  `quote_lines.scope_steps` and carry through edits; the headline and one-line summary are the
+  version's `messaging`, for the quote page. Proved by `src/price-factors.test.ts`.
 - **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
 - **A draft awaiting customer answers stays with the desk.** With `awaitingAnswers`,
   `draftAgentQuote` stores the version without queuing an offer or a handyman approval notice.
@@ -226,7 +254,7 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
   handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
-  `keptTierPrice`: the tier's stored discount off their total, or the tier's stored price when every
+  `keptTierPrice`: the tier's discount on its recorded basis (see date tiers below), or its stored price when every
   line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
@@ -240,11 +268,20 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
   - its rule: who picks the day, the window, and how many days the customer may offer;
-  - its total at the tier's discount, rounded to the pound when `roundToWholePounds` is enabled
-    (a tier without a discount keeps the full total), and
-    the deposit on that total;
+  - its total at the tier's discount, with an explicit `discountBasis`: new quotes use `labour`
+    and show "−10% on labour" (`discountLabel`, call C6a), rounded to the pound when `roundToWholePounds` is enabled
+    (a tier that takes nothing off keeps the full total), and the deposit on that total;
+  - on a version priced with the tier-capacity hook on, the Flex and Relax discounts moved within
+    their published bounds by the diary as the draft read it (Pick a Day never moves);
   - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
 
+  Legacy options without a labour basis retain their whole-price discount and bare percentage
+  label. Edits, extra work and reissues inherit that basis. Partial acceptance and recomputed legacy
+  options round the discounted total to pence first, then to whole pounds when configured; labour
+  options round the labour discount to pence before subtracting it. Checkout allocates a legacy
+  discount over line gross amounts, and a labour discount over labour.
+
+  Date-only refreshes preserve every stored tier price, discount and basis, changing only days.
   Duration edits and both reissues first filter inherited days through the scheduling resolver,
   then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
   day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
@@ -327,7 +364,8 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   next run; loss of the lease prevents that transaction from committing.
 - **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
   engine's `pricing.materials_margin_percent` and the default rate card's `materialsMarkupBps`
-  (`quoting.rate_card`). A handyman's own rate card can override it (PRD requirement 17).
+  (`quoting.rate_card`) for legacy rate-card pricing. Quote-agent drafts use the price card
+  described [above](#the-quote-agents-draft-wp5); a handyman's card does not set their customer markup.
 - **The seed keywords** (`materials-seed.json`) are a draft for the captain's review. The list holds
   keywords by job category, each with its group. A business can replace it through
   `materials.seed_keywords`.
@@ -346,8 +384,9 @@ on a schedule. Here the scrape runs only on the clock.
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
 does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
 agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
-`quoting.rate_card` and `quoting.flex_tiers`, validated the same way. The materials database's
-settings are under `materials.<name>` (`src/materials/settings.ts`), validated the same way.
+`quoting.rate_card`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift` and
+`quoting.flex_tiers`, validated the same way. The materials database's settings are under
+`materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
 ## VAT
 

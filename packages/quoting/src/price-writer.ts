@@ -64,6 +64,8 @@ import {
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
+  replayPriceFactors,
+  type PriceFactorBasis,
   nextReissue,
   reissuedTotalPence,
   stepMinutesFor,
@@ -76,6 +78,7 @@ import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
 import {
+  getLayoutTier,
   STANDARD_SIGNALS,
   type ContextualSignals,
   type PricedLine,
@@ -105,13 +108,36 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { handymanPayOf } from './pay';
+import { handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 import { skuCodeOf, skuRef } from './agent-reads';
-import { flexDaysOf, flexOptionsFor, type FlexDays } from './flex-options';
-import { loadFlexConfig } from './quote-agent-settings';
-import { priceLinesAtRateCard } from './rate-card-pricing';
+import {
+  dateTierEntry,
+  flexConfigForPricing,
+  flexDaysOf,
+  flexOptionsOf,
+  flexDiscountBasisOf,
+  flexOptionsFor,
+  type FlexDays,
+  type FlexOptions,
+} from './flex-options';
+import {
+  loadFlexConfig,
+  loadPriceCard,
+  loadPriceFactors,
+  PriceCardSchema,
+  PriceFactorInputsSchema,
+  PriceFactorsConfigSchema,
+} from './quote-agent-settings';
+import { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
+import {
+  LEGACY_RATE_CARD_FACTORS,
+  priceCardOfRateCard,
+  priceLinesAtPriceCard,
+  settingsVersionOf,
+  type RateCardTotals,
+} from './rate-card-pricing';
 import { rateCardFor } from './rate-cards';
 
 const {
@@ -198,6 +224,41 @@ const PricingRecord = z.looseObject({
     })
     .optional()
     .catch(undefined),
+  /**
+   * What a version priced at Handy's price card prices again with (`priceWithFactors`): the card, the
+   * rules and what they read. Not caught: a record that cannot be read again must not be priced
+   * without its rules. A version priced before the price card has `rateCard` instead.
+   */
+  factorBasis: z
+    .looseObject({
+      pipeline: z.number(),
+      card: PriceCardSchema,
+      config: PriceFactorsConfigSchema,
+      inputs: PriceFactorInputsSchema,
+      lineOrder: z.array(z.string()).optional(),
+      adjustments: z
+        .array(
+          z.object({
+            name: z.enum(['carried_forward', 'reissue_uplift']),
+            version: z.number().int(),
+            priorVersionId: z.string().uuid(),
+            lineKey: z.string(),
+            amountPence: z.number().int(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+  /** The handyman's own rate card: his pay, never the customer's price (call C5a). */
+  payRateCard: z
+    .object({
+      hourlyPence: z.number().int().positive(),
+      minimumChargePence: z.number().int().min(0),
+      materialsMarkupBps: z.number().int().min(0),
+    })
+    .optional()
+    .catch(undefined),
+  payRateCardRef: z.string().optional().catch(undefined),
 });
 
 interface LineToWrite {
@@ -359,15 +420,28 @@ async function writeQuoteFlexDays(
     const days = retainInherited
       ? filtered
       : await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
-    const options = flexOptionsFor(
-      await loadFlexConfig(scope),
-      { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
-      settings.depositPercent,
-      days,
-    );
+    const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
+    const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
+    const options = stored
+      ? { ...stored, tiers: stored.tiers.map((option) => ({ ...option, days: days[option.tier] ?? [] })) }
+      : flexOptionsFor(
+          tiers.config,
+          { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
+          settings.depositPercent,
+          days,
+          'labour',
+        );
     await scope.tx
       .update(quoteVersions)
-      .set({ flexOptions: options })
+      .set({
+        flexOptions: options,
+        pricing: pricingWithDateTiers(
+          version.pricing as Record<string, unknown>,
+          options,
+          tiers,
+          version.lines.length,
+        ),
+      })
       .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
     await appendEvent(scope, {
       type: 'quote.flex_options_set',
@@ -398,6 +472,50 @@ export async function retainQuoteFlexDays(
   now: Date = new Date(),
 ): Promise<boolean> {
   return writeQuoteFlexDays(db, context, input, now, true);
+}
+
+function pricingWithDateTiers(
+  pricing: Record<string, unknown>,
+  options: FlexOptions | null,
+  tiers: ReturnType<typeof flexConfigForPricing>,
+  lineCount: number,
+): Record<string, unknown> {
+  if (!Array.isArray(pricing.factors)) return pricing;
+  return {
+    ...pricing,
+    factors: [
+      ...(pricing.factors as Array<{ name?: unknown }>).filter((factor) => factor.name !== 'date_tier'),
+      ...(options
+        ? [
+            {
+              ...dateTierEntry(
+                flexOptionsOf(options)!,
+                tiers,
+                `date_tier:${settingsVersionOf(tiers.config)}`,
+              ),
+              perLinePence: Array<number>(lineCount).fill(0),
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+function pricingWithAdjustments(
+  pricing: Record<string, unknown>,
+  basis: PriceFactorBasis,
+): Record<string, unknown> {
+  const replayed = replayPriceFactors(basis);
+  const existing = (pricing.factors ?? []) as Array<{ name: string; settingsVersion: string }>;
+  return {
+    ...pricing,
+    factorBasis: basis,
+    factors: replayed.entries.map((entry) => ({
+      ...entry,
+      settingsVersion:
+        existing.find((old) => old.name === entry.name)?.settingsVersion ?? `${entry.name}:v${entry.version}`,
+    })),
+  };
 }
 
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
@@ -467,9 +585,24 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       payload: { versionId: v.id },
       dedupeKey: `quote.refresh_flex:${v.id}`,
     });
+  const tiers = flexConfigForPricing(await loadFlexConfig(scope), v.pricing);
   const flexOptions = flexDays
-    ? flexOptionsFor(await loadFlexConfig(scope), totals, settings.depositPercent, flexDays)
+    ? flexOptionsFor(
+        tiers.config,
+        totals,
+        settings.depositPercent,
+        flexDays,
+        flexDiscountBasisOf(base?.flexOptions),
+      )
     : null;
+  const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
+  const orderedPricing = basis
+    ? pricingWithAdjustments(v.pricing, {
+        ...basis,
+        lineOrder: v.lines.map((line) => line.facts.lineKey),
+      })
+    : v.pricing;
+  const pricing = pricingWithDateTiers(orderedPricing, flexOptions, tiers, v.lines.length);
   await tx.insert(quoteVersions).values({
     id: v.id,
     businessId,
@@ -495,7 +628,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     bandLowPence: v.band?.lowPence ?? null,
     bandHighPence: v.band?.highPence ?? null,
     pricing: {
-      ...v.pricing,
+      ...pricing,
       handymanLabourSharePercent: v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
     },
     messaging: v.messaging,
@@ -578,6 +711,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       flags: facts.flags,
       assumptions: facts.assumptions,
       notIncluded: facts.notIncluded,
+      scopeSteps: facts.scopeSteps ?? [],
       unresolved: facts.unresolved,
       requiresMaterialCollection: priced.requiresMaterialCollection,
       referencePence: priced.referencePricePence,
@@ -1073,6 +1207,8 @@ export interface AgentDraftLine {
   reviewNote?: string | null;
   assumptions: string[];
   notIncluded?: string[];
+  /** What the work is, in three to five short steps for the customer. */
+  scopeSteps?: string[];
 }
 
 export interface AgentDraftInput {
@@ -1083,6 +1219,10 @@ export interface AgentDraftInput {
   lines: AgentDraftLine[];
   openQuestions: Array<{ question: string; impact: 'high' | 'medium' | 'low'; field: string | null }>;
   explanation: string;
+  /** The quote's headline and its one-line summary of the work, for the quote page. No figure in either. */
+  headline?: { contextualHeadline: string; jobTopLine: string } | null;
+  /** What the caller measured about the job for the price factors: visits, travel, collection, account. */
+  pricingContext?: PricingContext;
   flexDays: FlexDays;
   /** The same when the same attempt is retried: a retry returns the version it wrote. */
   attemptKey: string;
@@ -1145,7 +1285,13 @@ export async function draftAgentQuote(
     if (previous) return previous;
     await assertCurrent?.(scope);
     const [job] = await scope.tx
-      .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
+      .select({
+        id: jobs.id,
+        scopeVersion: jobs.scopeVersion,
+        customerPartyId: jobs.customerPartyId,
+        propertyId: jobs.propertyId,
+        customerTimeframe: jobs.customerTimeframe,
+      })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
       .for('update');
@@ -1190,7 +1336,9 @@ export async function draftAgentQuote(
     const supersedes = input.sourceVersionId ? live.current : null;
 
     const { settings } = await loadPricingSettings(scope);
-    const rate = await rateCardFor(scope, input.pricedForPartyId);
+    // The customer's price is Handy's card; the handyman's own card is his pay (call C5a).
+    const card = await loadPriceCard(scope);
+    const payCard = await rateCardFor(scope, input.pricedForPartyId);
     const skuLookup = await loadSkuLookup(scope);
     const lines: Array<{ line: AgentDraftLine; materials: PricedMaterial[] }> = [];
     for (const line of input.lines) {
@@ -1209,7 +1357,17 @@ export async function draftAgentQuote(
       }
       lines.push({ line, materials });
     }
-    const totals = priceLinesAtRateCard(
+    // The business's price factors, and what they read, kept on the version (`pricing.factors`).
+    const factorConfig = await loadPriceFactors(scope);
+    const factorInputs = await priceFactorInputsFor(scope, {
+      card,
+      config: factorConfig,
+      job,
+      handyman: input.pricedForPartyId,
+      ...(input.pricingContext ? { context: input.pricingContext } : {}),
+      now,
+    });
+    const totals = priceLinesAtPriceCard(
       lines.map(({ line, materials }) => ({
         lineId: line.lineKey,
         description: line.description,
@@ -1217,7 +1375,8 @@ export async function draftAgentQuote(
         minutes: line.minutes,
         materials,
       })),
-      rate,
+      card,
+      { config: factorConfig, inputs: factorInputs },
     );
     const versionId = randomUUID();
     for (const version of [live.current, live.held]) {
@@ -1249,16 +1408,33 @@ export async function draftAgentQuote(
       band: null,
       pricing: {
         engine: 'rate_card',
-        rateCard: {
-          hourlyPence: rate.hourlyPence,
-          minimumChargePence: rate.minimumChargePence,
-          materialsMarkupBps: rate.materialsMarkupBps,
+        priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
+        payRateCard: {
+          hourlyPence: payCard.hourlyPence,
+          minimumChargePence: payCard.minimumChargePence,
+          materialsMarkupBps: payCard.materialsMarkupBps,
         },
-        rateCardRef: rate.ref,
+        payRateCardRef: payCard.ref,
         adjustments: totals.guardrails.adjustments,
+        ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+        factors: totals.factors,
+        factorBasis: totals.factorBasis,
         lineConfidence: Object.fromEntries(input.lines.map((l) => [l.lineKey, l.confidence])),
       },
-      messaging: null,
+      messaging: input.headline
+        ? {
+            contextualHeadline: input.headline.contextualHeadline,
+            contextualMessage: '',
+            jobTopLine: input.headline.jobTopLine,
+            proposalSummary: input.explanation,
+            valueBullets: [],
+            whatsappValueLines: [],
+            whatsappClosing: '',
+            layoutTier: getLayoutTier(input.lines.length),
+            bookingModes: [],
+            requiresHumanReview: false,
+          }
+        : null,
       vatRateBps: await vatRateFor(scope, settings),
       lines: lines.map(({ line }) => ({
         priced: priced.get(line.lineKey) as PricedLine,
@@ -1283,6 +1459,7 @@ export async function draftAgentQuote(
           flags: [],
           assumptions: line.assumptions,
           notIncluded: line.notIncluded ?? [],
+          scopeSteps: line.scopeSteps ?? [],
           unresolved: null,
           aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
         },
@@ -1628,6 +1805,7 @@ const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
     flags: l.flags,
     assumptions: l.assumptions as string[],
     notIncluded: l.notIncluded as string[],
+    scopeSteps: Array.isArray(l.scopeSteps) ? (l.scopeSteps as string[]) : [],
     unresolved: l.unresolved,
     requiresMaterialCollection: l.requiresMaterialCollection,
     aiLabourPence: l.aiLabourPence,
@@ -1826,11 +2004,17 @@ async function priceEdit(
   const reassigned = record.engine === 'rate_card' && base.pricedFor !== pricedFor;
   if (reassigned) {
     const rate = await rateCardFor(scope, lead);
-    record.rateCard = {
+    const card = {
       hourlyPence: rate.hourlyPence,
       minimumChargePence: rate.minimumChargePence,
       materialsMarkupBps: rate.materialsMarkupBps,
     };
+    // At Handy's price card the price stays: only his pay moves to the new handyman's card (C5a).
+    // A version priced before the price card was priced at its handyman's card, and still is.
+    if (record.factorBasis) {
+      record.payRateCard = card;
+      record.payRateCardRef = rate.ref;
+    } else record.rateCard = card;
   }
   const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
   const receipts = await receiptIds(scope, base.jobId);
@@ -1867,10 +2051,10 @@ async function priceEdit(
   const toPrice = preservedLines.length
     ? plan.lines.filter((line) => !preservedLines.some((old) => old.lineKey === line.facts.lineKey))
     : plan.lines;
-  const pricingLines = toPrice.length ? toPrice : plan.lines;
+  const pricingLines = record.factorBasis || toPrice.length ? toPrice : plan.lines;
   const totals =
-    record.engine === 'rate_card' && record.rateCard
-      ? priceLinesAtRateCard(
+    record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
+      ? priceLinesAtPriceCard(
           pricingLines.map((l) => ({
             lineId: l.reprice.lineId,
             description: l.reprice.description,
@@ -1878,7 +2062,10 @@ async function priceEdit(
             minutes: l.reprice.timeEstimateMinutes,
             materials: l.reprice.materials,
           })),
-          record.rateCard,
+          record.factorBasis?.card ?? priceCardOfRateCard(record.rateCard!),
+          record.factorBasis
+            ? { config: record.factorBasis.config, inputs: record.factorBasis.inputs }
+            : LEGACY_RATE_CARD_FACTORS,
         )
       : reprice(
           {
@@ -1925,6 +2112,24 @@ async function priceEdit(
       };
     });
     const kept = preservedLines.filter((line) => line.status !== 'declined');
+    if ('factorBasis' in totals && record.factorBasis) {
+      const factored = totals as RateCardTotals;
+      const basis = {
+        ...factored.factorBasis,
+        lineOrder: totals.lineItems.map((line) => line.lineId),
+        adjustments: kept.map((line) => ({
+          name: 'carried_forward' as const,
+          version: 1,
+          priorVersionId: base.id,
+          lineKey: line.lineKey,
+          amountPence: line.linePence,
+        })),
+      };
+      const pricing = pricingWithAdjustments({ factors: factored.factors }, basis);
+      factored.factorBasis = basis;
+      factored.factors = pricing.factors as RateCardTotals['factors'];
+    }
+
     totals.finalPricePence = extraTotal + kept.reduce((sum, line) => sum + line.linePence, 0);
     totals.subtotalPence =
       (toPrice.length ? totals.subtotalPence : 0) + kept.reduce((sum, line) => sum + line.labourPence, 0);
@@ -1990,8 +2195,30 @@ export async function previewQuoteEdit(
   input: ApproveOrEditInput,
 ): Promise<QuoteEditPreview> {
   return withBusiness(db, context, async (scope) => {
-    const { base, editor, settings, plan, totals, envelope, preservedLines } = await priceEdit(scope, input);
+    const { base, editor, settings, plan, totals, envelope, preservedLines, record } = await priceEdit(
+      scope,
+      input,
+    );
     const { approves, written } = decisionOf(input, editor, envelope);
+    // At Handy's price card he is paid at his own card on the time kept (C5a).
+    const payCard = record.factorBasis ? payRateCardOf(record) : null;
+    if (payCard) {
+      const kept = plan.lines.filter(
+        (line) =>
+          !preservedLines.some((old) => old.lineKey === line.facts.lineKey && old.status === 'declined'),
+      );
+      return {
+        status: written,
+        payPence: payAtRateCard(
+          kept.map((line) => ({
+            minutes: line.facts.minutes,
+            allowanceMinutes: line.facts.allowanceMinutes,
+            materials: line.reprice.materials,
+          })),
+          payCard,
+        ),
+      };
+    }
     const share = preservedLines.length
       ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
       : settings.handymanLabourSharePercent;
@@ -2167,6 +2394,9 @@ async function approveOrEditInScope(
       batchDiscountPercent,
       adjustments: totals.guardrails.adjustments,
       ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+      ...('factorBasis' in totals && record.factorBasis
+        ? { factors: (totals as RateCardTotals).factors, factorBasis: (totals as RateCardTotals).factorBasis }
+        : {}),
       editedBy: editor,
       extraWork: extra,
     },
@@ -2816,6 +3046,42 @@ export async function reissueQuote(
     // An edit waiting for the operator was measured against the price that lapsed.
     if (held) await supersede(scope, held, { versionId, actor: input.by, jobId: base.jobId });
 
+    const tiers = flexConfigForPricing(await loadFlexConfig(scope), base.pricing);
+    const flexOptions = base.flexOptions
+      ? flexOptionsFor(
+          tiers.config,
+          { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
+          settings.depositPercent,
+          await fittingFlexDays(
+            scope,
+            flexDaysOf(base.flexOptions) ?? {},
+            base.pricedFor,
+            base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            now,
+          ),
+          flexDiscountBasisOf(base.flexOptions),
+        )
+      : null;
+    let pricing = base.pricing as Record<string, unknown>;
+    const basis = PricingRecord.parse(pricing).factorBasis as PriceFactorBasis | undefined;
+    if (basis)
+      pricing = pricingWithAdjustments(pricing, {
+        ...basis,
+        lineOrder: base.lines.map((line) => line.lineKey),
+        adjustments: [
+          ...(basis.adjustments ?? []),
+          ...(totalPence !== base.totalPence
+            ? base.lines.map((line, index) => ({
+                name: 'reissue_uplift' as const,
+                version: 1,
+                priorVersionId: base.id,
+                lineKey: line.lineKey,
+                amountPence: shares[index]!,
+              }))
+            : []),
+        ],
+      });
+    pricing = pricingWithDateTiers(pricing, flexOptions, tiers, base.lines.length);
     await scope.tx.insert(quoteVersions).values({
       id: versionId,
       businessId: scope.businessId,
@@ -2841,27 +3107,14 @@ export async function reissueQuote(
       bandLowPence: null,
       bandHighPence: null,
       pricing: {
-        ...(base.pricing as Record<string, unknown>),
+        ...pricing,
         reissue: { kind, fromVersionId: base.id, fromTotalPence: base.totalPence },
       },
       messaging: base.messaging,
       openQuestions: base.openQuestions,
       explanation: base.explanation,
       pricedFor: base.pricedFor,
-      flexOptions: base.flexOptions
-        ? flexOptionsFor(
-            await loadFlexConfig(scope),
-            { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
-            settings.depositPercent,
-            await fittingFlexDays(
-              scope,
-              flexDaysOf(base.flexOptions) ?? {},
-              base.pricedFor,
-              base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
-              now,
-            ),
-          )
-        : null,
+      flexOptions,
       diff: diffQuoteVersions(
         { versionNo: base.versionNo, totalPence: base.totalPence, lines: base.lines.map(diffableOf) },
         { versionNo, totalPence, lines: base.lines.map(diffableOf) },

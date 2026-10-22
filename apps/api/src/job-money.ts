@@ -49,8 +49,14 @@ import {
   ukDate,
   waitingPayouts,
 } from '@handy-os/money';
-import { loadCurrentQuoteVersions, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
-import { handymanPayPence, vatWithin, welcomeGiftPayPence } from '@handy-os/domain';
+import {
+  loadCurrentQuoteVersions,
+  loadQuoteForJob,
+  payAtRateCard,
+  payRateCardOf,
+  type QuoteVersionView,
+} from '@handy-os/quoting';
+import { handymanPayPence, roundToWholePounds, vatWithin, welcomeGiftPayPence } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
@@ -79,24 +85,42 @@ function payAmounts(
   const split = version
     ? payoutLines(pricedLinesOfQuote(kept.map((line) => ({ ...line, adjustmentPence: 0 }))))
     : null;
+  // A version at Handy's price card pays him at his own card on the time kept (call C5a).
+  const payCard = version ? payRateCardOf(version.pricing) : null;
   const approvedLabour =
-    version?.status === 'approved' && typeof share === 'number' && split
-      ? handymanPayPence({
-          labourPence: split.labourPence,
-          vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
-          sharePercent: share,
-          receiptCostPence: 0,
-        }) +
-        // The welcome gift is work like any other: the business funds his pay for it, never the line's £0.
+    version?.status === 'approved' && payCard
+      ? payAtRateCard(
+          kept.map((line) => ({
+            minutes: line.minutes,
+            allowanceMinutes: line.allowanceMinutes,
+            materials: [],
+          })),
+          payCard,
+        ) +
+        // The gift at his own card's rate on its minutes, at the share of it the business pays for gifts.
         (gift
-          ? welcomeGiftPayPence({
-              listPricePence: gift.listPricePence,
-              vatPence: gift.vatPence,
-              sharePercent: share,
-              payBps: gift.handymanPayBps,
-            })
+          ? roundToWholePounds(
+              (payAtRateCard([{ minutes: gift.minutes, materials: [] }], payCard) * gift.handymanPayBps) /
+                10_000,
+            )
           : 0)
-      : null;
+      : version?.status === 'approved' && typeof share === 'number' && split
+        ? handymanPayPence({
+            labourPence: split.labourPence,
+            vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
+            sharePercent: share,
+            receiptCostPence: 0,
+          }) +
+          // The welcome gift is work like any other: the business funds his pay for it, never the line's £0.
+          (gift
+            ? welcomeGiftPayPence({
+                listPricePence: gift.listPricePence,
+                vatPence: gift.vatPence,
+                sharePercent: share,
+                payBps: gift.handymanPayBps,
+              })
+            : 0)
+        : null;
   const receiptCosts = new Map<string, number>();
   for (const line of kept)
     for (const material of line.materials) {

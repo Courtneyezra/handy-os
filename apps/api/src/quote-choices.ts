@@ -42,6 +42,7 @@ export interface DateTierRule {
   summary: string;
   chooser: 'exact_date' | 'up_to_dates' | 'business_picks';
   discountBps: number;
+  discountLabel: string;
   maxDates: number;
   windowDays: number;
   /** How far ahead, from the first bookable day, the tier's days reach. */
@@ -140,6 +141,7 @@ export const recordedQuoteChoices: QuoteChoices = {
       summary: option.summary,
       chooser: option.chooser,
       discountBps: option.discountBps,
+      discountLabel: option.discountLabel,
       maxDates: option.maxDates,
       windowDays: option.windowDays,
       horizonDays: option.horizonDays,
@@ -154,12 +156,15 @@ export const recordedQuoteChoices: QuoteChoices = {
     const option = options?.tiers.find((o) => o.tier === tier);
     if (!options || !option) throw new TierUnavailableError(tier);
     const base = sumPence(lines.map((line) => line.grossPence));
+    const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
     const { roundToWholePounds } = await loadFlexConfig(scope);
-    const { discountPence } = keptTierPrice(options, option, base, roundToWholePounds);
+    const { discountPence } = keptTierPrice(options, option, base, labour, roundToWholePounds);
     if (discountPence === 0) return { lines, discountPence: 0 };
     const off = allocate(
       discountPence,
-      lines.map((line) => line.grossPence),
+      lines.map((line) =>
+        option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0,
+      ),
     );
     return {
       lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),

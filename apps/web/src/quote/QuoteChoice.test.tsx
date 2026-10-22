@@ -33,6 +33,7 @@ const tier = (over: Record<string, unknown>) => ({
   summary: 'Pick the exact date',
   chooser: 'exact_date',
   discountBps: 0,
+  discountLabel: '',
   maxDates: 1,
   windowDays: 1,
   confirmNoticeHours: 0,
@@ -80,6 +81,7 @@ const CHOOSING = QuotePageView.parse({
         summary: 'Up to 3 dates within 7 days',
         chooser: 'up_to_dates',
         discountBps: 1000,
+        discountLabel: '−10% on labour',
         maxDates: 3,
         windowDays: 7,
         popular: true,
@@ -99,6 +101,7 @@ const CHOOSING = QuotePageView.parse({
         summary: 'Any 14-day window, we pick the day',
         chooser: 'business_picks',
         discountBps: 1500,
+        discountLabel: '−15% on labour',
         windowDays: 14,
         confirmNoticeHours: 24,
         totalPence: 22_400,
@@ -197,7 +200,8 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(explanation.compareDocumentPosition(price) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('Most popular');
-    expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('−10%');
+    expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('−10% on labour');
+    expect(screen.getByRole('radio', { name: /Relax/ })).toHaveTextContent('−15% on labour');
     expect(screen.getByRole('radio', { name: /Pick a Day/ })).toHaveTextContent('Full price');
     expect(price).toHaveTextContent('£238');
     expect(price).toHaveTextContent('Flex saves you £26');
