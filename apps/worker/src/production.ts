@@ -32,6 +32,7 @@ import {
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import { configuredVroom } from '@handy-os/orchestration';
+import { screwfixSearchFromEnv } from '@handy-os/quoting';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
@@ -53,6 +54,7 @@ import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './ha
 import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
+import { scheduleMaterialsImport } from './materials-import';
 import { postcodeLocations } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 
@@ -69,6 +71,7 @@ export function workerComposition(
 ) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const payouts = bankPayoutProviderFromEnv(env);
+  const screwfix = screwfixSearchFromEnv(env, fetchImpl);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -161,7 +164,10 @@ export function workerComposition(
       completionEvidence: objects,
       bridge,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      screwfix,
     }),
+    /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
+    materialsImport: screwfix !== null,
   };
 }
 
@@ -171,7 +177,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, files, scoping, handlers } = workerComposition(
+  const { providers, bridge, media, files, scoping, handlers, materialsImport } = workerComposition(
     handle.db,
     config,
     undefined,
@@ -229,6 +235,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   worker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
+  if (materialsImport)
+    await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
   // fails to warm is reported and the desk runs anyway.
   if (config.prewarmPrompts)

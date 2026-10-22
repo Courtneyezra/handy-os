@@ -97,6 +97,10 @@ import {
   SENDER_CHANNELS,
   SETTING_KINDS,
   SKU_KINDS,
+  MATERIAL_GROUPS,
+  MATERIAL_SUPPLIERS,
+  MATERIAL_IMPORT_SOURCES,
+  MATERIAL_IMPORT_OUTCOMES,
   SKU_SHAPES,
   TASK_CAPABILITIES,
   TASK_STATUSES,
@@ -1257,6 +1261,17 @@ export const skus = pgTable(
     unitCostPence: integer('unit_cost_pence'),
     supplier: text('supplier'),
     supplierItemNumber: text('supplier_item_number'),
+    /**
+     * An imported material's provenance: which route's group it is in, the supplier's own name for
+     * its shelf, its brand, its page, its counter price with VAT, and when the supplier last stood
+     * behind `unit_cost_pence`. Null on an item a person entered: such an item never goes stale.
+     */
+    materialGroup: text('material_group', { enum: MATERIAL_GROUPS }),
+    supplierCategory: text('supplier_category'),
+    brand: text('brand'),
+    supplierUrl: text('supplier_url'),
+    priceIncVatPence: integer('price_inc_vat_pence'),
+    priceCapturedAt: at('price_captured_at'),
 
     isActive: boolean('is_active').notNull().default(true),
     createdAt: createdAt(),
@@ -1264,6 +1279,15 @@ export const skus = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     unique('skus_code_key').on(t.businessId, t.code),
+    // An import finds a supplier's item again by its number. NULLs are distinct: a hand-entered item
+    // with no number never collides.
+    unique('skus_supplier_item_key').on(t.businessId, t.supplier, t.supplierItemNumber),
+    oneOf('skus_material_group_check', t.materialGroup, MATERIAL_GROUPS),
+    check(
+      'skus_import_check',
+      sql`${t.priceCapturedAt} is null or (${t.kind} = 'material' and ${t.supplier} is not null and ${t.supplierItemNumber} is not null and ${t.materialGroup} is not null)`,
+    ),
+    check('skus_inc_vat_check', sql`${t.priceIncVatPence} is null or ${t.priceIncVatPence} >= 0`),
     index('skus_kind_idx').on(t.businessId, t.kind, t.category),
     oneOf('skus_kind_check', t.kind, SKU_KINDS),
     oneOf('skus_category_check', t.category, JOB_CATEGORIES),
@@ -1281,6 +1305,43 @@ export const skus = pgTable(
         else false end)`,
     ),
     check('skus_premium_check', sql`${t.offPeakWeekendPremiumPence} >= 0`),
+  ],
+);
+
+/**
+ * One run of the materials import: a supplier's items brought onto the price list, from Apify's
+ * Screwfix scrape or a merchant's trade price list. Counts only; each item's own change is its
+ * `sku.added` or `sku.priced` event, which names this run.
+ */
+export const materialImports = pgTable(
+  'material_imports',
+  {
+    id: id(),
+    businessId: businessId(),
+    supplier: text('supplier', { enum: MATERIAL_SUPPLIERS }).notNull(),
+    source: text('source', { enum: MATERIAL_IMPORT_SOURCES }).notNull(),
+    outcome: text('outcome', { enum: MATERIAL_IMPORT_OUTCOMES }).notNull(),
+    /** Items added to the price list, items whose price was confirmed or changed, rows left out. */
+    added: integer('added').notNull().default(0),
+    priced: integer('priced').notNull().default(0),
+    skipped: integer('skipped').notNull().default(0),
+    /** Why rows were left out, counted by reason; why a failed run failed. No item is named. */
+    detail: jsonb('detail').notNull().default({}),
+    startedAt: at('started_at').notNull(),
+    finishedAt: at('finished_at').notNull(),
+    startedBy: text('started_by').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    index('material_imports_supplier_idx').on(t.businessId, t.supplier, t.finishedAt),
+    oneOf('material_imports_supplier_check', t.supplier, MATERIAL_SUPPLIERS),
+    oneOf('material_imports_source_check', t.source, MATERIAL_IMPORT_SOURCES),
+    oneOf('material_imports_outcome_check', t.outcome, MATERIAL_IMPORT_OUTCOMES),
+    isActor('material_imports_started_by_check', t.startedBy),
+    check(
+      'material_imports_counts_check',
+      sql`${t.added} >= 0 and ${t.priced} >= 0 and ${t.skipped} >= 0 and ${t.finishedAt} >= ${t.startedAt}`,
+    ),
   ],
 );
 

@@ -5,9 +5,11 @@
  * a read. A catalogue item is cited as `sku:<code>`, which is what the price writer resolves.
  * Proved by `agent-quote.test.ts`.
  */
-import type { JobCategory, OpenQuestionImpact } from '@handy-os/contracts';
+import { isMaterialSupplier, type JobCategory, type OpenQuestionImpact } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
+import { suppliesGroup } from './materials/catalogue-import';
+import { loadMaterialsSettings } from './materials/settings';
 import { loadQuoteVersion } from './quotes';
 
 const { jobs, quoteLines, quoteLineMaterials, quoteVersions, quotes, skus } = schema;
@@ -23,16 +25,38 @@ export interface CatalogueEntry {
   category: JobCategory;
 }
 
-/** The price list's active materials, those of the category first. */
+/**
+ * The price list's active materials, those of the category first, as many as
+ * `materials.catalogue_limit`. An imported item is left out when its price is older than
+ * `materials.stale_after_days`, or when the sourcing setting routes its group to another kind of
+ * supplier: the quote agent cites only a price a supplier stands behind. An item a person entered has
+ * no captured price and is always shown.
+ */
 export async function materialsCatalogue(
   scope: BusinessScope,
   category: string | null,
+  now: Date = new Date(),
 ): Promise<CatalogueEntry[]> {
+  const { settings } = await loadMaterialsSettings(scope);
+  const freshSince = new Date(now.getTime() - settings.staleAfterDays * 24 * 60 * 60 * 1000);
   const rows = await scope.tx
     .select()
     .from(skus)
-    .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)));
+    .where(
+      and(
+        eq(skus.businessId, scope.businessId),
+        eq(skus.kind, 'material'),
+        eq(skus.isActive, true),
+        or(isNull(skus.priceCapturedAt), gte(skus.priceCapturedAt, freshSince)),
+      ),
+    );
   return rows
+    .filter(
+      (row) =>
+        !row.materialGroup ||
+        !isMaterialSupplier(row.supplier) ||
+        suppliesGroup(settings.sourcing, row.supplier, row.materialGroup),
+    )
     .map((row) => ({
       ref: skuRef(row.code),
       name: row.name,
@@ -43,7 +67,8 @@ export async function materialsCatalogue(
     .sort(
       (a, b) =>
         Number(b.category === category) - Number(a.category === category) || a.ref.localeCompare(b.ref),
-    );
+    )
+    .slice(0, settings.catalogueLimit);
 }
 
 export interface PastQuoteRead {

@@ -33,13 +33,19 @@ import {
 } from '@handy-os/orchestration';
 import { startApprovedReplyNudges } from './lead-agent';
 import type { LeadNudges } from './dbos/lead-nudges';
-import { assertQuoteScopeCurrent, loadQuoteVersion, StaleQuoteScopeError } from '@handy-os/quoting';
+import {
+  assertQuoteScopeCurrent,
+  loadQuoteVersion,
+  StaleQuoteScopeError,
+  type ScrewfixSearch,
+} from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
 import type { ModelClient } from '@handy-os/agents';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
+import { materialsImportRun } from './materials-import';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers } from './queue';
 
@@ -74,6 +80,8 @@ export interface HandlerDependencies {
    * the business the work is for. Absent, the work is retried until the desk is configured.
    */
   scopedCase?: () => ((context: { businessId: string }, caseFileId: string) => Promise<unknown>) | undefined;
+  /** The Screwfix search the weekly materials import runs. Null when `APIFY_TOKEN` is not set: the import is off. */
+  screwfix?: ScrewfixSearch | null;
 }
 
 export function queueHandlers({
@@ -92,6 +100,7 @@ export function queueHandlers({
   leadNudges,
   communicationClient,
   scopedCase,
+  screwfix = null,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -219,6 +228,7 @@ export function queueHandlers({
         },
       );
     },
+    'materials.import': (work, now) => materialsImportRun(db, { businessId: work.businessId }, now, screwfix),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     'invoice.remind': async (work, now) => {

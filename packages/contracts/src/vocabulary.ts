@@ -341,6 +341,57 @@ export const isJobCategory = (value: unknown): value is JobCategory =>
 export const SKU_KINDS = ['service', 'material'] as const;
 export type SkuKind = (typeof SKU_KINDS)[number];
 
+/**
+ * Where a material on the price list is bought. Screwfix is the counter for small items; the others
+ * are builders' merchants for the bulky ones, whose trade prices come from the business's own account
+ * as a price list. Adding a merchant is adding it here.
+ */
+export const MATERIAL_SUPPLIERS = ['screwfix', 'travis_perkins', 'jewson', 'selco'] as const;
+export type MaterialSupplier = (typeof MATERIAL_SUPPLIERS)[number];
+
+export const isMaterialSupplier = (value: unknown): value is MaterialSupplier =>
+  (MATERIAL_SUPPLIERS as readonly unknown[]).includes(value);
+
+/** Which kind of supplier a material comes from: the Screwfix counter or a builders' merchant. */
+export const SUPPLY_ROUTES = ['screwfix', 'merchant'] as const;
+export type SupplyRoute = (typeof SUPPLY_ROUTES)[number];
+
+/** The route each supplier is. */
+export const SUPPLIER_ROUTE: Record<MaterialSupplier, SupplyRoute> = {
+  screwfix: 'screwfix',
+  travis_perkins: 'merchant',
+  jewson: 'merchant',
+  selco: 'merchant',
+};
+
+/**
+ * What kind of material an item is, for deciding which route supplies it (the `materials.sourcing`
+ * setting): the bulky groups from a merchant, the small ones from Screwfix.
+ */
+export const MATERIAL_GROUPS = [
+  'timber',
+  'sheet',
+  'plasterboard',
+  'aggregates',
+  'bulk_paint',
+  'fixings',
+  'fittings',
+  'sealants',
+  'small_electrical',
+  'small_plumbing',
+  'decorating',
+  'tiling',
+  'consumables',
+] as const;
+export type MaterialGroup = (typeof MATERIAL_GROUPS)[number];
+
+/** How a run of the materials import was started: the weekly clock, or a person with a price list. */
+export const MATERIAL_IMPORT_SOURCES = ['apify', 'csv'] as const;
+export type MaterialImportSource = (typeof MATERIAL_IMPORT_SOURCES)[number];
+
+export const MATERIAL_IMPORT_OUTCOMES = ['completed', 'failed'] as const;
+export type MaterialImportOutcome = (typeof MATERIAL_IMPORT_OUTCOMES)[number];
+
 /** How a service SKU is priced: one price, a price per unit, or a price per named tier. */
 export const SKU_SHAPES = ['fixed', 'per_unit', 'tiered'] as const;
 export type SkuShape = (typeof SKU_SHAPES)[number];

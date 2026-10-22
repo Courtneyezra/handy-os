@@ -71,6 +71,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'invoice.present': note,
     'call.recording.store': note,
     'payout.weekly_run': note,
+    'materials.import': note,
     ...on,
   };
   return { ran, handlers };

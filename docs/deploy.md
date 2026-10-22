@@ -228,6 +228,15 @@ workers lose the fencing guarantee, so do not run them alongside patched workers
 
 Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, inbound customer photos and videos, invoice documents and call recordings. See [object-storage.md](object-storage.md) for inbound media import and review behavior. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 
+## Materials import
+
+The price list's Screwfix items come from a weekly scrape through Apify (see
+[the quoting guide](../packages/quoting/README.md#the-materials-database)).
+
+| Variable      | What it is                                                                                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APIFY_TOKEN` | The Apify API token the worker scrapes Screwfix with. Unset, no scrape runs and nothing is scheduled. Setting it turns the weekly import on at the next start. Never in a committed file. |
+
 ## Weekly handyman payouts
 
 Handymen are paid once a week out of the business's own bank account, through a bank API behind the money package's one `sendPayout` seam (PRD requirement 25, technical decision 17). Which bank is an open question (Revolut Business, Wise or Modulr), so it is configuration:
