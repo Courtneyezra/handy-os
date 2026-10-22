@@ -23,6 +23,7 @@ import {
   RE_BUSINESS_CLAIM,
   refundMatch,
   regulatedMatch,
+  excludedWorkMatch,
   sentenceThanks,
   stressMatch,
   textAsks,
@@ -516,4 +517,26 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
     ])
       expect(moneyBesidePaying(said), said).toBeNull();
   });
+});
+
+describe('excluded quote work', () => {
+  it.each([
+    'install outdoor socket',
+    'outdoor socket installation',
+    'fit a new consumer unit',
+    'move the kitchen power point',
+    'rewire kitchen',
+    'electrical installation',
+    'remove gas boiler',
+    'remove asbestos',
+  ])('flags %s', (work) => {
+    expect(excludedWorkMatch(work)).not.toBeNull();
+  });
+
+  it.each(['hang picture', 'fit kitchen shelf', 'paint boiler cupboard', 'replace toilet seat'])(
+    'keeps everyday work: %s',
+    (work) => {
+      expect(excludedWorkMatch(work)).toBeNull();
+    },
+  );
 });

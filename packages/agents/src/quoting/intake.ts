@@ -23,6 +23,8 @@ import { jobListConfirmed, jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
+  excludedWorkMatch,
+  regulatedMatch,
   ask,
   reopenAnswers,
   scopedReady,
@@ -99,15 +101,22 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
 
 function missingCoversWork(missing: string, work: string): boolean {
   if (!RE_NOT_A_LINE.test(missing)) return false;
-  if (!RE_EXCLUDED_WORK.test(missing)) return lineCovers({ title: missing, detail: null }, work);
-  const words = [...jobWords(work)];
-  return words.length > 0 && words.every((word) => lineCovers({ title: missing, detail: null }, word));
+  return lineCovers({ title: missing, detail: null }, work);
 }
 
-function withoutExcludedWork(out: IntakeOutput): IntakeOutput {
-  const excluded = out.missing.filter((missing) => RE_EXCLUDED_WORK.test(missing));
+function withoutExcludedWork(out: IntakeOutput, named: readonly string[] = []): IntakeOutput {
+  const missing = [
+    ...new Set([
+      ...out.missing,
+      ...[...named, ...out.lines.map((line) => line.title)]
+        .filter((work) => excludedWorkMatch(work))
+        .map((work) => `${regulatedMatch(work) ? 'gas or asbestos' : 'excluded'}: ${work}`),
+    ]),
+  ];
+  const excluded = missing.filter((missing) => RE_EXCLUDED_WORK.test(missing));
   return {
     ...out,
+    missing,
     lines: out.lines.filter((line) => !excluded.some((work) => missingCoversWork(work, line.title))),
   };
 }
@@ -406,7 +415,8 @@ async function quoteThrough(
   calls.push(res.record);
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
-  let out = withoutExcludedWork(clampIntake(res.output));
+  const named = await jobsFromTool(conn, file);
+  let out = withoutExcludedWork(clampIntake(res.output), named);
   if (
     !priceRequested &&
     jobList === 'not_asked' &&
@@ -426,7 +436,6 @@ async function quoteThrough(
     });
   }
 
-  const named = await jobsFromTool(conn, file);
   let uncovered = uncoveredWork(named, out);
   if (uncovered.length) {
     const again = [
