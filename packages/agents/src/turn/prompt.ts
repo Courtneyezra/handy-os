@@ -42,7 +42,7 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
     `trigger: ${
       trigger === 'nudge'
         ? 'no reply since your last message; this is a nudge whose scheduled wait has elapsed; use send_message to send one short friendly follow-up. Earlier nudges in the thread do not make this scheduled follow-up premature'
-        : trigger === 'scoped'
+        : trigger === 'scoped' && c.benMarkedScoped
           ? 'Ben marked this case scoped; there is no new message from the customer. Ask nothing more: move the case to ready and tell the customer, in one short message, that their quote will follow'
           : "the customer's latest message"
     }`,
