@@ -111,6 +111,7 @@ import {
   type MonthlyCisStatementDocument,
   type PostalAddress,
   type PricedLine,
+  type WelcomeGiftGrant,
   type SendLine,
 } from '@handy-os/contracts';
 
@@ -2176,6 +2177,8 @@ export const checkouts = pgTable(
     terms: jsonb('terms').$type<CheckoutTerms>().notNull(),
     /** What the one payment is for: the deposit, or the discounted total when paying in full. */
     amountPence: pence('amount_pence'),
+    /** The welcome gift the customer picked, done free on the visit this payment books. Null for none. */
+    welcomeGift: jsonb('welcome_gift').$type<WelcomeGiftGrant>(),
     /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),

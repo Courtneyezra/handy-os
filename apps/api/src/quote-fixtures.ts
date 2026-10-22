@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import { setContractorProfile } from '@handy-os/orchestration';
 import { assignRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
@@ -51,12 +52,47 @@ export async function seedFixtureHandyman(
       partyId,
     });
     await assignRole(scope, { partyId, role: 'contractor', by: FIXTURES });
+    await setContractorProfile(
+      scope,
+      { partyId, skills: ['plumbing_minor', 'silicone_sealant'], radiusMiles: 10, by: FIXTURES },
+      now,
+    );
     for (const dayOfWeek of [1, 2, 3, 4, 5])
       await setStandingDay(
         scope,
         { partyId, dayOfWeek, startTime: '09:00', endTime: '18:00', isActive: true, by: FIXTURES },
         now,
       );
+    return partyId;
+  });
+}
+
+/**
+ * A customer the business has had no job from: an invented person with no history, for the welcome
+ * gift (the seeded customer already has a paid job, so is a returning one).
+ */
+export async function seedFixtureCustomer(
+  db: Database,
+  seeded: SeededBusiness,
+  displayName = 'Nia Newcomer',
+): Promise<string> {
+  return withBusiness(db, seeded, async (scope) => {
+    const partyId = randomUUID();
+    await scope.tx.insert(s.parties).values({
+      id: partyId,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName,
+      createdFrom: 'seed',
+    });
+    await appendEvent(scope, {
+      type: 'party.created',
+      actor: FIXTURES,
+      subjectId: partyId,
+      payload: { kind: 'person', createdFrom: 'seed' },
+      idempotencyKey: `fixtures:party.created:${partyId}`,
+      partyId,
+    });
     return partyId;
   });
 }
@@ -80,6 +116,8 @@ export async function seedQuoteFixture(
   seeded: SeededBusiness,
   options: {
     handyman: string;
+    /** The job's customer: the seeded one, a returning customer, unless another is given. */
+    customer?: string;
     title?: string;
     approve?: boolean;
     assumptions?: string[];
@@ -100,7 +138,7 @@ export async function seedQuoteFixture(
       id: objectiveId,
       businessId: scope.businessId,
       title: options.title ?? 'Fix the tap and put up shelves',
-      requestedByPartyId: seeded.parties.customer,
+      requestedByPartyId: options.customer ?? seeded.parties.customer,
     });
     await appendEvent(scope, {
       type: 'objective.created',
@@ -115,7 +153,7 @@ export async function seedQuoteFixture(
       businessId: scope.businessId,
       objectiveId,
       propertyId: seeded.propertyId,
-      customerPartyId: seeded.parties.customer,
+      customerPartyId: options.customer ?? seeded.parties.customer,
       stage: 'quoted',
     });
     await appendEvent(scope, {

@@ -23,6 +23,7 @@ interface Fixture {
   choice: { token: string; jobId: string };
   scoping: { takeover: string; marked: string };
   erasable: { partyId: string; jobId: string };
+  welcome: { token: string; jobId: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -31,6 +32,23 @@ async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
+
+test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.quote.token}`);
+  const date = page.locator('button.hs-slot').first();
+  await expect(date).toBeVisible();
+  await expect(date.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await date.tap();
+  await expect(date.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const morning = page.getByRole('button', { name: /Morning/ });
+  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await morning.tap();
+  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const protection = page.getByRole('region', { name: 'Handy booking protection' });
+  await expect(protection.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(protection.locator('p')).toHaveCSS('color', 'rgb(15, 23, 42)');
+});
 
 // Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
@@ -177,6 +195,61 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await status.getByRole('button', { name: 'Message us' }).tap();
   await expect(status.getByRole('status')).toContainText('We have sent you a WhatsApp from');
   await shot(page, info, 'wp7-05-message-us');
+});
+
+// The old app's quote flow, ported: loading, then the welcome offer, then the quote, then the deposit.
+test('first-time customer: loading, the welcome offer, the quote, then the deposit with the gift', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  // Loading: the checked quote opening, never a search for someone.
+  await expect(page.getByText('Opening your checked quote…')).toBeVisible();
+  await shot(page, info, 'welcome-01-loading');
+  // It lands on the handyman assigned, by his first name and initial.
+  await expect(page.getByRole('heading', { name: 'Jo’s got your job, Nia' })).toBeVisible();
+  await shot(page, info, 'welcome-02-handyman');
+  // The offer rises in on the same screen, its first small job picked.
+  const offer = page.getByRole('region', { name: /pick one small job/ });
+  await expect(offer).toBeVisible();
+  await expect(offer.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true');
+  await expect(offer.getByRole('radio').first()).toContainText('FREE');
+  const claim = offer.getByRole('button', { name: /Claim my free task/ });
+  expect((await claim.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await shot(page, info, 'welcome-03-offer');
+  await claim.tap();
+
+  // The quote: the old hero and card, with the gift as a £0 line of the visit.
+  await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  const gift = page.getByRole('listitem', { name: 'Your welcome gift' });
+  await expect(gift).toContainText('FREE');
+  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£204');
+  const [scrollWidth, viewWidth] = await page.locator('html').evaluate((element) => {
+    const html = element as unknown as { scrollWidth: number; clientWidth: number };
+    return [html.scrollWidth, html.clientWidth];
+  });
+  expect(scrollWidth).toBeLessThanOrEqual(viewWidth);
+  await shot(page, info, 'welcome-04-quote');
+
+  // The deposit: the quote's, with the gift booked free on the same visit.
+  await page.locator('button.hs-slot').first().tap();
+  await page
+    .getByRole('button', { name: /Morning|Afternoon/ })
+    .first()
+    .tap();
+  await page.getByRole('button', { name: /Book .* · pay £69 deposit/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
+  const jobs = page.getByRole('list', { name: 'The jobs on your quote' });
+  await expect(jobs).toContainText('Your welcome gift');
+  await expect(jobs).toContainText('FREE');
+  await shot(page, info, 'welcome-05-deposit-booked');
+
+  // A return visit opens straight onto the page.
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
+  await expect(page.getByText('Opening your checked quote…')).toHaveCount(0);
 });
 
 test('handyman accepts, reviews and sends the same quote through the real API', async ({

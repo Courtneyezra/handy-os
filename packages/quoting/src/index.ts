@@ -263,11 +263,24 @@ export {
   loadDefaultRateCard,
   loadFlexConfig,
   loadQuoteDrafter,
+  loadWelcomeGiftConfig,
+  DEFAULT_WELCOME_GIFT,
   QUOTE_DRAFTERS,
   QuotingSettingError,
   setQuotingSetting,
+  WelcomeGiftConfigSchema,
   type QuoteDrafter,
   type QuotingSettingKey,
+  type WelcomeGiftConfig,
 } from './quote-agent-settings';
+export {
+  grantWelcomeGift,
+  hadWelcomeOrPaidJob,
+  welcomeGiftOffer,
+  welcomeGiftPool,
+  WelcomeGiftUnavailableError,
+  type WelcomeGiftOffer,
+  type WelcomeGiftOption,
+} from './welcome-gift';
 export { rateCardFor, setHandymanRateCard, type RateCardRead } from './rate-cards';
 export { priceLinesAtRateCard, type RateCardLine } from './rate-card-pricing';

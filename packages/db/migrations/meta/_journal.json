@@ -477,6 +477,13 @@
       "when": 1792579026267,
       "tag": "0067_mighty_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1792649418620,
+      "tag": "0068_welcome_gift",
+      "breakpoints": true
     }
   ]
 }

@@ -35,3 +35,29 @@ export function handymanPayPence(input: {
   }
   return roundToWholePounds(((labourPence - vatPence) * sharePercent) / 100) + receiptCostPence;
 }
+
+/**
+ * What the handyman is paid for a welcome gift: his share of its labour net of VAT, as for any line,
+ * at the share of his normal rate the business pays for gifts (all of it unless the business has
+ * set less), in whole pounds. The customer pays nothing for it; the business funds it.
+ */
+export function welcomeGiftPayPence(input: {
+  /** The gift's list price, with the VAT inside it. */
+  listPricePence: number;
+  vatPence: number;
+  /** His share of labour, as a whole percentage. */
+  sharePercent: number;
+  /** The share of that normal rate paid for a gift, in basis points. */
+  payBps: number;
+}): number {
+  const { listPricePence, vatPence, sharePercent, payBps } = input;
+  if (!Number.isInteger(payBps) || payBps < 0 || payBps > 10_000)
+    throw new RangeError('the gift pay share is whole basis points from 0 to 10,000');
+  const normal = handymanPayPence({
+    labourPence: listPricePence,
+    vatPence,
+    sharePercent,
+    receiptCostPence: 0,
+  });
+  return roundToWholePounds((normal * payBps) / 10_000);
+}

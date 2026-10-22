@@ -8,6 +8,7 @@ import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import {
   offerFlexDays,
   seedDashboardFixtures,
+  seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
 } from '@handy-os/api/testing';
@@ -59,6 +60,15 @@ await offerFlexDays(
   },
   now(),
 );
+// The old app's first impression: a customer the business has had nothing from, so the loading
+// stage lands on the handyman and the welcome offer follows before the quote.
+const welcomer = await seedFixtureHandyman(database.db, business, 'Jo Example', now());
+const newcomer = await seedFixtureCustomer(database.db, business, 'Nia Newcomer');
+const welcome = await seedQuoteFixture(database.db, business, {
+  handyman: welcomer,
+  customer: newcomer,
+  title: 'Fix the tap and put up shelves',
+});
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
@@ -172,6 +182,7 @@ const server = serve({
         choice,
         scoping,
         erasable,
+        welcome,
       });
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {

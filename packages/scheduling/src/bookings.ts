@@ -288,7 +288,30 @@ async function createLineTasks(
   by: Actor,
   now: Date,
   declinedLineKeys: readonly string[],
+  extraTasks: readonly ExtraTask[],
 ) {
+  for (const task of extraTasks) {
+    const taskId = randomUUID();
+    await scope.tx.insert(tasks).values({
+      id: taskId,
+      businessId: scope.businessId,
+      jobId: booking.jobId,
+      title: task.title,
+      assigneePartyId: booking.contractorPartyId,
+      capability: 'human',
+      estimatedMinutes: task.minutes,
+      status: 'pending',
+    });
+    await appendEvent(scope, {
+      type: 'task.created',
+      actor: by,
+      subjectId: taskId,
+      payload: { jobId: booking.jobId },
+      idempotencyKey: `task.created:${task.key}:${booking.id}`,
+      occurredAt: now,
+      jobId: booking.jobId,
+    });
+  }
   const quote = await loadQuoteForJob(scope, booking.jobId);
   const version = quote?.current?.status === 'approved' ? quote.current : null;
   if (!version) return;
@@ -317,6 +340,14 @@ async function createLineTasks(
   }
 }
 
+/** Work booked with the visit that is not a line of the quote: the customer's welcome gift. */
+export interface ExtraTask {
+  /** What makes it this task: the same when the same booking is confirmed again. */
+  key: string;
+  title: string;
+  minutes: number;
+}
+
 /**
  * Book a held place: the customer has paid. A hold that has not run out is simply booked, with a
  * task for each line of the quote they kept (`declinedLineKeys` are the lines they declined). One
@@ -325,7 +356,12 @@ async function createLineTasks(
  */
 export async function confirmBooking(
   scope: BusinessScope,
-  input: { bookingId: string; by: Actor; declinedLineKeys?: readonly string[] },
+  input: {
+    bookingId: string;
+    by: Actor;
+    declinedLineKeys?: readonly string[];
+    extraTasks?: readonly ExtraTask[];
+  },
   now: Date = new Date(),
 ): Promise<ConfirmedBooking> {
   const booking = await lockedBooking(scope, input.bookingId);
@@ -373,7 +409,7 @@ export async function confirmBooking(
     jobId: booking.jobId,
     partyId: booking.contractorPartyId,
   });
-  await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? []);
+  await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? [], input.extraTasks ?? []);
   return { ...answer, booked: true };
 }
 

@@ -49,12 +49,27 @@ import {
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
-import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
-import { approveOrEditQuote, newQuoteLinkToken, reissueQuote, reviewQuoteScope } from '@handy-os/quoting';
+import { proposeExtraWork, reportProgress, setContractorProfile } from '@handy-os/orchestration';
+import {
+  approveOrEditQuote,
+  newQuoteLinkToken,
+  reissueQuote,
+  reviewQuoteScope,
+  loadQuoteVersion,
+  payOf,
+  setQuotingSetting,
+} from '@handy-os/quoting';
+import { welcomeGiftPayPence } from '@handy-os/domain';
+import { jobPay } from './job-money';
 import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
-import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import {
+  seedFixtureCustomer,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+  type QuoteFixture,
+} from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
@@ -244,6 +259,11 @@ describe('the quote behind a link', () => {
         pricePence: 9_300,
         includesMaterials: true,
         notIncluded: [],
+        category: 'plumbing_minor',
+        assumptions: [],
+        // The material by name and quantity, and the customer's charge for materials: never its cost.
+        materials: [{ name: '35mm ceramic tap cartridge', quantity: 1 }],
+        materialsPence: 1_100,
       },
       {
         key: 'line_2',
@@ -252,8 +272,15 @@ describe('the quote behind a link', () => {
         pricePence: 11_100,
         includesMaterials: false,
         notIncluded: [],
+        category: 'shelving',
+        assumptions: [],
+        materials: [],
+        materialsPence: 0,
       },
     ]);
+    // Nothing of the price list's inside reaches the page: no cost, code, supplier or receipt.
+    const raw = await (await get(path('view', token))).text();
+    expect(raw).not.toMatch(/unitCost|skuCode|skuId|receipt|supplier|TAP-|labourPence/i);
     // An engine draft has no explanation and offers no date tiers; its lines wait for the customer's answers.
     expect(view.quote).toMatchObject({ explanation: null, answerable: true, dateTiers: [] });
     // His working days from tomorrow for four weeks: a three-hour job takes a morning or an afternoon.
@@ -2234,5 +2261,208 @@ describe('customer date change — rulings 136, 230, 252', () => {
     expect((await page(fixture.token)).booking).toEqual(before.booking);
     const kept = `select first_day::text as day from bookings where job_id = $1 and status = 'confirmed'`;
     expect(await t.admin(kept, [fixture.jobId])).toEqual([{ day: THU }]);
+  });
+});
+
+describe('the welcome gift', () => {
+  const giftSetting = (value: Record<string, unknown>) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        {
+          enabled: true,
+          firstTimeOnly: true,
+          minQuotePence: 20_000,
+          maxMinutes: 45,
+          handymanPayBps: 10_000,
+          ...value,
+        },
+        systemActor('test'),
+      ),
+    );
+  /** A quoted job for a customer the business has had nothing from: the seeded one has a paid job. */
+  const newcomer = async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    return { handyman, customer, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, customer })) };
+  };
+  const sealant = () =>
+    one<{ id: string }>(`select id from skus where business_id = $1 and code = 'SEAL-BATH-01'`, [
+      seeded.first.businessId,
+    ]).then((row) => row!.id);
+
+  it('is not offered to a customer the business has had a paid job from', async () => {
+    const { token } = await quoted();
+    expect((await page(token)).welcomeGift).toBeUndefined();
+  });
+
+  it('offers a first-time customer one small job in a category the quote does not have, from the old app’s rules', async () => {
+    const { token } = await newcomer();
+    const view = await page(token);
+    // £204 clears the £200 floor; the tap is plumbing already quoted, so only the bath reseal fits.
+    expect(view.welcomeGift).toEqual({
+      options: [
+        {
+          id: await sealant(),
+          label: expect.any(String),
+          category: 'silicone_sealant',
+          listPricePence: expect.any(Number),
+          minutes: 45,
+        },
+      ],
+      minQuotePence: 20_000,
+    });
+  });
+
+  it('can offer a quoted category when the business allows it', async () => {
+    const { token } = await newcomer();
+    await giftSetting({ excludeQuotedCategories: false });
+    expect((await page(token)).welcomeGift?.options.map((option) => option.category)).toContain(
+      'plumbing_minor',
+    );
+  });
+
+  it('neither offers nor grants work outside the assigned handyman’s skills', async () => {
+    const { token, handyman } = await newcomer();
+    const gift = await sealant();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setContractorProfile(
+        scope,
+        {
+          partyId: handyman,
+          skills: ['plumbing_minor'],
+          radiusMiles: 10,
+          by: systemActor('test'),
+        },
+        minutesOn(1),
+      ),
+    );
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    for (const action of ['price', 'checkout'] as const) {
+      const response = await post(path(action, token), action === 'price' ? { gift } : { ...DEPOSIT, gift });
+      expect([response.status, await response.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    }
+  });
+
+  it('is every rule the business’s: off, a higher floor, a shorter job', async () => {
+    const { token } = await newcomer();
+    await giftSetting({ enabled: false });
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    await giftSetting({ minQuotePence: 30_000 });
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    await giftSetting({ maxMinutes: 30 });
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    await giftSetting({});
+    expect((await page(token)).welcomeGift?.options).toHaveLength(1);
+  });
+
+  it('books the gift free with the deposit: its minutes in the diary, a task for him, a £0 line, and the discount on the ledger', async () => {
+    const { token, jobId, handyman, versionId } = await newcomer();
+    const gift = await sealant();
+    const list = await one<{ price_pence: number }>(`select price_pence from skus where id = $1`, [gift]);
+    // The days on offer are for the work with the gift.
+    const priced = await post(path('price', token), { gift });
+    expect(priced.status).toBe(200);
+
+    const started = await checkout(token, { ...DEPOSIT, gift });
+    // The customer pays the quote's deposit: the gift adds nothing to it.
+    expect(started.amountPence).toBe(6_900);
+    expect(await one(`select minutes from bookings where job_id = $1`, [jobId])).toEqual({
+      minutes: 180 + 45,
+    });
+    expect(
+      await one(`select welcome_gift->>'skuId' as sku from checkouts where job_id = $1`, [jobId]),
+    ).toEqual({
+      sku: gift,
+    });
+
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    expect((await webhook(reference)).status).toBe(200);
+
+    // Sold at its list price and given as a discount the business funds, net of VAT: nothing was paid for it.
+    const giftValue = list!.price_pence - Math.round(list!.price_pence / 6);
+    expect(await ledger(jobId, 'welcome_gifts')).toBe(giftValue);
+    expect(await ledger(jobId, 'sales')).toBe(5_750 + giftValue);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    // The invoice is the quote's: nothing for the gift.
+    expect(await one(`select total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
+      total_gross_pence: 20_400,
+    });
+    expect(
+      await t.admin(
+        `select title, estimated_minutes from tasks where job_id = $1 and title like 'Welcome gift:%'`,
+        [jobId],
+      ),
+    ).toEqual([{ title: expect.stringMatching(/^Welcome gift: /), estimated_minutes: 45 }]);
+
+    const accepted = await page(token);
+    expect(accepted.quote?.lines.at(-1)).toMatchObject({
+      key: 'welcome_gift',
+      pricePence: 0,
+      giftListPricePence: list!.price_pence,
+      category: 'silicone_sealant',
+    });
+    expect(accepted.quote?.totalPence).toBe(20_400);
+    expect(accepted.quote?.estimatedMinutes).toBe(225);
+    expect(accepted.welcomeGift).toBeUndefined();
+
+    // His pay: the quote's, and his normal rate for the gift on top, funded by the business.
+    const version = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId));
+    const share = (version!.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+    const pay = await withBusiness(t.db, seeded.first, (scope) => jobPay(scope, handyman, jobId));
+    expect(pay!.approvedPayPence).toBe(
+      payOf(version!, share) +
+        welcomeGiftPayPence({
+          listPricePence: list!.price_pence,
+          vatPence: Math.round(list!.price_pence / 6),
+          sharePercent: share,
+          payBps: 10_000,
+        }),
+    );
+    expect(pay!.approvedPayPence).toBeGreaterThan(payOf(version!, share));
+  });
+
+  it('refuses a gift that is not on offer, or one the jobs kept no longer earn, and holds nothing', async () => {
+    const { token, jobId } = await newcomer();
+    const unknown = await post(path('checkout', token), { ...DEPOSIT, gift: randomUUID() });
+    expect([unknown.status, await unknown.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    // Keeping only the tap comes to £93: under the floor.
+    const under = await post(path('checkout', token), {
+      ...DEPOSIT,
+      gift: await sealant(),
+      declined: ['line_2'],
+    });
+    expect([under.status, await under.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    const priced = await post(path('price', token), { gift: await sealant(), declined: ['line_2'] });
+    expect([priced.status, await priced.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    expect(await t.admin(`select id from bookings where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('is for a new customer once: a paid job of theirs ends it, and so does a gift on another job', async () => {
+    const first = await newcomer();
+    const gift = await sealant();
+    const started = await checkout(first.token, { ...DEPOSIT, gift });
+    // A gift waiting on another of their jobs' payments is their one gift.
+    const second = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: first.handyman,
+      customer: first.customer,
+      title: 'Another job',
+    });
+    expect((await page(second.token)).welcomeGift).toBeUndefined();
+    const refused = await post(path('checkout', second.token), { ...DEPOSIT, day: THU, gift });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+
+    payments.settlePayment(referenceOf(started.payUrl), minutesOn(4));
+    now = minutesOn(5);
+    await webhook(referenceOf(started.payUrl));
+    const third = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: first.handyman,
+      customer: first.customer,
+      title: 'A third job',
+    });
+    expect((await page(third.token)).welcomeGift).toBeUndefined();
   });
 });

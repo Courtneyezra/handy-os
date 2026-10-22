@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { JOB_CATEGORIES } from './vocabulary';
 
 /**
  * The money vocabulary: what a priced line is, how VAT and the Construction Industry Scheme describe
@@ -148,6 +149,11 @@ export const LEDGER_ACCOUNT_TYPE = {
   /** VAT a handyman charged that the business cannot reclaim under its scheme. */
   irrecoverable_vat: 'expense',
   payment_fees: 'expense',
+  /**
+   * Work given free as a customer's welcome gift, at its list price: a discount the business funds as
+   * the cost of winning the customer. The handyman is paid for the work as for any other.
+   */
+  welcome_gifts: 'expense',
 } as const satisfies Record<string, LedgerAccountType>;
 export type LedgerAccount = keyof typeof LEDGER_ACCOUNT_TYPE;
 export const LEDGER_ACCOUNTS = Object.keys(LEDGER_ACCOUNT_TYPE) as [LedgerAccount, ...LedgerAccount[]];
@@ -167,8 +173,29 @@ export const LEDGER_ENTRY_KINDS = [
   'adjustment',
   /** A paid payout undone by a person from the console: the mirror of its due and paid entries. */
   'contractor_payout_reversed',
+  /** A welcome gift given with a paid booking: its list price, as a discount the business funds. */
+  'welcome_gift',
 ] as const;
 export type LedgerEntryKind = (typeof LEDGER_ENTRY_KINDS)[number];
+
+// ---------------------------------------------------------------- the welcome gift
+
+/**
+ * The welcome gift a checkout carries: the small job the customer picked, frozen as it was offered
+ * when they pressed pay. The customer pays nothing for it. `listPricePence` (VAT inside it,
+ * `vatPence`) is what the business gives, posted as a discount it funds once the booking is paid;
+ * `handymanPayBps` is the share of his normal rate for the work that he is paid for it.
+ */
+export const WelcomeGiftGrant = z.strictObject({
+  skuId: z.uuid(),
+  label: z.string().min(1),
+  category: z.enum(JOB_CATEGORIES),
+  listPricePence: Pence,
+  vatPence: Pence,
+  minutes: z.number().int().positive(),
+  handymanPayBps: BasisPoints,
+});
+export type WelcomeGiftGrant = z.infer<typeof WelcomeGiftGrant>;
 
 // ---------------------------------------------------------------- invoices, payments, payouts
 

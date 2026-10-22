@@ -17,24 +17,15 @@ import type {
   QuoteConcernRequest,
   QuotePageView,
 } from '@handy-os/contracts';
-import {
-  Avatar,
-  Body,
-  Button,
-  Card,
-  CheckItem,
-  KeyValue,
-  Photos,
-  QuotePrice,
-  Screen,
-  TopBar,
-} from '@handy-os/ui';
+import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { FlexDays, PickADay, TierCards, tierHelp } from './DateChoice';
+import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import { QuoteLines } from './QuoteLines';
+import './contextual.css';
 import {
   bookingLabel,
   clockLabel,
@@ -58,7 +49,9 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
   lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
+  gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
 };
+const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
 const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
@@ -73,9 +66,28 @@ export interface QuotePageProps {
   returnedFromPaying?: boolean;
   /** Send the customer to pay. The browser's own navigation when not given. */
   onPay?: (payUrl: string) => void;
+  /** Play the opening stage and the welcome offer before the quote: a first visit's. */
+  intro?: boolean;
+  /** The opening is over; `gift` is the welcome gift picked on it, or null. */
+  onIntroDone?: (gift: string | null) => void;
+  /** The welcome gift the customer picked, by id, and a change to it. */
+  gift?: string | null;
+  onGiftChange?: (gift: string | null) => void;
+  /** The opening's beats; the old app's unless a test shortens them. */
+  introPace?: typeof INTRO_PACE;
 }
 
-export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePageProps) {
+export function QuotePage({
+  client,
+  returnedFromPaying = false,
+  onPay,
+  intro = false,
+  onIntroDone,
+  gift = null,
+  onGiftChange,
+  introPace,
+}: QuotePageProps) {
+  const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const opened = useRef(false);
   const cameBackAt = useRef(Date.now());
   const page = useQuery({
@@ -95,6 +107,23 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
         ? PAYMENT_POLL_MS
         : false,
   });
+
+  // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment
+  // under way, opens straight onto the page.
+  const fresh = page.data?.state === 'open' && !page.data.checkout;
+  const staging = intro && !returnedFromPaying && !page.isError && (page.isPending || fresh);
+  const skipped = intro && !staging;
+  useEffect(() => {
+    if (skipped) onIntroDone?.(null);
+  }, [skipped, onIntroDone]);
+  if (staging)
+    return (
+      <QuoteIntro
+        view={page.data ?? null}
+        onDone={(picked) => onIntroDone?.(picked)}
+        {...(introPace ? { pace: introPace } : {})}
+      />
+    );
 
   if (page.isPending)
     return (
@@ -125,91 +154,162 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
     );
 
   const view = page.data;
+  const declined =
+    view.quote?.lines
+      .filter(
+        (line) =>
+          line.answer === 'declined' ||
+          (view.quote?.answerable && line.answer === null && chosenDeclines.includes(line.key)),
+      )
+      .map((line) => line.key) ?? [];
+  const giftOption = view.welcomeGift?.options.find((option) => option.id === gift);
+  const keptPence =
+    view.quote?.lines
+      .filter((line) => !declined.includes(line.key))
+      .reduce((sum, line) => sum + line.pricePence, 0) ?? 0;
+  const visitMinutes =
+    (view.quote?.estimatedMinutes ?? 0) +
+    (giftOption && keptPence >= view.welcomeGift!.minQuotePence ? giftOption.minutes : 0);
+  const selling = view.state === 'open' && Boolean(view.quote);
   return (
     <Frame business={view.business}>
       <Hero view={view} />
-      <main className="hs-stack">
-        {view.quote?.explanation && view.state !== 'unavailable' && (
-          <Explanation text={view.quote.explanation} />
-        )}
-        {view.state === 'unavailable' || !view.quote ? (
-          <Panel>
-            <Quiet title="Your quote is being updated">
-              We are making a change to your quote. This page will show it as soon as it is ready.
-            </Quiet>
-          </Panel>
-        ) : view.state === 'accepted' ? (
-          <Accepted view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
-        ) : view.state === 'expired' ? (
-          <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+      <main className="cq-main">
+        {selling && view.quote ? (
+          <div className="cq-raise">
+            <BookAndPay
+              view={view}
+              quote={view.quote}
+              client={client}
+              waitingForPayment={returnedFromPaying}
+              onPay={onPay ?? ((url) => window.location.assign(url))}
+              onChanged={() => void page.refetch()}
+              declined={declined}
+              setDeclined={setDeclined}
+              visitMinutes={visitMinutes}
+              gift={gift}
+              onGiftChange={onGiftChange}
+            />
+          </div>
         ) : (
-          <BookAndPay
-            view={view}
-            quote={view.quote}
-            client={client}
-            waitingForPayment={returnedFromPaying}
-            onPay={onPay ?? ((url) => window.location.assign(url))}
-            onChanged={() => void page.refetch()}
-          />
+          <div className="cq-raise">
+            <div className="cq-plain-card hs-stack">
+              {view.quote?.explanation && view.state !== 'unavailable' && (
+                <Explanation text={view.quote.explanation} />
+              )}
+              {view.state === 'unavailable' || !view.quote ? (
+                <Panel>
+                  <Quiet title="Your quote is being updated">
+                    We are making a change to your quote. This page will show it as soon as it is ready.
+                  </Quiet>
+                </Panel>
+              ) : view.state === 'accepted' ? (
+                <Accepted
+                  view={view}
+                  quote={view.quote}
+                  client={client}
+                  onChanged={() => void page.refetch()}
+                />
+              ) : (
+                <Expired
+                  view={view}
+                  quote={view.quote}
+                  client={client}
+                  onChanged={() => void page.refetch()}
+                />
+              )}
+            </div>
+          </div>
         )}
-        <InsuranceProof insurance={view.trust?.insurance} />
-        {view.handymanName && view.state !== 'open' && view.state !== 'accepted' && (
-          <Handyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} trust={view.trust} />
+        {selling && <WhyNotCheaper view={view} />}
+        <div className="cq-plain">
+          <InsuranceProof insurance={view.trust?.insurance} />
+          {view.handymanName && view.state !== 'open' && view.state !== 'accepted' && (
+            <Handyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} trust={view.trust} />
+          )}
+        </div>
+        {selling && view.handymanName && (
+          <MeetHandyman name={view.handymanName} minutes={visitMinutes} trust={view.trust} />
         )}
-        {view.quote && view.quote.bullets.length > 0 && <Included bullets={view.quote.bullets} />}
+        {selling && <BuyCheap />}
+        {view.quote && view.quote.bullets.length > 0 && (
+          <div className="cq-plain">
+            <Included bullets={view.quote.bullets} />
+          </div>
+        )}
+        {selling && <Guarantee businessName={view.business.name} />}
+        {selling && <BusinessProof view={view} />}
+        {selling && <Compare />}
       </main>
       <Footer business={view.business} />
     </Frame>
   );
 }
 
+/** The page's header: the business, and the way to message it. Ported from the old sticky contact header. */
 function Frame({ business, children }: { business?: QuotePageView['business']; children: ReactNode }) {
   return (
-    <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
-      <TopBar
-        surface="customer"
-        logo
-        title={business?.name ?? 'Your quote'}
-        right={
-          business?.whatsapp ? (
-            <a href={whatsappLink(business.whatsapp)} className="hs-btn hs-btn-line">
-              Message us
-            </a>
-          ) : null
-        }
-      />
-      <Body>{children}</Body>
-    </Screen>
+    <div className="cq">
+      <header className="cq-top">
+        <span>{business?.name ?? 'Your quote'}</span>
+        {business?.whatsapp ? <a href={whatsappLink(business.whatsapp)}>Message us</a> : null}
+      </header>
+      {children}
+    </div>
   );
 }
 
+/**
+ * The old page's value hero: the large greeting, the job's outcome in italics, and who checked the
+ * quote. The words are the approved version's own; nothing generic is put in their place.
+ */
 function Hero({ view }: { view: QuotePageView }) {
   const headline = view.quote?.headline ?? view.jobTitle;
   return (
-    <header className="hs-stack">
-      <p className="hs-ey">Your quote{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</p>
-      <h1 className="hs-big">{headline}</h1>
-      {view.quote?.message && <p>{view.quote.message}</p>}
+    <header className="cq-hero">
+      <p className="cq-eyebrow-green">
+        Your quote{view.customerFirstName ? `, ${view.customerFirstName}` : ''}
+      </p>
+      <h1>{view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hello,'}</h1>
+      <p className="cq-hero-headline">“{headline}”</p>
+      {view.quote?.message && <p className="cq-hero-message">{view.quote.message}</p>}
       {view.repeatHandymanUnavailable && (
-        <p>
+        <p className="cq-hero-message">
           Your previous handyman could not take this job. We’ve found another vetted handyman. Check their
           name and the fresh quote below, then book if you’re happy.
         </p>
+      )}
+      {view.handymanName && view.state !== 'unavailable' && (
+        <div className="cq-checked">
+          <span className="cq-avatar">{view.handymanName.charAt(0).toUpperCase()}</span>
+          <span>
+            <small>Checked by</small>
+            <b>{view.handymanName}</b>
+          </span>
+        </div>
       )}
     </header>
   );
 }
 
 /** The plain-English explanation the page leads with: what the work is, and why it costs what it does. */
-function Explanation({ text }: { text: string }) {
-  return (
+function Explanation({ text, onCard = false }: { text: string; onCard?: boolean }) {
+  const body = (
+    <>
+      <h2 id="explanation-heading">What we will do</h2>
+      {text.split(/\n{2,}/).map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
+    </>
+  );
+  // On the dark card it leads both columns; elsewhere it is a card of its own.
+  return onCard ? (
+    <section aria-labelledby="explanation-heading" className="cq-explain">
+      {body}
+    </section>
+  ) : (
     <section aria-labelledby="explanation-heading">
-      <Card className="hs-stack">
-        <h2 id="explanation-heading">What we will do</h2>
-        {text.split(/\n{2,}/).map((paragraph) => (
-          <p key={paragraph}>{paragraph}</p>
-        ))}
-      </Card>
+      <Card className="hs-stack">{body}</Card>
     </section>
   );
 }
@@ -221,7 +321,7 @@ function Panel({ children }: { children: ReactNode }) {
 
 function Quiet({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="hs-stack" style={{ textAlign: 'center' }}>
+    <div className="hs-stack" style={{ textAlign: 'center', padding: '24px 16px' }}>
       <h2>{title}</h2>
       {children && <div>{children}</div>}
       {action}
@@ -246,6 +346,8 @@ function Price({
   lines,
   amountPence,
   discount,
+  depositPence,
+  visitMinutes = quote.estimatedMinutes,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -255,37 +357,47 @@ function Price({
   /** What the choice comes to, when it is not the quote's own total; null while it is being worked out. */
   amountPence?: number | null;
   discount?: string | null;
+  /** The deposit that reserves it, when it is the customer's to pay. */
+  depositPence?: number | null;
+  visitMinutes?: number;
 }) {
   const amount = amountPence === undefined ? quote.totalPence : amountPence;
   const own = amount === quote.totalPence;
   return (
-    <section aria-label="Your price" className="hs-stack">
-      <QuotePrice
-        amount={amount === null ? '…' : pounds(amount)}
-        eyebrow="Fixed price"
-        // The VAT figure is the quote's own; a choice of fewer lines or a tier says only that VAT is in it.
-        note={
-          quote.vatPence > 0
-            ? own
-              ? `Includes ${pounds(quote.vatPence)} VAT`
-              : 'Includes VAT'
-            : 'No VAT to add'
-        }
-      />
-      {discount && (
-        <p className="hs-tiny" style={{ color: 'var(--good)' }}>
-          {discount}
-        </p>
+    <section aria-label="Your price" className="cq-price-col">
+      <div className="cq-your">
+        {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
+      </div>
+      <div className="cq-amount">{amount === null ? '…' : pounds(amount)}</div>
+      <div className="cq-allin">
+        <b>All-in fixed price.</b>{' '}
+        {depositPence ? <span>Just {pounds(depositPence)} to reserve today.</span> : null}
+      </div>
+      {/* The VAT figure is the quote's own; a choice of fewer lines or a tier says only that VAT is in it. */}
+      <p className="cq-tiny cq-mut">
+        {quote.vatPence > 0
+          ? own
+            ? `Includes ${pounds(quote.vatPence)} VAT`
+            : 'Includes VAT'
+          : 'No VAT to add'}
+      </p>
+      {quote.bullets.length > 0 && (
+        <ul className="cq-chips" aria-label="Included as standard">
+          {quote.bullets.slice(0, 4).map((bullet) => (
+            <li key={bullet}>{bullet.split(/\s+[—-]\s+/)[0]}</li>
+          ))}
+        </ul>
       )}
+      {discount && <p className="cq-save">{discount}</p>}
       {held}
-      <ProtectionSummary businessName={view.business.name} />
       {lines ?? <QuoteLines lines={quote.lines} declined={[]} answerable={false} />}
       {view.handymanName && (
-        <p>
+        <p className="cq-tiny">
           <span style={{ fontWeight: 700 }}>{view.handymanName}</span> will do the work,{' '}
-          {durationLabel(quote.estimatedMinutes)} on site.
+          {durationLabel(visitMinutes)} on site.
         </p>
       )}
+      <ProtectionSummary businessName={view.business.name} />
     </section>
   );
 }
@@ -303,6 +415,11 @@ function BookAndPay({
   waitingForPayment,
   onPay,
   onChanged,
+  gift,
+  onGiftChange,
+  declined,
+  setDeclined,
+  visitMinutes,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -310,6 +427,11 @@ function BookAndPay({
   waitingForPayment: boolean;
   onPay: (payUrl: string) => void;
   onChanged: () => void;
+  declined: string[];
+  setDeclined: (next: string[]) => void;
+  visitMinutes: number;
+  gift: string | null;
+  onGiftChange?: (gift: string | null) => void;
 }) {
   const tiers = quote.dateTiers;
   // The tier the old app opened on: the one most customers choose, else the first.
@@ -317,36 +439,50 @@ function BookAndPay({
     () => (tiers.find((tier) => tier.popular) ?? tiers[0])?.tier ?? null,
   );
   const tier = tiers.find((option) => option.tier === tierId) ?? null;
-  const [chosenDeclines, setDeclined] = useState<string[]>(() =>
-    quote.lines.filter((line) => line.answer === 'declined').map((line) => line.key),
-  );
-  const declined = quote.lines
-    .filter(
-      (line) =>
-        line.answer === 'declined' ||
-        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-    )
-    .map((line) => line.key);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
   const [flexDays, setFlexDays] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
-  // Every line kept is the price the page already has; a line left out is the API's to price.
+  // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
+  const offer = view.welcomeGift;
+  const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
+  const keptPence = quote.lines
+    .filter((line) => !declined.includes(line.key))
+    .reduce((sum, line) => sum + line.pricePence, 0);
+  const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
+  const activeGift = giftOption && !giftPaused ? giftOption.id : null;
+
+  // Every line kept is the price the page already has; a line left out is the API's to price. A
+  // gift's minutes change the days the diary can take, so its days are the API's too.
+  const partial = quote.answerable && declined.length > 0;
+  const repriced = partial || (activeGift !== null && Boolean(client.price));
   const choicePrice = useQuery({
-    queryKey: ['quote-price', quote.versionId ?? quote, tierId, [...declined].sort().join(',')],
-    queryFn: () => client.price!({ declined, ...(tierId ? { tier: tierId } : {}) }),
-    enabled: Boolean(client.price) && quote.answerable && declined.length > 0,
+    queryKey: ['quote-price', quote.versionId ?? quote, tierId, [...declined].sort().join(','), activeGift],
+    queryFn: () =>
+      client.price!({
+        declined,
+        ...(tierId ? { tier: tierId } : {}),
+        ...(activeGift ? { gift: activeGift } : {}),
+      }),
+    enabled: Boolean(client.price) && repriced,
     retry: false,
   });
+  const giftRefused =
+    choicePrice.error instanceof QuoteFailure && choicePrice.error.code === 'gift_unavailable';
+  useEffect(() => {
+    if (giftRefused) {
+      onGiftChange?.(null);
+      setProblem(GIFT_GONE);
+    }
+  }, [giftRefused, onGiftChange]);
   const chooser = tier?.chooser ?? 'exact_date';
-  const partial = quote.answerable && declined.length > 0;
-  const availableTier = partial
+  const availableTier = repriced
     ? choicePrice.data
       ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
       : null
     : tier;
-  const days = partial
+  const days = repriced
     ? availableTier
       ? availableTier.days
       : (choicePrice.data?.dates ?? [])
@@ -366,7 +502,7 @@ function BookAndPay({
     );
   }, [availableTier]);
 
-  const exact = !quote.answerable || declined.length === 0;
+  const exact = !partial;
   const due = exact
     ? {
         totalPence: tier?.totalPence ?? quote.totalPence,
@@ -382,13 +518,14 @@ function BookAndPay({
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
       const code = error instanceof QuoteFailure ? error.code : '';
+      if (code === 'gift_unavailable') onGiftChange?.(null);
       setProblem(
         REFUSALS[code] ??
           (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
             ? null
             : COULD_NOT_START),
       );
-      if (partial && client.price) void choicePrice.refetch();
+      if (repriced && client.price) void choicePrice.refetch();
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
     },
@@ -396,6 +533,7 @@ function BookAndPay({
 
   const ready =
     due !== null &&
+    !(activeGift && choicePrice.isPending) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
       : chooser === 'up_to_dates'
@@ -420,14 +558,29 @@ function BookAndPay({
         setDeclined(next);
         setProblem(null);
       }}
+      gift={
+        giftOption && offer
+          ? { option: giftOption, paused: giftPaused, minQuotePence: offer.minQuotePence }
+          : null
+      }
+      onRemoveGift={onGiftChange && !view.checkout ? () => onGiftChange(null) : undefined}
     />
   );
   const price = (
     <Price
       view={view}
       quote={quote}
-      lines={lines}
+      visitMinutes={visitMinutes}
+      lines={
+        <>
+          {lines}
+          {offer && !giftOption && !view.checkout && onGiftChange && (
+            <GiftStillYours offer={offer} onPick={onGiftChange} />
+          )}
+        </>
+      }
       amountPence={due ? due.totalPence : null}
+      depositPence={due?.depositPence ?? null}
       discount={discount > 0 && tier ? `${tier.label} saves you ${pounds(discount)}` : null}
       held={view.priceLockedUntil && <PriceHeld until={view.priceLockedUntil} />}
     />
@@ -439,134 +592,184 @@ function BookAndPay({
   // A payment in progress is all there is to do: no other date or way to pay until it ends.
   if (view.checkout)
     return (
-      <Panel>
+      <div className="cq-card">
+        {quote.explanation && <Explanation text={quote.explanation} onCard />}
         {price}
-        {checking}
-        <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
-      </Panel>
+        <div className="cq-book-col">
+          {checking}
+          <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+        </div>
+      </div>
     );
 
   return (
-    <Panel>
+    <div className="cq-card">
+      {quote.explanation && <Explanation text={quote.explanation} onCard />}
       {price}
-      {checking}
+      <div className="cq-book-col">
+        {checking}
 
-      {tiers.length > 0 && (
-        <TierCards
-          tiers={tiers}
-          chosen={tierId}
-          pricesExact={exact}
-          onChoose={(next) => {
-            setTierId(next);
-            setProblem(null);
-          }}
-        />
-      )}
+        {tiers.length > 0 && (
+          <TierCards
+            tiers={tiers}
+            chosen={tierId}
+            pricesExact={exact}
+            onChoose={(next) => {
+              setTierId(next);
+              setProblem(null);
+            }}
+          />
+        )}
 
-      <Step title={chooser === 'business_picks' ? 'We pick the day' : 'When suits you?'}>
-        {tier && <p className="hs-tiny">{tierHelp(tier, view.handymanName)}</p>}
-        {view.handymanName && (
-          <section aria-label="Your handyman" className="hs-row">
-            <Avatar initials={view.handymanName.charAt(0).toUpperCase()} size={34} />
-            <div>
-              <b>
-                {chooser === 'business_picks'
-                  ? `${view.handymanName} fits you in`
-                  : `Pick a time with ${view.handymanName}`}
-              </b>
-              {trustWords(view.trust) && <div className="hs-tiny hs-mut">{trustWords(view.trust)}</div>}
-              <div className="hs-tiny hs-mut">
-                Looked over your job: {durationLabel(quote.estimatedMinutes)} on site.
+        <Step title={chooser === 'business_picks' ? 'We pick the day' : 'When suits you?'}>
+          {tier && <p className="cq-tiny">{tierHelp(tier, view.handymanName)}</p>}
+          {view.handymanName && (
+            <section aria-label="Your handyman" className="cq-row">
+              <span className="cq-avatar">{view.handymanName.charAt(0).toUpperCase()}</span>
+              <div>
+                <b>
+                  {chooser === 'business_picks'
+                    ? `${view.handymanName} fits you in`
+                    : `Pick a time with ${view.handymanName}`}
+                </b>
+                {trustWords(view.trust) && <div className="cq-tiny cq-mut">{trustWords(view.trust)}</div>}
+                <div className="cq-tiny cq-mut">
+                  Looked over your job: {durationLabel(visitMinutes)} on site.
+                </div>
               </div>
-            </div>
-          </section>
-        )}
-        {chooser === 'business_picks' ? null : days.length === 0 ? (
-          <p>
-            We have no dates to show online just now.
-            {view.business.whatsapp ? ' Message us and we will find you one.' : ''}
-          </p>
-        ) : chooser === 'up_to_dates' && tier ? (
-          <FlexDays
-            tier={availableTier ?? tier}
-            picked={flexDays}
-            onPick={(next) => {
-              setFlexDays(next);
-              setProblem(null);
-            }}
-          />
-        ) : (
-          <PickADay
-            days={days}
-            day={day}
-            slot={slot}
-            onPick={(nextDay, nextSlot) => {
-              setDay(nextDay);
-              setSlot(nextSlot);
-              setProblem(null);
-            }}
-          />
-        )}
-      </Step>
+            </section>
+          )}
+          {chooser === 'business_picks' ? null : days.length === 0 ? (
+            <p>
+              {activeGift && choicePrice.isPending
+                ? 'Finding the days your visit fits…'
+                : 'We have no dates to show online just now.'}
+              {!(activeGift && choicePrice.isPending) && view.business.whatsapp
+                ? ' Message us and we will find you one.'
+                : ''}
+            </p>
+          ) : chooser === 'up_to_dates' && tier ? (
+            <FlexDays
+              tier={availableTier ?? tier}
+              picked={flexDays}
+              onPick={(next) => {
+                setFlexDays(next);
+                setProblem(null);
+              }}
+            />
+          ) : (
+            <PickADay
+              days={days}
+              day={day}
+              slot={slot}
+              onPick={(nextDay, nextSlot) => {
+                setDay(nextDay);
+                setSlot(nextSlot);
+                setProblem(null);
+              }}
+            />
+          )}
+        </Step>
 
-      <div className="hs-stack">
-        {problem && (
-          <p role="alert" className="hs-alert">
-            {problem}
+        <div className="hs-stack">
+          {problem && (
+            <p role="alert" className="cq-alert">
+              {problem}
+            </p>
+          )}
+          {choicePrice.isError && !giftRefused && (
+            <p role="alert" className="cq-alert">
+              {COULD_NOT_PRICE}
+            </p>
+          )}
+          <button
+            type="button"
+            className="cq-cta"
+            disabled={!ready || pay.isPending}
+            onClick={() => {
+              if (!ready) return;
+              setProblem(null);
+              pay.mutate({
+                paymentOption: 'deposit_then_balance',
+                ...(tierId ? { tier: tierId } : {}),
+                ...(declined.length ? { declined } : {}),
+                ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
+                ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
+                ...(activeGift ? { gift: activeGift } : {}),
+              });
+            }}
+          >
+            {action}
+          </button>
+          {due && (
+            <p className="cq-tiny cq-mut" style={{ textAlign: 'center' }}>
+              Balance {pounds(due.totalPence - due.depositPence)} when the work is done.
+            </p>
+          )}
+          <p className="cq-tiny" style={{ textAlign: 'center' }}>
+            {!ready
+              ? 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'
+              : chooser === 'exact_date'
+                ? `Books ${bookingLabel([day!], slot!)}. We keep it for you while you pay.`
+                : 'We hold your place while you pay. Paying the deposit confirms it.'}
           </p>
-        )}
-        {choicePrice.isError && (
-          <p role="alert" className="hs-alert">
-            {COULD_NOT_PRICE}
+          {view.business.whatsapp && (
+            <div className="hs-row">
+              <a href={whatsappLink(view.business.whatsapp)} className="hs-btn hs-btn-line hs-grow">
+                Ask a question
+              </a>
+              <a
+                href={whatsappLink(view.business.whatsapp, 'I would like to change something on my quote')}
+                className="hs-btn hs-btn-line hs-grow"
+              >
+                Change something
+              </a>
+            </div>
+          )}
+          <p className="cq-tiny cq-mut" style={{ textAlign: 'center' }}>
+            Pay through the Handy booking page. Your job and payment stay on one record.
           </p>
-        )}
-        <Button
-          variant="hy"
-          disabled={!ready || pay.isPending}
-          onClick={() => {
-            if (!ready) return;
-            setProblem(null);
-            pay.mutate({
-              paymentOption: 'deposit_then_balance',
-              ...(tierId ? { tier: tierId } : {}),
-              ...(declined.length ? { declined } : {}),
-              ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
-              ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
-            });
-          }}
-        >
-          {action}
-        </Button>
-        {due && (
-          <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
-            Balance {pounds(due.totalPence - due.depositPence)} when the work is done.
-          </p>
-        )}
-        <p style={{ textAlign: 'center' }}>
-          {!ready
-            ? 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'
-            : chooser === 'exact_date'
-              ? `Books ${bookingLabel([day!], slot!)}. We keep it for you while you pay.`
-              : 'We hold your place while you pay. Paying the deposit confirms it.'}
-        </p>
-        {view.business.whatsapp && (
-          <div className="hs-row">
-            <a href={whatsappLink(view.business.whatsapp)} className="hs-btn hs-btn-line hs-grow">
-              Ask a question
-            </a>
-            <a
-              href={whatsappLink(view.business.whatsapp, 'I would like to change something on my quote')}
-              className="hs-btn hs-btn-line hs-grow"
-            >
-              Change something
-            </a>
-          </div>
-        )}
-        <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
-          Pay through the Handy booking page. Your job and payment stay on one record.
-        </p>
+        </div>
       </div>
-    </Panel>
+    </div>
+  );
+}
+
+/** The welcome gift, still on offer on the card when it was passed over at the start. */
+function GiftStillYours({
+  offer,
+  onPick,
+}: {
+  offer: NonNullable<QuotePageView['welcomeGift']>;
+  onPick: (gift: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label="Your welcome gift is still yours" className="cq-gift-row" style={{ padding: 10 }}>
+      <button type="button" className="cq-link-green" style={{ marginTop: 0 }} onClick={() => setOpen(!open)}>
+        Your welcome gift is still yours: one small job, on us
+      </button>
+      {open && (
+        <ul className="cq-lines" style={{ marginTop: 8 }}>
+          {offer.options.map((option) => (
+            <li key={option.id}>
+              <button
+                type="button"
+                className="cq-gift-tile"
+                style={{ width: '100%', minHeight: 0 }}
+                onClick={() => onPick(option.id)}
+              >
+                <span className="cq-gift-label">{option.label}</span>
+                <span className="cq-row cq-gift-price">
+                  <s>{pounds(option.listPricePence)}</s>
+                  <span className="cq-free">FREE</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -1350,5 +1553,185 @@ function DeskContact({ business }: { business: QuotePageView['business'] }) {
         </a>
       )}
     </Card>
+  );
+}
+
+// ---------------------------------------------------------------- the old page's sections after the price
+
+/**
+ * "Why not cheaper", straight after the price: the old page's price-objection section. Its cards
+ * say only what Handy has recorded it does. The insurance card is there only when the business has
+ * set its cover; the old hardcoded insurer and amount are not.
+ */
+function WhyNotCheaper({ view }: { view: QuotePageView }) {
+  const cover = view.trust?.insurance?.insurer ?? view.trust?.insured;
+  const cards: { mark: string; title: string; sub: string }[] = [
+    {
+      mark: '↺',
+      title: 'Not right? Put right free',
+      sub: 'Tell us within 12 months of the job and we review it and put it right at no charge.',
+    },
+    ...(cover ? [{ mark: '✓', title: 'You’re covered', sub: cover }] : []),
+    {
+      mark: '£',
+      title: 'The rest when it’s done',
+      sub: 'Your deposit books the date. The balance comes once the work is finished and you have seen the photos.',
+    },
+  ];
+  return (
+    <section aria-labelledby="cheaper-heading" className="cq-section">
+      <div>
+        <h2 id="cheaper-heading">A cheap handyman is a gamble.</h2>
+        <div className="cq-accounts">
+          {cards.map((card) => (
+            <div key={card.title} className="cq-account">
+              <span className="cq-account-icon" aria-hidden="true">
+                {card.mark}
+              </span>
+              <b>{card.title}</b>
+              <span>{card.sub}</span>
+            </div>
+          ))}
+        </div>
+        <p className="cq-punchline">With us, it’s not a gamble.</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * "Meet your handyman": the human peak of the old page. His first name and initial, what the
+ * business has set to say, and how long he expects to be. No photo, biography, rating, job count,
+ * gallery or review is shown until there is a verified one to show.
+ */
+function MeetHandyman({
+  name,
+  minutes,
+  trust,
+}: {
+  name: string;
+  minutes?: number;
+  trust?: QuotePageView['trust'];
+}) {
+  const badges = [trust?.identity, trust?.insured].filter((badge): badge is string => Boolean(badge));
+  return (
+    <section aria-label="Meet your handyman" className="cq-section cq-dark">
+      <div className="cq-profile">
+        <p className="cq-eyebrow-green">Meet your handyman</p>
+        <span className="cq-avatar">{name.charAt(0).toUpperCase()}</span>
+        <h2 style={{ margin: 0 }}>{name}</h2>
+        {minutes !== undefined && minutes > 0 && (
+          <p className="cq-lede">
+            {name} has checked your quote: {durationLabel(minutes)} on site.
+          </p>
+        )}
+        {badges.length > 0 && (
+          <ul className="cq-badges">
+            {badges.map((badge) => (
+              <li key={badge}>{badge}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** "Buy cheap, buy twice": the old page's quiet editorial beat, without its placeholder testimonial. */
+function BuyCheap() {
+  return (
+    <section aria-labelledby="buy-twice-heading" className="cq-section">
+      <div>
+        <h2 id="buy-twice-heading">Buy cheap, buy twice.</h2>
+        <p className="cq-lede">
+          The wrong handyman turns a small job into a big bill. We do it once,{' '}
+          <b style={{ color: 'var(--cq-ink)' }}>properly.</b>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/** The old page's dark guarantee band, in the words of the recorded guarantee. */
+function Guarantee({ businessName }: { businessName: string }) {
+  return (
+    <section aria-labelledby="guarantee-heading" className="cq-section cq-dark cq-guarantee">
+      <div>
+        <p className="cq-eyebrow-green">Our guarantee</p>
+        <h2 id="guarantee-heading">
+          Not right?
+          <br />
+          We put it right <span className="cq-underline">free</span>.
+        </h2>
+        <p className="cq-lede" style={{ textAlign: 'left' }}>
+          If the work is not right, tell {businessName} within 12 months of the job. We review it and put it
+          right at no charge, and any fix or return visit is recorded against your job. Your legal rights
+          still apply.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Proof after the guarantee: only the rating the business has set, said as the business's. No
+ * individual review, counter or video is shown until there is a verified one.
+ */
+function BusinessProof({ view }: { view: QuotePageView }) {
+  if (!view.trust?.rating) return null;
+  return (
+    <section aria-labelledby="proof-heading" className="cq-section">
+      <div>
+        <h2 id="proof-heading">
+          Trusted by <span style={{ color: 'var(--cq-green)' }}>homeowners</span>
+        </h2>
+        <p className="cq-lede">{view.trust.rating}</p>
+      </div>
+    </section>
+  );
+}
+
+/** What Handy does on every job, in the old comparison table's layout. Nothing is claimed of anyone else. */
+const COMMITMENTS = [
+  'One fixed price, agreed before we start',
+  'Extra work only once you accept a new price',
+  'Photos of the finished work before the balance',
+  'Your job and payment on one record',
+  'Not right? Put right free within 12 months',
+  'One number for the whole job',
+];
+
+function Compare() {
+  return (
+    <section aria-labelledby="compare-heading" className="cq-section">
+      <div>
+        <h2 id="compare-heading">
+          Everything a handyman <span style={{ color: 'var(--cq-green-dark)' }}>should be</span>.
+        </h2>
+        <div className="cq-compare">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="hs-sr">What you get</span>
+                </th>
+                <th scope="col">Handy</th>
+              </tr>
+            </thead>
+            <tbody>
+              {COMMITMENTS.map((item) => (
+                <tr key={item}>
+                  <td>{item}</td>
+                  <td aria-label="Yes">✓</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="cq-tie">
+          That’s what your price pays for, and <b>if it’s not right, we put it right free.</b>
+        </p>
+      </div>
+    </section>
   );
 }

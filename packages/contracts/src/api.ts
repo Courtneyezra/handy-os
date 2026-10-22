@@ -1038,6 +1038,19 @@ export const QuotePageLine = z.object({
   /** Whether the price includes materials the business supplies. */
   includesMaterials: z.boolean(),
   notIncluded: z.array(z.string()),
+  /** The line's job category, for its icon. Absent from a page served before it was carried. */
+  category: z.enum(JOB_CATEGORIES).optional(),
+  /** What the price assumes, as the approved version records it ("Priced assuming"). */
+  assumptions: z.array(z.string()).optional(),
+  /**
+   * The materials the business supplies for the line, by name and quantity only: never a cost, a
+   * supplier, a code or a receipt.
+   */
+  materials: z.array(z.object({ name: z.string().min(1), quantity: z.number().positive() })).optional(),
+  /** The part of `pricePence` that is the customer's materials charge, VAT included. Not a trade cost. */
+  materialsPence: pence.optional(),
+  /** Set on the line that is the customer's welcome gift: what it would have cost. The line's price is £0. */
+  giftListPricePence: pence.optional(),
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
@@ -1229,6 +1242,30 @@ export const QuotePageView = z.object({
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
   /**
+   * The welcome gift on offer (the old app's welcome offer): one small job, done free on the same
+   * visit, for a customer this business has not had a paid job from. Absent when the business has
+   * it off, the customer is not eligible, or the pool is empty. Every rule is a business setting;
+   * the page only shows what is here, and the checkout checks the pick again.
+   */
+  welcomeGift: z
+    .object({
+      /** The small jobs to pick one from: the business's own fixed-price services, at its list price. */
+      options: z
+        .array(
+          z.object({
+            id: z.uuid(),
+            label: z.string().min(1),
+            category: z.enum(JOB_CATEGORIES),
+            listPricePence: pence,
+            minutes: z.number().int().positive(),
+          }),
+        )
+        .min(1),
+      /** The kept lines must come to this, VAT included, for the gift to stay on the visit. */
+      minQuotePence: pence,
+    })
+    .optional(),
+  /**
    * Extra work the handyman found on site, waiting for the customer to accept or decline before he
    * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the
    * time of work already booked; `lines` and `totalPence` are the job as it would then stand. Null
@@ -1274,6 +1311,8 @@ export const QuoteCheckoutRequest = z
     tier: z.enum(FLEX_TIERS).optional(),
     days: z.array(day).min(1).max(14).optional(),
     declined: z.array(lineKey).max(50).optional(),
+    /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
+    gift: z.uuid().optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -1284,6 +1323,8 @@ export type QuoteCheckoutRequest = z.infer<typeof QuoteCheckoutRequest>;
 export const QuoteChoicePriceRequest = z.strictObject({
   tier: z.enum(FLEX_TIERS).optional(),
   declined: z.array(lineKey).max(50).default([]),
+  /** The welcome gift picked: its minutes go into the days on offer. Its price is £0. */
+  gift: z.uuid().optional(),
 });
 export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
@@ -1323,6 +1364,7 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   tier_unavailable  the tier is not on offer, or the days chosen are not its days
  *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
  *                     are settled and cannot be changed here
+ *   gift_unavailable  the welcome gift named is not one this customer and these lines can have
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -1333,6 +1375,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'service_address_required',
   'tier_unavailable',
   'lines_fixed',
+  'gift_unavailable',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 
