@@ -275,7 +275,7 @@ describe('what the lines kept cost at a tier', () => {
       'total',
     );
     const flex = options.tiers.find((option) => option.tier === 'flex')!;
-    const legacy = { ...flex };
+    const legacy: Partial<typeof flex> = { ...flex };
     delete legacy.discountBasis;
     delete legacy.discountLabel;
     const stored = flexOptionsOf({ ...options, tiers: [legacy] })!;

@@ -577,7 +577,7 @@ describe('the quote agent’s draft', () => {
       const options = {
         baseTotalPence: 106000,
         tiers: stored.tiers.map((tier) => {
-          const rest = { ...tier };
+          const rest: Partial<typeof tier> = { ...tier };
           delete rest.discountBasis;
           delete rest.discountLabel;
           const discountPence = Math.round((106000 * tier.discountBps) / 10000);

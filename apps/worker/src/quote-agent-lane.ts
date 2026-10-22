@@ -347,7 +347,6 @@ export async function draftWithQuoteAgent(
         ...(typeof job.scope.summary === 'string' ? { summary: job.scope.summary } : {}),
         ...(input.answers?.length ? { customer_answers: input.answers } : {}),
       },
-<<<<<<< HEAD
       intakeLines: intakeLines.map((line) => ({
         lineKey: line.lineKey,
         title: line.title,
@@ -356,10 +355,7 @@ export async function draftWithQuoteAgent(
         assumptions: line.assumptions,
         notIncluded: line.notIncluded,
       })),
-=======
-      intakeLines: input.intakeLines ?? scopeLines,
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
->>>>>>> c93530e0 (feat(quoting): price quote agent drafts at Handy's price card through a factor pipeline)
       handyman: job.handyman ?? '',
       address: job.postcode,
     },
@@ -391,13 +387,10 @@ export async function draftWithQuoteAgent(
         materials: line.materials,
         confidence: line.confidence,
         assumptions: line.assumptions,
-<<<<<<< HEAD
         reviewNote: intakeLines.find(
           (source, index) => (source.lineKey ?? `intake-${index + 1}`) === line.lineKey,
         )?.reviewNote,
-=======
         scopeSteps: line.scopeSteps,
->>>>>>> c93530e0 (feat(quoting): price quote agent drafts at Handy's price card through a factor pipeline)
       })),
       openQuestions: draft.openQuestions,
       explanation: draft.explanation,
