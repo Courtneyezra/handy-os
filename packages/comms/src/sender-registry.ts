@@ -134,7 +134,7 @@ export const SENDER_REGISTRY = {
   },
   /** SMS and email are not conversational channels in the first release (PRD.md requirement 4; WP1). */
   'system.case_router': {
-    what: 'ask which open case a message belongs to',
+    what: 'ask which open case a message belongs to, acknowledge an escalation, or answer a greeting alone',
     actor: { is: 'system', name: 'case_router' },
     purpose: 'service_reply',
     kind: 'operational',

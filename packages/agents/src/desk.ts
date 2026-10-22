@@ -340,6 +340,12 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<void>;
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
+  /**
+   * The quote on this file's job, by id, when the file carries no reference to one: a quote the desk
+   * did not draft itself. Unset, only the file's own reference counts. A scope review is opened only
+   * against a quote; before one exists an amendment is scoping input.
+   */
+  quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
@@ -1073,7 +1079,14 @@ export class Desk implements DeskLike {
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
     let scopeHoldId: string | null = null;
-    const reviewAmendment = async (pendingOnly = false, clarify = false) => {
+    // A scope review weighs a change against a quote. Before a quote exists there is nothing to
+    // amend: a correction ("two shelves not three") is scoping input, answered like any other turn.
+    let standingQuote: Promise<string | null> | undefined;
+    const quoteToAmend = () =>
+      (standingQuote ??= file.job.quoteRef
+        ? Promise.resolve(file.job.quoteRef)
+        : (this.deps.quoteOf?.(file) ?? Promise.resolve(null)));
+    const reviewAmendment = async (quoteRef: string, pendingOnly = false, clarify = false) => {
       scopeHoldId = (await this.deps.holdScopeAmendment?.(file, turn)) ?? null;
       if (scopeHoldId) {
         file.scopeReviewTurnId = turn.id;
@@ -1093,7 +1106,7 @@ export class Desk implements DeskLike {
       const item = this.holdFor(
         file,
         'no_source',
-        `scope_changed:${turn.id}: possible amendment to quote ${file.job.quoteRef}; ${clarify ? 'clarify which job or quoted work the customer means before deciding' : 'review the source against the current work before deciding'}`,
+        `scope_changed:${turn.id}: possible amendment to quote ${quoteRef}; ${clarify ? 'clarify which job or quoted work the customer means before deciding' : 'review the source against the current work before deciding'}`,
         {
           turn,
           asked: turn.body,
@@ -1155,8 +1168,11 @@ export class Desk implements DeskLike {
       }
       if (!confident) {
         const evidence = await sourceScopeEvidence();
-        if (evidence || classifiedRoute?.scopeAmendment || priorCommunication?.scopeAmendment)
-          await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
+        const quoteRef =
+          evidence || classifiedRoute?.scopeAmendment || priorCommunication?.scopeAmendment
+            ? await quoteToAmend()
+            : null;
+        if (quoteRef) await reviewAmendment(quoteRef, evidence !== 'explicit', evidence === 'clarify');
         const item = this.holdFor(
           file,
           'opt_out',
@@ -1230,10 +1246,13 @@ export class Desk implements DeskLike {
     }
     const scopeEvidence =
       (await sourceScopeEvidence()) ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
-    const amendmentItem =
+    const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id
-        ? await reviewAmendment(scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
+        ? await quoteToAmend()
         : null;
+    const amendmentItem = amendedQuote
+      ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
+      : null;
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
         if (request.outcome === 'unresolved') {

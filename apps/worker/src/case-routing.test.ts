@@ -39,7 +39,7 @@ import {
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
 } from '@handy-os/desk';
-import { handleInboundTurn } from './desk-intake';
+import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -67,9 +67,9 @@ const reading = (over: Record<string, unknown> = {}) => ({
 });
 
 /** Scripted models: the case router's reading by its prompt, the lane router's otherwise. */
-const models = (caseReading: () => unknown = () => reading()) =>
+const models = (caseReading: (user: string) => unknown = () => reading()) =>
   new FakeModelClient({
-    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading() : routerReading()),
+    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
     specialist: () =>
       scopingReading({
         facts: [{ key: 'job_type', value: 'kitchen cupboard hinge' }],
@@ -321,6 +321,46 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, below.partyId)))!;
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+  });
+
+  // The live reading the local messaging bench recorded (22 Oct 2026): a bare "Hi" read as unclear
+  // at 0.3 went to Ben, opened a job and a case of its own, and the enquiry then opened a second.
+  it('a greeting alone gets the greeting line and opens nothing; the enquiry after it opens the one case', async () => {
+    const client = models((user) =>
+      user.endsWith('\nHi') ? reading({ intent: 'unclear', confidence: 0.3 }) : reading(),
+    );
+    const phone = mobile();
+    const hi = await writesIn(phone, 'Hi');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.greeting]);
+    expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
+    const casesOf = () =>
+      t.admin<{ id: string; job_id: string | null }>(
+        'select id, job_id from case_files where party_id = $1',
+        [hi.partyId],
+      );
+    const jobsOf = () => t.admin('select id from jobs where customer_party_id = $1', [hi.partyId]);
+    expect(await casesOf()).toEqual([]);
+    expect(await jobsOf()).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === hi.conversationId)).toEqual([]);
+    const [greeting] = await routingOf(hi.turnId);
+    expect(greeting!.payload.arguments).toMatchObject({
+      intent: 'unclear',
+      confidence: 0.3,
+      attachment: 'new',
+      toHuman: false,
+      escalated: false,
+      greeting: true,
+    });
+
+    await writesIn(phone, 'The hinge on my kitchen cupboard has snapped, can you fix it?');
+    await workDeskQueue(t.db, business, worker(client));
+    const [only, ...more] = await casesOf();
+    expect(more).toEqual([]);
+    expect(await jobsOf()).toEqual([{ id: only!.job_id }]);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(sentTo(phone)).toHaveLength(2);
   });
 
   it('a failed reading is no confidence: the message goes to Ben with the acknowledgement alone', async () => {
@@ -686,7 +726,7 @@ it.each([
     now,
     quietMs: 0,
     caseRouter: { client },
-    routerReply: async (partyId: string, turnId: string, replyKind: 'question' | 'acknowledgement') => {
+    routerReply: async (partyId: string, turnId: string, replyKind: RouterReplyKind) => {
       expect(turnId).toBe(last.turnId);
       expect(replyKind).toBe(kind);
       if (!failed && crash === 'before_send') {

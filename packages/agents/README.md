@@ -323,6 +323,15 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   belt on the same words still raises. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
   urgent reading at none".
+  A greeting and nothing else ("Hi", "Hello there!", "Good morning 👋", with no photo) on WhatsApp
+  from someone with no open case is a first contact, decided in code (`contentFreeGreeting`): the model reads a
+  greeting as `unclear` with little confidence, so it would otherwise go to Ben. The route carries
+  `greeting`, is not escalated, and the worker answers it with the `greeting` fixed line, the
+  composer's own words for a hello, opening no job and no case; the person's next message opens the
+  one case. Any word of a job, a photo, an open case or another belt leaves the reading as it is.
+  Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
+  [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the journey
+  [greeting-then-enquiry-opens-one-case](../evals/v1/greeting-then-enquiry-opens-one-case.json).
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval

@@ -23,6 +23,8 @@ const PLAYED = [
   'call-first-lead-reaches-chat-scoping',
   'fresh-enquiry-job-pack',
   'fresh-enquiry-attaches-and-opens-a-case',
+  'greeting-then-enquiry-opens-one-case',
+  'pre-quote-correction-gets-a-reply',
   'urgent-enquiry-to-ben-first',
   'fresh-enquiry-unplaced-location',
   'cold-window-handyman-notice',

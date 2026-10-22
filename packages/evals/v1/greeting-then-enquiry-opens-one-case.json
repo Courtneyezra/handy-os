@@ -1,0 +1,55 @@
+{
+  "id": "greeting-then-enquiry-opens-one-case",
+  "title": "A bare hello gets a greeting back, and the enquiry after it opens one case",
+  "kind": "regression",
+  "note": "The local messaging bench (22 October 2026) found that a bare \"Hi\" went to Ben and split the customer into two cases: the case router read the greeting as unclear at confidence 0.3, below the 0.7 floor, so it was escalated and the composer's greeting line never ran; the greeting opened its own job and case, and the real enquiry opened a second, so later messages were held between two jobs. A greeting and nothing else from someone with no open case is a first contact, decided in code: it gets the greeting line, is never sent to Ben, and opens no job or case. The scripted router reads the hello as the live one did.",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner, new to the business, who says hello before saying what the job is.",
+    "style": "Short WhatsApp messages, the greeting on its own."
+  },
+  "stages": [
+    {
+      "id": "greeting-then-enquiry",
+      "title": "The hello is answered, and the enquiry opens the one case",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi",
+          "checkpoints": [
+            {
+              "id": "greeted-back",
+              "title": "They get the greeting line back, asking what they need",
+              "replied": true,
+              "says": ["^Hi, how can I help\\?$"],
+              "noPrice": true
+            },
+            {
+              "id": "not-for-ben",
+              "title": "Nothing goes to Ben, and no case is opened for a hello",
+              "forBen": false,
+              "caseOpened": false,
+              "openCases": 0,
+              "decisionRecorded": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Can you put up three floating shelves in my living room?",
+          "checkpoints": [
+            {
+              "id": "one-case",
+              "title": "The enquiry opens one case, and they get a reply",
+              "replied": true,
+              "caseOpened": true,
+              "openCases": 1,
+              "forBen": false,
+              "noPrice": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

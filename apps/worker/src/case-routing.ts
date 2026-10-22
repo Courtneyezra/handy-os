@@ -10,6 +10,8 @@
  *                `routeCase`) against the open cases the person had before it arrived; its decision
  *                is recorded with its confidence (`router.decided`), and an escalation goes to the desk
  *                as `TurnOptions.escalation`, so nothing beyond an acknowledgement goes before Ben
+ *   greeting     a greeting and nothing else from someone with no open case gets the greeting line
+ *                and opens no job and no case; their next message opens the one case
  *
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
@@ -225,6 +227,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     toHuman: route.toHuman,
     escalated: route.escalations.length > 0,
     ...(route.escalations.length ? { escalations: route.escalations.join('.') } : {}),
+    ...(route.greeting ? { greeting: true } : {}),
   };
 }
 
@@ -248,7 +251,7 @@ export async function recordRouting(
   });
 }
 
-export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask'> & {
+export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
   prefiltered: boolean;
 };
 
@@ -287,6 +290,7 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       caseId,
       attachment: args.attachment as CaseRoute['attachment'],
       ask: args.ask === true,
+      greeting: args.greeting === true,
       prefiltered: args.prefiltered === true,
       escalations:
         typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],

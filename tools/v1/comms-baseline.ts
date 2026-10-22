@@ -29,7 +29,7 @@ import {
 } from '@handy-os/desk';
 import { beginGuard, noSpendFlags, EXIT_SPEND } from '@handy-os/evals';
 import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
-import { workDeskQueue } from '@handy-os/worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from '@handy-os/worker';
 import { guardedClient } from './quality-live';
 import {
   CANDIDATES,
@@ -421,6 +421,8 @@ export async function baselineMain(
               // No configured call consent exists in these base cases; observe any attempted bridge locally.
               bridge: { voice, publicBaseUrl: 'https://voice.example.invalid' },
               publicBaseUrl: 'https://quotes.example.invalid',
+              // The desk as production runs it: the case router, the holding reply and the lead agent.
+              ...PRODUCTION_DESK_FLAGS,
             });
           } catch (error) {
             turn.error = redact(error instanceof Error ? error.message : 'Worker failed');

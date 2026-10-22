@@ -290,8 +290,10 @@ describe('the V1 journeys', () => {
         'masked-call-and-message-land-on-the-case',
         'stop-and-opt-out',
         'old-stop-new-enquiry',
+        'pre-quote-correction-gets-a-reply',
         'emergency-any-hour',
         'goes-quiet-then-returns',
+        'greeting-then-enquiry-opens-one-case',
         'ben-lifts-a-stop-messages-flow-again',
       ].sort(),
     );

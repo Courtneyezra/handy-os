@@ -9,7 +9,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CASE_ROUTER_SYSTEM, EXTRACTION_SYSTEM, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
+import {
+  CASE_ROUTER_SYSTEM,
+  COMMUNICATION_SYSTEM,
+  EXTRACTION_SYSTEM,
+  QUOTE_AGENT_SYSTEM,
+} from '@handy-os/agents';
 import type { AgentMessage, QuoteAgentOutput } from '@handy-os/agents';
 import {
   FakeModelClient,
@@ -114,7 +119,7 @@ import {
   startDays,
 } from '@handy-os/scheduling';
 import { createHandymanNotifier } from './handyman-notifier';
-import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { leadScopedTurn } from './lead-agent';
 import { queueHandlers } from './handlers';
 import { postcodeLocations } from './postcode-locations';
@@ -209,6 +214,8 @@ const scriptRouter = (text: string) => {
   if (/stop messaging me/i.test(text))
     return routerReading({ communication: { kind: 'all_contact', confidence: 0.99 } });
   if (/It drips when closed/.test(text)) return routerReading({ turnKind: 'answer' });
+  if (PRE_QUOTE_CORRECTION.test(text))
+    return routerReading({ turnKind: 'answer', scopeAmendment: { words: text } });
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return routerReading({ turnKind: 'answer' });
   if (/move the booking|reschedule/i.test(text))
@@ -235,11 +242,23 @@ const scriptRouter = (text: string) => {
   return routerReading();
 };
 
+/** Scoping detail before any quote that the live classifiers read as an amendment (the local messaging bench, 22 Oct 2026). */
+const PRE_QUOTE_CORRECTION = /two shelves not three/i;
+
 /** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
 const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
     (match) => match[1]!,
   );
+  // A greeting alone, as the live router read one: nothing to go on, at 0.3 (the local messaging bench, 22 Oct 2026).
+  if (/^\s*(?:hi|hello)\s*$/i.test(text))
+    return {
+      intent: 'unclear',
+      case_id: cases.length === 1 ? cases[0]! : null,
+      urgency: 'none',
+      confidence: 0.3,
+      entities: { job: null, location: null, when: null },
+    };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
   return {
     intent: /not happy|peeling|sealant/i.test(text)
@@ -568,6 +587,10 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     };
   if (/Here you go.*side gate/i.test(text)) return { tools: [leadSend('Thanks, that helps with access.')] };
   if (/Thursday morning is fine/i.test(text)) return { tools: [leadSend('Thank you.')] };
+  if (/floating shelves/i.test(text))
+    return { tools: [leadSend("Happy to help with the shelves. What's the postcode for the job?")] };
+  if (PRE_QUOTE_CORRECTION.test(text))
+    return { tools: [leadSend('Got it, two shelves on a brick wall. Are you supplying the shelves?')] };
   const postcode = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.exec(text)?.[0];
   const fields: [string, string][] = [];
   if (postcode) fields.push(['postcode', postcode]);
@@ -651,7 +674,9 @@ export function createV1Door(
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
         ? scriptCaseReading(currentText, call.user)
-        : scriptRouter(currentText),
+        : call.system === COMMUNICATION_SYSTEM && PRE_QUOTE_CORRECTION.test(currentText)
+          ? { communication: { kind: 'none', confidence: 1 }, scopeAmendment: true }
+          : scriptRouter(currentText),
     specialist: (call) => {
       // The mistaken-STOP fixture must answer the brief extraction separately from scoping.
       if (call.system === EXTRACTION_SYSTEM && call.user.includes('Hi, my kitchen tap drips all the time.')) {
@@ -850,9 +875,7 @@ export function createV1Door(
     },
     locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
     // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
-    caseRouter: true,
-    holdingReply: true,
-    leadAgent: true,
+    ...PRODUCTION_DESK_FLAGS,
   };
   const worker: Worker = createWorker({
     db,

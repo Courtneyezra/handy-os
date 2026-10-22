@@ -2,17 +2,20 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptyRecord, noteModelCall, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
 import {
-  FakeModelClient,
-  routerReading,
-  scopingReading,
-  composerWrites,
-  boundedScope,
-} from '@handy-os/agents/testing';
+  CASE_ROUTER_SYSTEM,
+  EXTRACTION_SYSTEM,
+  emptyRecord,
+  resetSpendMeterForTests,
+} from '@handy-os/agents';
+import { FakeModelClient, scopingReading, composerWrites, boundedScope } from '@handy-os/agents/testing';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { qualityMain } from './quality-live';
 import type { QualityReport } from './quality-run';
+import { leadScript, leadSend, metered, routerScript } from './scripted-production';
+
+/** The lead agent's brief field, as `update_brief` takes it: stated outright in the customer's first message. */
+const said = (value: unknown) => ({ value, confidence: 0.95, evidence_message: 1 });
 
 const base = join(process.cwd(), 'eval-results', 'quality-worker-tests');
 mkdirSync(base, { recursive: true });
@@ -28,9 +31,47 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
   dirs.push(location);
   const quoting = createFakeModel();
   const fake = new FakeModelClient({
-    router: () => routerReading(),
+    router: routerScript,
+    // The lead agent records the shelf job's brief, so the gate passes and the quote is drafted.
+    lead: leadScript(() => [
+      {
+        name: 'update_brief',
+        input: {
+          category: 'shelving',
+          fields: {
+            job_type: said('Hang one small shelf'),
+            shelf_count: said('1'),
+            wall_type: said('plasterboard'),
+            customer_supplies_shelves: said('yes'),
+            postcode: said('NG1 1AA'),
+          },
+        },
+      },
+      { name: 'transition', input: { to_stage: 'ready' } },
+      leadSend('Thanks, that is everything I need. Your quote will follow.'),
+    ]),
     composer: () => composerWrites('Thanks for the details.'),
     specialist: (call) => {
+      // The lead agent's brief, read from the conversation: the shelf job's fields, as the customer said them.
+      if (call.system === EXTRACTION_SYSTEM) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'shelving' };
+        const said = (value: unknown) => ({ value, basis: 'said', message: 1 });
+        return {
+          statements: [
+            { message: 1, fact: 'hang a single shelf', kind: 'job_detail', recorded_as: 'job_type' },
+          ],
+          fields: {
+            postcode: said('NG1 1AA'),
+            job_type: said('hang one small shelf'),
+            shelf_count: said(1),
+            wall_type: said('plasterboard'),
+            customer_supplies_shelves: said(true),
+          },
+          flags: [],
+          counts: [],
+          terms: [],
+        };
+      }
       if (call.system.includes('Scoping specialist'))
         return scopingReading({
           facts: [
@@ -67,43 +108,35 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
       throw new Error('Unscripted specialist request');
     },
   });
-  const client: ModelClient = {
-    async structured(call) {
-      noteModelCall({
-        provider: 'anthropic',
-        model: call.model,
-        shape: 'structured',
-        usage: { inputTokens: 100, outputTokens: 50 },
-      });
-      // Quoting's public fake supplies each engine response; parse with the real requested schema.
-      if (
-        call.role === 'specialist' &&
-        !call.system.includes('Scoping specialist') &&
-        !call.tools?.some((tool) => tool.name === 'submit_build') &&
-        !call.user.startsWith('Customer:')
-      ) {
-        for (const task of ['price_lines', 'polish_description', 'proposal_summary'] as const) {
-          const candidate = await quoting.structured({
-            task,
-            system: call.system,
-            user: call.user,
-            schema: call.schema,
-            maxTokens: call.maxTokens ?? 4000,
-            temperature: 0,
-          });
-          const fit = call.schema.safeParse(candidate);
-          if (fit.success)
-            return {
-              output: fit.data,
-              record: emptyRecord(call.role, call.model, call.effort, 0),
-              refused: false,
-              error: null,
-            };
-        }
+  const client = metered(fake, async (call) => {
+    // Quoting's public fake supplies each engine response; parse with the real requested schema.
+    if (
+      call.role === 'specialist' &&
+      !call.system.includes('Scoping specialist') &&
+      !call.tools?.some((tool) => tool.name === 'submit_build') &&
+      !call.user.startsWith('Customer:')
+    ) {
+      for (const task of ['price_lines', 'polish_description', 'proposal_summary'] as const) {
+        const candidate = await quoting.structured({
+          task,
+          system: call.system,
+          user: call.user,
+          schema: call.schema,
+          maxTokens: call.maxTokens ?? 4000,
+          temperature: 0,
+        });
+        const fit = call.schema.safeParse(candidate);
+        if (fit.success)
+          return {
+            output: fit.data,
+            record: emptyRecord(call.role, call.model, call.effort, 0),
+            refused: false,
+            error: null,
+          };
       }
-      return fake.structured(call);
-    },
-  };
+    }
+    return fake.structured(call);
+  });
   const reports: QualityReport[] = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
   const exit = await qualityMain(['--only', '22'], {
@@ -122,36 +155,23 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
   expect(report.rows[0]!.observation.quote?.totalPence).toBeGreaterThan(0);
   expect(report.rows[0]!.observation.quote?.labourPayPence).toBeGreaterThan(0);
   expect(report.rows[0]!.observation.quote?.lines[0]?.timeSource).not.toBe('history');
+  // The production desk ran: the case router read the enquiry and the lead agent scoped it.
+  expect(fake.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(true);
+  expect(fake.calls.some((call) => call.role === 'lead')).toBe(true);
 }, 120000);
 
 it('processes the five tone cases through intake and retains delivered responses', async () => {
   const location = mkdtempSync(join(base, 'tone-'));
   dirs.push(location);
   const fake = new FakeModelClient({
-    router: () => routerReading(),
-    specialist: () =>
-      scopingReading({
-        assessment: {
-          ...boundedScope,
-          decision: 'needs_ben',
-          reasons: ['Operator review required'],
-          lines: [],
-        },
-      }),
+    router: routerScript,
+    lead: leadScript(() => [leadSend('Thanks, I have your message. What needs doing?')]),
+    // The lead agent's brief: no job category fits these messages.
+    specialist: () => ({ category: null }),
     composer: () => composerWrites('Ben will review your enquiry.'),
   });
   const reports: QualityReport[] = [];
-  const client: ModelClient = {
-    async structured(call) {
-      noteModelCall({
-        provider: 'anthropic',
-        model: call.model,
-        shape: 'structured',
-        usage: { inputTokens: 100, outputTokens: 50 },
-      });
-      return fake.structured(call);
-    },
-  };
+  const client = metered(fake);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   await qualityMain(['--only', '26,27,28,29,30'], {
     client,
@@ -166,33 +186,20 @@ it('processes the five tone cases through intake and retains delivered responses
   expect(report.rows.find((r) => r.id === 29)!.observation.deliveredMessages).toEqual([]);
 }, 120000);
 
-it('records a durable scoping hold for Ben and stops before asking the customer again', async () => {
+it('records the lead agent handing a vague enquiry to Ben and stops before asking the customer again', async () => {
   const location = mkdtempSync(join(base, 'ben-'));
   dirs.push(location);
   const fake = new FakeModelClient({
-    router: () => routerReading(),
-    specialist: () =>
-      scopingReading({
-        assessment: {
-          ...boundedScope,
-          decision: 'needs_ben',
-          reasons: ['Task cannot be established'],
-          lines: [],
-        },
-      }),
+    router: routerScript,
+    lead: leadScript(() => [
+      { name: 'flag_human', input: { reason: 'customer_request', note: 'Customer asks for a call' } },
+      leadSend('No problem, I will give you a ring.'),
+    ]),
+    // The lead agent's brief: no job category fits a few unnamed bits.
+    specialist: () => ({ category: null }),
     composer: () => composerWrites('Ben will review your enquiry.'),
   });
-  const client: ModelClient = {
-    async structured(call) {
-      noteModelCall({
-        provider: 'anthropic',
-        model: call.model,
-        shape: 'structured',
-        usage: { inputTokens: 100, outputTokens: 50 },
-      });
-      return fake.structured(call);
-    },
-  };
+  const client = metered(fake);
   const reports: QualityReport[] = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
   await qualityMain(['--only', '11'], {
@@ -209,8 +216,8 @@ it('records a durable scoping hold for Ben and stops before asking the customer 
     passed: false,
   });
   expect(report.rows[0]!.observation.handedToBen).toBe(true);
-  expect(report.rows[0]!.observation.scopeDecision).toBe('needs_ben');
   expect(report.rows[0]!.observation.handoverReasons?.length).toBeGreaterThan(0);
   expect(report.rows[0]!.observation.errors).toEqual([]);
-  expect(fake.calls.filter((call) => call.role === 'specialist')).toHaveLength(1);
+  // One customer turn: the lead agent's tool round and its closing answer, and no second turn.
+  expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(2);
 }, 120000);

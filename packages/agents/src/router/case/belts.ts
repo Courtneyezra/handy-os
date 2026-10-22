@@ -6,8 +6,8 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
- * The separate lowering rule, `ordinaryFenceDamage`, is documented in the package README's
- * "The case router (WP1)" section.
+ * The separate lowering rules, `ordinaryFenceDamage` and `contentFreeGreeting`, are documented in the
+ * package README's "The case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
@@ -159,6 +159,27 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
       return null;
   }
   return identified ? fence[0] : null;
+}
+
+const GREETING =
+  /^(?:(?:hi|hello|hey|hiya|heya|hallo|howdy)(?: there| all| ben| guys)?|good (?:morning|afternoon|evening|day)|morning|afternoon|evening)$/i;
+/** What a greeting carries besides its word: punctuation, a wave or a smile, and the spaces between. */
+const GREETING_TRIM = /[\s.,!?:;'’"()~*-]|\p{Extended_Pictographic}|\u200d|\ufe0f/gu;
+
+/**
+ * A greeting and nothing else ("Hi", "Hello there!", "Good morning 👋"), with no photo or video: the
+ * whole message, line by line, is greeting words. Null for anything that says more, even one word
+ * of a job. The model reads a greeting as `unclear` with little confidence, which is right of the
+ * words and wrong of the person: from someone with no open case it is a first contact, answered with
+ * the greeting line and never sent to Ben (`routeCase`).
+ */
+export function contentFreeGreeting(text: string, mediaCount: number): string | null {
+  if (mediaCount) return null;
+  const lines = text
+    .split(/\n+/)
+    .map((line) => line.replace(GREETING_TRIM, ' ').trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+  return lines.length && lines.every((line) => GREETING.test(line)) ? text.trim() : null;
 }
 
 /** The higher of two urgencies. */

@@ -230,6 +230,66 @@ it.each([false, true])('books provider spend even when the output fails: %s', as
   }
 });
 
+// The local messaging bench (22 Oct 2026): with the lead agent on, a guarded client without `step`
+// failed every turn ("the text route cannot run a tool loop"), so the quality runner could not run
+// the production desk at all.
+it('books each round of the lead agent tool loop through the same guard, and a round with no answer and no tools fails the run', async () => {
+  enableSpendMeter();
+  const location = dir();
+  const guard = SpendGuard.begin({
+    runId: 'metered-step',
+    kind: 'test',
+    projectedPence: 0,
+    caps: capsFrom(noSpendFlags()),
+    dir: location,
+  });
+  const rounds: unknown[] = [
+    { tools: [{ name: 'send_message', input: { text: 'Hi, how can I help?', template: null } }] },
+    { final: { status: 'approved', payPence: 100, sent: true } },
+    { final: null },
+  ];
+  const fake = new FakeModelClient({ lead: ({ n }) => rounds[n - 1] });
+  const inner: ModelClient = {
+    structured: (call) => fake.structured(call),
+    async step(call) {
+      noteModelCall({
+        provider: 'anthropic',
+        model: call.model,
+        shape: 'agent',
+        usage: { inputTokens: 1000, outputTokens: 1000 },
+      });
+      return fake.step(call);
+    },
+  };
+  const kept: unknown[] = [];
+  const client = guardedClient(inner, guard, (v) => kept.push(v));
+  const round = {
+    role: 'lead' as const,
+    model: 'claude-sonnet-5',
+    effort: 'medium' as const,
+    system: 'fixture',
+    messages: [{ role: 'user' as const, text: 'Hi' }],
+    tools: [],
+    final: QuoteApprovalResult,
+  };
+  try {
+    expect(client.step).toBeTypeOf('function');
+    const asked = await client.step!(round);
+    expect(asked.toolUses.map((use) => use.name)).toEqual(['send_message']);
+    expect((await client.step!(round)).output).toEqual({ status: 'approved', payPence: 100, sent: true });
+    const spent = guard.spentPence;
+    expect(spent).toBeGreaterThan(0);
+    expect(readLedger(location).filter((r) => r.t === 'spend')).toHaveLength(2);
+    expect(kept.filter((v) => (v as { toolUses?: unknown }).toolUses)).toHaveLength(2);
+    await expect(client.step!(round)).rejects.toThrow('incomplete');
+    await expect(client.step!(round)).rejects.toThrow('incomplete');
+    expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(3);
+    expect(guard.spentPence).toBeGreaterThan(spent);
+  } finally {
+    guard.finish('test');
+  }
+});
+
 it.each(['--max-run-gbp', '--max-day-gbp', '--allow-parallel'])(
   'the on-demand command refuses the spend bypass %s before opening a run',
   async (flag) => {

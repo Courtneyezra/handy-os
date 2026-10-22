@@ -5,7 +5,15 @@
 import { describe, expect, it } from 'vitest';
 import type { UrgencyLevel } from '@handy-os/contracts';
 import { FakeModelClient } from '../../models/clients';
-import { attachCase, caseBelts, escalationsOf, routeCase, type CaseRouterInput, type OpenCase } from '.';
+import {
+  attachCase,
+  caseBelts,
+  contentFreeGreeting,
+  escalationsOf,
+  routeCase,
+  type CaseRouterInput,
+  type OpenCase,
+} from '.';
 
 const AT = new Date('2026-10-18T10:00:00Z');
 const HOUR = 3_600_000;
@@ -603,6 +611,34 @@ describe('routeCase', () => {
       confidence: 1,
       entities: { job: 'fence' },
     });
+  });
+
+  // The live reading the local messaging bench recorded (22 Oct 2026): Haiku read a bare "Hi" as
+  // unclear at 0.3, so the greeting went to Ben and the composer's greeting line never ran.
+  it('a greeting alone from someone with no open case is a confident first contact, not a low-confidence escalation', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+    for (const text of ['Hi', 'hello!', 'Hi there 👋', 'Good morning', 'Hey\nhi'])
+      expect(
+        await routeCase(input(text, { contact: { known: false, kind: 'customer' } }), client),
+      ).toMatchObject({
+        greeting: true,
+        toHuman: false,
+        escalations: [],
+        attachment: 'new',
+        confidence: 0.3,
+      });
+  });
+
+  it('the greeting belt never fires on words of a job, a photo, an open case or another belt', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+    for (const text of ['Hi, can you fix a tap?', 'hi ok', 'Hiya need a man', '?', ''])
+      expect((await routeCase(input(text), client)).greeting, text).toBe(false);
+    expect((await routeCase(input('Hi', { mediaCount: 1 }), client)).greeting).toBe(false);
+    expect((await routeCase(input('Hi', { channel: 'form' }), client)).greeting).toBe(false);
+    const onCase = await routeCase(input('Hi', { openCases: [open('case:tap', 'tap')] }), client);
+    expect(onCase).toMatchObject({ greeting: false, toHuman: true, escalations: ['low_confidence'] });
+    expect(contentFreeGreeting('Hello there!', 0)).toBe('Hello there!');
+    expect(contentFreeGreeting('Hello there, my boiler is broken', 0)).toBeNull();
   });
 
   it('several open cases and nothing says which: the sender is asked', async () => {

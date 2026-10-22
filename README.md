@@ -967,8 +967,9 @@ including its variables, retain their punctuation.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
-  scope and price review, preserving the old quote history. The
-  [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
+  scope and price review, preserving the old quote history. Before any quote exists, a correction
+  ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
+  The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)

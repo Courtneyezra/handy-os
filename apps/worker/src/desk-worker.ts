@@ -47,8 +47,19 @@ import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
-import { reviewCommunicationScope, routeOf } from './desk-intake';
+import { reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
+
+/**
+ * The desk as production runs it: the case router before the desk, SMS and email held for Ben with
+ * the holding reply, and the lead agent answering each turn. The production worker and every runner
+ * that claims to exercise the production path spread this one value, so they cannot drift apart.
+ */
+export const PRODUCTION_DESK_FLAGS = {
+  caseRouter: true,
+  holdingReply: true,
+  leadAgent: true,
+} as const satisfies Pick<DeskWorkerDeps, 'caseRouter' | 'holdingReply' | 'leadAgent'>;
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -113,6 +124,16 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         return stored?.jobId && file.job.quoteRef
           ? scopeReviewLineTitles(scope, stored.jobId, file.job.quoteRef)
           : [];
+      }),
+    quoteOf: (file) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return null;
+        const [quote] = await scope.tx
+          .select({ id: schema.quotes.id })
+          .from(schema.quotes)
+          .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, stored.jobId)));
+        return quote?.id ?? null;
       }),
     reviewCustomerMedia: true,
     finishScopeRead: (file, turn, route) =>
@@ -379,7 +400,7 @@ export async function workDeskQueue(
           routerReply: async (
             partyId: string,
             turnId: string,
-            kind: 'question' | 'acknowledgement',
+            kind: RouterReplyKind,
             safety?: SafetyEmergencyKind,
             claim?: DeskClaimGuard,
           ) => {
@@ -395,9 +416,11 @@ export async function workDeskQueue(
                 body:
                   kind === 'question'
                     ? DEFAULT_FIXED_LINES.which_job
-                    : safety
-                      ? SAFETY_LINES[safety]
-                      : DEFAULT_FIXED_LINES.escalation_ack,
+                    : kind === 'greeting'
+                      ? DEFAULT_FIXED_LINES.greeting
+                      : safety
+                        ? SAFETY_LINES[safety]
+                        : DEFAULT_FIXED_LINES.escalation_ack,
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               {

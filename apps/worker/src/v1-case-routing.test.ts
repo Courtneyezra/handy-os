@@ -21,6 +21,20 @@ it('plays the fresh-enquiry journey with the follow-up on its single open case',
   expect(report.failures).toEqual([]);
 }, 60_000);
 
+// The two defects the local messaging bench found on the production path (22 Oct 2026).
+it.each(['greeting-then-enquiry-opens-one-case', 'pre-quote-correction-gets-a-reply'])(
+  'plays %s',
+  async (id) => {
+    const report = await playJourney(
+      door,
+      loadV1Journeys().journeys.find((item) => item.id === id)!,
+    );
+    expect(report.pending).toBeNull();
+    expect(report.failures).toEqual([]);
+  },
+  60_000,
+);
+
 it('keeps separate work separate and uses the open-case context for selection and ambiguity', async () => {
   await door.prepare(journey);
   const say = (text: string) => door.play({ do: 'customer', text, checkpoints: [] }, journey);

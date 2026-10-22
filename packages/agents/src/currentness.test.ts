@@ -736,6 +736,8 @@ it.each([true, false])(
       reviewScopeChange: async () => {
         review.count++;
       },
+      // A quote the file has not cached is still the job's: the worker finds it.
+      quoteOf: async () => 'quote-history',
     }).handleTurn(file, source);
     expect(result.delivered).toBe(false);
     expect(review.count).toBe(1);
@@ -799,3 +801,62 @@ it('clears a saved text preference from a confident sourced calls-allowed readin
     source: { kind: 'thread', turnId: turn.id },
   });
 });
+
+// The live readings the local messaging bench recorded (22 Oct 2026): ordinary scoping detail before
+// any quote read as an amendment, by the lane router or the communication classifier, and the desk
+// held the turn for a review of "quote null" with no reply.
+it.each([
+  { text: 'about 90cm each', from: 'router' },
+  { text: 'two shelves not three, and the wall is brick', from: 'router' },
+  { text: 'two shelves not three, and the wall is brick', from: 'communication' },
+] as const)(
+  'before any quote, an amendment reading ($from) is scoping input with a reply and no scope review: $text',
+  async ({ text, from }) => {
+    const file = openedOn('Can you put up three floating shelves in my living room?', at.toISOString());
+    const turn = inbound(file, text);
+    const gate = new RecordingGate();
+    const reviews: string[] = [];
+    const result = await new Desk({
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            turnKind: 'answer',
+            ...(from === 'router' ? { scopeAmendment: { words: text } } : {}),
+          }),
+        specialist: () =>
+          scopingReading({
+            facts: [{ key: 'job_type', value: 'floating shelves' }],
+            answeredSubjects: ['job'],
+          }),
+        composer: () => composerWrites("Got it. What's the postcode for the job?"),
+      }),
+      gate,
+      now: () => at,
+      ...(from === 'communication'
+        ? {
+            readCommunication: async () => ({
+              verdict: { kind: 'none' as const, confidence: 1 },
+              sourceTurnIds: [turn.id],
+              threshold: 0.9,
+              scopeAmendment: true,
+            }),
+          }
+        : {}),
+      reviewScopeChange: async () => {
+        reviews.push('review');
+      },
+      holdScopeAmendment: async () => {
+        reviews.push('hold');
+        return null;
+      },
+      // The worker finds no quote on the job either.
+      quoteOf: async () => null,
+    }).handleTurn(file, turn);
+    expect(file.job.quoteRef).toBeNull();
+    expect(reviews).toEqual([]);
+    expect(file.scopeReviewTurnId).toBeUndefined();
+    expect(file.held.map((item) => item.reason)).toEqual([]);
+    expect(result.decision).toBe('send');
+    expect(gate.sent).toHaveLength(1);
+  },
+);
