@@ -42,7 +42,7 @@ import {
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
 import { traceSpecialist } from '../trace-views';
-import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from '../job-coverage';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines } from '../job-coverage';
 import { ToolConnection, isRefusal } from '../tools/connection';
 import { laneSharedContext } from '../tools/shared-server';
 import { frozenCopy } from '../tools/servers';
@@ -112,12 +112,29 @@ function withoutRegulatedWork(out: IntakeOutput, named: readonly string[] = []):
   };
 }
 
+function taskTitleCovers(title: string, job: string): boolean {
+  const words = [...jobWords(job)];
+  return words.length > 0 && words.every((word) => lineCovers({ title, detail: null }, word));
+}
+
+function intakeCovers(
+  line: { title: string; detail: string | null },
+  job: string,
+  missing: readonly string[],
+): boolean {
+  const excluded = missing.some((entry) => {
+    if (!RE_EXCLUDED_WORK.test(entry)) return false;
+    const work = entry.replace(/^[^:]+:\s*/, '');
+    return taskTitleCovers(job, work) || taskTitleCovers(work, job);
+  });
+  return excluded ? taskTitleCovers(line.title, job) : lineCovers({ title: line.title, detail: null }, job);
+}
+
 function uncoveredWork(named: readonly string[], out: IntakeOutput): string[] {
-  return uncoveredJobs(
-    named.filter((job) => !regulatedMatch(job)),
-    out.lines.map((line) => ({ title: line.title, detail: null })),
-  ).filter(
+  return named.filter(
     (job) =>
+      !regulatedMatch(job) &&
+      !out.lines.some((line) => intakeCovers(line, job, out.missing)) &&
       !out.missing.some(
         (missing) => RE_WITHDRAWN.test(missing) && lineCovers({ title: missing, detail: null }, job),
       ),
@@ -460,7 +477,12 @@ async function quoteThrough(
       const merged = withoutRegulatedWork({
         ...second,
         missing: [...new Set([...out.missing, ...second.missing])],
-        lines: [...second.lines, ...lostLines(out.lines, second.lines)],
+        lines: [
+          ...second.lines,
+          ...lostLines(out.lines, second.lines, (line, job) =>
+            intakeCovers(line, job, [...out.missing, ...second.missing]),
+          ),
+        ],
       });
       const still = uncoveredWork(named, merged);
       out = withoutRegulatedWork({

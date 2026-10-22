@@ -415,6 +415,61 @@ describe('every job the thread named is a line of the quote', () => {
     expect(drafts[0]!.lines[1]!.assumptions).toEqual([]);
   });
 
+  it.each(['fallback', 'retry_adds', 'retain_first', 'retry_excludes', 'ordinary'])(
+    'keeps wall removal distinct from painting: %s',
+    async (scenario) => {
+      const paint = { ...gateLine, title: 'Paint internal wall', detail: null };
+      const removal = { ...gateLine, title: 'Remove structural wall', detail: null };
+      const wardrobe = { ...gateLine, title: 'Assemble wardrobe', detail: null };
+      const extra = ['retain_first', 'retry_excludes'].includes(scenario) ? '; assemble wardrobe' : '';
+      const file = fixture(
+        `Please quote to paint internal wall and remove structural wall${extra}, NG9 2AB`,
+        `paint internal wall; remove structural wall${extra}`,
+      );
+      let calls = 0;
+      const client = new FakeModelClient({
+        specialist: () => {
+          calls++;
+          const missing =
+            scenario === 'ordinary' || (scenario === 'retry_excludes' && calls === 1)
+              ? []
+              : ['excluded: remove structural wall'];
+          const lines =
+            scenario === 'retain_first'
+              ? calls === 1
+                ? [paint, removal]
+                : [paint, wardrobe]
+              : scenario === 'retry_excludes' && calls > 1
+                ? [paint, wardrobe]
+                : scenario === 'retry_adds' && calls > 1
+                  ? [paint, removal]
+                  : [paint];
+          return { lines, missing };
+        },
+      });
+      const { lane: quoting, drafts } = lane();
+      const result = await draft(file, client, quoting);
+      expect(result.error).toBeNull();
+      expect(drafts).toHaveLength(1);
+      if (scenario === 'ordinary') {
+        expect(drafts[0]!.lines.map((line) => line.title)).toEqual(['Paint internal wall']);
+        expect(calls).toBe(1);
+      } else {
+        expect(drafts[0]!.lines.map((line) => line.title)).toEqual(
+          ['retain_first', 'retry_excludes'].includes(scenario)
+            ? ['Paint internal wall', 'Assemble wardrobe', 'Remove structural wall']
+            : ['Paint internal wall', 'Remove structural wall'],
+        );
+        expect(drafts[0]!.lines.find((line) => line.title === 'Remove structural wall')).toMatchObject({
+          addedFromThread: true,
+          reviewNote: expect.stringContaining('possibly excluded work'),
+        });
+        if (scenario === 'retain_first') expect(drafts[0]!.added).toBeUndefined();
+        expect(calls).toBe(2);
+      }
+    },
+  );
+
   it('gives a possibly excluded socket its own flagged line despite incidental picture detail', async () => {
     const picture = { ...gateLine, title: 'Hang picture', detail: 'above the outdoor socket' };
     const file = fixture(
