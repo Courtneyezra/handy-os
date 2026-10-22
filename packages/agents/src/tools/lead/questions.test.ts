@@ -142,6 +142,57 @@ describe('the questions still open', () => {
       ).not.toContain('Is that everything?');
   });
 
+  it.each(['Is that everything?', 'Anything else?', 'Any more jobs?'])(
+    'keeps one job-list identity through reminders and settlement: %s',
+    async (question) => {
+      const brief = odd('fit shelves; replace toilet seat');
+      brief.fields.postcode = { value: 'NG9 2AB', evidence: 1, confidence: 0.95 };
+      const c = leadCase({
+        brief,
+        thread: thread(
+          ['customer', 'Fit shelves and replace a toilet seat at NG9 2AB'],
+          ['agent', 'Is that everything?'],
+          ['customer', 'I would like one visit'],
+        ),
+      });
+      expect(
+        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
+      ).toMatch(/was asked already/);
+      const reminder = `Just checking, ${question.charAt(0).toLowerCase()}${question.slice(1)}`;
+      expect(
+        (await runLeadTool('send_message', { text: reminder, template: null }, ALL, toolContext(c))).refused,
+      ).toBeUndefined();
+      c.thread.push({ n: 4, from: 'agent', text: reminder, at: null, media: [] });
+      expect(unansweredQuestions(c)).toEqual([
+        { id: 'q2.1', message: 2, text: 'Is that everything?', asked: 2 },
+      ]);
+      c.thread.push({ n: 5, from: 'customer', text: "That's everything", at: null, media: [] });
+      expect(unansweredQuestions(c)).toEqual([]);
+      const ctx = toolContext(c, { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } });
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
+      expect(
+        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
+      ).toMatch(/was asked already/);
+    },
+  );
+
+  it.each(['Anything else?', 'Any more jobs?'])(
+    'settles the job-list identity first asked as %s',
+    (question) => {
+      expect(
+        open({
+          brief: odd('fit shelves; replace toilet seat'),
+          thread: thread(
+            ['customer', 'Fit shelves and replace a toilet seat'],
+            ['agent', question],
+            ['customer', 'Nothing else'],
+          ),
+        }),
+      ).toEqual([]);
+    },
+  );
+
   it('keeps questions open after unrelated calls, and settles ones the agent marked', () => {
     expect(
       open({ thread: [...bench, { n: 6, from: 'call', text: 'We discussed parking', at: null, media: [] }] }),

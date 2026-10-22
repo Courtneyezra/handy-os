@@ -14,6 +14,7 @@
  * Pure: it reads the case and nothing else.
  */
 import { contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import type { LeadCase } from './types';
 
 /** A question the agent asked that is still waiting on the customer. */
@@ -59,6 +60,9 @@ const matchingWords = (a: Set<string>, b: Set<string>) =>
   a.size > 0 && b.size > 0 && (a.size <= b.size ? includesAll(a, b) : includesAll(b, a));
 
 export function sameAsk(a: string, b: string, job: string): boolean {
+  const jobListA = RE_JOB_LIST_QUESTION.test(a);
+  const jobListB = RE_JOB_LIST_QUESTION.test(b);
+  if (jobListA || jobListB) return jobListA && jobListB;
   const x = subjectWords(a, job);
   const y = subjectWords(b, job);
   for (const property of ['count', ...askWords('supply')])
@@ -87,15 +91,17 @@ export function openQuestionsOf(
   const job = String(c.brief.fields.job_type?.value ?? '');
   let open: OpenQuestion[] = [];
   let lastAsked: OpenQuestion[] = [];
-  let singleAsk = false;
+  let singleJobListAsk = false;
   for (const m of c.thread) {
     if (m.from === 'agent') {
       lastAsked = [];
       const questions = scopingQuestions(m.text, isInvitation);
-      singleAsk =
+      const jobList = RE_JOB_LIST_QUESTION.exec(questions[0] ?? '');
+      singleJobListAsk =
         questions.length === 1 &&
         sentencesOf(m.text).filter(isQuestion).length === 1 &&
-        !RE_COMPOUND_ASK.test(questions[0]!);
+        jobList !== null &&
+        !RE_COMPOUND_ASK.test(questions[0]!.slice(jobList.index));
       questions.forEach((text, i) => {
         const again = open.find((q) => sameAsk(text, q.text, job));
         if (again) {
@@ -110,10 +116,8 @@ export function openQuestionsOf(
       continue;
     }
     if (m.from !== 'customer') continue;
-    if (singleAsk && RE_JOB_LIST_ANSWER.test(m.text))
-      open = open.filter(
-        (q) => !(lastAsked[0] === q && /^\s*(?:just checking,?\s*)?is that everything\?\s*$/i.test(q.text)),
-      );
+    if (singleJobListAsk && RE_JOB_LIST_ANSWER.test(m.text))
+      open = open.filter((q) => !(lastAsked[0] === q && RE_JOB_LIST_QUESTION.test(q.text)));
   }
 
   return open.filter((q) => !settled.has(q.id));
