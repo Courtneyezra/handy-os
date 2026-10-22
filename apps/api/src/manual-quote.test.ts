@@ -30,6 +30,7 @@ import {
   loadQuoteForJob,
   previewManualQuote,
   pricingSettingKey,
+  setQuotingSetting,
   startManualQuote,
 } from '@handy-os/quoting';
 import { createApp } from './app';
@@ -146,6 +147,72 @@ it('previews without writes, rejects selling prices and stale inputs, and retrie
     [jobId],
   );
   expect(queue[0]?.count).toBe(1);
+});
+
+it('prices an emergency at the published attendance rate, never a multiplier, and keeps it through an edit', async () => {
+  const jobId = await newJob();
+  const api = app();
+  const start = await api.fetch(request('deskManualQuote', jobId));
+  expect((await start.json()) as Record<string, unknown>).toMatchObject({
+    emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
+  });
+  // The business publishes its own rate: £84 an hour, at least £120.
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.emergency_rate',
+      { version: 2, hourlyPence: 8400, minimumChargePence: 12_000 },
+      systemActor('test'),
+    ),
+  );
+  const leak: ManualQuoteRequest = {
+    lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 120 } }],
+  };
+  const standard = ManualQuotePreview.parse(
+    await (await api.fetch(request('deskManualQuotePreview', jobId, leak))).json(),
+  );
+  expect(standard.emergencyRate).toBeUndefined();
+  const emergency = ManualQuotePreview.parse(
+    await (await api.fetch(request('deskManualQuotePreview', jobId, { ...leak, emergency: true }))).json(),
+  );
+  // Two hours at £84: £168, over the least. Nothing else moves it.
+  expect(emergency.emergencyRate).toEqual({ version: 2, hourlyPence: 8400, minimumChargePence: 12_000 });
+  expect(emergency.lines[0]!.amountPence).toBe(16_800);
+  expect(emergency.previewKey).not.toBe(standard.previewKey);
+  // Half an hour is topped up to the least an emergency is charged.
+  const short = ManualQuotePreview.parse(
+    await (
+      await api.fetch(
+        request('deskManualQuotePreview', jobId, {
+          lines: [
+            { lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } },
+          ],
+          emergency: true,
+        }),
+      )
+    ).json(),
+  );
+  expect(short.totalPence).toBe(12_000);
+  // A send must say emergency too: the preview it names was priced as one.
+  expect(
+    (await api.fetch(request('deskManualQuoteSend', jobId, { ...leak, previewKey: emergency.previewKey })))
+      .status,
+  ).toBe(409);
+  const sent = await api.fetch(
+    request('deskManualQuoteSend', jobId, { ...leak, emergency: true, previewKey: emergency.previewKey }),
+  );
+  expect(sent.status).toBe(200);
+  const version = await withBusiness(
+    t.db,
+    seeded.first,
+    async (scope) => (await loadQuoteForJob(scope, jobId))!.current!,
+  );
+  expect(version.totalPence).toBe(16_800);
+  expect(version.pricing).toMatchObject({
+    emergencyRate: { version: 2, hourlyPence: 8400 },
+    signals: { urgency: 'emergency' },
+  });
+  expect(version.lines[0]).toMatchObject({ priceBasis: 'scaled', aiLabourPence: 16_800 });
 });
 
 it('checks operator permission at the route and writer and keeps jobs in their business', async () => {

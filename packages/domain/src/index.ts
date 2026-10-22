@@ -214,10 +214,13 @@ export {
 export {
   flexTierPrices,
   tierDiscountLabel,
+  tierPremiumLabel,
+  tierPremiumPence,
   type FlexChooser,
   type FlexConfig,
   type FlexTierPrice,
   type FlexTierRule,
+  type TierPremium,
 } from './flex';
 export {
   demotionDue,

@@ -661,8 +661,11 @@ export async function price(request: PriceRequest, deps: PriceDeps): Promise<Pri
 export type LabourBasis =
   /** The catalogue (or a fixed tier) set this price. A change of time is the diary's; the price holds. */
   | { kind: 'held'; basis: 'catalogue' | 'fixed_tier'; labourPence: number }
-  /** The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a minute. */
-  | { kind: 'scaled'; pricedLabourPence: number; pricedMinutes: number }
+  /**
+   * The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a
+   * minute. `atRate`: a published rate priced it (Ben's emergency attendance rate), never a model.
+   */
+  | { kind: 'scaled'; pricedLabourPence: number; pricedMinutes: number; atRate?: boolean }
   /** Nothing priced this line by its description: its time at the category's reference rate. */
   | { kind: 'reference' };
 
@@ -750,7 +753,7 @@ export function reprice(request: RepriceRequest, settings: PricingSettings): Pri
       // A line still at the time the engine priced it is the model's price; at any other time it is that rate, scaled.
       priceBasis: !scaled
         ? 'reference'
-        : scaled.pricedMinutes === line.timeEstimateMinutes
+        : !scaled.atRate && scaled.pricedMinutes === line.timeEstimateMinutes
           ? 'model'
           : 'scaled',
       referencePricePence: reference.calculatedReferencePence,

@@ -64,6 +64,7 @@ import {
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
+  labourAtRate,
   replayPriceFactors,
   type PriceFactorBasis,
   nextReissue,
@@ -119,16 +120,19 @@ import {
   flexOptionsOf,
   flexDiscountBasisOf,
   flexOptionsFor,
+  priorityTierEntry,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
 import {
+  loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
+  type EmergencyRateSetting,
 } from './quote-agent-settings';
 import { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
 import {
@@ -481,22 +485,18 @@ function pricingWithDateTiers(
   lineCount: number,
 ): Record<string, unknown> {
   if (!Array.isArray(pricing.factors)) return pricing;
+  const read = options ? flexOptionsOf(options)! : null;
+  const settingsVersion = `date_tier:${settingsVersionOf(tiers.config)}`;
+  const priority = read ? priorityTierEntry(read, settingsVersion) : null;
+  const zeros = Array<number>(lineCount).fill(0);
   return {
     ...pricing,
     factors: [
-      ...(pricing.factors as Array<{ name?: unknown }>).filter((factor) => factor.name !== 'date_tier'),
-      ...(options
-        ? [
-            {
-              ...dateTierEntry(
-                flexOptionsOf(options)!,
-                tiers,
-                `date_tier:${settingsVersionOf(tiers.config)}`,
-              ),
-              perLinePence: Array<number>(lineCount).fill(0),
-            },
-          ]
-        : []),
+      ...(pricing.factors as Array<{ name?: unknown }>).filter(
+        (factor) => factor.name !== 'date_tier' && factor.name !== 'priority_tier',
+      ),
+      ...(read ? [{ ...dateTierEntry(read, tiers, settingsVersion), perLinePence: zeros }] : []),
+      ...(priority ? [{ ...priority, perLinePence: zeros }] : []),
     ],
   };
 }
@@ -1554,7 +1554,35 @@ async function manualJob(scope: BusinessScope, jobId: string) {
   return job;
 }
 
-async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, body: unknown) {
+/**
+ * Each line's labour at the published emergency attendance rate (call C3a), the least an emergency is
+ * charged topped up on the first line: a rate the business publishes, never a multiplier Ben picks.
+ * The lines keep it as their rate a minute, so an edited time is priced at it again.
+ */
+function atEmergencyRate(plan: EditPlan, rate: EmergencyRateSetting): void {
+  const labour = plan.lines.map((line) => labourAtRate(line.reprice.timeEstimateMinutes, rate.hourlyPence));
+  const short = Math.max(0, rate.minimumChargePence - labour.reduce((sum, pence) => sum + pence, 0));
+  if (labour.length) labour[0]! += short;
+  plan.lines.forEach((line, i) => {
+    line.reprice.labour = {
+      kind: 'scaled',
+      pricedLabourPence: labour[i]!,
+      pricedMinutes: line.reprice.timeEstimateMinutes,
+      atRate: true,
+    };
+    line.facts.aiLabourPence = labour[i]!;
+  });
+}
+
+/** An emergency is priced as one: the guardrails give it the emergency ceiling. */
+const EMERGENCY_SIGNALS: ContextualSignals = { ...STANDARD_SIGNALS, urgency: 'emergency' };
+
+async function priceManual(
+  scope: BusinessScope,
+  job: typeof jobs.$inferSelect,
+  body: unknown,
+  emergency: boolean,
+) {
   const checked = validateQuoteEdit(body, []);
   if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   const { settings } = await loadPricingSettings(scope);
@@ -1582,8 +1610,11 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
     line.facts.checkThis = false;
     line.facts.checkReason = null;
   }
+  const emergencyRate = emergency ? await loadEmergencyRate(scope) : null;
+  if (emergencyRate) atEmergencyRate(plan, emergencyRate);
+  const signals = emergencyRate ? EMERGENCY_SIGNALS : STANDARD_SIGNALS;
   const totals = reprice(
-    { lines: plan.lines.map((l) => l.reprice), signals: STANDARD_SIGNALS, batchDiscountPercent: 0 },
+    { lines: plan.lines.map((l) => l.reprice), signals, batchDiscountPercent: 0 },
     settings,
   );
   const depositPence = depositFor(
@@ -1600,12 +1631,14 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
         plan,
         totals,
         depositPence,
+        emergencyRate,
         vatRateBps: await vatRateFor(scope, settings),
       }),
     )
     .digest('hex');
   const preview: ManualQuotePreview = {
     previewKey,
+    ...(emergencyRate ? { emergencyRate } : {}),
     totalPence: totals.finalPricePence,
     depositPence,
     lines: totals.lineItems.map((l) => ({
@@ -1616,14 +1649,14 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
       materials: l.materials.map((m) => ({ name: m.name, quantity: m.quantity })),
     })),
   };
-  return { preview, plan, totals, settings };
+  return { preview, plan, totals, settings, signals, emergencyRate };
 }
 
 /** A preview writes nothing and needs no model or estimator. */
 export async function previewManualQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown },
+  input: { jobId: string; byPartyId: string; edit: unknown; emergency?: boolean },
 ): Promise<ManualQuotePreview> {
   return withBusiness(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
@@ -1633,7 +1666,7 @@ export async function previewManualQuote(
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
     if (quote) throw new ManualQuoteConflictError();
-    return (await priceManual(scope, job, input.edit)).preview;
+    return (await priceManual(scope, job, input.edit, input.emergency === true)).preview;
   });
 }
 
@@ -1641,7 +1674,7 @@ export async function previewManualQuote(
 export async function startManualQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string },
+  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string; emergency?: boolean },
 ): Promise<DraftedQuote> {
   return withBusiness(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
@@ -1666,7 +1699,12 @@ export async function startManualQuote(
         return { quoteId: existing.id, versionId: version.id, versionNo: version.versionNo, created: false };
       throw new ManualQuoteConflictError();
     }
-    const { preview, plan, totals, settings } = await priceManual(scope, job, input.edit);
+    const { preview, plan, totals, settings, signals, emergencyRate } = await priceManual(
+      scope,
+      job,
+      input.edit,
+      input.emergency === true,
+    );
     if (preview.previewKey !== input.previewKey) throw new ManualQuoteConflictError();
     const by = partyActor(input.byPartyId);
     const quoteId = randomUUID();
@@ -1696,8 +1734,9 @@ export async function startManualQuote(
       depositPence: preview.depositPence,
       band: null,
       pricing: {
-        signals: STANDARD_SIGNALS,
+        signals,
         batchDiscountPercent: 0,
+        ...(emergencyRate ? { emergencyRate } : {}),
         manualPreviewKey: preview.previewKey,
         manualRequestKey: requestKey,
       },

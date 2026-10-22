@@ -179,15 +179,15 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await shot(page, info, 'wp7-02-line-declined');
   // Flex is the tier the page opens on; she offers two of its days.
   await expect(page.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('button', { name: /Fri 9 Oct/ }).tap();
-  await page.getByRole('button', { name: /Thu 8 Oct/ }).tap();
+  await page.getByRole('button', { name: /Tue 13 Oct/ }).tap();
+  await page.getByRole('button', { name: /Mon 12 Oct/ }).tap();
   await shot(page, info, 'wp7-03-flex-dates');
   await page.getByRole('button', { name: /Hold my dates · pay £\d+ deposit/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const status = page.getByRole('region', { name: 'Your booking' });
   await expect(status).toBeVisible();
   await expect(status.getByLabel('Your job')).toContainText('2 jobs approved');
-  await expect(status).toContainText('Fri 9 Oct');
+  await expect(status).toContainText('Tue 13 Oct');
   const jobs = page.getByRole('list', { name: 'The jobs on your quote' });
   await expect(jobs.getByText('Approved', { exact: true })).toHaveCount(2);
   await expect(jobs.getByText('Declined: left for another visit')).toBeVisible();

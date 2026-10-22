@@ -444,10 +444,11 @@ export type QuoteLineStatus = (typeof QUOTE_LINE_STATUSES)[number];
 
 /**
  * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
- * a discount. Their windows and discounts are config (`packages/quoting/flex-tiers.json`), an open
- * question in PRD.md section 11; the discount is applied by the price writer, never by a model.
+ * a discount, and Priority, the next working day or within 48 hours, at a published premium on
+ * labour (call C3a, 22 Oct 2026). Their windows, discounts and premium are config
+ * (`packages/quoting/flex-tiers.json`); the price writer applies them, never a model.
  */
-export const FLEX_TIERS = ['pick_a_day', 'flex', 'relax'] as const;
+export const FLEX_TIERS = ['pick_a_day', 'flex', 'relax', 'priority'] as const;
 export type FlexTier = (typeof FLEX_TIERS)[number];
 
 /** How much an open question on a draft quote could move it (PRD requirement 13). */

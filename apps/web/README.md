@@ -175,8 +175,10 @@ tracker and the web form:
     are in [the provenance record](../../docs/quote-flow-provenance.md).
   - The customer approves or declines each unanswered line, and the last kept line cannot be declined.
     Recorded answers remain fixed when a revision adds new lines.
-  - Where the quote offers date tiers, the customer picks Pick a Day, Flex (Most popular, the default)
-    or Relax, then that tier's days.
+  - Where the quote offers date tiers, the customer picks Priority (while the diary has a day in its
+    reach, at its premium), Pick a Day, Flex (Most popular, the default) or Relax, then that tier's
+    days. Priority books only once the customer ticks the express request to start inside the
+    14-day cancellation period (`EARLY_START_REQUEST`).
   - Selection previews refresh dates for the kept work and cache prices by quote version. A refreshed
     quote drops selected keys that no longer exist; a refused checkout refreshes partial prices and
     availability. Proved by `QuoteChoice.test.tsx`.

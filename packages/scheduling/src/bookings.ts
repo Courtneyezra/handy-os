@@ -100,6 +100,11 @@ export interface HoldRequest {
   minutes: number;
   by: Actor;
   holdMinutes?: number;
+  /**
+   * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), with
+   * the version and the words they were shown. Kept on the booking with when it was made.
+   */
+  earlyStartRequest?: { version: number; wording: string };
 }
 
 export interface HeldSlot {
@@ -139,7 +144,8 @@ export async function holdSlot(
       live.contractorPartyId === contractorPartyId &&
       live.firstDay === day &&
       live.slot === slot &&
-      live.minutes === minutes;
+      live.minutes === minutes &&
+      (live.earlyStartRequest?.version ?? null) === (input.earlyStartRequest?.version ?? null);
     if (same && live.holdExpiresAt > now) {
       const holdExpiresAt = holdEndsAt(input, now);
       if (live.holdExpiresAt < holdExpiresAt) {
@@ -157,6 +163,7 @@ export async function holdSlot(
             slot,
             days: live.days.length,
             holdExpiresAt: holdExpiresAt.toISOString(),
+            ...(live.earlyStartRequest ? { earlyStartRequested: true } : {}),
           },
           idempotencyKey: `booking.held:${live.id}:${holdExpiresAt.toISOString()}`,
           occurredAt: now,
@@ -199,6 +206,9 @@ export async function holdSlot(
     heldBy: input.by,
     heldAt: now,
     holdExpiresAt,
+    earlyStartRequest: input.earlyStartRequest
+      ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
+      : null,
   });
   await appendEvent(scope, {
     type: 'booking.held',
@@ -210,6 +220,7 @@ export async function holdSlot(
       slot,
       days: days.length,
       holdExpiresAt: holdExpiresAt.toISOString(),
+      ...(input.earlyStartRequest ? { earlyStartRequested: true } : {}),
     },
     idempotencyKey: `booking.held:${bookingId}`,
     occurredAt: now,

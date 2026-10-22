@@ -52,10 +52,12 @@ await offerFlexDays(
   business,
   choice,
   {
+    // Thursday 8 and Friday 9 October are Priority's (the next working day, within 48 hours):
+    // Flex's days begin past them.
     flex: [
-      { date: '2026-10-09', routeReason: 'Already nearby that morning' },
-      { date: '2026-10-08', routeReason: 'On his way back from a job' },
-      { date: '2026-10-12', routeReason: 'First job of his day' },
+      { date: '2026-10-13', routeReason: 'Already nearby that morning' },
+      { date: '2026-10-12', routeReason: 'On his way back from a job' },
+      { date: '2026-10-14', routeReason: 'First job of his day' },
     ],
   },
   now(),

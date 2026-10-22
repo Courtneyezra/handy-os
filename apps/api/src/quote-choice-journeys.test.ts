@@ -163,7 +163,11 @@ it('plays the WP7 journeys: lines kept, a date tier, the hold and the deposit', 
             let request: Record<string, unknown> = { paymentOption: 'deposit_then_balance', declined };
             if (!tier || tier.chooser === 'exact_date') {
               const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
-              const choice = (tier?.days ?? offered.dates).find((day) => day.day >= earliest)!;
+              // No tier named is Pick a Day: its own days, which begin past Priority's reach.
+              const pickADay = quote.dateTiers.find((option) => option.tier === 'pick_a_day');
+              const choice = (tier?.days ?? pickADay?.days ?? offered.dates).find(
+                (day) => day.day >= earliest,
+              )!;
               request = {
                 ...request,
                 day: choice.day,

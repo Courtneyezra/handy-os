@@ -62,7 +62,8 @@ vocabulary:
 
 - `rate_card`, `materials_catalogue`, `similar_past_quotes` and `prior_attempt` are read before the
   call.
-- `suggest_slots` is read after it, for each date tier, for the draft's time on site.
+- `suggest_slots` is read after it, for each date tier but Priority (whose days are the diary's
+  when the customer looks), for the draft's time on site.
 
 The worker answers the tools from the services (`apps/worker/src/quote-agent-lane.ts`), and the eval
 binding answers them from `recorded-tools/`. The rules are held in code:

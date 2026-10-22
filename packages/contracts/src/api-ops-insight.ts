@@ -165,7 +165,7 @@ export const OpsConfigSection = z.object({
       roundToWholePounds: z.boolean(),
       tiers: z.array(
         z.object({
-          tier: z.enum(['pick_a_day', 'flex', 'relax']),
+          tier: z.enum(['pick_a_day', 'flex', 'relax', 'priority']),
           label: z.string(),
           summary: z.string(),
           discountBps: z.number().int().min(0).max(10000),
@@ -175,6 +175,9 @@ export const OpsConfigSection = z.object({
           maxDates: z.number().int().positive(),
           confirmNoticeHours: z.number().int().nonnegative(),
           popular: z.boolean(),
+          premium: z
+            .object({ labourBps: z.number().int(), minPence: z.number().int(), maxPence: z.number().int() })
+            .optional(),
         }),
       ),
     })

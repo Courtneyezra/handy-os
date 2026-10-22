@@ -167,11 +167,14 @@ const version = (business: SeededBusiness, id: string) =>
   withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, id)).then((v) => v!);
 const recordOf = (v: { pricing: unknown }) =>
   v.pricing as {
-    factors: Array<RecordedPriceFactor | { name: 'date_tier'; options: unknown[] }>;
+    factors: Array<RecordedPriceFactor | { name: 'date_tier' | 'priority_tier'; options: unknown[] }>;
     factorBasis: PriceFactorBasis;
   };
+/** The rules that made the price: the customer's choices of tier move nothing until made. */
 const priced = (v: { pricing: unknown }) =>
-  recordOf(v).factors.filter((f): f is RecordedPriceFactor => f.name !== 'date_tier');
+  recordOf(v).factors.filter(
+    (f): f is RecordedPriceFactor => f.name !== 'date_tier' && f.name !== 'priority_tier',
+  );
 
 describe('the price factors on a quote agent draft', () => {
   it('price at Handy’s card with the launch set, record every rule, and pay him at his own card', async () => {
@@ -212,6 +215,20 @@ describe('the price factors on a quote agent draft', () => {
     expect(flex.discountLabel).toBe('\u221210% on labour');
     // £122.50 of labour, 10% off it: £12.25; materials as quoted.
     expect(flex.totalPence).toBe(Math.round((v.totalPence - 1225) / 100) * 100);
+    // Priority is its own entry: the published premium, 20% of the labour, at least £20, at most £60.
+    expect(recordOf(v).factors.find((f) => f.name === 'priority_tier')).toMatchObject({
+      version: 1,
+      stage: 'customer_choice',
+      appliesTo: 'labour',
+      effectPence: 0,
+      inputs: { labourBps: 2000, minPence: 2000, maxPence: 6000 },
+      // £122.50 of labour: 20% is £24.50, to the pound £25 (the config rounds), inside the bounds.
+      options: [{ tier: 'priority', effectPence: 2500, label: '+20% on labour' }],
+      settingsVersion: expect.stringMatching(/^date_tier:/),
+    });
+    expect((v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'priority')!.totalPence).toBe(
+      v.totalPence + 2500,
+    );
     // The basis prices it again, entry for entry.
     const basis = recordOf(v).factorBasis;
     expect(replayPriceFactors(JSON.parse(JSON.stringify(basis)), entries).totalPence).toBe(v.totalPence);
@@ -400,11 +417,13 @@ describe('the price factors on a quote agent draft', () => {
       }
       expect(entries.reduce((sum, entry) => sum + entry.effectPence, 0)).toBe(v.totalPence);
       expect(recordOf(v).factors.find((entry) => entry.name === 'date_tier')).toMatchObject({
-        options: (v.flexOptions as FlexOptions).tiers.map((option) => ({
-          tier: option.tier,
-          effectPence: option.discountPence === 0 ? 0 : -option.discountPence,
-          label: option.discountLabel,
-        })),
+        options: (v.flexOptions as FlexOptions).tiers
+          .filter((option) => !option.premium)
+          .map((option) => ({
+            tier: option.tier,
+            effectPence: option.discountPence === 0 ? 0 : -option.discountPence,
+            label: option.discountLabel,
+          })),
       });
     };
     const jobId = await newJob(business);

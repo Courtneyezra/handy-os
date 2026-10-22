@@ -11,11 +11,14 @@ import { z } from 'zod';
 import {
   depositFor,
   flexTierPrices,
+  formatPence,
   PRICE_FACTOR_VERSIONS,
   tierCapacityDiscounts,
   tierDiscountLabel,
+  tierPremiumLabel,
   type FlexChooser,
   type FlexConfig,
+  type TierPremium,
 } from '@handy-os/domain';
 
 export interface FlexDay {
@@ -40,8 +43,13 @@ export interface FlexOption {
   maxDates: number;
   confirmNoticeHours: number;
   popular: boolean;
+  /** Priority's published premium on labour; absent on every other tier. */
+  premium?: TierPremium;
   totalPence: number;
   discountPence: number;
+  /** What the premium adds; 0 without one. */
+  premiumPence: number;
+  premiumLabel: string;
   /** Customer label, qualified by the recorded basis; empty at full price. */
   discountLabel: string;
   discountBasis?: 'labour' | 'total';
@@ -78,6 +86,8 @@ export function flexOptionsFor(
         ...rule,
         totalPence: price.totalPence,
         discountPence: price.discountPence,
+        premiumPence: price.premiumPence,
+        premiumLabel: price.premiumLabel,
         discountLabel:
           discountBasis === 'labour' ? price.discountLabel : price.discountLabel.replace(' on labour', ''),
         discountBasis,
@@ -143,9 +153,17 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
     if (typeof o.label !== 'string' || typeof o.summary !== 'string') return [];
     if (o.chooser !== 'exact_date' && o.chooser !== 'up_to_dates' && o.chooser !== 'business_picks')
       return [];
+    // Only Priority is priced by a premium, and Priority only by its own: one stored without it is not offered.
+    const premium = o.tier === 'priority' ? premiumOf(o.premium) : undefined;
+    if (o.tier === 'priority' && !premium) return [];
+    const read = { ...(o as FlexOption) };
+    delete read.premium;
     return [
       {
-        ...(o as FlexOption),
+        ...read,
+        ...(premium ? { premium } : {}),
+        premiumPence: premium && Number.isInteger(o.premiumPence) ? o.premiumPence! : 0,
+        premiumLabel: tierPremiumLabel(premium),
         popular: o.popular === true,
         discountLabel:
           o.discountBasis === 'labour'
@@ -158,6 +176,16 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
   return { baseTotalPence: baseTotalPence as number, tiers: options };
 }
 
+/** A stored premium, when it is whole. */
+function premiumOf(stored: unknown): TierPremium | undefined {
+  if (!stored || typeof stored !== 'object') return undefined;
+  const { labourBps, minPence, maxPence } = stored as Partial<TierPremium>;
+  return [labourBps, minPence, maxPence].every((n) => Number.isInteger(n) && n! >= 0) &&
+    minPence! <= maxPence!
+    ? { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! }
+    : undefined;
+}
+
 export function flexDiscountBasisOf(stored: unknown): 'labour' | 'total' {
   const options = flexOptionsOf(stored);
   return options?.tiers.some((option) => option.discountBasis !== 'labour') ? 'total' : 'labour';
@@ -165,8 +193,8 @@ export function flexDiscountBasisOf(stored: unknown): 'labour' | 'total' {
 
 /**
  * What the lines a customer keeps cost at a tier (WP7, PRD requirements 20 and 21): the tier's
- * discount on its recorded basis, rounded as the config rounds. All
- * lines kept, it is the tier's own stored price, so the page charges what the quote showed.
+ * discount on its recorded basis, rounded as the config rounds, or Priority's premium on their
+ * labour. All lines kept, it is the tier's own stored price, so the page charges what the quote showed.
  */
 export function keptTierPrice(
   options: FlexOptions,
@@ -174,16 +202,24 @@ export function keptTierPrice(
   keptBasePence: number,
   keptLabourPence: number,
   roundToWholePounds: boolean,
-): { totalPence: number; discountPence: number } {
+): { totalPence: number; discountPence: number; premiumPence: number } {
   if (keptBasePence === options.baseTotalPence)
-    return { totalPence: option.totalPence, discountPence: option.discountPence };
+    return {
+      totalPence: option.totalPence,
+      discountPence: option.discountPence,
+      premiumPence: option.premiumPence,
+    };
   const [price] = flexTierPrices(
     { roundToWholePounds, tiers: [option] },
     keptBasePence,
     keptLabourPence,
     option.discountBasis === 'labour' ? 'labour' : 'total',
   );
-  return { totalPence: price!.totalPence, discountPence: price!.discountPence };
+  return {
+    totalPence: price!.totalPence,
+    discountPence: price!.discountPence,
+    premiumPence: price!.premiumPence,
+  };
 }
 
 const TierCapacityHook = z.object({
@@ -222,12 +258,14 @@ export function flexConfigForPricing(
 /**
  * The date tier's entry on a version's price record: the customer's choice on its stored basis, with
  * each tier's effect and label. It moves nothing until the customer chooses, so its effect is 0.
+ * Priority is not in it: its premium is its own entry (`priorityTierEntry`).
  */
 export function dateTierEntry(
-  options: FlexOptions,
+  all: FlexOptions,
   capacity: { utilisationBps: number | null; moved: boolean },
   settingsVersion: string,
 ) {
+  const options = { ...all, tiers: all.tiers.filter((t) => !t.premium) };
   return {
     name: 'date_tier' as const,
     version: PRICE_FACTOR_VERSIONS.date_tier,
@@ -249,6 +287,28 @@ export function dateTierEntry(
       .filter((t) => t.discountBps > 0)
       .map((t) => `${t.label} ${t.discountLabel}`)
       .join('; '),
+    settingsVersion,
+  };
+}
+
+/**
+ * Priority's entry on a version's price record (`priority_tier@v1`, call C3a): the published premium
+ * on labour, its least and its most, and what it would add to this quote. It moves nothing until the
+ * customer chooses it, so its effect is 0; null when the version does not offer Priority.
+ */
+export function priorityTierEntry(options: FlexOptions, settingsVersion: string) {
+  const option = options.tiers.find((t) => t.tier === 'priority' && t.premium);
+  if (!option?.premium) return null;
+  return {
+    name: 'priority_tier' as const,
+    version: PRICE_FACTOR_VERSIONS.priority_tier,
+    stage: 'customer_choice' as const,
+    appliesTo: 'labour' as const,
+    inputs: { ...option.premium },
+    effectPence: 0,
+    perLinePence: [] as number[],
+    options: [{ tier: option.tier, effectPence: option.premiumPence, label: option.premiumLabel }],
+    label: `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
     settingsVersion,
   };
 }

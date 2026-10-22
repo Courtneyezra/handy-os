@@ -1189,6 +1189,8 @@ export const EVENT_REGISTRY = {
       slot: z.enum(DIARY_SLOTS),
       days: z.number().int().min(1),
       holdExpiresAt: z.iso.datetime(),
+      /** The customer asked to start inside the cancellation period; the words are on the booking. */
+      earlyStartRequested: z.literal(true).optional(),
     }),
   },
   'booking.confirmed': {

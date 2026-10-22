@@ -283,12 +283,21 @@ describe('the price factors', () => {
     }
   });
 
-  it('move the Flex and Relax discounts with the diary within their bounds, and never Pick a Day', () => {
+  it('move the Flex and Relax discounts with the diary within their bounds, and never Pick a Day or Priority', () => {
     const tiers = [
       { tier: 'pick_a_day', discountBps: 0 },
       { tier: 'flex', discountBps: 1000 },
       { tier: 'relax', discountBps: 1500 },
     ];
+    // Priority's premium never moves with demand, even under a bound naming it.
+    const priority = [{ tier: 'priority', discountBps: 0 }];
+    const named = {
+      ...DEFAULT_PRICE_FACTORS.tier_capacity,
+      enabled: true,
+      bounds: [{ tier: 'priority' as never, minDiscountBps: 0, maxDiscountBps: 5000 }],
+    };
+    for (const bps of [0, 9999])
+      expect(tierCapacityDiscounts(priority, named, bps)).toEqual({ tiers: priority, moved: false });
     const hook = { ...DEFAULT_PRICE_FACTORS.tier_capacity, enabled: true };
     const at = (bps: number | null, h = hook) =>
       tierCapacityDiscounts(tiers, h, bps).tiers.map((t) => t.discountBps);

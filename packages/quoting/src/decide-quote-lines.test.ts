@@ -242,25 +242,47 @@ describe('what the lines kept cost at a tier', () => {
     const { versionId } = await drafted();
     const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, versionId));
     const options = flexOptionsOf(version!.flexOptions)!;
-    expect(options.tiers.map((option) => option.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
+    expect(options.tiers.map((option) => option.tier)).toEqual(['priority', 'pick_a_day', 'flex', 'relax']);
     const flex = options.tiers.find((option) => option.tier === 'flex')!;
     expect(flex.discountBasis).toBe('labour');
     expect(keptTierPrice(options, flex, options.baseTotalPence, 0, true)).toEqual({
       totalPence: flex.totalPence,
       discountPence: flex.discountPence,
+      premiumPence: 0,
     });
     // £123.45 kept, £100 of it labour, 10% off the labour: £113.45, to the pound £113.
     expect(keptTierPrice(options, flex, 12_345, 10_000, true)).toEqual({
       totalPence: 11_300,
       discountPence: 1_045,
+      premiumPence: 0,
     });
     // Nothing off materials: kept lines that are all materials keep their price.
-    expect(keptTierPrice(options, flex, 12_345, 0, true)).toEqual({ totalPence: 12_345, discountPence: 0 });
+    expect(keptTierPrice(options, flex, 12_345, 0, true)).toEqual({
+      totalPence: 12_345,
+      discountPence: 0,
+      premiumPence: 0,
+    });
     const pickADay = options.tiers.find((option) => option.tier === 'pick_a_day')!;
     expect(keptTierPrice(options, pickADay, 12_345, 10_000, true)).toEqual({
       totalPence: 12_345,
       discountPence: 0,
+      premiumPence: 0,
     });
+    // Priority: 20% of the labour kept, at least £20 and at most £60, whoever the customer is.
+    const priority = options.tiers.find((option) => option.tier === 'priority')!;
+    expect(priority).toMatchObject({
+      premium: { labourBps: 2_000, minPence: 2_000, maxPence: 6_000 },
+      premiumLabel: '+20% on labour',
+      discountPence: 0,
+    });
+    expect(priority.totalPence).toBe(options.baseTotalPence + priority.premiumPence);
+    expect(keptTierPrice(options, priority, 20_000, 15_000, true)).toEqual({
+      totalPence: 23_000,
+      discountPence: 0,
+      premiumPence: 3_000,
+    });
+    expect(keptTierPrice(options, priority, 12_345, 0, true)).toMatchObject({ premiumPence: 2_000 });
+    expect(keptTierPrice(options, priority, 90_000, 80_000, true)).toMatchObject({ premiumPence: 6_000 });
   });
 
   it('uses legacy rounding for partial acceptance and recomputed successor options', () => {
@@ -282,10 +304,12 @@ describe('what the lines kept cost at a tier', () => {
     expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, true)).toEqual({
       totalPence: 9_100,
       discountPence: 955,
+      premiumPence: 0,
     });
     expect(keptTierPrice(stored, stored.tiers[0]!, 10_055, 55, false)).toEqual({
       totalPence: 9_050,
       discountPence: 1_005,
+      premiumPence: 0,
     });
     const successor = flexOptionsFor(
       DEFAULT_FLEX_CONFIG,

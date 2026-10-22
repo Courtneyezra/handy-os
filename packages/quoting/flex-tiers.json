@@ -1,7 +1,24 @@
 {
-  "note": "The date tiers a quote offers (PRD requirement 21). Data, reviewed like code (docs/handover/README.md rule 7). Values ported from the old app's three-tier flex booking (handyservices-app branch origin/dispatched: server/eve-pricing-engine.ts FLEX_DISCOUNTS and FLEX_WINDOW_DAYS, client/src/components/quote/FlexTierSelector.tsx labels, docs/architecture/modules/01-flex-tier-booking.md for who picks the day, adr-004-flex-tier.md for the Relax confirmation notice). Its tiers fast, flexible and relaxed are Pick a Day, Flex and Relax here. Pick a Day's horizonDays (how far ahead its days are offered) is not in the old app and is an assumption. Its margin multiplier is not adopted: the quote total keeps Pick a Day at full price, as the PRD requires. Still an open question (PRD.md section 11) until the captain signs the values off; a business may override them with the quoting.flex_tiers setting.",
+  "note": "The date tiers a quote offers (PRD requirement 21). Data, reviewed like code (docs/handover/README.md rule 7). Values ported from the old app's three-tier flex booking (handyservices-app branch origin/dispatched: server/eve-pricing-engine.ts FLEX_DISCOUNTS and FLEX_WINDOW_DAYS, client/src/components/quote/FlexTierSelector.tsx labels, docs/architecture/modules/01-flex-tier-booking.md for who picks the day, adr-004-flex-tier.md for the Relax confirmation notice). Its tiers fast, flexible and relaxed are Pick a Day, Flex and Relax here. Pick a Day's horizonDays (how far ahead its days are offered) is not in the old app and is an assumption. Its margin multiplier is not adopted: the quote total keeps Pick a Day at full price, as the PRD requires. Still an open question (PRD.md section 11) until the captain signs the values off; a business may override them with the quoting.flex_tiers setting. Priority (call C3a, 22 Oct 2026, the captain's pricing-strategy answer 'all (a)'): the customer chooses the next working day or a day within 48 hours, at a published premium of 20% of labour, at least £20 and at most £60, the same for everyone and never moved by demand; it is offered only when the diary has a day in its reach, and that day is Priority's, not Pick a Day's or Flex's.",
   "roundToWholePounds": true,
   "tiers": [
+    {
+      "tier": "priority",
+      "label": "Priority",
+      "summary": "Next working day or within 48 hours",
+      "discountBps": 0,
+      "windowDays": 1,
+      "horizonDays": 2,
+      "chooser": "exact_date",
+      "maxDates": 1,
+      "confirmNoticeHours": 0,
+      "popular": false,
+      "premium": {
+        "labourBps": 2000,
+        "minPence": 2000,
+        "maxPence": 6000
+      }
+    },
     {
       "tier": "pick_a_day",
       "label": "Pick a Day",

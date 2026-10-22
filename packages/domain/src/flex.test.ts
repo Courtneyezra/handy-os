@@ -4,7 +4,7 @@
  * `packages/quoting/flex-tiers.json` carries them.
  */
 import { describe, expect, it } from 'vitest';
-import { flexTierPrices, tierDiscountLabel, type FlexConfig } from './flex';
+import { flexTierPrices, tierDiscountLabel, tierPremiumPence, type FlexConfig } from './flex';
 
 const CONFIG: FlexConfig = {
   roundToWholePounds: true,
@@ -80,5 +80,53 @@ describe('the price of each tier', () => {
       '\u221215% on labour',
     ]);
     expect(tierDiscountLabel(1250)).toBe('\u221212.5% on labour');
+  });
+});
+
+describe('Priority', () => {
+  const PRIORITY: FlexConfig = {
+    roundToWholePounds: true,
+    tiers: [
+      ...CONFIG.tiers,
+      {
+        tier: 'priority',
+        label: 'Priority',
+        summary: 'Next working day or within 48 hours',
+        discountBps: 0,
+        windowDays: 1,
+        horizonDays: 2,
+        chooser: 'exact_date',
+        maxDates: 1,
+        confirmNoticeHours: 0,
+        popular: false,
+        premium: { labourBps: 2000, minPence: 2000, maxPence: 6000 },
+      },
+    ],
+  };
+  const premium = PRIORITY.tiers.at(-1)!.premium!;
+
+  it('adds 20% of the labour, at least £20 and at most £60, to the pound', () => {
+    // £150 of labour: £30.
+    expect(tierPremiumPence(premium, 15_000, true)).toBe(3_000);
+    // £67.50: 20% is £13.50, under the least, so £20.
+    expect(tierPremiumPence(premium, 6_750, true)).toBe(2_000);
+    // £500: 20% is £100, over the most, so £60.
+    expect(tierPremiumPence(premium, 50_000, true)).toBe(6_000);
+    // £122.50: £24.50, to the pound £25; unrounded, £24.50.
+    expect(tierPremiumPence(premium, 12_250, true)).toBe(2_500);
+    expect(tierPremiumPence(premium, 12_250, false)).toBe(2_450);
+    // Work that is all materials still pays the least.
+    expect(tierPremiumPence(premium, 0, true)).toBe(2_000);
+  });
+
+  it('is the quote plus the premium, with nothing taken off and the other tiers as they were', () => {
+    const prices = flexTierPrices(PRIORITY, 14_110, 6_750);
+    expect(prices.map((p) => [p.tier, p.totalPence, p.discountPence, p.premiumPence])).toEqual([
+      ['pick_a_day', 14_110, 0, 0],
+      ['flex', 13_400, 710, 0],
+      ['relax', 13_100, 1_010, 0],
+      ['priority', 16_110, 0, 2_000],
+    ]);
+    expect(prices.at(-1)!).toMatchObject({ discountLabel: '', premiumLabel: '+20% on labour' });
   });
 });

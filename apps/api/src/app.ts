@@ -533,7 +533,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       const edit = { lines: parsed.data.lines };
       try {
         await requireReceiptObjects(auth.db, principal, jobId, edit, photos);
-        const input = { jobId, byPartyId: principal.partyId, edit };
+        const input = {
+          jobId,
+          byPartyId: principal.partyId,
+          edit,
+          emergency: parsed.data.emergency === true,
+        };
         const result =
           key === 'deskManualQuotePreview'
             ? await previewManualQuote(auth.db, principal, input)

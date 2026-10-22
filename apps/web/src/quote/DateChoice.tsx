@@ -1,6 +1,8 @@
 /**
- * The date choice (PRD requirement 21): Pick a Day at the full price, Flex and Relax at their
- * discount, then the days each tier takes. Pick a Day: one date and a part of it. Flex: up to its
+ * The date choice (PRD requirement 21): Priority at its published premium, Pick a Day at the full
+ * price, Flex and Relax at their discount, then the days each tier takes. Priority: the next working
+ * day or one within 48 hours, and the customer's express request to start inside the cancellation
+ * period. Pick a Day: one date and a part of it. Flex: up to its
  * number of dates, and the handyman's route picks one. Relax: no date; the business picks one in the
  * window and confirms it ahead.
  *
@@ -9,7 +11,7 @@
  * date grid (pick up to three, numbered, the oldest dropped for a fourth). The tiers, their prices
  * and their days are the API's; the page only shows them and says which the customer picked.
  */
-import type { DiarySlot, FlexTier, QuoteDateTier } from '@handy-os/contracts';
+import { EARLY_START_REQUEST, type DiarySlot, type FlexTier, type QuoteDateTier } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState } from 'react';
 import { dayLabel, pounds, SLOT_LABELS } from './format';
@@ -30,7 +32,7 @@ export function TierCards({
   pricesExact: boolean;
   onChoose: (tier: FlexTier) => void;
 }) {
-  const full = tiers.find((tier) => tier.discountBps === 0)?.totalPence;
+  const full = tiers.find((tier) => tier.discountBps === 0 && tier.premiumPence === undefined)?.totalPence;
   return (
     <section aria-labelledby="tier-heading" className="hs-stack">
       <div className="hs-row hs-sp">
@@ -51,7 +53,11 @@ export function TierCards({
             <span className="hs-row hs-sp">
               <b>{tier.label}</b>
               <span className={tier.discountBps > 0 ? 'hs-pill hs-pill-save' : 'hs-pill'}>
-                {tier.discountBps > 0 ? tier.discountLabel : 'Full price'}
+                {tier.discountBps > 0
+                  ? tier.discountLabel
+                  : tier.premiumPence !== undefined
+                    ? `+${pounds(tier.premiumPence)}`
+                    : 'Full price'}
               </span>
             </span>
             <span className="hs-tiny hs-mut">{tier.summary}</span>
@@ -73,6 +79,8 @@ export function TierCards({
 /** The line under the cards: what the chosen tier asks of the customer. */
 export function tierHelp(tier: QuoteDateTier, handymanName: string | null): string {
   const who = handymanName ? `${handymanName}'s` : 'the handyman’s';
+  if (tier.premiumPence !== undefined)
+    return `The next working day or within 48 hours, for ${pounds(tier.premiumPence)} more (${tier.premiumLabel ?? 'on labour'}).`;
   if (tier.chooser === 'exact_date') return 'You pick one date, at the full price.';
   if (tier.chooser === 'up_to_dates')
     return `Pick up to ${tier.maxDates} dates within ${tier.windowDays} days. We hold the one that best fits ${who} route.`;
@@ -181,5 +189,21 @@ export function FlexDays({
             : `${picked.length} picked.`}
       </p>
     </div>
+  );
+}
+
+/** Priority's express request to start inside the 14-day cancellation period, in the words recorded. */
+export function EarlyStart({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="cq-row cq-tiny">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{EARLY_START_REQUEST.wording}</span>
+    </label>
   );
 }

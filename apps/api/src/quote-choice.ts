@@ -2,8 +2,11 @@
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
  *   lines   each line approved or declined. The lines kept are the job and the price; at least one is kept.
- *   tier    Pick a Day at the quote's price; Flex and Relax at their discount, from config
- *   days    Pick a Day: the day and part the customer picked. Flex: the days they offered, and the
+ *   tier    Pick a Day at the quote's price; Flex and Relax at their discount; Priority at its
+ *           published premium on labour, from config
+ *   days    Pick a Day and Priority: the day and part the customer picked. Priority's days are the
+ *           diary's within its reach (the next working day, within 48 hours): offered only while
+ *           the diary has one, and no other tier's for the customer to pick. Flex: the days they offered, and the
  *           route picks the first of them the diary can take. Relax: the route's days in the
  *           window, then any other day in it, soonest first; the business picks.
  *
@@ -126,17 +129,38 @@ export async function totalsOf(scope: BusinessScope, lines: ChargedChoice['lines
 }
 
 /**
+ * The last day of Priority's reach where the quote offers Priority, else null: its horizon from the
+ * first bookable day (within 48 hours), or the handyman's next working day where that is later (a
+ * Friday's Priority is Monday). A day in it is Priority's: Pick a Day and Flex offer the customer
+ * none of it, so the premium is never the dearer way to the same day.
+ */
+export function priorityReachEnds(
+  rules: readonly DateTierRule[],
+  firstDay: string,
+  nextWorkingDay: string | null = null,
+): string | null {
+  const priority = rules.find((rule) => rule.premium);
+  if (!priority) return null;
+  const horizon = addDays(firstDay, priority.horizonDays - 1);
+  return nextWorkingDay && nextWorkingDay > horizon ? nextWorkingDay : horizon;
+}
+
+/**
  * The days a tier offers on the page: the diary's days within the tier's reach, each with the
- * route's reason where the route suggested it. Pick a Day offers every such day; Flex only the
- * days the route suggested, best first; Relax the route's days, for the customer to see the window.
+ * route's reason where the route suggested it. Pick a Day and Priority offer every such day; Flex
+ * only the days the route suggested, best first; Relax the route's days, for the customer to see the
+ * window. Past `priorityEnds`, the days the customer picks for any tier but Priority begin.
  */
 export function tierDays(
   rule: DateTierRule,
   dates: readonly DiaryDate[],
   firstDay: string,
+  priorityEnds: string | null = null,
 ): QuoteDateTier['days'] {
-  const lastDay = addDays(firstDay, rule.horizonDays - 1);
-  const inReach = dates.filter((date) => date.day >= firstDay && date.day <= lastDay);
+  const lastDay = rule.premium && priorityEnds ? priorityEnds : addDays(firstDay, rule.horizonDays - 1);
+  const reserved = (day: string) =>
+    !rule.premium && rule.chooser !== 'business_picks' && priorityEnds !== null && day <= priorityEnds;
+  const inReach = dates.filter((date) => date.day >= firstDay && date.day <= lastDay && !reserved(date.day));
   const reasons = new Map(rule.days.map((d) => [d.date, d.routeReason]));
   if (rule.chooser === 'exact_date')
     return inReach.map((date) => ({ ...date, reason: reasons.get(date.day) ?? null }));
@@ -147,7 +171,10 @@ export function tierDays(
   });
 }
 
-/** The tiers as the page offers them, each priced for every line (or the lines already kept). */
+/**
+ * The tiers as the page offers them, each priced for every line (or the lines already kept).
+ * Priority is left off while the diary has no day in its reach.
+ */
 export async function tiersOnPage(
   scope: BusinessScope,
   choices: QuoteChoices,
@@ -156,10 +183,14 @@ export async function tiersOnPage(
   dates: readonly DiaryDate[],
   firstDay: string,
   terms: PaymentTerms,
+  nextWorkingDay: string | null = null,
 ): Promise<QuoteDateTier[]> {
   const rules = await choices.tiersOf(scope, version);
+  const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const tiers: QuoteDateTier[] = [];
   for (const rule of rules) {
+    const days = tierDays(rule, dates, firstDay, priorityEnds);
+    if (rule.premium && days.length === 0) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const totals = await totalsOf(scope, charged.lines, terms);
     tiers.push({
@@ -175,8 +206,9 @@ export async function tiersOnPage(
       popular: rule.popular,
       totalPence: totals.totalPence,
       discountPence: charged.discountPence,
+      ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       depositPence: totals.deposit.duePence,
-      days: tierDays(rule, dates, firstDay),
+      days,
     });
   }
   return tiers;
@@ -214,6 +246,7 @@ export async function resolveChoice(
   request: QuoteCheckoutRequest,
   dates: readonly DiaryDate[],
   firstDay: string,
+  nextWorkingDay: string | null = null,
 ): Promise<ResolvedChoice> {
   const answers = await choices.lineAnswersOf(scope, version);
   const declined = [...new Set(request.declined ?? [])];
@@ -222,12 +255,13 @@ export async function resolveChoice(
   // A request that names no tier, on a quote that offers them, is Pick a Day: a day at the full price.
   const rule = request.tier
     ? rules.find((r) => r.tier === request.tier)
-    : rules.find((r) => r.chooser === 'exact_date' && r.discountBps === 0);
+    : rules.find((r) => r.chooser === 'exact_date' && r.discountBps === 0 && !r.premium);
   if (request.tier && !rule) throw new ChoiceRefused('tier_unavailable');
   const tier = rule?.tier ?? null;
   const charged = await chargeFor(scope, choices, version, accepted, tier);
 
-  const offered = rule ? tierDays(rule, dates, firstDay) : [];
+  const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
+  const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
   if (rule) {
     const days =
       rule.chooser === 'exact_date'
@@ -237,8 +271,13 @@ export async function resolveChoice(
         : rule.chooser === 'up_to_dates'
           ? (request.days ?? [])
           : [...(request.days ?? []), ...(request.day ? [request.day] : [])];
+    // Priority's reach runs to the next working day where that is past its horizon.
+    const reach =
+      rule.premium && priorityEnds
+        ? { ...rule, horizonDays: (Date.parse(priorityEnds) - Date.parse(firstDay)) / 86_400_000 + 1 }
+        : rule;
     const check = checkFlexChoice(
-      rule,
+      reach,
       { tier: rule.tier, dates: days },
       offered.map((d) => d.day),
       firstDay,
