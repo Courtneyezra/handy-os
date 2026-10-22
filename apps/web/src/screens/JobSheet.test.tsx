@@ -212,6 +212,7 @@ describe('the job sheet', () => {
     expect(calls.map((call) => [call.path, call.body])).toEqual([
       ['/v1/me', undefined],
       [pathOf('jobSheet', { jobId: JOB_ID }), undefined],
+      [pathOf('deskJobThread', { jobId: JOB_ID }), undefined],
       [pathOf('raiseJobComplaint', { jobId: JOB_ID }), {}],
       [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000, reason: 'work_not_done' }],
     ]);
