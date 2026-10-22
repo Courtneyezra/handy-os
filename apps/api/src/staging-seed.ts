@@ -7,7 +7,7 @@ import {
   type ProductionConfig,
   type Role,
 } from '@handy-os/contracts';
-import { assignRole, linkLogin } from '@handy-os/identity';
+import { addIdentifier, assignRole, findPartyByAddress, linkLogin, parseAddress } from '@handy-os/identity';
 import { setContractorProfile } from '@handy-os/orchestration';
 import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -19,6 +19,20 @@ const demos: readonly [string, Role][] = [
   ['00000000-0000-4000-8000-000000000004', 'customer'],
 ];
 
+/**
+ * The demo handyman's phone, from `STAGING_TEST_HANDYMAN_PHONE`, so masked messaging can be tried
+ * from a consenting tester's handset. Absent, the demo handyman has no phone. A number that is not
+ * one of `STAGING_ALLOWED_PHONES` is refused before anything is written.
+ */
+function testHandymanPhone(config: ProductionConfig, env: Record<string, string | undefined>) {
+  const given = env.STAGING_TEST_HANDYMAN_PHONE?.trim();
+  if (!given) return null;
+  const address = parseAddress(given);
+  if (address?.kind !== 'phone_e164' || !config.stagingAllowlist?.phones.includes(address.value))
+    throw new Error('STAGING_TEST_HANDYMAN_PHONE must be one of STAGING_ALLOWED_PHONES');
+  return address;
+}
+
 /** Invented demo parties, repeatable through the event, role and login paths. */
 export async function seedStaging(
   db: Database,
@@ -26,6 +40,7 @@ export async function seedStaging(
   subjects: Record<string, string | undefined>,
 ): Promise<void> {
   if (!config.staging) throw new Error('demo seed requires validated staging configuration');
+  const handymanPhone = testHandymanPhone(config, subjects);
   await ensureBusiness(db, {
     id: config.businessId,
     slug: config.businessSlug,
@@ -60,6 +75,12 @@ export async function seedStaging(
       const subject = subjects[`STAGING_CLERK_${role.toUpperCase()}_SUBJECT`];
       if (subject && role !== 'customer')
         await linkLogin(scope, { partyId: id, provider: 'clerk', subject, by });
+      if (role === 'contractor' && handymanPhone) {
+        const holder = await findPartyByAddress(scope, handymanPhone);
+        if (holder && holder.partyId !== id)
+          throw new Error('STAGING_TEST_HANDYMAN_PHONE is already another party\'s number');
+        if (!holder) await addIdentifier(scope, { partyId: id, address: handymanPhone, source: 'staff', by });
+      }
       if (role === 'contractor') {
         const [profile] = await scope.tx
           .select({ id: schema.contractorProfiles.id })

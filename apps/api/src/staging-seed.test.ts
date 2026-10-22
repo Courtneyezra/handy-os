@@ -128,3 +128,31 @@ it('refuses a production seed before database access', async () => {
     'requires validated staging',
   );
 });
+
+it('gives the demo handyman an allowlisted test phone, once, and refuses any other number', async () => {
+  const phoned = {
+    ...config,
+    businessId: '00000000-0000-4000-8000-000000000030',
+    businessSlug: 'phoned-demo',
+    stagingAllowlist: { phones: ['+447700900123'], emails: ['tester@example.invalid'] },
+  } as ProductionConfig;
+  const phones = () =>
+    test.admin('select party_id, value from party_identifiers where business_id = $1 and kind = $2', [
+      phoned.businessId,
+      'phone_e164',
+    ]);
+  await expect(
+    seedStaging(test.db, phoned, { STAGING_TEST_HANDYMAN_PHONE: '+447700900124' }),
+  ).rejects.toThrow('STAGING_TEST_HANDYMAN_PHONE must be one of STAGING_ALLOWED_PHONES');
+  expect(await test.admin('select id from businesses where id = $1', [phoned.businessId])).toEqual([]);
+  await seedStaging(test.db, phoned, {});
+  expect(await phones()).toEqual([]);
+  await seedStaging(test.db, phoned, { STAGING_TEST_HANDYMAN_PHONE: '+447700900123' });
+  const before = await test.admin('select count(*)::int as count from events');
+  await seedStaging(test.db, phoned, { STAGING_TEST_HANDYMAN_PHONE: '+447700900123' });
+  expect(await test.admin('select count(*)::int as count from events')).toEqual(before);
+  expect(await phones()).toEqual([{ party_id: contractor, value: '+447700900123' }]);
+  await expect(
+    seedStaging(test.db, { ...phoned, stagingAllowlist: undefined }, { STAGING_TEST_HANDYMAN_PHONE: '+447700900123' }),
+  ).rejects.toThrow('must be one of STAGING_ALLOWED_PHONES');
+});
