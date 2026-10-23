@@ -27,6 +27,7 @@
  */
 import type { Actor, AutonomyLevel, EventPayload } from '@handy-os/contracts';
 import {
+  gateFieldSlug,
   gatePrecision,
   quoteEditSeverity,
   type GateFieldRule,
@@ -103,7 +104,10 @@ export function recordGateDecision(
       },
     });
   }
-  const keys = decision.reopened.slice(0, MAX_REOPENED_ARGS).map((f, i) => [`field${i + 1}`, f.key]);
+  // A key is a short identifier on the log, whatever wrote it: never the quoter's free text.
+  const keys = decision.reopened
+    .slice(0, MAX_REOPENED_ARGS)
+    .map((f, i) => [`field${i + 1}`, gateFieldSlug(f.key) || 'unnamed']);
   return recordAgentDecision(scope, {
     ...common,
     agent: 'quote',

@@ -3504,6 +3504,23 @@ export class Desk implements DeskLike {
       {
         ...this.deps.lead!,
         recordDecisions: (...args) => this.recordLeadDecisions(ctx, ...args),
+        ...(this.deps.lead!.recordTurn
+          ? {
+              recordTurn: (file, turn, entries) =>
+                this.deps.lead!.recordTurn!(
+                  file,
+                  turn,
+                  entries.map((entry) =>
+                    entry.kind === 'decisions'
+                      ? {
+                          ...entry,
+                          decisions: entry.decisions.map((d) => ({ ...d, step: ++ctx.decisionStep })),
+                        }
+                      : entry,
+                  ),
+                ),
+            }
+          : {}),
         ...(this.deps.lead!.onReady || !this.deps.quoting
           ? {}
           : {

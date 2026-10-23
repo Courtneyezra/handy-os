@@ -164,10 +164,33 @@ export interface GateReopenResult {
   ignored: QuoterOpenQuestion[];
 }
 
+/** Words as a field key: lower case, runs of anything else as one underscore, at most 40 characters. */
+export function gateFieldSlug(words: string): string {
+  return words
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+/, '')
+    .slice(0, 40)
+    .replace(/_+$/, '');
+}
+
+/**
+ * The key a quoter's question reopens: the category's field when it names one, else what it names
+ * as a slug (the quote agent may name a line, "Fit three internal doors", where it means a field),
+ * else `open_question_<id>`. Never free text: the key is a brief field and a decision-log argument.
+ */
+function reopenKey(category: GateCategoryRule | null, q: QuoterOpenQuestion): string {
+  const named = gateFieldSlug(q.field ?? '');
+  const own = category?.fields.find((f) => f.key === q.field?.trim() || f.key === named);
+  if (own) return own.key;
+  return /^[a-z]/.test(named) ? named : `open_question_${q.id.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+}
+
 /**
  * Reopen the gate on the quoter's high-impact open questions. Each one puts back the field it is
  * about: the category's own rule when the taxonomy names that field, otherwise an answer the
- * customer gives (keyed by the field it names, or `open_question_<id>`). A field from an earlier
+ * customer gives (keyed by the field it names as a slug, or `open_question_<id>`). A field from an earlier
  * reopen that is still not met stays open. Reopening clears Ben's mark, because the quoter has
  * asked something the mark did not settle; Ben may mark the case scoped again.
  */
@@ -188,7 +211,7 @@ export function reopenGate(
       if (!fieldMet(rule, brief.fields[rule.key], previous.atRevision)) fields.set(rule.key, rule);
   const reopened: GateFieldRule[] = [];
   for (const q of reopening) {
-    const key = q.field?.trim() || `open_question_${q.id.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+    const key = reopenKey(category, q);
     const rule = category?.fields.find((f) => f.key === key) ?? {
       key,
       label: q.question,

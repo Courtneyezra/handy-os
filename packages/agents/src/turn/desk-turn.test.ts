@@ -10,11 +10,11 @@ import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
-import type { LeadDeskDeps } from './desk-turn';
+import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
 
 /** The models the agent itself called: the desk's opt-out and channel-preference reading is the router's. */
 const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
@@ -554,10 +554,15 @@ describe('the lead agent on the desk', () => {
 
     answer.input.fields[0]!.evidence_message = stale.file.turns.length + 1;
     const answered = await door.message({ from: DRAMA_PHONE, text: 'Yes, there is a valve on each pipe.' });
-    expect(answered.received).toEqual(['Thanks, your quote will follow.']);
+    // A redraft that did not start is held for Ben, and the reply promises no quote it cannot keep.
+    expect(answered.received).toEqual(fails ? [] : ['Thanks, your quote will follow.']);
     expect(answered.file.stage).toBe('ready');
-    if (fails) expect(answered.file.gateReopen?.versionId).toBe('version-1');
-    else expect(answered.file.gateReopen).toBeNull();
+    if (fails) {
+      expect(answered.file.gateReopen?.versionId).toBe('version-1');
+      expect(answered.file.held.map((item) => item.reason)).toContainEqual(
+        expect.stringContaining('the draft did not start'),
+      );
+    } else expect(answered.file.gateReopen).toBeNull();
     expect(onReady).toHaveBeenCalledTimes(2);
     expect(recorded).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
   });
@@ -1393,4 +1398,149 @@ it('refuses free text too long for three bubbles and holds the turn instead of s
   expect(result.decision).toBe('hold');
   expect(door.gate.sent).toHaveLength(0);
   expect(file.held.some((item) => /refused: keep it to 3 short bubbles/.test(item.reason))).toBe(true);
+});
+
+const PROMISE_BENCH =
+  "Lovely, thanks for confirming.\n\nI'll get it priced up from what you've told me and send the quote over.";
+
+/**
+ * The captain's bench conversation of 23 Oct 2026 (+447700900703, a drama number): the customer said
+ * "no thats all for now", the case went ready, and the quote agent's high-impact question named a
+ * line, "Fit three internal doors", where a brief field belongs. That key reached the decision log as
+ * free text, the turn threw before its reply, and the queue replayed the whole turn five times.
+ */
+describe('the bench conversation: a turn that fails after its reply is staged', () => {
+  const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+  const ready = { name: 'transition', input: { to_stage: 'ready' } };
+  const scoped = {
+    name: 'update_brief',
+    input: {
+      category: 'odd_jobs',
+      fields: [
+        { key: 'job_type', value: 'fit door', confidence: 0.95, evidence_message: 1 },
+        { key: 'customer_supplies_materials', value: true, confidence: 0.95, evidence_message: 1 },
+        { key: 'postcode', value: 'NG7 4DU', confidence: 0.97, evidence_message: 1 },
+      ],
+    },
+  };
+  const PROMISE = PROMISE_BENCH;
+  const ASKED = 'I have three doors to fit and I have them already. NG7 4DU';
+  const doorsQuestion = {
+    question: 'Are the doors pre-hung, or do they need hanging and trimming?',
+    impact: 'high',
+    field: 'Fit three internal doors',
+  };
+
+  it("keys the quoter's free-text field as a slug, asks its question once and logs the turn once", async () => {
+    const gates: LeadGateRecord[] = [];
+    const onReady = vi
+      .fn<NonNullable<LeadDeskDeps['onReady']>>()
+      .mockResolvedValue({ versionId: 'version-1', openQuestions: [doorsQuestion], awaitingAnswers: true });
+    const { door, decisions } = leadDoor(
+      [
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Are the doors pre-hung, or do they need hanging and trimming?')] },
+        final(),
+      ],
+      { onReady, recordGate: async (_file, _turn, decision) => void gates.push(decision) },
+    );
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+
+    expect(received).toEqual(['Are the doors pre-hung, or do they need hanging and trimming?']);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(file.stage).toBe('scoping');
+    expect(file.gateReopen).toMatchObject({
+      versionId: 'version-1',
+      fields: [{ key: 'fit_three_internal_doors', label: doorsQuestion.question }],
+    });
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(gates.map((g) => g.kind)).toEqual(['verdict', 'reopen']);
+    const reopen = gates[1]!;
+    if (reopen.kind !== 'reopen') throw new Error('the second gate record is the reopen');
+    for (const field of reopen.reopened)
+      expect(DecisionArgumentValue.safeParse(field.key).success).toBe(true);
+    // One set of decisions: the first pass and the pass that asked, each once.
+    expect(decisions).toHaveLength(2);
+    const steps = decisions.flat().map((d) => d.step);
+    expect(new Set(steps).size).toBe(steps.length);
+  });
+
+  it('sends the staged reply without its promise when the draft does not start, and holds the draft', async () => {
+    const onReady = vi
+      .fn<NonNullable<LeadDeskDeps['onReady']>>()
+      .mockRejectedValue(new Error('the quote agent failed'));
+    const { door, decisions } = leadDoor([{ tools: [scoped, ready, send(PROMISE)] }, final()], { onReady });
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+
+    expect(received).toEqual(['Lovely, thanks for confirming.']);
+    expect(file.stage).toBe('ready');
+    expect(file.held.map((item) => item.reason)).toContainEqual(
+      expect.stringContaining('the draft did not start (the quote agent failed)'),
+    );
+    expect(decisions).toHaveLength(1);
+  });
+
+  it('logs no decision for a turn that throws before its reply, so a retry logs the turn once', async () => {
+    const gates: LeadGateRecord[] = [];
+    const { door, decisions } = leadDoor([{ tools: [scoped, ready, send(PROMISE)] }, final()], {
+      recordGate: async (_file, _turn, decision) => void gates.push(decision),
+      ports: () => ({
+        facts: () => [],
+        gate: (brief, c) => {
+          const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+          return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+        },
+        transitionStage: async () => {
+          throw new Error('the database went away');
+        },
+      }),
+    });
+    await expect(door.message({ from: DRAMA_PHONE, text: ASKED })).rejects.toThrow('the database went away');
+    expect(decisions).toEqual([]);
+    expect(gates).toEqual([]);
+    expect(door.gate.sent).toEqual([]);
+  });
+
+  it('raises one Ben card for a photo the intake already put on his list', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'flag_human',
+              input: { reason: 'media_review', note: 'Customer sent a photo of the room to paint.' },
+            },
+            send('Thanks for the photo. Which room is it?'),
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      { reviewCustomerMedia: true },
+    );
+    const { file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Here is the room',
+      media: [
+        { id: 'media-room', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
+    expect(received).toEqual(['Thanks for the photo. Which room is it?']);
+    expect(file.held.filter((item) => item.reason.startsWith('customer_media_review:'))).toHaveLength(1);
+    expect(file.held.filter((item) => item.reason.startsWith('media_review:'))).toEqual([]);
+  });
+});
+
+describe('a reply with the quote promise taken out', () => {
+  it.each([
+    [PROMISE_BENCH, 'Lovely, thanks for confirming.'],
+    [
+      "Lovely, that's everything I need.\n\nI'll get it priced up and send the quote over to you.",
+      "Lovely, that's everything I need.",
+    ],
+    ['Thanks, your quote will follow.', ''],
+    ['Thanks. Which room is it?', 'Thanks. Which room is it?'],
+  ])('%j becomes %j', (text, kept) => expect(withoutQuotePromise(text)).toBe(kept));
 });

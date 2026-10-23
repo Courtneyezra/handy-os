@@ -227,6 +227,41 @@ describe('gate reopens on quoter questions', () => {
     }
   });
 
+  it("records a reopen whose key came from the quoter's words as a short identifier", async () => {
+    // The captain's bench, 23 Oct 2026: a free-text field once made this decision unrecordable.
+    const db = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(db.db)).first;
+      await withBusiness(db.db, seeded, (scope) =>
+        recordGateDecision(scope, {
+          kind: 'reopen',
+          caseFileId: seeded.caseFileId,
+          jobId: seeded.jobId,
+          category: 'odd_jobs',
+          taxonomyVersion: GATE_TAXONOMY.version,
+          reopened: [
+            {
+              key: 'Fit three internal doors',
+              label: 'Are the doors pre-hung?',
+              evidence: 'answer',
+              minConfidence: 0.7,
+            },
+          ],
+          rationale: "The quoter's high-impact questions reopened the gate.",
+          autonomy: 'auto',
+          idempotencyKey: 'bench:reopen',
+        }),
+      );
+      const log = await withBusiness(db.db, seeded, (scope) => readDecisionLog(scope, seeded.caseFileId));
+      expect(log.find((d) => d.action === 'gate.reopen')?.args).toMatchObject({
+        fields: 1,
+        field1: 'fit_three_internal_doors',
+      });
+    } finally {
+      await db.close();
+    }
+  });
+
   it('reads only the passes in the window', async () => {
     const future = new Date(Date.now() + 86_400_000);
     const none = await withBusiness(t.db, business, (scope) =>

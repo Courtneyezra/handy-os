@@ -13,6 +13,12 @@ import { rethrowObsoleteWork } from '../currentness';
  * approval sends through the one gate and his decline drops (@handy-os/desk's
  * `resolveCommunicationRecovery`). Closing a case as not serviceable at `auto` closes it without
  * him; at `approve` it is proposed to him, as at launch.
+ *
+ * The queue retries a turn that throws (apps/worker's desk queue), so a turn writes its decisions to
+ * the log only once it has run its course, just before its reply goes: an attempt that fails earlier
+ * leaves none behind. A failure after the agent staged its reply, in the draft a ready case starts or
+ * in the reopen that follows it, is not the turn's: the reply still goes, the draft is held for Ben,
+ * and while no draft is under way the reply says nothing about the quote following.
  */
 import {
   APPROVED_TEMPLATES,
@@ -41,6 +47,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
@@ -80,6 +87,16 @@ export interface LeadDeskDeps {
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
+  /**
+   * Writes everything a turn logs, its decisions and its gate records in the order it made them, in
+   * one write: an attempt that fails writing them leaves none behind for its retry to repeat. Absent,
+   * they go through `recordDecisions` and `recordGate` one call at a time.
+   */
+  recordTurn?(
+    file: CaseFile,
+    turn: { turnId: string | null; runId: string; jobId: string | null },
+    entries: LeadLogEntry[],
+  ): Promise<void>;
   /** Writes the turn's decisions to the decision log (`agent.decided`), with their rationale rows. */
   recordDecisions(
     file: CaseFile,
@@ -120,6 +137,11 @@ export type LeadGateRecord =
       taxonomyVersion: number;
       reopened: readonly GateFieldRule[];
     };
+
+/** One write of a turn's log: a pass's decisions under the config it ran on, or a gate record. */
+export type LeadLogEntry =
+  | { kind: 'decisions'; configVersion: number; decisions: LeadDecision[] }
+  | { kind: 'gate'; decision: LeadGateRecord };
 
 /** What the desk lends the lead turn: its one exit, its holds and its clock. */
 export interface DeskHooks {
@@ -162,6 +184,25 @@ const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
 function filled(templateId: string, variables: Record<string, string>): string {
   const body = APPROVED_TEMPLATES[templateId]?.body ?? '';
   return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[n] ?? '');
+}
+
+/** "I'll get it priced up", "price that all up": the quote following, in Ben's words. */
+const RE_PRICED_UP = /\bpric(?:e|ed|ing)\b(?:\s+[\w’']+){0,3}?\s+up\b/i;
+
+/**
+ * The reply with every sentence that says the quote will follow taken out, as for a quote still
+ * with Ben: nothing about where it has got to or when it comes. Empty when that was all it said.
+ */
+export function withoutQuotePromise(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence) && !RE_PRICED_UP.test(sentence))
+        .join(' '),
+    )
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 const briefWords = (leadCase: LeadCase, key: string): string | null => {
@@ -226,6 +267,12 @@ function applyEffect(
       return true;
     case 'flag_human':
       if (effect.reason === 'new_job') return false;
+      // A photo the desk could not describe is on Ben's list already, from the intake: one card, not two.
+      if (
+        effect.reason === 'media_review' &&
+        file.held.some((item) => item.reason.startsWith('customer_media_review:'))
+      )
+        return false;
       hooks.hold('lead_flag', `${effect.reason}: ${effect.note}`);
       return true;
     case 'escalate':
@@ -354,15 +401,27 @@ export async function leadDeskTurn(
       ...(lead.model ? { model: lead.model } : {}),
       ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
     });
+  // The turn's decisions, in the order it made them, for the log once the turn has run its course.
+  const logged: LeadLogEntry[] = [];
+  const flush = async () => {
+    const entries = logged.splice(0);
+    if (!entries.length) return;
+    if (lead.recordTurn) return lead.recordTurn(file, turnRef, entries);
+    for (const entry of entries)
+      if (entry.kind === 'decisions')
+        await lead.recordDecisions(file, { ...turnRef, configVersion: entry.configVersion }, entry.decisions);
+      else await lead.recordGate?.(file, turnRef, entry.decision);
+  };
   const record = (r: LeadTurnResult, entry: StateConfigEntry) =>
-    lead.recordDecisions(file, { ...turnRef, configVersion: entry.version }, r.decisions);
+    void logged.push({ kind: 'decisions', configVersion: entry.version, decisions: r.decisions });
+  const recordGate = (decision: LeadGateRecord) => void logged.push({ kind: 'gate', decision });
 
   /**
    * The quoter's high-impact questions put their fields back on the gate (WP4): the case steps back
-   * to scoping with only those open. True when it did. A draft whose questions reopen nothing closes
-   * the reopen it followed.
+   * to scoping with only those open. `reopened` when it did; `held` when the draft waits for Ben
+   * instead. A draft whose questions reopen nothing closes the reopen it followed.
    */
-  const reopen = async (drafted: ReadyDraft, c: LeadCase): Promise<boolean> => {
+  const reopen = (drafted: ReadyDraft, c: LeadCase): { reopened: boolean; held: boolean } => {
     const questions = drafted.openQuestions.map((q, i) => ({
       id: `q${i + 1}`,
       question: q.question,
@@ -376,7 +435,7 @@ export async function leadDeskTurn(
       if (drafted.awaitingAnswers)
         hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
-      return false;
+      return { reopened: false, held: !!drafted.awaitingAnswers };
     }
     const put = reopenCaseGate(
       file,
@@ -385,19 +444,25 @@ export async function leadDeskTurn(
     );
     if (!put.ok) {
       hooks.hold('lead_turn_failed', `the quoter's questions did not reopen the gate: ${put.reason}`, true);
-      return false;
+      return { reopened: false, held: true };
     }
-    await lead.recordGate?.(file, turnRef, {
+    recordGate({
       kind: 'reopen',
       category: c.brief.category,
       taxonomyVersion: GATE_TAXONOMY.version,
       reopened,
     });
-    return true;
+    return { reopened: true, held: false };
   };
 
-  /** A pass's effects applied to the case, and the draft a ready case starts. */
-  const apply = async (r: LeadTurnResult, c: LeadCase): Promise<{ held: boolean; reopened: boolean }> => {
+  /**
+   * A pass's effects applied to the case, and the draft a ready case starts. `undrafted`: the case
+   * is ready and its draft is held for Ben, so nothing is under way that the reply may promise.
+   */
+  const apply = async (
+    r: LeadTurnResult,
+    c: LeadCase,
+  ): Promise<{ held: boolean; reopened: boolean; undrafted: boolean }> => {
     for (const effect of r.effects) {
       if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
       if (!lead.openCase) throw new Error('the second-case operation is not configured');
@@ -414,9 +479,9 @@ export async function leadDeskTurn(
       held = applyEffect(file, effect, c, hooks, !!lead.onReady, factsSince) || held;
     }
     if (file.stage !== 'ready' || !r.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
-      return { held, reopened: false };
-    await lead.recordGate?.(file, turnRef, { kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
-    if (!lead.onReady) return { held, reopened: false };
+      return { held, reopened: false, undrafted: false };
+    recordGate({ kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
+    if (!lead.onReady) return { held, reopened: false, undrafted: false };
     let drafted: ReadyDraft | void;
     try {
       drafted = await lead.onReady(file, c);
@@ -427,25 +492,39 @@ export async function leadDeskTurn(
         `the case is ready to quote and the draft did not start (${messageOf(error)})`,
         true,
       );
-      return { held: true, reopened: false };
+      return { held: true, reopened: false, undrafted: true };
     }
-    return { held, reopened: drafted ? await reopen(drafted, c) : false };
+    if (!drafted) return { held, reopened: false, undrafted: false };
+    try {
+      const reopened = reopen(drafted, c);
+      return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      hooks.hold(
+        'lead_turn_failed',
+        `the draft's questions did not reopen the gate (${messageOf(error)}); the draft waits for Ben`,
+        true,
+      );
+      return { held: true, reopened: false, undrafted: true };
+    }
   };
 
   let result = await runPass(leadCase, config);
-  await record(result, config);
+  record(result, config);
   if (result.exit === 'error') {
+    await flush();
     hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
     return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
   }
   const first = await apply(result, leadCase);
   let held = first.held;
+  let undrafted = first.undrafted;
   if (first.reopened) {
     // The reply that pass staged said the quote would follow; the case is scoping again, so the
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
+    // Should that pass not run, the first pass's reply still goes, without the promise.
     const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
-    const enriched = lead.enrich ? await lead.enrich(file, read) : read;
-    const reopened = enriched;
+    const reopened = lead.enrich ? await lead.enrich(file, read) : read;
     const entry = await lead.config(reopened.state);
     if (!entry) {
       hooks.hold(
@@ -453,25 +532,33 @@ export async function leadDeskTurn(
         `the state config has no entry for ${reopened.state}; the quoter's questions were not asked`,
         true,
       );
-      return { result, sent: null, held: true, note: `no state config for ${reopened.state}` };
+      held = true;
+      undrafted = true;
+    } else {
+      const next = await runPass(reopened, entry);
+      const again = {
+        ...next,
+        decisions: next.decisions.map((d) => ({ ...d, step: d.step + result.decisions.length })),
+      };
+      record(again, entry);
+      if (again.exit === 'error') {
+        hooks.hold(
+          'lead_turn_failed',
+          `the lead agent's turn failed asking the quoter's questions (${again.error}); they were not asked`,
+          true,
+        );
+        result = { ...result, calls: [...result.calls, ...again.calls] };
+        held = true;
+        undrafted = true;
+      } else {
+        result = { ...again, calls: [...result.calls, ...again.calls] };
+        const second = await apply(again, reopened);
+        held = second.held || held;
+        undrafted = second.undrafted;
+      }
     }
-    const next = await runPass(reopened, entry);
-    const again = {
-      ...next,
-      decisions: next.decisions.map((d) => ({ ...d, step: d.step + result.decisions.length })),
-    };
-    await record(again, entry);
-    result = { ...again, calls: [...result.calls, ...again.calls] };
-    if (again.exit === 'error') {
-      hooks.hold(
-        'lead_turn_failed',
-        `the lead agent's turn failed asking the quoter's questions (${again.error}); nothing was sent`,
-        true,
-      );
-      return { result, sent: null, held: true, note: `lead agent: ${again.error}` };
-    }
-    held = (await apply(again, reopened)).held || held;
   }
+  await flush();
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
     if (refused) {
@@ -490,7 +577,12 @@ export async function leadDeskTurn(
         variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
       }
     : null;
-  const words = template ? filled(template.id, template.variables) : result.reply.text;
+  const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  if (!template && !text) {
+    hooks.log('lead agent: the reply only said the quote would follow, and the draft waits for Ben');
+    return { result, sent: null, held, note: 'lead agent: the draft waits for Ben; nothing else to say' };
+  }
+  const words = template ? filled(template.id, template.variables) : text;
   const rendered = template ? null : render(channel, words, { name: party.name });
   if (rendered && !rendered.ok) {
     hooks.hold('reply_not_rendered', `the lead reply could not be rendered (${rendered.reason})`);

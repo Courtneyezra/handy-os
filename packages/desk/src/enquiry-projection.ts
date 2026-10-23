@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { PostalAddress, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { formContextProven, isReady, type CaseFile } from './case-file';
 import { fullPostcodeIn } from './lexicon';
 
@@ -32,6 +32,32 @@ const hash = (value: unknown) =>
   createHash('sha256')
     .update(JSON.stringify(canonical(value)))
     .digest('hex');
+
+/**
+ * The latest event on a row. Every change to the row has one, so it names the state a projection
+ * changes from: a projection keyed by it never collides with an earlier one that reached the same
+ * state, as when a retried desk turn projects again what a failed attempt projected before the
+ * quote moved the row on.
+ */
+async function lastEventOn(
+  scope: BusinessScope,
+  subjectTable: 'jobs' | 'objectives' | 'properties',
+  subjectId: string,
+): Promise<string> {
+  const [last] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectTable, subjectTable),
+        eq(schema.events.subjectId, subjectId),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  return last?.id ?? 'none';
+}
 
 /** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
 export async function projectEnquiry(
@@ -156,7 +182,7 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: property.id,
       payload: {},
-      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, dedupeKey])}`,
+      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
       jobId: job.id,
     });
   }
@@ -189,7 +215,7 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: job.objectiveId,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash([input.file.facts.length, input.file.turns.length, title, propertyId])}`,
+      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash([input.file.facts.length, input.file.turns.length, title, propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
       jobId: job.id,
     });
   }
@@ -214,7 +240,7 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: job.id,
       payload: { scopeVersion: job.scopeVersion },
-      idempotencyKey: `job.enquiry_projected:${job.id}:${hash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope])}`,
+      idempotencyKey: `job.enquiry_projected:${job.id}:${hash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
   }

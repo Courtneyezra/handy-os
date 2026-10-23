@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gate, reopenGate, type GateBriefInput, type GateRules } from './gate';
+import { gate, gateFieldSlug, reopenGate, type GateBriefInput, type GateRules } from './gate';
 
 const RULES: GateRules = {
   version: 7,
@@ -181,6 +181,31 @@ describe('the gate reopened on the quoter questions', () => {
     const low = reopenGate(RULES, marked, [questions[2]!], { revision: 3 });
     expect(low.brief).toBe(marked);
     expect(low.reopened).toEqual([]);
+  });
+
+  it('keys a field named in words as a slug, and a field the category names by its own rule', () => {
+    // The captain's bench, 23 Oct 2026: the quote agent named a line where a field belongs.
+    const { reopened } = reopenGate(
+      RULES,
+      tapBrief(),
+      [
+        { id: 'q1', question: 'Are the doors pre-hung?', impact: 'high', field: 'Fit three internal doors' },
+        { id: 'q2', question: 'Mixer or pillar?', impact: 'high', field: ' Tap Type ' },
+        { id: 'q3', question: 'How many?', impact: 'high', field: '3 doors' },
+        { id: 'q4', question: 'Which wall?', impact: 'high', field: '  ' },
+      ],
+      { revision: 3 },
+    );
+    expect(reopened.map((r) => r.key)).toEqual([
+      'fit_three_internal_doors',
+      'tap_type',
+      'open_question_q3',
+      'open_question_q4',
+    ]);
+    expect(reopened[1]).toEqual(RULES.categories[0]!.fields[1]);
+    expect(gateFieldSlug('Fit three internal doors, each with a handle and a lock fitted')).toBe(
+      'fit_three_internal_doors_each_with_a_han',
+    );
   });
 
   it('keys a question that names no field by its id, and keeps an unmet field from an earlier reopen', () => {
