@@ -22,7 +22,7 @@ import {
   type QuoteSummary,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, sendResultOf } from '@handy-os/comms';
+import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   autonomyLevel,
@@ -183,13 +183,6 @@ export function leadAgentFor(
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): LeadDeskDeps {
   return {
-    async hasReplied(file, turnId) {
-      return withBusiness(
-        db,
-        context,
-        async (scope) => (await sendResultOf(scope, `desk:${file.id}:${turnId}:lead`))?.outcome === 'sent',
-      );
-    },
     ...(nudges
       ? {
           nudges: {
@@ -412,14 +405,21 @@ export function leadAgentFor(
       });
     },
     async recordGate(file, turn, decision) {
-      await withBusiness(db, context, (scope) => writeGate(scope, file.id, turn, decision, now()));
+      await withBusiness(db, context, async (scope) => {
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        await writeGate(scope, file.id, turn, decision, now());
+      });
     },
     async recordDecisions(file, turn, decisions) {
-      await withBusiness(db, context, (scope) => writeDecisions(scope, file.id, turn, decisions, now()));
+      await withBusiness(db, context, async (scope) => {
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        await writeDecisions(scope, file.id, turn, decisions, now());
+      });
     },
     // A turn's whole log in one transaction: a retried turn finds none of a failed attempt's.
     async recordTurn(file, turn, entries) {
       await withBusiness(db, context, async (scope) => {
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
         for (const entry of entries)
           await (entry.kind === 'decisions'
             ? writeDecisions(
@@ -445,7 +445,6 @@ async function writeGate(
   at: Date,
 ) {
   const key = `${turn.turnId ?? turn.runId}:gate.${decision.kind}`;
-  if (await decisionExists(scope, key)) return;
   return recordGateDecision(scope, {
     ...decision,
     caseFileId,
@@ -471,7 +470,6 @@ async function writeDecisions(
 ): Promise<void> {
   for (const d of decisions) {
     const key = `${turn.turnId ?? turn.runId}:${d.step}`;
-    if (await decisionExists(scope, key)) continue;
     await recordAgentDecision(scope, {
       caseFileId,
       turnId: turn.turnId,
@@ -489,16 +487,28 @@ async function writeDecisions(
   }
 }
 
-async function decisionExists(scope: BusinessScope, key: string): Promise<boolean> {
+async function inboundLogExists(
+  scope: BusinessScope,
+  caseFileId: string,
+  turnId: string | null,
+): Promise<boolean> {
+  if (!turnId) return false;
   const [prior] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.idempotencyKey, `agent.decided:${key}`),
+        eq(schema.events.subjectId, caseFileId),
+        eq(schema.events.type, 'agent.decided'),
+        sql`${schema.events.payload}->>'turnId' = ${turnId}`,
+        or(
+          sql`${schema.events.payload}->>'agent' = 'lead'`,
+          sql`${schema.events.payload}->>'action' = 'gate.reopen'`,
+        ),
       ),
-    );
+    )
+    .limit(1);
   return !!prior;
 }
 

@@ -196,6 +196,7 @@ describe('the bench conversation on the worker', () => {
     ['runs once', 'none'],
     ['fails once writing its log, then succeeds', 'log'],
     ['fails after sending before the case is saved, then succeeds', 'sent'],
+    ['fails after flushing before sending, then succeeds', 'flushed'],
   ])(
     "reopens the gate on the quoter's free-text field and %s with one set of side effects",
     async (_name, failure) => {
@@ -224,7 +225,15 @@ describe('the bench conversation on the worker', () => {
                 failed = true;
                 throw new Error('the connection was reset');
               }
-              return real.recordTurn!(...args);
+              if (failed && (failure === 'sent' || failure === 'flushed')) {
+                const entry = args[2].find((entry) => entry.kind === 'decisions');
+                if (entry?.kind === 'decisions') entry.decisions.push({ ...entry.decisions[0]!, step: 999 });
+              }
+              await real.recordTurn!(...args);
+              if (failure === 'flushed' && !failed) {
+                failed = true;
+                throw new Error('the connection was reset after flushing');
+              }
             },
           },
         },
@@ -237,7 +246,7 @@ describe('the bench conversation on the worker', () => {
       if (failure !== 'none') {
         expect(first.turns[0]?.outcome).toEqual({ outcome: 'failed', gaveUp: false });
         expect(sentTo(phone)).toHaveLength(failure === 'sent' ? 1 : 0);
-        const before = failure === 'sent' ? await recordOf(phone) : null;
+        const before = failure === 'sent' || failure === 'flushed' ? await recordOf(phone) : null;
         const leadCalls = () => client.calls.filter((call) => call.role === 'lead').length;
         const callsBefore = leadCalls();
         expect(quoting()).toBe(1);
@@ -246,7 +255,7 @@ describe('the bench conversation on the worker', () => {
         expect(retried.turns[0]?.outcome).toMatchObject({ outcome: 'handled' });
         if (before) {
           expect((await recordOf(phone)).decisions).toEqual(before.decisions);
-          expect(leadCalls()).toBe(callsBefore);
+          expect(leadCalls()).toBeGreaterThan(callsBefore);
           expect((await workDeskQueue(t.db, business, deps)).turns).toEqual([]);
         }
       } else expect(first.turns[0]?.outcome).toMatchObject({ outcome: 'handled' });
@@ -260,11 +269,25 @@ describe('the bench conversation on the worker', () => {
       const { file, versions, projections, decisions } = await recordOf(phone);
       // One draft, and the conversation holds it: it waits for the customer's answer.
       expect(versions).toHaveLength(1);
-      if (failure !== 'sent') {
-        expect(file.job.quoteRef).toBe(versions[0]!.quote_id);
-        expect(file.stage).toBe('scoping');
-        expect(file.gateReopen?.fields.map((f) => f.key)).toEqual(['fit_three_internal_doors']);
-      }
+      expect(file.job.quoteRef).toBe(versions[0]!.quote_id);
+      expect(file.stage).toBe('scoping');
+      expect(file.gateReopen?.fields.map((f) => f.key)).toEqual(['fit_three_internal_doors']);
+      expect(file.facts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'job_type', value: 'fit internal doors' }),
+          expect.objectContaining({ key: 'customer_supplies_materials', value: 'true' }),
+          expect.objectContaining({ key: 'location', value: 'NG7 4DU' }),
+        ]),
+      );
+      expect(
+        file.held.some(
+          (item) =>
+            item.reason.includes('the lead agent’s reply was not sent') ||
+            item.reason.includes("the lead agent's reply was not sent"),
+        ),
+      ).toBe(false);
+      const outbound = file.turns.find((turn) => turn.direction === 'outbound' && turn.body === QUESTION);
+      expect(outbound).toBeDefined();
       // Each projection once, under keys that never collide.
       expect(projections.map((p) => p.type).sort()).toEqual([
         'job.enquiry_projected',

@@ -63,7 +63,6 @@ export interface LeadDeskDeps {
    * Absent, the conversation's own reading stands.
    */
   enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
-  hasReplied?(file: CaseFile, turnId: string): Promise<boolean>;
   /**
    * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
    * Ben is asked to draft it, so a ready case never waits on nobody. The draft it made, when it made
@@ -323,8 +322,6 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
-  if (trigger === 'inbound' && (await lead.hasReplied?.(file, turn.id)))
-    return { result: null, sent: null, held: false, note: 'lead agent: the reply is already on record' };
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
