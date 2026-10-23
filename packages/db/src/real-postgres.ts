@@ -8,7 +8,6 @@
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import EmbeddedPostgres from 'embedded-postgres';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { refuseProductionHost } from '@handy-os/contracts';
@@ -38,6 +37,10 @@ export async function realPostgres(databaseName = 'handy_test'): Promise<RealPos
       server.close(() => resolve(address.port));
     });
   });
+  // Loaded only here: on import the package hooks `beforeExit` to call `process.exit(0)`, which
+  // would turn a failed run into a passing one in any process that merely imports this module, as
+  // the test runner's global setup does.
+  const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const pg = new EmbeddedPostgres({
     databaseDir: dir,
     port,

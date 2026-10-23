@@ -147,12 +147,10 @@ describe('the lead agent in the worker', () => {
     const said = (value: unknown) => ({ value, basis: 'said', message: 1 });
     const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?'], {
       statements: [],
-      fields: {
-        postcode: said('NG9 2AB'),
-        job_type: said('repair dripping tap'),
-        tap_type: null,
-        under_sink_access: null,
-      },
+      fields: [
+        { key: 'postcode', ...said('NG9 2AB') },
+        { key: 'job_type', ...said('repair dripping tap') },
+      ],
       flags: [],
       counts: [],
       terms: [{ fact: 'room', ...said('kitchen') }],

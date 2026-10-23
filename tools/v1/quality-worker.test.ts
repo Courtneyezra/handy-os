@@ -61,13 +61,13 @@ it('runs a selected scenario through intake, the production drafter and persiste
           statements: [
             { message: 1, fact: 'hang a single shelf', kind: 'job_detail', recorded_as: 'job_type' },
           ],
-          fields: {
-            postcode: said('NG1 1AA'),
-            job_type: said('hang one small shelf'),
-            shelf_count: said(1),
-            wall_type: said('plasterboard'),
-            customer_supplies_shelves: said(true),
-          },
+          fields: [
+            { key: 'postcode', ...said('NG1 1AA') },
+            { key: 'job_type', ...said('hang one small shelf') },
+            { key: 'shelf_count', ...said(1) },
+            { key: 'wall_type', ...said('plasterboard') },
+            { key: 'customer_supplies_shelves', ...said(true) },
+          ],
           flags: [],
           counts: [],
           terms: [],

@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from './client';
@@ -68,4 +70,21 @@ it('restores fixture rows without retaining changes or disabling production guar
   } finally {
     await t.close();
   }
+});
+
+it('leaves a failing exit code alone in a process that imports it, as the test runner does', () => {
+  // The runner's global setup imports this module; a failed run must still exit non-zero.
+  const run = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      "await import('@handy-os/db/testing'); process.exitCode = 3;",
+    ],
+    { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' },
+  );
+  expect(run.stderr).toBe('');
+  expect(run.status).toBe(3);
 });

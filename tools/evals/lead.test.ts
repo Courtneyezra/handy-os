@@ -274,12 +274,12 @@ describe('the scoping suite binding', () => {
             { message: 1, fact: 'kitchen tap to replace', kind: 'job_detail', recorded_as: 'job_type' },
             { message: 1, fact: 'NG9 2AB', kind: 'job_detail', recorded_as: 'postcode' },
           ],
-          fields: {
-            postcode: said('ng9 2ab', 1),
-            job_type: said('replace kitchen tap', 1),
-            tap_type: /3\. customer/.test(user) ? said('mixer', 3) : null,
-            under_sink_access: last ? said(true, 5) : null,
-          },
+          fields: [
+            { key: 'postcode', ...said('ng9 2ab', 1) },
+            { key: 'job_type', ...said('replace kitchen tap', 1) },
+            ...(/3\. customer/.test(user) ? [{ key: 'tap_type', ...said('mixer', 3) }] : []),
+            ...(last ? [{ key: 'under_sink_access', ...said(true, 5) }] : []),
+          ],
           flags: [],
           counts: [],
           terms: [{ fact: 'room', value: 'Kitchen', basis: 'said', message: 1 }],

@@ -175,13 +175,13 @@ judge: Friendly.
           statements: [
             { message: 1, fact: 'put up one small shelf', kind: 'job_detail', recorded_as: 'job_type' },
           ],
-          fields: {
-            postcode: stated('NG1 1AA'),
-            job_type: stated('put up one small shelf'),
-            shelf_count: stated(1),
-            wall_type: stated('plasterboard'),
-            customer_supplies_shelves: stated(true),
-          },
+          fields: [
+            { key: 'postcode', ...stated('NG1 1AA') },
+            { key: 'job_type', ...stated('put up one small shelf') },
+            { key: 'shelf_count', ...stated(1) },
+            { key: 'wall_type', ...stated('plasterboard') },
+            { key: 'customer_supplies_shelves', ...stated(true) },
+          ],
           flags: [],
           counts: [],
           terms: [],
@@ -333,8 +333,7 @@ judge: Friendly.
   expect(quote!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
   expect(booked!.paths[0]!.error).toBeNull();
   expect(booked!.paths[0]!.setup).toEqual([
-    '2026-10-28 was not offered; booked 2026-10-26 instead',
-    'a job booked for 2026-10-26 with the deposit paid: Fit a new back door lock',
+    'a job booked for 2026-10-28 with the deposit paid: Fit a new back door lock',
     'the handyman holds the conversation',
   ]);
   expect(booked!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);

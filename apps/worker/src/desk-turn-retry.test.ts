@@ -99,6 +99,9 @@ function lead(messages: AgentMessage[]) {
           fields: [
             { key: 'job_type', value: 'fit internal doors', confidence: 0.95, evidence_message: 1 },
             { key: 'customer_supplies_materials', value: true, confidence: 0.95, evidence_message: 1 },
+            // Each listed job's own fields (gate taxonomy v5): the doors are internal, in their frames.
+            { key: 'door_type__1', value: 'internal', confidence: 0.95, evidence_message: 1 },
+            { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
             { key: 'postcode', value: 'NG7 4DU', confidence: 0.97, evidence_message: 1 },
           ],
         },
@@ -238,7 +241,10 @@ describe('the bench conversation on the worker', () => {
           },
         },
       };
-      await writesIn(phone, 'I have three doors to fit, and I have the doors. NG7 4DU. no thats all for now');
+      await writesIn(
+        phone,
+        'I have three internal doors to fit in the existing frames, and I have the doors. NG7 4DU. no thats all for now',
+      );
       clock += QUIET_MS;
       const first = await workDeskQueue(t.db, business, deps);
       const quoting = () => client.calls.filter((c) => c.system === QUOTE_AGENT_SYSTEM).length;

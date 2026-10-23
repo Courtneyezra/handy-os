@@ -825,12 +825,10 @@ export function createV1Door(
             { message: 1, fact: 'kitchen tap drips', kind: 'job_detail', recorded_as: 'job_type' },
             { message: 1, fact: 'NG9 1AB', kind: 'job_detail', recorded_as: 'postcode' },
           ],
-          fields: {
-            postcode: { value: 'NG9 1AB', basis: 'said', message: 1 },
-            job_type: { value: 'repair dripping tap', basis: 'said', message: 1 },
-            tap_type: null,
-            under_sink_access: null,
-          },
+          fields: [
+            { key: 'postcode', value: 'NG9 1AB', basis: 'said', message: 1 },
+            { key: 'job_type', value: 'repair dripping tap', basis: 'said', message: 1 },
+          ],
           flags: [],
           counts: [],
           terms: [{ fact: 'room', value: 'kitchen', basis: 'said', message: 1 }],
