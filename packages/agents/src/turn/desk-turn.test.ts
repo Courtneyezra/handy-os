@@ -74,7 +74,7 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
-  it('rings Ben at once for an emergency on the lead lane, at any hour, with the safety advice and the call (rulings 256, 266)', async () => {
+  it('offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
     const rings: string[] = [];
     const { door } = leadDoor([], {}, () => false, {
       now: () => new Date('2026-10-20T21:30:00Z'),
@@ -94,16 +94,24 @@ describe('the lead agent on the desk', () => {
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe under the sink and I cannot stop it',
     });
-    expect(rings).toHaveLength(1);
-    expect(first.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
-    expect(first.received.at(-1)).toBe("I'll give you a ring now.");
+    expect(rings).toEqual([]);
+    expect(first.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true, emergency: true });
+    expect(first.received.at(-1)).toBe('I can ring you right now to talk you through it. Shall I?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    await door.message({
+    // Out of call hours, a yes to the emergency's offer still rings Ben.
+    const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes please ring me' });
+    expect(rings).toHaveLength(1);
+    expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
+    expect(yes.received.at(-1)).toBe("OK, I'll give you a ring now.");
+    expect(agentCalls(door)).toEqual([]);
+    // A new emergency after the call is offered the call again.
+    const again = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of another pipe and I cannot stop it',
     });
-    expect(rings).toHaveLength(2);
+    expect(again.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(rings).toHaveLength(1);
   });
 
   it('rings for a new emergency ten minutes after an ordinary call has finished', async () => {
@@ -129,13 +137,15 @@ describe('the lead agent on the desk', () => {
     door.store.put(file);
     busy = false;
     at = new Date(at.getTime() + 10 * 60_000);
-    const result = await door.message({
+    const offered = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe and I cannot stop it',
     });
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
-    expect(result.received.at(-1)).toBe("I'll give you a ring now.");
+    expect(result.received.at(-1)).toBe("OK, I'll give you a ring now.");
   });
 
   it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {
@@ -234,7 +244,7 @@ describe('the lead agent on the desk', () => {
     }
   });
 
-  it('falls back to the safety line and a callback card when Ben cannot be rung for an emergency', async () => {
+  it('puts an emergency on a callback card when Ben cannot be rung on their yes', async () => {
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
         enabled: async () => null,
@@ -245,16 +255,16 @@ describe('the lead agent on the desk', () => {
         },
       },
     });
-    const { file, received } = await door.message({
+    const offered = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe under the sink and I cannot stop it',
     });
-    expect(file.callOffer ?? null).toBeNull();
+    expect(offered.received.join(' ')).toMatch(/stopcock/);
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     expect(file.held.some((item) => item.reason.startsWith('emergency: Ben could not be bridged'))).toBe(
       true,
     );
-    expect(received.join(' ')).toMatch(/stopcock/);
-    expect(received.join(' ')).not.toMatch(/give you a ring/);
+    expect(received.join(' ')).not.toMatch(/give you a ring now/);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {

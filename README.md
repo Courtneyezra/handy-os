@@ -1029,11 +1029,13 @@ including its variables, retain their punctuation.
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
-- An emergency in eligible new-enquiry intake gets safety advice and attempts the recorded Ben
-  bridge immediately, at any hour, even with an existing call offer. Water leaks or flooding,
-  electrical danger, inability to secure the home, no water or the only toilet out of use are
-  emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
-  No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
+- An emergency in eligible new-enquiry intake gets safety advice and the offer of a call with Ben
+  now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
+  any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
+  danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
+  (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
+  of use are emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary
+  intake. No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in Ben's
   first person, even when no slots are free (a time then goes to Ben). A customer who misses Ben's
   call has the offer reopened, so the time they reply with is read as a callback time.

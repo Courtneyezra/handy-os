@@ -256,11 +256,11 @@ below names the test or journey that proves it.
   loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
   tools and guards, with no brief update and no scoping. On the lead lane an emergency of ruling
-  256's kinds (`emergencyCallNeeded`) rings Ben through the bridge first, at any hour and before any
-  escalation reply, and the customer gets the safety advice with "I'll give you a ring now." in its
-  own bubble; the existing bridge busy check prevents ringing while Ben is on a call. A call that
-  cannot be placed falls back to the safety line and a callback card. Proved by
-  [`desk.test.ts`](src/desk.test.ts). The fixed-line allowances are owned by
+  256's kinds (`emergencyCallNeeded`, a lock-out among them) is offered a call with Ben at once, at
+  any hour and before any escalation reply: the safety advice, then "I can ring you right now to talk
+  you through it. Shall I?" in its own bubble; their yes rings Ben through the bridge at any hour (the
+  captain, 23 Oct 2026: "(a) Offer then ring"). A call that cannot be placed goes on a callback card.
+  Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
   adversarial binding in [`lead.test.ts`](../../tools/evals/lead.test.ts). The case router's

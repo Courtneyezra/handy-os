@@ -117,6 +117,8 @@ export interface CallOffer {
    * ring on Monday morning?"): a plain yes books that morning's first free slot. Absent otherwise.
    */
   morningOf?: string;
+  /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
+  emergency?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -187,8 +189,11 @@ export const CUSTOMER_MISSED_LINE =
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
   'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.';
-/** The call that rides on an emergency's safety advice, rung at once (rulings 256, 266). */
-export const EMERGENCY_CALL_LINE = "I'll give you a ring now.";
+/**
+ * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
+ * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
+ */
+export const EMERGENCY_OFFER_LINE = 'I can ring you right now to talk you through it. Shall I?';
 /** An emergency when Ben could not be rung: the advice stands and he picks it up himself (ruling 89). */
 export const EMERGENCY_UNBRIDGED_LINE = "I'll pick this up as soon as I can.";
 
@@ -352,19 +357,31 @@ export function emergencySafetyAdvice(text: string): string | null {
     );
   if (
     affirmative(
-      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater (?:is )?(?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b/i,
+      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
     )
   )
     return 'If it is safe, turn off the water at the stopcock.';
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return 'Keep clear of the electrical danger and call an electrician.';
-  if (affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i))
+  if (
+    affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
+    affirmative(/\b(?:break[- ]?in|broken into|burgl\w*|tried to break in)\b/i) ||
+    affirmative(
+      /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
+    )
+  )
     return "Stay somewhere secure and I'll talk you through the next steps.";
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
-    affirmative(/\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working)\b/i)
+    affirmative(
+      /\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working|(?:won['’]?t|will not|doesn['’]?t|does not) flush|not flushing)\b/i,
+    ) ||
+    // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+    affirmative(
+      /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
+    )
   )
     return 'I can talk you through the next steps on the phone.';
   return affirmative(/\bemergency\b/i) ? 'I can talk you through the next steps on the phone.' : null;

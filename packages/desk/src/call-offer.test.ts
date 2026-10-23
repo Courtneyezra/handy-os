@@ -214,6 +214,11 @@ describe('who is offered, and when', () => {
     ['This is an emergency which I cannot handle', 'phone'],
     ['I cannot stop it: my home is flooding', 'stopcock'],
     ['There is no flooding but the socket is sparking which I cannot stop', 'electrician'],
+    ["Sorry it's so late, water's coming through the kitchen ceiling from the bathroom", 'stopcock'],
+    ["Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA", 'secure'],
+    ["The back door won't lock since the frame split", 'secure'],
+    ["Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!", 'phone'],
+    ["I'm locked out, the front door latch has jammed and I'm stood outside with the kids.", 'phone'],
   ])('bridges an emergency early with safety advice: %s', (body, advice) => {
     expect(emergencyCallNeeded(body)).toBe(true);
     expect(emergencySafetyAdvice(body)).toContain(advice);
@@ -249,6 +254,10 @@ describe('who is offered, and when', () => {
     "The sparking isn't happening",
     "The only toilet being blocked isn't true",
     'There is no flooding but there is not any sparking',
+    "My back gate's hanging off its hinges, can you fix it asap? NG7 2QT",
+    "The bathroom door won't lock",
+    'The ceiling needs painting',
+    "I'm not locked out, I just need a new key cut",
   ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
     expect(emergencyCallNeeded(body)).toBe(false);
     expect(emergencySafetyAdvice(body)).toBeNull();

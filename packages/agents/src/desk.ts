@@ -52,7 +52,7 @@ import {
   BUBBLE_MAX_CHARS,
   CALL_NOW_LINE,
   morningSlot,
-  EMERGENCY_CALL_LINE,
+  EMERGENCY_OFFER_LINE,
   EMERGENCY_UNBRIDGED_LINE,
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
@@ -4322,41 +4322,75 @@ export class Desk implements DeskLike {
     runId: string,
   ): Promise<DeskResult | null> {
     if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
-    if (party.role === 'internal' || !emergencyCallNeeded(turn.body)) return null;
+    if (party.role === 'internal') return null;
+    // Offer then ring (the captain, 23 Oct 2026; the signed emergency-any-hour journey): the safety
+    // advice and the offer at once, at any hour, and Ben is rung on their yes.
+    const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
+    const answer = standing
+      ? readOfferAnswer(turn.body, standing, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        })
+      : null;
+    const accepted = answer?.kind === 'yes' || answer?.kind === 'now';
+    if (!accepted && !emergencyCallNeeded(turn.body)) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     if (!offerDeps) return null;
     const at = this.now();
-    const rung = offerDeps.acts
-      ? await offerDeps.acts.ringNow(file, `desk:${file.id}:${turn.id}:call_now`).catch((error: unknown) => {
-          rethrowObsoleteWork(error);
-          return { ok: false as const, detail: messageOf(error) };
-        })
-      : { ok: false as const, detail: 'No call bridge' };
-    if (!rung.ok) {
-      this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
-        turn,
-      });
-      return null;
-    }
-    if (file.callOffer?.state !== 'offered')
-      recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
-    recordRungNow(file.callOffer!, at, rung.bridgeId, turn.id);
-    this.recordCallAction(file, turn, rung.bridgeId);
     if (ctx.escalation.length)
       this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
         turn,
         onTop: true,
       });
+    if (accepted) {
+      const rung = offerDeps.acts
+        ? await offerDeps.acts
+            .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+            .catch((error: unknown) => {
+              rethrowObsoleteWork(error);
+              return { ok: false as const, detail: messageOf(error) };
+            })
+        : { ok: false as const, detail: 'No call bridge' };
+      if (!rung.ok) {
+        this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
+          turn,
+        });
+        return null;
+      }
+      recordRungNow(standing!, at, rung.bridgeId, turn.id);
+      this.recordCallAction(file, turn, rung.bridgeId);
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        callOfferLine('call_offer_now', CALL_NOW_LINE),
+        this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
+      );
+    }
     const safety = safetyEmergencyIn(turn.body);
     const advice = safety ? SAFETY_LINES[safety.kind] : emergencySafetyAdvice(turn.body);
-    return this.offerLineAlone(
+    const result = await this.offerLineAlone(
       file,
       party,
       turn,
       ctx,
-      callOfferLine('call_offer_now', `${advice}\n\n${EMERGENCY_CALL_LINE}`),
-      this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
+      callOfferLine('call_offer', `${advice}\n\n${EMERGENCY_OFFER_LINE}`),
+      this.nothing(file, party.personId, runId, calls, 'emergency: a call with Ben offered now'),
     );
+    if (result.delivered) {
+      // An offer already standing is made again for the emergency, its history kept.
+      const offer =
+        file.callOffer ??
+        recordOffer(file, { at, turnId: result.landedTurnId ?? null, nowOffered: true, slots: [] });
+      offer.state = 'offered';
+      offer.offeredAt = at.toISOString();
+      offer.offeredTurnId = result.landedTurnId ?? offer.offeredTurnId;
+      offer.nowOffered = true;
+      offer.emergency = true;
+    }
+    return result;
   }
 
   private async offerLineAlone(
