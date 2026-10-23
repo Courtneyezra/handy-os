@@ -68,7 +68,7 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 162    | "Always a text": every missed call gets one SMS                     | PRD requirement 4: line type first, WhatsApp utility template, SMS only off WhatsApp |
 | 250    | the customer sees the business number                               | PRD requirement 6, TECHNICAL-DECISIONS 11: the bridge dials from the pool number     |
 | 250    | short whisper, then connected automatically, no key press           | PRD requirement 6, TECHNICAL-DECISIONS 11: a one-key accept                          |
-| 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the follow-up within two minutes of `call.ended`  |
+| 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the follow-up within two minutes of `call.ended` |
 | 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
 | 187    | one "is that everything?" when there is more than one job           | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |
 | 264    | a call offered only when the customer asks for one                  | answer 266: call first, as the PRD has it                                            |
