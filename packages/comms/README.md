@@ -19,6 +19,22 @@ customer reply since its source turn prevents sending and leaves the card open. 
 [`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the
 [worker guide](../../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3).
 
+## Split WhatsApp replies
+
+Desk and call-bridge replies separated by internal bubble markers go as ordered WhatsApp
+messages, with a typing gap before each later bubble. The gate rechecks currentness and human
+control after each gap in a fresh business transaction; no transaction spans the gap.
+SMS retains one body with paragraph breaks.
+
+Every bubble carries the turn id and retains its provider id on the turn's existing delivery
+receipts, indexed by bubble. The reply is delivered only when every bubble is delivered. A later
+bubble refused, no longer authorized, or reported failed leaves the reply incomplete and raises
+Ben's usual delivery exception. If settlement observes incompleteness, `sendMessage` returns
+`failed`, so the desk does not record a complete reply or an unsent call offer. Only the first
+bubble's failure can trigger the existing policy-controlled SMS fallback of the whole body;
+later failures do not resend it. Proved by `src/gate.test.ts` and
+[`desk-turn.test.ts`](../agents/src/turn/desk-turn.test.ts).
+
 ## The router's pre-filters (`src/prefilter.ts`)
 
 The pre-filters are deterministic and pure. Worker intake runs

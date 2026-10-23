@@ -946,9 +946,9 @@ confirmations use the same plain voice; safety referrals and promises stay withi
 Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
 spaced or unspaced repeated hyphens and WhatsApp delivery fallback to SMS. HTTP and HTTPS links
 retain their exact text. On WhatsApp each bubble of a desk or call-bridge reply goes as its own
-message, in order, each later one after roughly its typing time (rulings 2 and 91); its first message
-carries the turn's delivery receipts and any SMS fallback. On SMS the bubbles are joined into one
-message with paragraph breaks.
+message, in order, each later one after roughly its typing time (rulings 2 and 91). On SMS the
+bubbles are joined into one message with paragraph breaks. The [comms guide](packages/comms/README.md#split-whatsapp-replies)
+owns authorization, receipts and fallback for split replies.
 Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
 including its variables, retain their punctuation.
 

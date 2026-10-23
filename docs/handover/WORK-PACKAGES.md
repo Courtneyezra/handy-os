@@ -62,7 +62,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Call bridge TwiML through the business number; voice, recording and bridge webhooks; Deepgram adapter route; Twilio call command on the API.
 
 **Build.**
-- Call task on lead creation with contact, message, media, webform fields; target callback 15 minutes in working hours; out-of-hours path offers the call for the next working morning and lets the AI scope in chat.
+- Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../../README.md#notification-and-message-tone).
 - Operative-first bridge: `calls.create` to Ben from the pool number (until WP6 builds the pool, a configured pool setting with a stable number per job) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer sends the missed-call template.
 - Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, template message to open the WhatsApp window.
 - Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
@@ -105,7 +105,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Category taxonomy as a versioned file in the repo: the first ten job categories, required fields per category, evidence type per field (photo, measurement, answer), confidence threshold per field. Written with Ben (open question in `PRD.md`).
-- Gate function in `packages/domain`: pass when required fields meet thresholds or Ben marks scoped; question budget starts at five; budget exhausted offers a call or site visit.
+- Gate function in `packages/domain`: pass when required fields meet thresholds or Ben marks scoped; question budget starts at five; exhaustion handling follows the [product scoping policy](../../README.md#notification-and-message-tone).
 - Quoter feedback: high-impact `open_questions` from WP5 reopen the gate with only those fields remaining.
 - Gate precision metric computed from the decision log and quote edits.
 

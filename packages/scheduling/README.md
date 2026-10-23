@@ -6,7 +6,8 @@ the test that proves it.
 
 ## Ben's call to a new lead (`src/call-task.ts`)
 
-A new lead raises one call task per conversation, a held exception with reason `call_task`. Its
+Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).
+An eligible new lead raises one call task per conversation, a held exception with reason `call_task`. Its
 context holds when the call is due, whether the lead came in out of hours, the opening message's
 id, the media count and the web form's field names. Ids and counts only: the conversation holds the
 words.
@@ -14,7 +15,7 @@ words.
 It is due `call.callback_target_minutes` working minutes (15 by default) after the lead came in,
 inside Monday to Friday 08:00 to 18:00 UK time (PRD.md requirement 5). Out of hours, or on an
 England bank holiday, it is due that long into the next working morning, while the desk scopes in
-chat and offers the call for then (PRD.md requirement 8). A task due now ranks at 85, one for the
+chat. Customer-facing offers follow the [product call policy](../../README.md#notification-and-message-tone). A task due now ranks at 85, one for the
 morning at 50.
 
 Proved by `src/call-task.test.ts` (in hours, near the close, out of hours, a weekend, Christmas,
