@@ -35,13 +35,20 @@ quote promise; no postcode yet.
 > Lovely, thanks, that's plenty to go on.
 > What's your postcode in Carlton?
 
-Checks: the explicit answer settles it; the postcode comes last; the photo is not asked again.
+Checks: the explicit answer settles it; the postcode comes last, asked for; the photo is not asked again.
 
 **Customer:** NG3 3EG
+> Cheers, got the postcode.
+> One last thing, is the door a fire door?
+
+Checks: the quote is drafted; the quoter's high-impact question (a fire door?) reopens the gate, so
+Ben asks it rather than promising the quote.
+
+**Customer:** no, just a normal internal wooden door
 > Lovely, thanks for that.
 > I'll get it priced up and send the quote over to you.
 
-Checks: the quote is promised only now, and drafted.
+Checks: the quote is promised only now, with nothing open, and the draft goes to the handyman.
 
 **Customer:** Thanks
 > No worries 🙂
