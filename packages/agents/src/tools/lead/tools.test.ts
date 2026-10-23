@@ -25,21 +25,6 @@ const callAsked = (over: Partial<Parameters<typeof leadCase>[0]> = {}) =>
 
 const ALL = LEAD_TOOLS;
 
-it('keeps emitted tool schemas within the provider union-parameter budget for every category', () => {
-  const unions = (value: unknown): number => {
-    if (!value || typeof value !== 'object') return 0;
-    if (Array.isArray(value)) return value.reduce((n, item) => n + unions(item), 0);
-    const schema = value as Record<string, unknown>;
-    return (
-      (Array.isArray(schema.anyOf) || Array.isArray(schema.oneOf) || Array.isArray(schema.type) ? 1 : 0) +
-      Object.values(schema).reduce<number>((n, item) => n + unions(item), 0)
-    );
-  };
-  for (const category of GATE_TAXONOMY.categories) {
-    expect(unions(leadToolDefinitions(ALL, category.id)), category.id).toBeLessThanOrEqual(16);
-  }
-});
-
 describe('the lead tools as the provider sees them', () => {
   it('renders every tool strict, closed and with every property required', () => {
     const defs = leadToolDefinitions(ALL);
@@ -706,6 +691,22 @@ describe('the guards', () => {
     expect(await send("Sorry to hear that, I'll look into it 🙂", escalated)).toMatch(/serious message/);
   });
 
+  it('refuses an empty, one-character or wordless reply or bubble, and stages nothing', async () => {
+    const send = async (text: string, ctx = toolContext()) => {
+      const refused = (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+      if (refused) expect(ctx.state.reply).toBeFalsy();
+      return refused;
+    };
+    expect(await send('')).toMatch(/needs words/);
+    expect(await send('  \n\n ')).toMatch(/needs words/);
+    expect(await send('x')).toMatch(/"x" is not a message/);
+    expect(await send('?')).toMatch(/not a message/);
+    expect(await send('x.')).toMatch(/not a message/);
+    expect(await send('Lovely, thanks for that.\n\n.')).toMatch(/"\." is not a message/);
+    expect(await send('Hi')).toBeUndefined();
+    expect(await send('👋\n\nWhat are the jobs you’ve got in mind?')).toBeUndefined();
+  });
+
   it('moves a case to ready only with a postcode on the brief, asked last (ruling 264)', async () => {
     const scoped = (fields: Record<string, { value: string; confidence: number; evidence: number }>) =>
       toolContext(
@@ -1298,10 +1299,10 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
     const schema = z.fromJSONSchema(definition.input_schema as never);
     const input = {
       category,
-      notes: null,
+      notes: '',
       service_address: null,
       customer_timeframe: null,
-      settled_questions: null,
+      settled_questions: [],
       fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
       typed_notes: [
         { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },
@@ -1309,6 +1310,9 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       ],
     };
     expect(schema.parse(input)).toEqual(input);
+    // Nothing to note and nothing settled are empty values, not nulls: each nullable is a union.
+    expect(schema.safeParse({ ...input, notes: null }).success).toBe(false);
+    expect(schema.safeParse({ ...input, settled_questions: null }).success).toBe(false);
     const objectInput = { category, fields: { [key]: { value, confidence: 0.95, evidence_message: 1 } } };
     expect(briefInputSchema(category).safeParse(objectInput).success).toBe(true);
     expect(

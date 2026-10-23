@@ -188,6 +188,17 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 
 /** The emojis a reply may carry (ruling 264): a wave, a smile or a laugh, one at most. */
 export const ALLOWED_EMOJIS = ['👋', '🙂', '😂'] as const;
+
+/** The fewest letters or digits a bubble carries: "Hi" goes, "x" or "?" never reaches the customer. */
+export const MIN_BUBBLE_LETTERS = 2;
+
+const bubblesOf = (text: string) => text.split(/\n\s*\n+/).map((bubble) => bubble.trim());
+
+/** Whether a bubble says something: enough letters or digits, or one allowed emoji on its own. */
+export function hasWords(bubble: string): boolean {
+  if ((ALLOWED_EMOJIS as readonly string[]).includes(bubble.trim().replace('\uFE0F', ''))) return true;
+  return (bubble.match(/[\p{L}\p{N}]/gu) ?? []).length >= MIN_BUBBLE_LETTERS;
+}
 const RE_EMOJI = /\p{Extended_Pictographic}(?:\uFE0F)?/gu;
 
 /** What is wrong with a reply's emojis, or null. */
@@ -404,7 +415,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids of open questions the recorded customer, call or Ben messages have answered or made moot. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -716,6 +727,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // A fixed safety line goes exactly as written.
     const text = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
     if (!text) return refuse('a reply needs words');
+    const thin = bubblesOf(text).find((bubble) => !hasWords(bubble));
+    if (thin !== undefined)
+      return refuse(
+        `"${thin}" is not a message: every bubble needs words (a lone ${ALLOWED_EMOJIS.join(' ')} aside)`,
+      );
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
     if (c.channel === 'whatsapp' && !render('whatsapp', text).ok)
