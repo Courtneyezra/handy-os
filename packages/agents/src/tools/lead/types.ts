@@ -107,6 +107,11 @@ export interface LeadCase {
   brief: LeadBrief;
   /** Questions the agent has already put to the customer on this case. */
   questionsAsked: number;
+  /**
+   * The questions the agent marked settled (`update_brief`'s `settled_questions`), by their ids on
+   * the thread (`unansweredQuestions`), as the case record keeps them.
+   */
+  settledQuestions?: string[];
   callOffered: boolean;
   /** The customer said text only: no call is offered. */
   prefersText: boolean;
@@ -210,6 +215,8 @@ export type LeadEffect =
       category: string | null;
       fields: Record<string, BriefField>;
       notes?: Record<string, BriefField>;
+      /** Open questions the agent marked settled, by id (`unansweredQuestions`). */
+      settledQuestions?: string[];
     }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }

@@ -79,7 +79,20 @@ function scriptedLead() {
     lead: ({ messages }) =>
       messages?.at(-1)?.role === 'tool_results'
         ? { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } }
-        : { tools: [{ name: 'send_message', input: { text: QUESTIONS[turn++]!, template: null } }] },
+        : {
+            tools: [
+              {
+                name: 'update_brief',
+                input: {
+                  category: 'tap_replacement',
+                  fields: [
+                    { key: 'job_type', value: 'repair kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  ],
+                },
+              },
+              { name: 'send_message', input: { text: QUESTIONS[turn++]!, template: null } },
+            ],
+          },
   });
 }
 

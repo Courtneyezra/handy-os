@@ -7,7 +7,8 @@ import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import { figuresIn, questionsIn, sameQuestion } from './tools';
+import { figuresIn, questionsIn } from './tools';
+import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
@@ -443,6 +444,11 @@ describe('the guards', () => {
     ).toMatch(/question budget of 5 is spent/);
     const asked = toolContext(
       leadCase({
+        brief: {
+          category: 'tap_replacement',
+          fields: { job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 } },
+          questions: [],
+        },
         thread: thread(['customer', 'Tap drips'], ['agent', 'Is it a mixer tap?'], ['customer', 'Not sure']),
       }),
     );
@@ -725,6 +731,20 @@ describe('the guards', () => {
       }),
       { ports },
     );
+    expect(
+      (
+        await runLeadTool(
+          'update_brief',
+          {
+            category: null,
+            fields: [],
+            settled_questions: ['q2.1'],
+          },
+          ALL,
+          asked,
+        )
+      ).refused,
+    ).toBeUndefined();
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, asked)).refused).toBeUndefined();
     // One job needs no check.
     const one = toolContext(
@@ -821,8 +841,10 @@ describe('reading words', () => {
   it('reads figures in pence, questions by sentence, and the same question asked twice', () => {
     expect(figuresIn('£95 and a £25.50 deposit, or 120 quid')).toEqual([9500, 2550, 12000]);
     expect(questionsIn('Thanks. Is it a mixer? Can you send a photo?')).toHaveLength(2);
-    expect(sameQuestion('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?')).toBe(true);
-    expect(sameQuestion('Is it a mixer tap?', 'Can you get under the sink?')).toBe(false);
+    expect(sameAsk('Is it a mixer tap?', 'Thanks, is it a mixer tap with one lever?', 'replace tap')).toBe(
+      true,
+    );
+    expect(sameAsk('Is it a mixer tap?', 'Can you get under the sink?', 'replace tap')).toBe(false);
   });
 });
 
@@ -1112,6 +1134,7 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       notes: null,
       service_address: null,
       customer_timeframe: null,
+      settled_questions: null,
       fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
       typed_notes: [
         { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },

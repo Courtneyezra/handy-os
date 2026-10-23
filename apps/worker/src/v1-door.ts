@@ -417,6 +417,19 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
   const opening = messages[0]?.role === 'user' ? messages[0].text : '';
   const n = (opening.match(/^\d+\. /gm) ?? []).length;
+  const settle = {
+    name: 'update_brief',
+    input: {
+      category: null,
+      fields: [],
+      settled_questions: [
+        ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
+          /\b(q\d+\.\d+) \(/g,
+        ),
+      ].map((m) => m[1]!),
+    },
+  };
+
   if (last?.role === 'tool_results') {
     const quote = last.results
       .map((r) => {
@@ -469,13 +482,28 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       tools: [
         { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
         { name: 'offer_call', input: { when: 'now' } },
-        leadSend("Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?"),
+        // "Is that everything?" is still unanswered: asked again, as a reminder.
+        leadSend(
+          "Yes, both on one visit and one quote. Just checking, is that everything? What's the postcode, and have you got the new seat?",
+        ),
       ],
     };
   if (/got the new toilet seat/i.test(text))
     return {
       tools: [
-        oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+        // The customer answered the rest and named no more work: the open "is that everything?" is settled.
+        {
+          ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+          input: {
+            ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }).input,
+            settled_questions: [
+              ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
+                /\b(q\d+\.\d+) \(/g,
+              ),
+            ].map((m) => m[1]!),
+          },
+        },
+        settle,
         { name: 'transition', input: { to_stage: 'ready' } },
         leadSend('Thanks, that gives us the details for your quote.'),
       ],
@@ -483,6 +511,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   if (opening.includes(SCOPED_TRIGGER))
     return {
       tools: [
+        settle,
         { name: 'transition', input: { to_stage: 'ready' } },
         leadSend('Thanks for bearing with us. Your quote will follow.'),
       ],
@@ -552,6 +581,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
               ['tap_type', 'mixer'],
               ['under_sink_access', 'yes'],
             ]),
+            settle,
             { name: 'transition', input: { to_stage: 'ready' } },
             leadSend('Thanks, that is everything we need. Your quote will follow.'),
           ],
@@ -566,6 +596,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
             fields: { isolation_valve: { value: true, confidence: 0.9, evidence_message: n } },
           },
         },
+        settle,
         { name: 'transition', input: { to_stage: 'ready' } },
         leadSend('Thanks, that settles it. Your quote will follow.'),
       ],
@@ -642,6 +673,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['tap_type', 'mixer'],
           ['under_sink_access', 'yes'],
         ]),
+        settle,
         { name: 'transition', input: { to_stage: 'ready' } },
         {
           name: 'flag_human',
@@ -709,7 +741,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   return {
     tools: [
       ...(fields.length ? [leadBrief(n, fields)] : []),
-      ...(ready ? [{ name: 'transition', input: { to_stage: 'ready' } }] : []),
+      ...(ready ? [settle, { name: 'transition', input: { to_stage: 'ready' } }] : []),
       leadSend(
         ready
           ? 'Thanks, that gives us the details for your quote.'

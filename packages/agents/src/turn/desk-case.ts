@@ -8,6 +8,7 @@
  */
 import {
   OFFICE_HOURS,
+  answered,
   isWithinClock,
   leadStateOf,
   isAgentTurn,
@@ -32,6 +33,10 @@ import type {
   LeadMessage,
   ThreadAuthor,
 } from '../tools/lead/types';
+
+/** The ask ledger's subject for a lead question the agent marked settled: its turn and its place there. */
+const QUESTION_SUBJECT = /^question:(.+):(\d+)$/;
+const RE_QUESTION_ID = /^q(\d+)\.(\d+)$/;
 
 /** Who wrote the brief: the lead agent, which is how its facts are told apart from a person's. */
 export const LEAD_FACT_BY = 'agent:lead';
@@ -199,6 +204,11 @@ export function leadCaseOf(
     questionsAsked: messages
       .filter((m) => m.from === 'agent')
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
+    settledQuestions: file.ledger.flatMap((entry) => {
+      const subject = QUESTION_SUBJECT.exec(entry.subject);
+      const n = subject && entry.answeredAt ? byTurn.get(subject[1]!) : undefined;
+      return n ? [`q${n}.${subject![2]}`] : [];
+    }),
     callOffered: party.callOffered || !!file.callOffer,
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
@@ -220,15 +230,32 @@ export function leadCaseOf(
   };
 }
 
-/** Write the agent's brief back on the record: one fact per field, with its source turn and confidence. */
+/**
+ * Write the agent's brief back on the record: one fact per field, with its source turn and
+ * confidence. Among the lead facts from `since` (where the turn's facts begin; this call's own
+ * by default), only the last accepted value and evidence for each key are kept. The questions the
+ * agent marked settled go on the ask ledger.
+ */
 export function recordLeadBrief(
   file: CaseFile,
-  brief: { category: string | null; fields: Record<string, BriefField>; notes?: Record<string, BriefField> },
+  brief: {
+    category: string | null;
+    fields: Record<string, BriefField>;
+    notes?: Record<string, BriefField>;
+    settledQuestions?: string[];
+  },
   thread: LeadMessage[],
   turnIdOf: (n: number) => string | null,
   deps: CaseFileDeps,
+  since = file.facts.length,
 ): string[] {
   const refused: string[] = [];
+  for (const id of brief.settledQuestions ?? []) {
+    const question = RE_QUESTION_ID.exec(id);
+    const turnId = question ? turnIdOf(Number(question[1])) : null;
+    if (turnId) answered(file, `question:${turnId}:${question![2]}`, deps);
+    else refused.push(`${id}: not a question on the thread`);
+  }
   const put = (key: string, value: string, evidence: number | null, confidence: number) => {
     const turnId = evidence !== null ? turnIdOf(evidence) : null;
     if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
@@ -259,6 +286,9 @@ export function recordLeadBrief(
       deps,
     );
     if (!kept.ok) refused.push(`${key}: ${kept.reason}`);
+    else
+      for (let i = file.facts.length - 2; i >= since; i--)
+        if (file.facts[i]!.key === key && file.facts[i]!.by === LEAD_FACT_BY) file.facts.splice(i, 1);
     return 0;
   };
   for (const [key, field] of Object.entries(brief.fields))

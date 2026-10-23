@@ -9,7 +9,7 @@ import { JOB_LIST_SUBJECT, ledgerEntry } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
-import { gateBriefOf, leadCaseOf } from './desk-case';
+import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import type { LeadDeskDeps } from './desk-turn';
 import type { LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
@@ -74,6 +74,56 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it('coalesces revised facts to their final value and evidence in the turn', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'What needs doing?', template: null } }] },
+      final(),
+    ]);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'I need some work doing' });
+    const since = file.facts.length;
+    const { messages, byTurn } = leadThreadOf(file);
+    for (const [value, evidence] of [
+      ['A', 1],
+      ['B', 1],
+      ['A', 2],
+    ] as const) {
+      expect(
+        recordLeadBrief(
+          file,
+          {
+            category: value,
+            fields: {
+              job_type: { value, evidence, confidence: 0.9 },
+              postcode: { value, evidence, confidence: 0.9 },
+            },
+            notes: { detail: { value, evidence, confidence: 0.9 } },
+          },
+          messages,
+          (n) => [...byTurn].find(([, message]) => message === n)?.[0] ?? null,
+          {},
+          since,
+        ),
+      ).toEqual([]);
+    }
+    const facts = file.facts.slice(since);
+    expect(facts.map((f) => [f.key, f.value])).toEqual([
+      ['job_type', 'A'],
+      ['location', 'A'],
+      ['brief_note:detail', 'A'],
+      ['category', 'A'],
+    ]);
+    expect(file.job).toMatchObject({ type: 'A', location: 'A' });
+    expect(
+      facts
+        .filter((f) => f.key !== 'category')
+        .every(
+          (f) =>
+            f.source.kind === 'thread' &&
+            f.source.turnId === [...byTurn].find(([, message]) => message === 2)?.[0],
+        ),
+    ).toBe(true);
+  });
+
   it('records a delivered postcode question as clarification of the quote request', async () => {
     const { door } = leadDoor(
       [
@@ -312,7 +362,11 @@ describe('the lead agent on the desk', () => {
     ]);
     // The lanes, the scoping specialist and the composer do not run; the brief's extraction pass
     // does, unanswered by this script, so the loop's own brief stands.
-    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(
+      agentCalls(door)
+        .map((c) => c.role)
+        .sort(),
+    ).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it('sends again with a new mark key when quote questions reopen the same case twice', async () => {
@@ -395,7 +449,7 @@ describe('the lead agent on the desk', () => {
         fields: [{ key: 'isolation_valve', value: 'yes', confidence: 0.9, evidence_message: evidence }],
       },
     });
-    const answer = valve(0);
+    const answer = { ...valve(0), input: { ...valve(0).input, settled_questions: ['q2.1'] } };
     const ready = { name: 'transition', input: { to_stage: 'ready' } };
     const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
     onReady
@@ -614,6 +668,7 @@ describe('the lead agent on the desk', () => {
                 name: 'update_brief',
                 input: {
                   category: 'tap_replacement',
+                  settled_questions: asked ? ['q2.1'] : [],
                   fields: [
                     { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
                     { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
@@ -871,6 +926,142 @@ describe('the lead agent on the desk', () => {
     });
   });
 
+  it("never promises the bench's quote while its own questions are open, and writes each fact once a turn", async () => {
+    // The captain's bench rerun, 22 Oct 2026: on "I want them doing together please" the agent moved
+    // the case on and said the quote would follow while "is that everything?" and "will you be
+    // supplying the new toilet seat?" were unanswered; the case record took category four times and
+    // job_type twice in the turn. The model's moves are scripted as it played them.
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const jobs = 'replace toilet seat; hang picture';
+    const brief = {
+      name: 'update_brief',
+      input: {
+        category: 'odd_jobs',
+        settled_questions: ['q2.1', 'q4.1'],
+        fields: [{ key: 'job_type', value: jobs, confidence: 0.9, evidence_message: 3 }],
+      },
+    };
+    const reminder =
+      'Yes, both together on one visit. Just checking, is that everything, and will you be supplying the new toilet seat?';
+    const { door } = leadDoor(
+      [
+        { tools: [send('Hi, how can we help?')] },
+        final(),
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            send('Yes, we can quote them together. What jobs do you need doing? Fancy a quick call?'),
+          ],
+        },
+        final(),
+        {
+          tools: [
+            brief,
+            send(
+              'Happy to do both on one visit. Is that everything? Will you be supplying the new toilet seat?',
+            ),
+          ],
+        },
+        final(),
+        // The bench turn, as the model played it.
+        {
+          tools: [
+            brief,
+            brief,
+            { name: 'transition', input: { to_stage: 'ready' } },
+            send("Lovely, we'll do them together on one visit and the quote will follow."),
+          ],
+        },
+        // Both refusals are read: the open questions are asked again, as a reminder.
+        { tools: [send(reminder)] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          // The extraction pass records the same job list the loop did.
+          specialist: ({ user }) =>
+            user.startsWith('Choose the job category')
+              ? { category: /toilet seat/.test(user) ? 'odd_jobs' : null }
+              : {
+                  statements: [],
+                  fields: {
+                    postcode: null,
+                    job_type: { value: jobs, basis: 'said', message: 3 },
+                    customer_supplies_materials: null,
+                  },
+                  flags: [],
+                  counts: [],
+                  terms: [],
+                },
+        },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'hi' });
+    await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
+    const listed = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+    });
+    const before = listed.file.facts.length;
+    const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
+    expect(together.received).toEqual([reminder]);
+    const said = door.gate.sent.map((s) => s.body).join('\n');
+    expect(said).not.toMatch(/quote will follow/i);
+    expect(together.file.stage).not.toBe('ready');
+    // One fact a key and value on the turn: three brief updates (two the loop's, one the extraction's).
+    const written = together.file.facts.slice(before).map((f) => f.key);
+    expect(written.filter((key) => key === 'category')).toHaveLength(1);
+    expect(written.filter((key) => key === 'job_type')).toHaveLength(1);
+  });
+
+  it('asks the shelves supply question again only as a reminder (the bench, steps 2 to 4)', async () => {
+    // Step 2 asked who supplies the shelves; step 3 answered something else; at step 4 the agent
+    // asked it again in new words as if it were new. That is refused now, and the reminder goes.
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const asNew = 'Have you already got the shelves, or would you like us to provide them?';
+    const reminder = `Thanks. Just checking, ${asNew.charAt(0).toLowerCase()}${asNew.slice(1)}`;
+    const { door, decisions } = leadDoor([
+      {
+        tools: [
+          {
+            name: 'update_brief',
+            input: {
+              category: 'shelving',
+              fields: [
+                { key: 'job_type', value: 'fit shelves', confidence: 0.95, evidence_message: 1 },
+                { key: 'shelf_count', value: 3, confidence: 0.95, evidence_message: 1 },
+              ],
+            },
+          },
+          send('Happy to help with the shelves. Will you be supplying the shelves?'),
+        ],
+      },
+      final(),
+      // Step 4 as the bench played it: the same question in new words.
+      { tools: [send(`Thanks. ${asNew}`)] },
+      { tools: [send(reminder)] },
+      final(),
+    ]);
+    const step2 = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you put up 3 shelves in my living room?',
+    });
+    expect(step2.received).toEqual(['Happy to help with the shelves. Will you be supplying the shelves?']);
+    const step4 = await door.message({
+      from: DRAMA_PHONE,
+      text: 'They are going in the alcove by the fireplace',
+    });
+    expect(step4.received).toEqual([reminder]);
+    expect(step4.file.held).toEqual([]);
+    const refused = decisions
+      .flat()
+      .filter((d) => d.action === 'turn.replied')
+      .at(-1)!;
+    expect(refused.arguments).toMatchObject({ refused: 1 });
+  });
+
   it('records missing config before holding the turn', async () => {
     const { door, decisions } = leadDoor([], { config: () => null });
     const { result } = await door.message({ from: DRAMA_PHONE, text: 'Tap drips' });
@@ -960,7 +1151,11 @@ describe('the lead agent on the desk', () => {
       expect(accepted.file.callOffer?.state).toBe('offered');
       expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
       // The first message's two rounds and its extraction; the acceptance calls no model.
-      expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+      expect(
+        agentCalls(door)
+          .map((c) => c.role)
+          .sort(),
+      ).toEqual(['lead', 'lead', 'specialist']);
     },
   );
 
@@ -1004,7 +1199,11 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
     expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
-    expect(agentCalls(door).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(
+      agentCalls(door)
+        .map((c) => c.role)
+        .sort(),
+    ).toEqual(['lead', 'lead', 'specialist']);
     expect(decisions[1]?.map((d) => d.action)).toEqual(['turn.call_answer']);
   });
 

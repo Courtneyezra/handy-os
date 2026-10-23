@@ -1,0 +1,492 @@
+/**
+ * The questions the agent asked that wait on the customer (`questions.ts`): what was asked, what a
+ * reply answers, what a reminder is, and the guards that read them in `send_message`, `transition`
+ * and `update_brief`.
+ */
+import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { gate } from '@handy-os/domain';
+import { describe, expect, it } from 'vitest';
+import { runLeadTool, unansweredQuestions } from '.';
+import { sameAsk } from './questions';
+import { configFor, leadCase, thread, toolContext } from './test-case';
+import type { LeadBrief, LeadCase } from './types';
+
+const ALL = configFor('chat_scoping').tools;
+const odd = (jobs: string): LeadBrief => ({
+  category: 'odd_jobs',
+  fields: { job_type: { value: jobs, confidence: 0.95, evidence: 3 } },
+  questions: [],
+});
+const open = (c: Partial<LeadCase>) => unansweredQuestions(leadCase(c)).map((q) => q.text);
+
+/** The captain's bench, 22 Oct 2026, up to the message the agent answered with "the quote will follow". */
+const bench = thread(
+  ['customer', 'hi'],
+  ['customer', 'is it posible to get a quote for some jobs I have?'],
+  ['customer', 'Ive got a toilet seat that needs change and a picture I want putting on the wall'],
+  ['agent', 'Happy to do both on one visit. Is that everything? Will you be supplying the new toilet seat?'],
+  ['customer', 'I want them doing together please'],
+);
+
+describe('the questions still open', () => {
+  it('keeps both of the bench questions open when the reply answers neither', () => {
+    expect(open({ thread: bench, brief: odd('replace toilet seat; hang picture') })).toEqual([
+      'Is that everything?',
+      'Will you be supplying the new toilet seat?',
+    ]);
+  });
+
+  it('retains ambiguous questions after partial answers, counterquestions and overlapping facts', () => {
+    for (const reply of ["Yes, that's everything", 'Can you supply it?']) {
+      expect(
+        open({
+          thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
+          brief: {
+            ...odd('replace toilet seat; hang picture'),
+            notes: {
+              room: { value: 'kitchen', confidence: 0.9, evidence: 5 },
+            },
+          },
+        }),
+      ).toContain('Will you be supplying the new toilet seat?');
+    }
+  });
+
+  it('keeps unrelated declarations and partial compound answers open', () => {
+    for (const question of [
+      'Will you be supplying the toilet seat?',
+      'Is that everything, and will you be supplying the new toilet seat?',
+      'Is that everything; will you be supplying the new toilet seat?',
+      'Will you supply the toilet seat and what is the postcode?',
+    ]) {
+      const replies = question.startsWith('Will you be')
+        ? ['I have a picture to hang as well', 'I will supply the shelves', 'I do need shelves']
+        : ["That's everything", 'Yes', 'I will supply the new toilet seat', 'NG9 2AB'];
+      for (const reply of replies) {
+        expect(
+          open({ thread: thread(['customer', 'Some jobs'], ['agent', question], ['customer', reply]) }),
+        ).toEqual([question]);
+      }
+    }
+  });
+
+  it('keeps both bench questions open after a bare yes or a partial job-list answer', () => {
+    for (const reply of ['Yes', "That's everything"]) {
+      expect(
+        open({
+          thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
+        }),
+      ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
+    }
+  });
+
+  it('keeps yes/no and uncertainty replies open without a recorded fact', () => {
+    for (const reply of ['Yes that is all', 'No, nothing else', 'Not sure to be honest'])
+      expect(
+        open({
+          thread: thread(['customer', 'Tap drips'], ['agent', 'Is it a mixer tap?'], ['customer', reply]),
+        }),
+      ).toEqual(['Is it a mixer tap?']);
+  });
+
+  it('keeps free-text answers open until explicitly settled', () => {
+    const shelves: LeadBrief = {
+      category: 'shelving',
+      fields: { job_type: { value: 'fit shelves', confidence: 0.95, evidence: 1 } },
+      questions: [],
+    };
+    const asked = (reply: string) =>
+      open({
+        thread: thread(
+          ['customer', 'Can you put up some shelves for me?'],
+          ['agent', 'Will you be supplying the shelves?'],
+          ['customer', reply],
+        ),
+        brief: shelves,
+      });
+    // "shelves" is the job's word: talking about the shelves does not answer who supplies them.
+    expect(asked('They are going in the alcove, three shelves')).toEqual([
+      'Will you be supplying the shelves?',
+    ]);
+    expect(asked('I have bought them already')).toEqual(['Will you be supplying the shelves?']);
+    expect(asked('I will supply the shelves')).toEqual(['Will you be supplying the shelves?']);
+    expect(asked('I will supply a toilet seat')).toEqual(['Will you be supplying the shelves?']);
+  });
+
+  it('keeps a question open after recording an answering brief fact', () => {
+    const c = leadCase({
+      thread: thread(['customer', 'Tap drips'], ['agent', 'What is the postcode?'], ['customer', 'NG9 2AB']),
+      brief: {
+        category: 'tap_replacement',
+        fields: {
+          job_type: { value: 'replace tap', confidence: 0.9, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+    });
+    expect(unansweredQuestions(c)).toHaveLength(1);
+  });
+
+  it('settles "is that everything?" when the customer plainly says that is all', () => {
+    for (const reply of ["that's everything thanks", 'nothing else', 'That is all.'])
+      expect(
+        open({
+          thread: thread(
+            ['customer', 'Hang a picture'],
+            ['agent', 'Is that everything?'],
+            ['customer', reply],
+          ),
+          brief: odd('hang picture'),
+        }),
+      ).not.toContain('Is that everything?');
+  });
+
+  it.each(['Is that everything?', 'Anything else?', 'Any more jobs?'])(
+    'keeps one job-list identity through reminders and settlement: %s',
+    async (question) => {
+      const brief = odd('fit shelves; replace toilet seat');
+      brief.fields.postcode = { value: 'NG9 2AB', evidence: 1, confidence: 0.95 };
+      const c = leadCase({
+        brief,
+        thread: thread(
+          ['customer', 'Fit shelves and replace a toilet seat at NG9 2AB'],
+          ['agent', 'Is that everything?'],
+          ['customer', 'I would like one visit'],
+        ),
+      });
+      expect(
+        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
+      ).toMatch(/was asked already/);
+      const reminder = `Just checking, ${question.charAt(0).toLowerCase()}${question.slice(1)}`;
+      expect(
+        (await runLeadTool('send_message', { text: reminder, template: null }, ALL, toolContext(c))).refused,
+      ).toBeUndefined();
+      c.thread.push({ n: 4, from: 'agent', text: reminder, at: null, media: [] });
+      expect(unansweredQuestions(c)).toEqual([
+        { id: 'q2.1', message: 2, text: 'Is that everything?', asked: 2 },
+      ]);
+      c.thread.push({ n: 5, from: 'customer', text: "That's everything", at: null, media: [] });
+      expect(unansweredQuestions(c)).toEqual([]);
+      const ctx = toolContext(c, { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } });
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
+      expect(
+        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
+      ).toMatch(/was asked already/);
+    },
+  );
+
+  it.each(['Anything else?', 'Any more jobs?'])(
+    'settles the job-list identity first asked as %s',
+    (question) => {
+      expect(
+        open({
+          brief: odd('fit shelves; replace toilet seat'),
+          thread: thread(
+            ['customer', 'Fit shelves and replace a toilet seat'],
+            ['agent', question],
+            ['customer', 'Nothing else'],
+          ),
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it('keeps questions open after unrelated calls, and settles ones the agent marked', () => {
+    expect(
+      open({ thread: [...bench, { n: 6, from: 'call', text: 'We discussed parking', at: null, media: [] }] }),
+    ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
+    expect(
+      open({ thread: bench, brief: odd('replace toilet seat; hang picture'), settledQuestions: ['q4.1'] }),
+    ).toEqual(['Will you be supplying the new toilet seat?']);
+  });
+
+  it('reads a question asked again in new words as a reminder of the first, never as a question of its own', () => {
+    const questions = unansweredQuestions(
+      leadCase({
+        thread: thread(
+          ['customer', 'Can you put up some shelves for me?'],
+          ['agent', 'Will you be supplying the shelves?'],
+          ['customer', 'They are going in the alcove'],
+          ['agent', 'Just checking, have you already bought the shelves?'],
+        ),
+        brief: {
+          category: 'shelving',
+          fields: { job_type: { value: 'fit shelves', confidence: 0.95, evidence: 1 } },
+          questions: [],
+        },
+      }),
+    );
+    expect(questions).toEqual([
+      { id: 'q2.1', message: 2, text: 'Will you be supplying the shelves?', asked: 2 },
+    ]);
+  });
+
+  it('requires the asked property in both matching and settlement', async () => {
+    const c = leadCase({
+      thread: thread(['customer', 'Fit shelves'], ['agent', 'How many shelves?']),
+      brief: {
+        category: 'shelving',
+        fields: { job_type: { value: 'fit shelves', evidence: 1, confidence: 0.9 } },
+        questions: [],
+      },
+    });
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Will you be supplying the shelves?', template: null },
+          ALL,
+          toolContext(c),
+        )
+      ).refused,
+    ).toBeUndefined();
+    c.thread.push(
+      { n: 3, from: 'agent', text: 'Will you be supplying the shelves?', at: null, media: [] },
+      { n: 4, from: 'customer', text: 'Yes', at: null, media: [] },
+    );
+    expect(unansweredQuestions(c).map((q) => q.text)).toEqual([
+      'How many shelves?',
+      'Will you be supplying the shelves?',
+    ]);
+    c.brief.fields.customer_supplies_materials = { value: true, evidence: 4, confidence: 0.9 };
+    expect(unansweredQuestions(c)).toHaveLength(2);
+    c.settledQuestions = ['q3.1'];
+    expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['How many shelves?']);
+  });
+
+  it('keeps supply questions bound to their respective jobs in both send guards and history', async () => {
+    const jobs = 'fit shelves; replace toilet seat';
+    const shelves = 'Will you supply the shelves?';
+    const seat = 'Will you supply the toilet seat?';
+    const c = leadCase({ brief: odd(jobs), thread: thread(['customer', jobs], ['agent', shelves]) });
+    for (const reverse of [false, true]) {
+      const first = reverse ? seat : shelves;
+      const second = reverse ? shelves : seat;
+      c.thread = thread(['customer', jobs], ['agent', first]);
+      expect(
+        (await runLeadTool('send_message', { text: second, template: null }, ALL, toolContext(c))).refused,
+      ).toBeUndefined();
+      c.thread.push({ n: 3, from: 'agent', text: second, at: null, media: [] });
+      expect(unansweredQuestions(c).map((q) => q.text)).toEqual([first, second]);
+    }
+    expect(sameAsk(shelves, 'Would you like us to provide the shelves, or have you bought them?', jobs)).toBe(
+      true,
+    );
+    expect(sameAsk(shelves, 'Will you supply them?', jobs)).toBe(false);
+    expect(sameAsk(shelves, 'Will you supply them?', 'fit shelves')).toBe(false);
+    expect(sameAsk('How many shelves have you got?', shelves, 'fit shelves')).toBe(false);
+    expect(sameAsk('Have you got the shelves?', shelves, 'fit shelves')).toBe(false);
+    expect(sameAsk('How many shelves will you supply?', shelves, 'fit shelves')).toBe(false);
+    expect(sameAsk(shelves, 'Will you supply brackets?', 'fit shelves')).toBe(false);
+    c.settledQuestions = ['q2.1'];
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: shelves, template: null },
+          ALL,
+          toolContext({ ...c, thread: thread(['customer', jobs], ['agent', seat]) }),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it.each(['fields', 'notes'] as const)('never settles questions from sourced %s facts', (store) => {
+    for (const key of [
+      'customer_supplies_shelves',
+      'customer_supplies_brackets',
+      'customer_supplies_materials',
+      'shelf_count',
+    ]) {
+      const c = leadCase({
+        brief: odd('fit shelves'),
+        thread: thread(
+          ['customer', 'fit shelves'],
+          ['agent', 'Will you supply the shelves? How many shelves have you got?'],
+          ['customer', 'Three shelves supplied by me'],
+        ),
+      });
+      c.brief[store] = { ...c.brief[store], [key]: { value: true, evidence: 3, confidence: 0.9 } };
+      expect(unansweredQuestions(c)).toHaveLength(2);
+      c.settledQuestions = ['q2.1'];
+      expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['How many shelves have you got?']);
+    }
+  });
+
+  it('retains compound questions when a recorded fact answers only one clause', () => {
+    const question = 'What is the postcode, and will you supply the shelves?';
+    expect(
+      open({
+        thread: thread(['customer', 'Fit shelves'], ['agent', question], ['customer', 'NG9 2AB']),
+        brief: {
+          category: 'shelving',
+          fields: { postcode: { value: 'NG9 2AB', confidence: 0.9, evidence: 3 } },
+          questions: [],
+        },
+      }),
+    ).toEqual([question]);
+  });
+
+  it('retains acknowledgements, unrelated additions and item-only facts', () => {
+    for (const [question, reply] of [
+      ['Will you be supplying the shelves?', 'No rush, whenever suits'],
+      ['What is the postcode?', "Okay, I'll check"],
+      ['Is that everything?', 'Also, please text rather than call'],
+      ['How can we help?', 'Hi'],
+    ])
+      expect(
+        open({
+          thread: thread(['customer', 'Fit shelves'], ['agent', question!], ['customer', reply!]),
+          brief: {
+            category: 'shelving',
+            fields: { job_type: { value: 'fit shelves', evidence: 3, confidence: 0.9 } },
+            questions: [],
+          },
+        }),
+      ).toEqual([question]);
+  });
+
+  it.each(['customer', 'call', 'ben'] as const)(
+    'keeps questions open after a later sourced %s fact',
+    (from) => {
+      const c = leadCase({
+        thread: [
+          ...thread(['customer', 'Fit shelves'], ['agent', 'Will you be supplying the shelves?']),
+          { n: 3, from, text: 'I supply the shelves', at: null, media: [] },
+        ],
+        brief: {
+          category: 'shelving',
+          fields: { job_type: { value: 'fit shelves', confidence: 0.9, evidence: 1 } },
+          notes: { customer_supplies_materials: { value: true, confidence: 0.9, evidence: 3 } },
+          questions: [],
+        },
+      });
+      expect(unansweredQuestions(c)).toHaveLength(1);
+      c.brief.notes!.customer_supplies_materials!.evidence = 1;
+      expect(unansweredQuestions(c)).toHaveLength(1);
+    },
+  );
+
+  it('never counts a call invitation as a question', () => {
+    expect(
+      open({
+        thread: thread(
+          ['customer', 'Tap drips'],
+          ['agent', 'Thanks. Fancy a quick call?'],
+          ['customer', 'ok'],
+        ),
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('the guards over open questions', () => {
+  const benchCase = () =>
+    leadCase({ thread: bench, brief: odd('replace toilet seat; hang picture'), questionsAsked: 2 });
+  const send = async (text: string, c = benchCase(), trigger?: 'scoped') =>
+    (
+      await runLeadTool(
+        'send_message',
+        { text, template: null },
+        ALL,
+        toolContext(c, trigger ? { trigger } : {}),
+      )
+    ).refused;
+
+  it('refuses to say the quote will follow while a question is open', async () => {
+    expect(
+      await send('Lovely, we will do them together on one visit. Your quote will follow shortly.'),
+    ).toMatch(/the quote cannot follow yet.*q4\.1 "Is that everything\?".*q4\.2/);
+    expect(await send('Great, both on one visit. We will send you the quote soon.')).toMatch(
+      /the quote cannot follow yet/,
+    );
+    expect(
+      await send('The quote will follow. Just checking, will you be supplying the new toilet seat?'),
+    ).toMatch(/the quote cannot follow yet/);
+    // Asking the open question, as a reminder, is what it should do instead.
+    expect(
+      await send(
+        'Yes, both together on one visit. Just checking, will you be supplying the new toilet seat?',
+      ),
+    ).toBeUndefined();
+    // Once nothing is open, or Ben marked it scoped, the quote may follow.
+    expect(
+      await send('Lovely, the quote will follow.', { ...benchCase(), settledQuestions: ['q4.1', 'q4.2'] }),
+    ).toBeUndefined();
+    expect(await send('Lovely, the quote will follow.', benchCase(), 'scoped')).toBeUndefined();
+  });
+
+  it('refuses an open question asked again as if new, and lets labelled reminders through', async () => {
+    expect(await send('Do you have the new toilet seat already, or should we supply one?')).toMatch(
+      /was asked already in message 4 .* never ask it again as if it were new/,
+    );
+    expect(
+      await send('Just checking, do you have the new toilet seat already, or should we supply one?'),
+    ).toBeUndefined();
+    const reminded = leadCase({
+      ...benchCase(),
+      thread: [
+        ...bench,
+        {
+          n: 6,
+          from: 'agent',
+          text: 'Just checking, will you be supplying the toilet seat?',
+          at: null,
+          media: [],
+        },
+        { n: 7, from: 'customer', text: 'when can you come', at: null, media: [] },
+      ],
+    });
+    expect(
+      await send('Just checking again, are you supplying the new toilet seat?', reminded),
+    ).toBeUndefined();
+  });
+
+  it('keeps the case out of ready while a question is open, until it is marked settled', async () => {
+    const c = leadCase({
+      thread: bench,
+      brief: {
+        category: 'odd_jobs',
+        fields: {
+          job_type: { value: 'replace toilet seat; hang picture', confidence: 0.95, evidence: 3 },
+          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+          customer_supplies_materials: { value: true, confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+    });
+    const ctx = toolContext(c, {
+      ports: {
+        facts: () => [],
+        gate: (brief, lc) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+        },
+      },
+    });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
+      /has not answered q4\.1 .* the case is not ready while a question is open/,
+    );
+    const stale = await runLeadTool(
+      'update_brief',
+      { category: null, fields: [], settled_questions: ['q9.1'] },
+      ALL,
+      ctx,
+    );
+    expect(stale.result).toMatchObject({
+      not_open: expect.stringMatching(/^q9\.1: not open; the open ones are q4\.1/),
+    });
+    expect(ctx.effects.at(-1)).not.toHaveProperty('settledQuestions');
+    const settled = await runLeadTool(
+      'update_brief',
+      { category: null, fields: [], settled_questions: ['q4.1', 'q4.2'] },
+      ALL,
+      ctx,
+    );
+    expect(settled.refused).toBeUndefined();
+    expect(ctx.effects.at(-1)).toMatchObject({ kind: 'brief', settledQuestions: ['q4.1', 'q4.2'] });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+});

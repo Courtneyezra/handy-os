@@ -224,7 +224,7 @@ describe('the scoping suite binding', () => {
     ]);
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
     // The loop's two rounds, then the extraction pass, unanswered here, so the loop's brief stands.
-    expect(client.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    expect(client.calls.map((c) => c.role).sort()).toEqual(['lead', 'lead', 'specialist']);
     expect(trial.toolCalls).toHaveLength(1);
     expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
@@ -254,8 +254,10 @@ describe('the scoping suite binding', () => {
         turn++;
         return { tools: [loopBrief(turn * 2 - 1)] };
       },
-      // The extraction reads the whole thread each turn; after the last it has everything.
+      // The extraction reads the whole thread each turn; after the last it has everything. It runs
+      // beside the loop, so on the first turn it chooses the category itself.
       specialist: ({ user }) => {
+        if (user.startsWith('Choose the job category')) return { category: 'tap_replacement' };
         const said = (value: unknown, message: number) => ({ value, basis: 'said', message });
         const last = /5\. customer/.test(user);
         return {

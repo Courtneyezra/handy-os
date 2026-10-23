@@ -87,7 +87,13 @@ function scriptedLead(questions: string[], extraction?: unknown) {
   let turn = 0;
   return new FakeModelClient({
     router: readsEveryTurn,
-    ...(extraction ? { specialist: () => extraction } : {}),
+    // The pass runs beside the loop, so on a first turn it chooses the category itself.
+    ...(extraction
+      ? {
+          specialist: ({ user }: { user: string }) =>
+            user.startsWith('Choose the job category') ? { category: 'tap_replacement' } : extraction,
+        }
+      : {}),
     lead: ({ messages }) => {
       const last = messages?.at(-1);
       if (last?.role === 'tool_results') return final;
@@ -156,8 +162,13 @@ describe('the lead agent in the worker', () => {
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns[0]?.outcome).toMatchObject({ outcome: 'handled', result: { delivered: true } });
     expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
-    // The loop's two rounds, then the brief's extraction pass; no lane, specialist lane or composer.
-    expect(leadCalls(client).map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+    // The loop's two rounds, and beside them the brief's extraction pass, which chooses the category
+    // first; no lane, specialist lane or composer.
+    expect(
+      leadCalls(client)
+        .map((c) => c.role)
+        .sort(),
+    ).toEqual(['lead', 'lead', 'specialist', 'specialist']);
 
     const synced = await withBusiness(t.db, business, (scope) => loadStateConfig(scope));
     expect([...synced.keys()].sort()).toEqual(
@@ -697,7 +708,11 @@ describe('a nudge falling due', () => {
          and direction = 'outbound' order by created_at desc limit 1`,
       [caseFileId],
     );
-    expect(schedules[0]?.fromTurnId).toBe(reply!.id);
+    expect(
+      schedules
+        .filter((schedule) => schedule.caseFileId === caseFileId)
+        .map((schedule) => schedule.fromTurnId),
+    ).toEqual([reply!.id]);
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
     later(4 * 60 * 60 * 1000);
     expect(
