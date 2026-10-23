@@ -586,7 +586,7 @@ describe('a price asked while scoping is open', () => {
   it('reads each part of a two-part question as a question of its own', () => {
     expect(unansweredQuestions(leadCase({ thread: door, brief }))).toEqual([
       { id: 'q3.1', message: 3, text: 'Is it just the one door?', asked: 1 },
-      { id: 'q3.2', message: 3, text: 'Is it an internal door?', asked: 1 },
+      { id: 'q3.1b', message: 3, text: 'Is it an internal door?', asked: 1 },
     ]);
     expect(askParts('Is it oak, and is it painted?')).toEqual(['Is it oak?', 'Is it painted?']);
     for (const one of [
@@ -598,6 +598,27 @@ describe('a price asked while scoping is open', () => {
       expect(askParts(one), one).toEqual([one]);
   });
 
+  it('preserves persisted sentence identities after splitting a compound question', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Plane a door'],
+        ['agent', "Is it one door, and is it internal? What's the postcode?"],
+      ),
+      brief,
+      settledQuestions: ['q2.2', 'q2.1'],
+    });
+    expect(unansweredQuestions(c)).toEqual([{ id: 'q2.1b', message: 2, text: 'Is it internal?', asked: 1 }]);
+    const ctx = toolContext(c);
+    const marked = await runLeadTool(
+      'update_brief',
+      { category: null, fields: [], settled_questions: ['q2.1b'] },
+      ALL,
+      ctx,
+    );
+    expect(marked.refused).toBeUndefined();
+    expect(unansweredQuestions(ctx.leadCase)).toEqual([]);
+  });
+
   it('settling the part answered leaves the other open, so the quote is not promised', async () => {
     const ctx = toolContext(leadCase({ thread: door, brief, questionsAsked: 1 }), { ports: gatePort });
     const marked = await runLeadTool(
@@ -607,9 +628,9 @@ describe('a price asked while scoping is open', () => {
       ctx,
     );
     expect(marked.refused).toBeUndefined();
-    expect(unansweredQuestions(ctx.leadCase).map((q) => q.id)).toEqual(['q3.2']);
+    expect(unansweredQuestions(ctx.leadCase).map((q) => q.id)).toEqual(['q3.1b']);
     expect((await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, ctx)).refused).toMatch(
-      /the quote cannot follow yet: the customer has not answered q3\.2 "Is it an internal door\?"/,
+      /the quote cannot follow yet: the customer has not answered q3\.1b "Is it an internal door\?"/,
     );
     // Saying it will be priced once the detail is in, and asking for it, is what it should do.
     expect(
@@ -629,7 +650,7 @@ describe('a price asked while scoping is open', () => {
 
   it('with every question settled, the quote is still not promised while the gate needs a detail', async () => {
     const ctx = toolContext(
-      leadCase({ thread: door, brief, questionsAsked: 1, settledQuestions: ['q3.1', 'q3.2'] }),
+      leadCase({ thread: door, brief, questionsAsked: 1, settledQuestions: ['q3.1', 'q3.1b'] }),
       { ports: gatePort },
     );
     expect((await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, ctx)).refused).toMatch(
@@ -643,7 +664,7 @@ describe('a price asked while scoping is open', () => {
           fields: { ...brief.fields, door_type: { value: 'internal', confidence: 0.95, evidence: 4 } },
         },
         questionsAsked: 1,
-        settledQuestions: ['q3.1', 'q3.2'],
+        settledQuestions: ['q3.1', 'q3.1b'],
       }),
       { ports: gatePort },
     );

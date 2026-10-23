@@ -211,6 +211,13 @@ async function readRoute(
     !input.openCases.length &&
     !!contentFreeGreeting(input.text, input.mediaCount) &&
     !forBen;
+  const acknowledgement =
+    customer &&
+    input.channel === 'whatsapp' &&
+    !forBen &&
+    intent !== 'complaint' &&
+    urgency === 'none' &&
+    !!plainAcknowledgement(input.text, input.mediaCount);
   // A message on WhatsApp that can only be about the one case still being scoped carries on with it,
   // however unsure the reading, and so does a plain thanks or ok to the only open case at any stage:
   // a sure reading attaches by the rules as they stand. Anything a person must see first (a
@@ -230,7 +237,7 @@ async function readRoute(
           : null))
       : null;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
-  const beltDecided = customer && (forBen || greeting || !!continuing);
+  const beltDecided = customer && (forBen || greeting || acknowledgement || !!continuing);
   const toHuman = confidence < floor && !beltDecided;
   // More work while the only open case is still being scoped is that case's: every job a customer
   // lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026). "Some jobs"
@@ -274,7 +281,7 @@ async function readRoute(
     entities,
     toHuman,
     escalations,
-    ask: attached.attachment === 'ambiguous' && !escalations.length,
+    ask: !acknowledgement && attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
     continuation: !!continuing,
     prefiltered: null,

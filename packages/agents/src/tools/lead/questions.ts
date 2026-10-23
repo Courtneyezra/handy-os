@@ -22,7 +22,6 @@ import type { LeadCase } from './types';
 
 /** A question the agent asked that is still waiting on the customer. */
 export interface OpenQuestion {
-  /** `q<message>.<place>`: the message it was first asked in and its place among that message's questions, each part of a two-part one counted. */
   id: string;
   message: number;
   text: string;
@@ -121,19 +120,19 @@ export function openQuestionsOf(
   const open: OpenQuestion[] = [];
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
-    // A question keeps its place among the message's scoping questions, each part of a two-part one
-    // counted, as its id always has.
     sentencesOf(m.text)
       .filter((s) => isQuestion(s) && !isInvitation(s))
-      .flatMap(askParts)
-      .forEach((text, i) => {
-        if (onlyJobListAsk(text)) return;
-        const again = open.find((q) => sameAsk(text, q.text, job));
-        if (again) {
-          again.asked++;
-          return;
-        }
-        open.push({ id: `q${m.n}.${i + 1}`, message: m.n, text, asked: 1 });
+      .forEach((sentence, i) => {
+        askParts(sentence).forEach((text, part) => {
+          if (onlyJobListAsk(text)) return;
+          const again = open.find((q) => sameAsk(text, q.text, job));
+          if (again) {
+            again.asked++;
+            return;
+          }
+          const suffix = part === 0 ? '' : String.fromCharCode(97 + part);
+          open.push({ id: `q${m.n}.${i + 1}${suffix}`, message: m.n, text, asked: 1 });
+        });
       });
   }
 

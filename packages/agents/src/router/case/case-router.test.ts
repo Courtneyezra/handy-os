@@ -807,7 +807,7 @@ describe('routeCase', () => {
     expect(plainAcknowledgement('Thanks', 1)).toBeNull();
   });
 
-  it('real ambiguity still goes to Ben: a thanks beside another case, a photo, or a word more', async () => {
+  it('real ambiguity still goes to Ben: a photo or a word more', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
     const toBen = async (text: string, over: Partial<CaseRouterInput>) =>
       expect(await routeCase(input(text, over), client), text).toMatchObject({
@@ -815,12 +815,21 @@ describe('routeCase', () => {
         toHuman: true,
         escalations: ['low_confidence'],
       });
-    await toBen('Thanks', { openCases: [door, open('case:tap', 'kitchen tap', 'quoted', 1)] });
+    for (const confidence of [0.3, 0.9]) {
+      const acknowledgements = new FakeModelClient({
+        router: () => reading({ intent: 'unclear', confidence }),
+      });
+      for (const openCases of [[], [door], [door, open('case:tap', 'kitchen tap', 'quoted', 1)]])
+        expect(await routeCase(input('Thanks', { openCases }), acknowledgements)).toMatchObject({
+          toHuman: false,
+          escalations: [],
+          ask: false,
+        });
+    }
     await toBen('Thanks', { openCases: [door], mediaCount: 1 });
     await toBen('Thanks, but the door is a fire door', { openCases: [door] });
     await toBen('Thanks for nothing', { openCases: [door] });
     await toBen('Thanks', { openCases: [door], channel: 'form' });
-    await toBen('Thanks', { openCases: [] });
     // A complaint in the words is read first, whatever comes with it.
     expect(
       await routeCase(input('Thanks, but your handyman was rude to me', { openCases: [door] }), client),
@@ -854,7 +863,7 @@ describe('routeCase', () => {
   it('several open cases and nothing says which: the sender is asked', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.8 }) });
     const r = await routeCase(
-      input('ok', { openCases: [open('case:a', 'tap'), open('case:b', 'fence')] }),
+      input('What about that job?', { openCases: [open('case:a', 'tap'), open('case:b', 'fence')] }),
       client,
     );
     expect(r).toMatchObject({ caseId: null, attachment: 'ambiguous', ask: true });

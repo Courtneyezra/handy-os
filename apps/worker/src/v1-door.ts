@@ -425,7 +425,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       fields: [],
       settled_questions: [
         ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
-          /\b(q\d+\.\d+) \(/g,
+          /\b(q\d+\.\d+[b-z]?) \(/g,
         ),
       ].map((m) => m[1]!),
     },
@@ -515,7 +515,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
             }).input,
             settled_questions: [
               ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
-                /\b(q\d+\.\d+) \(/g,
+                /\b(q\d+\.\d+[b-z]?) \(/g,
               ),
             ].map((m) => m[1]!),
           },
