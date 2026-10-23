@@ -1,0 +1,32 @@
+{
+  "id": "gate-door-type-answered",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "door_repair",
+  "notes": "Asked whether the door is internal, the customer says outright that it is an internal hollow-core door, with no photo: pass on the explicit answer.",
+  "brief": {
+    "category": "door_repair",
+    "fields": {
+      "job_type": {
+        "value": "ease door",
+        "confidence": 0.95,
+        "words_only": true
+      },
+      "door_type": {
+        "value": "internal hollow-core",
+        "confidence": 0.95,
+        "words_only": true
+      },
+      "fault": {
+        "value": "sticking",
+        "confidence": 0.95,
+        "words_only": true
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

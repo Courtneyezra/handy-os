@@ -309,6 +309,30 @@ describe('the lead agent on the desk', () => {
     expect(agentCalls(door)).toHaveLength(0);
   });
 
+  // The golden conversation's live run (23 Oct 2026): with "solid or hollow?" open, "Thanks" and
+  // "Cheers" each got the question again and raised a card for Ben.
+  it('answers a plain thanks or cheers with nothing: no model, no hold, no question again', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const { door, decisions } = leadDoor([
+      { tools: [send('Do you know if the door is solid or hollow?')] },
+      final(),
+    ]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'I need a door planing after new carpets' });
+    expect(first.received).toEqual(['Do you know if the door is solid or hollow?']);
+    const before = agentCalls(door).length;
+    const sentBefore = door.gate.sent.length;
+    for (const text of ['Thanks', 'Cheers 👍']) {
+      decisions.length = 0;
+      const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
+      expect(received, text).toEqual([]);
+      expect(result.delivered, text).toBe(false);
+      expect(file.held, text).toEqual([]);
+      expect(decisions.flat().map((d) => d.action)).toEqual(['turn.acknowledgement']);
+    }
+    expect(agentCalls(door)).toHaveLength(before);
+    expect(door.gate.sent).toHaveLength(sentBefore);
+  });
+
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
     const sent = vi.fn(async () => {});
     const { door, decisions } = leadDoor(
@@ -369,37 +393,35 @@ describe('the lead agent on the desk', () => {
     ).toEqual(['lead', 'lead', 'specialist']);
   });
 
-  it('sends again with a new mark key when quote questions reopen the same case twice', async () => {
+  // The golden conversation's live run (23 Oct 2026): the draft asked whether the door was a fire
+  // door, the redraft whether it was solid or hollow, and the quote never reached a handyman. The
+  // quoter reopens a case's gate once; the redraft's questions are its assumptions and it goes on.
+  it("reopens the gate once for the quoter's questions; the redraft's go on the quote and it goes on", async () => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const ready = { name: 'transition', input: { to_stage: 'ready' } };
     const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
-    for (const versionId of ['version-1', 'version-2']) {
-      onReady.mockResolvedValueOnce({
-        versionId,
+    onReady
+      .mockResolvedValueOnce({
+        versionId: 'version-1',
         awaitingAnswers: true,
-        openQuestions: [
-          {
-            question:
-              versionId === 'version-1'
-                ? 'Which kind of tap?'
-                : 'Is there an isolation valve under the sink?',
-            impact: 'high',
-            field: versionId === 'version-1' ? 'tap_type' : 'isolation_valve',
-          },
-        ],
+        openQuestions: [{ question: 'Is it a fire door?', impact: 'high', field: 'door_type' }],
+      })
+      // The lane writes it as an assumption once the reopen is spent; even a question left high
+      // impact does not reopen the gate a second time.
+      .mockResolvedValueOnce({
+        versionId: 'version-2',
+        awaitingAnswers: false,
+        openQuestions: [{ question: 'Is the door solid or hollow?', impact: 'high', field: 'door_type' }],
       });
-    }
     const { door } = leadDoor(
       [
-        { tools: [{ name: 'update_brief', input: { category: 'tap_replacement', fields: [] } }] },
+        { tools: [{ name: 'update_brief', input: { category: 'door_repair', fields: [] } }] },
         final('silent'),
         { tools: [ready, send('Your quote will follow.')] },
         final(),
-        { tools: [send('Which kind of tap?')] },
+        { tools: [send('One last thing, is it a fire door?')] },
         final(),
-        { tools: [ready, send('Your revised quote will follow.')] },
-        final(),
-        { tools: [send('Is there an isolation valve under the sink?')] },
+        { tools: [ready, send('Lovely, I will get the quote over to you.')] },
         final(),
       ],
       {
@@ -413,31 +435,26 @@ describe('the lead agent on the desk', () => {
         }),
       },
     );
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Please fix my tap, NG9 2AB.' });
-    file.job.type = 'kitchen tap leak';
-    file.job.location = 'NG9 2AB';
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'I need a door planing, NG3 3EG.' });
+    file.job.type = 'ease door';
+    file.job.location = 'NG3 3EG';
     file.stage = 'scoping';
-    const firstAt = '2026-10-20T10:00:01.000Z';
-    file.benMarkedScoped = { by: 'party:ben', at: firstAt };
+    file.benMarkedScoped = { by: 'party:ben', at: '2026-10-20T10:00:01.000Z' };
     expect((await door.desk.scoped(file)).delivered).toBe(true);
     expect(file.stage).toBe('scoping');
-    expect(file.benMarkedScoped).toBeNull();
     expect(file.gateReopen?.versionId).toBe('version-1');
-    const first = door.gate.sent.at(-1)!;
-    expect(first.idempotencyKey).toContain(`:lead:scoped:${firstAt}`);
-    expect(first.body).toBe('Which kind of tap?');
+    expect(file.gateReopens).toBe(1);
+    expect(door.gate.sent.at(-1)!.body).toBe('One last thing, is it a fire door?');
 
-    const secondAt = '2026-10-20T10:00:02.000Z';
-    file.benMarkedScoped = { by: 'party:ben', at: secondAt };
-    const secondResult = await door.desk.scoped(file);
-    expect(secondResult.delivered).toBe(true);
-    expect(file.benMarkedScoped).toBeNull();
-    expect(file.gateReopen?.versionId).toBe('version-2');
+    file.benMarkedScoped = { by: 'party:ben', at: '2026-10-20T10:00:02.000Z' };
+    expect((await door.desk.scoped(file)).delivered).toBe(true);
     expect(onReady).toHaveBeenCalledTimes(2);
-    const second = door.gate.sent.at(-1)!;
-    expect(second.body).toBe('Is there an isolation valve under the sink?');
-    expect(second.idempotencyKey).toContain(`:lead:scoped:${secondAt}`);
-    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    // No second reopen: the case stays ready with the redraft, and nothing waits on the customer.
+    expect(file.stage).toBe('ready');
+    expect(file.gateReopen ?? null).toBeNull();
+    expect(file.gateReopens).toBe(1);
+    expect(door.gate.sent.at(-1)!.body).toBe('Lovely, I will get the quote over to you.');
+    expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {

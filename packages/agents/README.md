@@ -90,7 +90,11 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
   the fields back on the case (`reopenGate` in @handy-os/domain), runs once more to ask only those,
   and the draft after the answers redrafts it. Proved by the journey
-  `gate-reopens-on-quoter-questions`.
+  `gate-reopens-on-quoter-questions`. A case gets one such reopen (`QUOTER_REOPENS_PER_CASE` in
+  @handy-os/desk, counted on the case file as `gateReopens`): a later draft is not held for answers,
+  each question that would reopen the gate again is written on its lines as an assumption the
+  handyman checks on arrival (`assumeReopeningQuestions`), and the draft goes to the offer. Proved by
+  `src/turn/desk-turn.test.ts` and the worker's `quote-agent-journeys.test.ts`.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
@@ -224,8 +228,9 @@ below names the test or journey that proves it.
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
-  [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
-  "the quote will follow" while one is open in scoping, and the agent marks one its customer's
+  [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
+  joined by "and" is a question of its own) asked again only as a reminder, no
+  "the quote will follow" while one is open in scoping or while the gate still needs a field, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
   and a list-completion-only question on an older thread is never open; a compound question with
@@ -334,7 +339,10 @@ below names the test or journey that proves it.
   rather than null. Each provider fact has exactly `key`, `value`, `confidence` and
   `evidence_message`; listed-job keys append `__N`, the one-based position in `job_type`
   (for example `door_type__2`), while shared keys have no suffix. Settled question ids have the
-  form `q2.1`. The extraction format is described below. Unsupported field keys are dropped and reported
+  form `q<message>.<sentence>` (for example `q2.1`); later parts of the same sentence
+  append `b`, `c`, and so on (`q2.1b`). Sentence positions stay stable on historical threads;
+  a legacy settlement of a compound sentence settles only its first part. The extraction format is
+  described below. Unsupported field keys are dropped and reported
   to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
   `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
@@ -445,6 +453,18 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   `followup-scoping-burst` and `followup-scoping-correction` played with the bench's readings in
   [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts), and the journey
   [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json).
+  A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
+  mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
+  floor carries on the same way with the only open case at any stage and however long ago
+  (`acknowledgementContinuation`), read as that stage's intent. The desk then sends nothing for it:
+  no model is asked, nothing is held for Ben, and an open question is not put again
+  (`src/turn/desk-turn.test.ts`). With several open cases, the router suppresses low-confidence
+  escalation and the case-selection question for a plain acknowledgement; if attachment remains
+  ambiguous, the shared worker intake skips it without a reply, hold or card
+  (`apps/worker/src/case-routing.test.ts`). A belt or a complaint or urgency reading still goes to Ben.
+  Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
+  and the golden conversation
+  [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval
@@ -469,7 +489,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence outside the greeting and scoping-continuation exceptions above,
+- **Escalation.** Low confidence outside the greeting, scoping-continuation and acknowledgement exceptions above,
   a complaint, safety or legal content, and urgency go to Ben's queue before any reply beyond an
   acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The

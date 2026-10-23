@@ -24,7 +24,7 @@ import {
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
-import { scopingQuestionsIn } from '../tools/lead/tools';
+import { scopingQuestionsIn, wordsOnlyOf } from '../tools/lead/tools';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
@@ -153,30 +153,35 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
 
 /**
  * The brief as the gate reads it (`gate` in @handy-os/domain). A field with no revision was
- * recorded on this turn, after any reopen the case carries.
+ * recorded on this turn, after any reopen the case carries. A field whose message carries no photo
+ * or video is words alone (`wordsOnly`); one with no message on the thread is left unsaid.
  */
 export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
   const after = Number.MAX_SAFE_INTEGER;
   return {
     category: leadCase.brief.category,
     fields: Object.fromEntries(
-      Object.entries(leadCase.brief.fields).map(([key, f]) => [
-        key,
-        {
-          value: f.value,
-          confidence: f.confidence,
-          revision:
-            leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
-            !leadCase.thread.some(
-              (m) =>
-                m.n === f.evidence &&
-                m.n > leadCase.brief.reopened!.atMessage &&
-                ['customer', 'call', 'ben'].includes(m.from),
-            )
-              ? 0
-              : (f.revision ?? after),
-        },
-      ]),
+      Object.entries(leadCase.brief.fields).map(([key, f]) => {
+        const wordsOnly = wordsOnlyOf(leadCase.thread, f.evidence);
+        return [
+          key,
+          {
+            value: f.value,
+            confidence: f.confidence,
+            revision:
+              leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
+              !leadCase.thread.some(
+                (m) =>
+                  m.n === f.evidence &&
+                  m.n > leadCase.brief.reopened!.atMessage &&
+                  ['customer', 'call', 'ben'].includes(m.from),
+              )
+                ? 0
+                : (f.revision ?? after),
+            ...(wordsOnly === undefined ? {} : { wordsOnly }),
+          },
+        ];
+      }),
     ),
     questionsAsked: leadCase.questionsAsked,
     benMarkedScoped: leadCase.benMarkedScoped ?? false,

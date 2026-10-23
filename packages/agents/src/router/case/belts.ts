@@ -6,8 +6,8 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
- * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting` and `scopingContinuation`,
- * are documented in the package README's "The case router (WP1)" section.
+ * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting`, `scopingContinuation`
+ * and `acknowledgementContinuation`, are documented in the package README's "The case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
@@ -205,4 +205,42 @@ export function scopingContinuation(openCases: readonly OpenCase[], at: Date): O
   const only = openCases[0]!;
   if (!SCOPING_STAGES.has(only.stage) || !only.lastActivityAt) return null;
   return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
+}
+
+/** The words of a thanks, an ok, a cheers or a great: social or closing, asking nothing. */
+const ACK_WORD = String.raw`(?:ok(?:ay)?|okey dokey|alright|all right|cool|great|lovely|brilliant|brill|perfect|fab(?:ulous)?|fantastic|super|smashing|nice one|sound|sounds (?:good|great|lovely|perfect)|that(?:['’]?s| is) (?:great|lovely|fine|perfect|brilliant|good|grand)|no worries|no problem|will do|got it|noted|understood|cheers|ta|thanks|thank you|thankyou|thx|ty|many thanks|much appreciated|appreciated)`;
+/** What may follow those words: who they thank, and how much. */
+const ACK_TAIL = String.raw`(?:ben|mate|so much|again|very much|a lot|then|for (?:that|this|letting me know|your help|getting back to me))`;
+const ACKNOWLEDGEMENT = new RegExp(String.raw`^${ACK_WORD}(?: (?:${ACK_WORD}|${ACK_TAIL}))*$`, 'i');
+/** A friendly emoji, which an acknowledgement may carry or be: any other one says more. */
+const ACK_EMOJI =
+  /(?:\u{1F44D}|\u{1F44C}|\u{1F64F}|\u{1F642}|\u{1F60A}|\u{1F600}|\u{1F601}|\u{263A}|\u{2764}|\u{1F44F}|\u{1F91D}|\u{2705})(?:[\u{1F3FB}-\u{1F3FF}]|\u{FE0F}|\u{200D})*/gu;
+
+/**
+ * A thanks, an ok, a cheers or a great and nothing else ("Thanks", "Ok cheers Ben", "Lovely, thank
+ * you 👍"), with no photo or video and no question mark: every line and clause is those words. Null
+ * for anything that says more, even "no thanks" or one word of a job. The model reads a plain thanks
+ * as `unclear` with little confidence, which is right of the words and wrong of the person: it needs
+ * no reply, or a short one, and never Ben (the local messaging bench, 23 Oct 2026).
+ */
+export function plainAcknowledgement(text: string, mediaCount: number): string | null {
+  if (mediaCount || text.includes('?')) return null;
+  const friendly = text.replace(ACK_EMOJI, ' ');
+  if (/\p{Extended_Pictographic}/u.test(friendly)) return null;
+  const clauses = friendly
+    .split(/[\n.,!;:]+|\band\b/i)
+    .map((clause) => clause.replace(/[\s"()~*-]+/g, ' ').trim())
+    .filter(Boolean);
+  if (!clauses.length) return friendly === text ? null : text.trim();
+  return clauses.every((clause) => ACKNOWLEDGEMENT.test(clause)) ? text.trim() : null;
+}
+
+/**
+ * The case a plain acknowledgement carries on with: the only open case, whatever its stage and
+ * however long ago its last message. Null when there are several or none, which stay with the
+ * rules as they stand. A thanks after "I'll send the quote over" on a `ready` case went to Ben with
+ * the fixed acknowledgement, since only a case still being scoped carried on (`scopingContinuation`).
+ */
+export function acknowledgementContinuation(openCases: readonly OpenCase[]): OpenCase | null {
+  return openCases.length === 1 ? openCases[0]! : null;
 }

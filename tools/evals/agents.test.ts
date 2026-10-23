@@ -120,7 +120,7 @@ describe('the router suite binding', () => {
   });
 
   it('a failed reading is no confidence: handed to a person, never an ordinary reply on a guess', async () => {
-    const fixture = fixtures.find((f) => f.id === 'unclear-ok-no-case')!;
+    const fixture = fixtures.find((f) => f.id === 'unclear-question-mark')!;
     const client = new FakeModelClient({ router: () => ({ error: 'overloaded' }) });
     const { trial } = await play(client, fixture);
     expect(trial.output).toMatchObject({ to_human: true, confidence: 0 });

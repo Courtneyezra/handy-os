@@ -6,9 +6,9 @@
  *
  * What was asked is read off the thread: every scoping question in the agent's messages, a call
  * invitation aside. A later question that asks the same thing again is a reminder of the first, not
- * a question of its own. A question is settled when the agent marked it settled (`update_brief`'s
- * `settled_questions`), which the case record keeps (`LeadCase.settledQuestions`) for every later
- * turn.
+ * a question of its own, and a question that asks two things joined by "and" is two (`askParts`). A
+ * question is settled when the agent marked it settled (`update_brief`'s `settled_questions`), which
+ * the case record keeps (`LeadCase.settledQuestions`) for every later turn.
  *
  * "Is that everything?" is never open: the captain's 23 Oct 2026 answer ("(b) Never ask it",
  * superseding answer 187) makes the job list what the customer has described, so one asked on an
@@ -22,7 +22,6 @@ import type { LeadCase } from './types';
 
 /** A question the agent asked that is still waiting on the customer. */
 export interface OpenQuestion {
-  /** `q<message>.<place>`: the message it was first asked in and its place among that message's questions. */
   id: string;
   message: number;
   text: string;
@@ -86,6 +85,28 @@ function onlyJobListAsk(question: string): boolean {
   );
 }
 
+/** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
+const RE_SECOND_ASK =
+  /,?\s+and\s+(?=(?:is|are|was|were|do|does|did|will|would|can|could|have|has|should)\s+(?:it|they|there|the|that|this|these|those|you|he|she)\b|(?:what|when|where|which|who|how)\b)/i;
+
+/**
+ * A question as the parts it asks, each its own question: a customer who answers one part of
+ * "Is it just the one door, and is it an internal door?" has not answered the other, so the other
+ * stays open however the agent marks the first (the local messaging bench, 23 Oct 2026: "yes just
+ * one door please" settled both, and the quote was promised while the door type was unknown).
+ */
+export function askParts(question: string): string[] {
+  const parts = question
+    .split(RE_SECOND_ASK)
+    .map((part) => part.trim().replace(/[,;:]+$/, ''))
+    .filter(Boolean);
+  if (parts.length < 2) return [question];
+  return parts.map((part) => {
+    const asked = part.charAt(0).toUpperCase() + part.slice(1);
+    return asked.endsWith('?') ? asked : `${asked}?`;
+  });
+}
+
 /**
  * The questions still waiting on the customer, oldest first. `isInvitation` tells a call invitation
  * apart, which is the call offer's and never a scoping question.
@@ -99,17 +120,19 @@ export function openQuestionsOf(
   const open: OpenQuestion[] = [];
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
-    // A question keeps its place among the message's scoping questions, as its id always has.
     sentencesOf(m.text)
       .filter((s) => isQuestion(s) && !isInvitation(s))
-      .forEach((text, i) => {
-        if (onlyJobListAsk(text)) return;
-        const again = open.find((q) => sameAsk(text, q.text, job));
-        if (again) {
-          again.asked++;
-          return;
-        }
-        open.push({ id: `q${m.n}.${i + 1}`, message: m.n, text, asked: 1 });
+      .forEach((sentence, i) => {
+        askParts(sentence).forEach((text, part) => {
+          if (onlyJobListAsk(text)) return;
+          const again = open.find((q) => sameAsk(text, q.text, job));
+          if (again) {
+            again.asked++;
+            return;
+          }
+          const suffix = part === 0 ? '' : String.fromCharCode(97 + part);
+          open.push({ id: `q${m.n}.${i + 1}${suffix}`, message: m.n, text, asked: 1 });
+        });
       });
   }
 

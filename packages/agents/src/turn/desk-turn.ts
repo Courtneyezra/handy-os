@@ -30,6 +30,7 @@ import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } 
 import {
   closeCaseGateReopen,
   closeFile,
+  quoterReopensSpent,
   reopenCaseGate,
   render,
   sentencesOf,
@@ -417,7 +418,9 @@ export async function leadDeskTurn(
   /**
    * The quoter's high-impact questions put their fields back on the gate (WP4): the case steps back
    * to scoping with only those open. `reopened` when it did; `held` when the draft waits for Ben
-   * instead. A draft whose questions reopen nothing closes the reopen it followed.
+   * instead. A draft whose questions reopen nothing closes the reopen it followed, and so does one
+   * after the case has had its reopen (`quoterReopensSpent`): its questions are the quote's
+   * assumptions and it goes to the handyman.
    */
   const reopen = (drafted: ReadyDraft, c: LeadCase): { reopened: boolean; held: boolean } => {
     const questions = drafted.openQuestions.map((q, i) => ({
@@ -429,7 +432,7 @@ export async function leadDeskTurn(
     const { brief, reopened } = reopenGate(GATE_TAXONOMY, gateBriefOf(c), questions, {
       revision: file.facts.length,
     });
-    if (!reopened.length) {
+    if (!reopened.length || quoterReopensSpent(file)) {
       if (drafted.awaitingAnswers)
         hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);

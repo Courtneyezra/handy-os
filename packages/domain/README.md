@@ -9,17 +9,18 @@ described where they are used; this file records the rules WP4 added and what pr
 The gate reads a brief against the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned
 file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 
-| Rule (PRD.md requirement 12; WORK-PACKAGES.md WP4)                                                                  | Proved by                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Pass when every required field of the category is at or above its confidence threshold                              | `src/gate.test.ts`; `fixtures/gate/*-complete.json` in the gate suite                             |
-| Pass when Ben marks the case scoped, whatever the fields                                                            | `src/gate.test.ts`; `fixtures/gate/gate-ben-marked-scoped.json`                                   |
-| A fail names each missing field with the evidence that settles it (photo, measurement, answer)                      | `src/gate.test.ts`                                                                                |
-| The question budget starts at five; once spent the next step is a call or a site visit                              | `src/gate.test.ts`; `fixtures/gate/gate-budget-exhausted.json`, `gate-flatpack-budget-spent.json` |
-| A category the taxonomy does not know goes to Ben                                                                   | `src/gate.test.ts`                                                                                |
-| On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                     |
-| High-impact open questions reopen the gate with only their fields remaining; low-impact ones do not reopen          | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`    |
-| A reopened field is met only by evidence recorded after the reopen; a reopen keeps the remaining case budget        | `src/gate.test.ts`                                                                                |
-| A reopen clears Ben's mark                                                                                          | `src/gate.test.ts`                                                                                |
+| Rule (PRD.md requirement 12; WORK-PACKAGES.md WP4)                                                                  | Proved by                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Pass when every required field of the category is at or above its confidence threshold                              | `src/gate.test.ts`; `fixtures/gate/*-complete.json` in the gate suite                              |
+| Pass when Ben marks the case scoped, whatever the fields                                                            | `src/gate.test.ts`; `fixtures/gate/gate-ben-marked-scoped.json`                                    |
+| A fail names each missing field with the evidence that settles it (photo, measurement, answer)                      | `src/gate.test.ts`                                                                                 |
+| A photo field read from words alone needs the customer's explicit answer (0.9), whatever its threshold              | `src/gate.test.ts`; `fixtures/gate/gate-door-type-from-words.json`, `gate-door-type-answered.json` |
+| The question budget starts at five; once spent the next step is a call or a site visit                              | `src/gate.test.ts`; `fixtures/gate/gate-budget-exhausted.json`, `gate-flatpack-budget-spent.json`  |
+| A category the taxonomy does not know goes to Ben                                                                   | `src/gate.test.ts`                                                                                 |
+| On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                      |
+| High-impact open questions reopen the gate with only their fields remaining; low-impact ones do not reopen          | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
+| A reopened field is met only by evidence recorded after the reopen; a reopen keeps the remaining case budget        | `src/gate.test.ts`                                                                                 |
+| A reopen clears Ben's mark                                                                                          | `src/gate.test.ts`                                                                                 |
 
 Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
 precedence over object matches; otherwise the first matching taxonomy category supplies the job's

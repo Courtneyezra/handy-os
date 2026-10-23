@@ -129,7 +129,7 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
   ];
   return schema.extend({
     notes: z.string(),
-    settled_questions: z.array(z.string().regex(/^q\d+\.\d+$/)),
+    settled_questions: z.array(z.string().regex(/^q\d+\.\d+[b-z]?$/)),
     fields: z.array(
       z.strictObject({
         key: z

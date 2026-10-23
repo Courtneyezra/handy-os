@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
-import { reopenCaseGate } from '@handy-os/desk';
+import { quoterReopensSpent, reopenCaseGate } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { gate } from '@handy-os/domain';
 import { gateBriefOf, leadCaseOf } from './desk-case';
@@ -49,5 +49,9 @@ describe("Ben's mark on the lead agent's case", () => {
     });
     expect(reopened.ok).toBe(true);
     expect(file.benMarkedScoped).toBeNull();
+    // The case's one reopen is spent: a later draft is not held for answers.
+    expect(file.gateReopens).toBe(1);
+    expect(quoterReopensSpent(file)).toBe(true);
+    expect(quoterReopensSpent({})).toBe(false);
   });
 });

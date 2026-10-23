@@ -7,6 +7,11 @@
  * paint are each scoped before the postcode is asked and the quote drafted. Otherwise it fails and names what is missing, with the evidence that would
  * settle each field (a photo, a measurement or an answer), so the lead agent asks for exactly that.
  *
+ * A field the taxonomy settles by a photo is not met by a reading of words alone: from words it
+ * needs the customer's explicit answer (`EXPLICIT_ANSWER_CONFIDENCE`), whatever its own threshold
+ * (the local messaging bench, 23 Oct 2026: "Its just a normal door" was recorded as an internal
+ * door at 0.75 and cleared door_type's 0.7, so the photo was never needed).
+ *
  * The question budget starts at five (the taxonomy's `questionBudget`), one more for each job on a
  * list scoped against its own kind of work (`questionBudgetOf`): while questions remain the
  * next step is to ask; once it is spent the next step is to offer a call or a site visit.
@@ -62,7 +67,16 @@ export interface GateBriefField {
   value: unknown;
   confidence: number;
   revision?: number | null;
+  /** Its evidence is words alone, no photo or video. Absent when the caller does not know, which reads as shown. */
+  wordsOnly?: boolean;
 }
+
+/**
+ * The confidence of a fact the customer stated outright, the lead agent's own line between an
+ * explicit answer and an inference (its prompt: "an explicit, unambiguous statement or transcript
+ * answer warrants confidence at or above 0.9").
+ */
+export const EXPLICIT_ANSWER_CONFIDENCE = 0.9;
 
 /** The fields the quoter's questions put back, at the brief revision the reopen was made at. */
 export interface GateReopen {
@@ -252,7 +266,11 @@ export function questionBudgetOf(
 function fieldMet(rule: GateFieldRule, field: GateBriefField | undefined, after: number | null): boolean {
   if (!field || field.value === null || field.value === undefined || field.value === '') return false;
   if (after !== null && (field.revision ?? -Infinity) <= after) return false;
-  return field.confidence >= rule.minConfidence;
+  const words = rule.evidence === 'photo' && field.wordsOnly === true;
+  return (
+    field.confidence >=
+    (words ? Math.max(rule.minConfidence, EXPLICIT_ANSWER_CONFIDENCE) : rule.minConfidence)
+  );
 }
 
 /** The gate's verdict on a brief. */

@@ -7,7 +7,7 @@ import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import { runLeadTool, unansweredQuestions } from '.';
-import { sameAsk } from './questions';
+import { askParts, sameAsk } from './questions';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadBrief, LeadCase } from './types';
 
@@ -86,9 +86,18 @@ describe('the questions still open', () => {
         ? ['I have a picture to hang as well', 'I will supply the shelves', 'I do need shelves']
         : ["That's everything", 'Yes', 'I will supply the new toilet seat', 'NG9 2AB'];
       for (const reply of replies) {
+        // Each part of a two-part question is its own; a part that only asks whether that is
+        // everything is never open (the captain, 23 Oct 2026), and the other part stays open.
         expect(
           open({ thread: thread(['customer', 'Some jobs'], ['agent', question], ['customer', reply]) }),
-        ).toEqual([question]);
+        ).toEqual(
+          askParts(question).filter(
+            (part) =>
+              !/^(?:Is that everything|Is there anything else on the list besides the doors|Have you got anything else on the list)\?$/.test(
+                part,
+              ),
+          ),
+        );
       }
     }
   });
@@ -339,7 +348,7 @@ describe('the questions still open', () => {
           questions: [],
         },
       }),
-    ).toEqual([question]);
+    ).toEqual(['What is the postcode?', 'Will you supply the shelves?']);
   });
 
   it('retains acknowledgements, unrelated additions and item-only facts', () => {
@@ -540,5 +549,127 @@ describe('the guards over open questions', () => {
     expect(settled.refused).toBeUndefined();
     expect(ctx.effects.at(-1)).toMatchObject({ kind: 'brief', settledQuestions: ['q4.2'] });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+});
+
+// The local messaging bench (23 Oct 2026, +447700900702): on "How much?" the agent marked the
+// two-part question settled when only "one door" was answered, so the guard let "I'll ... send the
+// quote over" through while whether the door was internal was still open.
+describe('a price asked while scoping is open', () => {
+  const door = thread(
+    ['customer', 'hi'],
+    ['customer', 'I need a door planing after new carpets.\n\nI live in carlton'],
+    [
+      'agent',
+      'Hi, no problem, I can sort planing a door after new carpets.\n\nIs it just the one door, and is it an internal door?',
+    ],
+    ['customer', 'yes just one door please. How much?'],
+  );
+  const brief: LeadBrief = {
+    category: 'door_repair',
+    fields: {
+      job_type: { value: 'ease door', confidence: 0.95, evidence: 2 },
+      fault: { value: 'sticking', confidence: 0.95, evidence: 2 },
+    },
+    questions: [],
+  };
+  const PROMISE =
+    "Lovely, just the one door then. I'll get it priced up from what you've told me and send the quote over.\n\nIf you can send a photo of the door, that'd help me price it.";
+  const gatePort = {
+    facts: () => [],
+    gate: (b: LeadBrief, lc: LeadCase) => {
+      const result = gate(GATE_TAXONOMY, { ...b, questionsAsked: lc.questionsAsked });
+      return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+    },
+  };
+
+  it('reads each part of a two-part question as a question of its own', () => {
+    expect(unansweredQuestions(leadCase({ thread: door, brief }))).toEqual([
+      { id: 'q3.1', message: 3, text: 'Is it just the one door?', asked: 1 },
+      { id: 'q3.1b', message: 3, text: 'Is it an internal door?', asked: 1 },
+    ]);
+    expect(askParts('Is it oak, and is it painted?')).toEqual(['Is it oak?', 'Is it painted?']);
+    for (const one of [
+      'Is it painted or varnished?',
+      'Is it a solid timber door, or hollow-core or fire-rated?',
+      'Is it the front and back door?',
+      'Is that everything; will you be supplying the new toilet seat?',
+    ])
+      expect(askParts(one), one).toEqual([one]);
+  });
+
+  it('preserves persisted sentence identities after splitting a compound question', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Plane a door'],
+        ['agent', "Is it one door, and is it internal? What's the postcode?"],
+      ),
+      brief,
+      settledQuestions: ['q2.2', 'q2.1'],
+    });
+    expect(unansweredQuestions(c)).toEqual([{ id: 'q2.1b', message: 2, text: 'Is it internal?', asked: 1 }]);
+    const ctx = toolContext(c);
+    const marked = await runLeadTool(
+      'update_brief',
+      { category: null, fields: [], settled_questions: ['q2.1b'] },
+      ALL,
+      ctx,
+    );
+    expect(marked.refused).toBeUndefined();
+    expect(unansweredQuestions(ctx.leadCase)).toEqual([]);
+  });
+
+  it('settling the part answered leaves the other open, so the quote is not promised', async () => {
+    const ctx = toolContext(leadCase({ thread: door, brief, questionsAsked: 1 }), { ports: gatePort });
+    const marked = await runLeadTool(
+      'update_brief',
+      { category: 'door_repair', fields: [], settled_questions: ['q3.1'] },
+      ALL,
+      ctx,
+    );
+    expect(marked.refused).toBeUndefined();
+    expect(unansweredQuestions(ctx.leadCase).map((q) => q.id)).toEqual(['q3.1b']);
+    expect((await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, ctx)).refused).toMatch(
+      /the quote cannot follow yet: the customer has not answered q3\.1b "Is it an internal door\?"/,
+    );
+    // Saying it will be priced once the detail is in, and asking for it, is what it should do.
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          {
+            text: "Lovely, just the one door. I'll price it up once I know a bit more.\n\nJust checking, is it an internal door?",
+            template: null,
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('with every question settled, the quote is still not promised while the gate needs a detail', async () => {
+    const ctx = toolContext(
+      leadCase({ thread: door, brief, questionsAsked: 1, settledQuestions: ['q3.1', 'q3.1b'] }),
+      { ports: gatePort },
+    );
+    expect((await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, ctx)).refused).toMatch(
+      /the quote cannot follow yet: the brief still needs door_type/,
+    );
+    const done = toolContext(
+      leadCase({
+        thread: door,
+        brief: {
+          ...brief,
+          fields: { ...brief.fields, door_type: { value: 'internal', confidence: 0.95, evidence: 4 } },
+        },
+        questionsAsked: 1,
+        settledQuestions: ['q3.1', 'q3.1b'],
+      }),
+      { ports: gatePort },
+    );
+    expect(
+      (await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, done)).refused,
+    ).toBeUndefined();
   });
 });

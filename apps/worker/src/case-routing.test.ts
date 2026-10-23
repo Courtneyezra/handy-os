@@ -37,6 +37,7 @@ import {
   readDecisionLog,
   recordAgentDecision,
   loadCaseFile,
+  saveCaseFile,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
 } from '@handy-os/desk';
@@ -490,6 +491,48 @@ describe('case attachment controls intake', () => {
     expect(files[0]!.file.turns.some((t) => t.id === fence.turnId)).toBe(true);
     const [decided] = await routingOf(fence.turnId);
     expect(decided!.payload.arguments).toMatchObject({ intent: 'new_enquiry', attachment: 'only_open' });
+  });
+
+  it('stays silent without a hold or card for thanks beside two recently active cases', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    await withBusiness(t.db, business, async (scope) => {
+      const stored = (await openCaseFileOf(scope, first.partyId))!;
+      stored.file.stage = 'ready';
+      await saveCaseFile(scope, stored, { by: systemActor('test'), now: now() });
+    });
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    const files = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId));
+    expect(files).toHaveLength(2);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.conversationId === first.conversationId,
+    );
+    const sent = sentTo(phone).length;
+    const thanks = await writesIn(phone, 'Thanks');
+    const pass = await workDeskQueue(
+      t.db,
+      business,
+      worker(models(() => reading({ intent: 'unclear', confidence: 0.3 }))),
+    );
+    expect(pass.turns).toContainEqual({
+      turnId: thanks.turnId,
+      outcome: { outcome: 'skipped', reason: 'acknowledgement' },
+    });
+    const [decided] = await routingOf(thanks.turnId);
+    expect(decided!.payload.arguments).toMatchObject({ attachment: 'ambiguous' });
+    expect(sentTo(phone).slice(sent)).toEqual([]);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        unresolvedJobHolds(scope, first.conversationId, 'whatsapp'),
+      ),
+    ).toEqual([]);
+    expect(
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (e) => e.conversationId === first.conversationId,
+      ),
+    ).toEqual(cards);
   });
 
   it('asks which job for an ambiguous message and lands it on neither case', async () => {

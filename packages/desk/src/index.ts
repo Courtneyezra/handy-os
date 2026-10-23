@@ -71,6 +71,8 @@ export {
   GATE_ACTIONS,
   closeCaseGateReopen,
   markCaseScoped,
+  QUOTER_REOPENS_PER_CASE,
+  quoterReopensSpent,
   readGatePrecision,
   recordGateDecision,
   reopenAnswers,

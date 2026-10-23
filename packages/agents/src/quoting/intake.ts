@@ -25,6 +25,7 @@ import {
   JOB_LIST_SUBJECT,
   regulatedMatch,
   ask,
+  quoterReopensSpent,
   reopenAnswers,
   scopedReady,
   recordedScope,
@@ -166,9 +167,15 @@ export interface DraftInput {
   /**
    * Drafted because the lead agent's case passed the gate (WP4). A quote agent draft whose questions
    * reopen the gate then waits for the customer's answers instead of going to a handyman, and a
-   * draft after a reopen redrafts the one that asked, with the answers the customer gave.
+   * draft after a reopen redrafts the one that asked, with the answers the customer gave. Once the
+   * case has had its reopen (`reopenSpent`), the draft's questions are its assumptions and it goes
+   * to a handyman whatever they are.
    */
-  gate?: { redraftOf: string | null; answers: Array<{ question: string; answer: string }> };
+  gate?: {
+    redraftOf: string | null;
+    answers: Array<{ question: string; answer: string }>;
+    reopenSpent?: boolean;
+  };
 }
 
 export interface DraftedLines {
@@ -414,7 +421,11 @@ async function quoteThrough(
   const jobId = given ? given : await deps.lane.jobIdOf(file);
   if (!jobId) return failed('no job is open for this conversation');
   const gate = deps.gatePassed
-    ? { redraftOf: file.gateReopen?.versionId ?? null, answers: reopenAnswers(file) }
+    ? {
+        redraftOf: file.gateReopen?.versionId ?? null,
+        answers: reopenAnswers(file),
+        ...(quoterReopensSpent(file) ? { reopenSpent: true } : {}),
+      }
     : undefined;
   /** The draft on the case: the quote it is, and the turn's quote request answered by it. */
   const landed = (drafted: DraftedLines, note: string): SpecialistReturn => {

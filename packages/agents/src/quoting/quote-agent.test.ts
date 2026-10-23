@@ -8,6 +8,7 @@ import { JOB_CATEGORIES } from '@handy-os/contracts';
 import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
+  assumeReopeningQuestions,
   reopensGate,
   previewQuotePrice,
   runQuoteAgent,
@@ -159,6 +160,25 @@ describe('the quote agent', () => {
     expect(reopensGate({ openQuestions: draft.openQuestions.filter((q) => q.impact !== 'high') })).toBe(
       false,
     );
+  });
+
+  it('writes the questions that would reopen the gate again as assumptions on every line', () => {
+    const line = { assumptions: ['One door only'], description: 'Plane bottom of one door' };
+    const draft = {
+      lines: [line, { ...line, assumptions: [] }],
+      openQuestions: [
+        { question: 'Is it a fire door?', impact: 'high' as const, field: 'door_type' },
+        { question: 'Is it painted?', impact: 'low' as const, field: null },
+      ],
+    };
+    const assumed = assumeReopeningQuestions(draft);
+    const note = 'Still to confirm: Is it a fire door? The handyman checks this on arrival.';
+    expect(assumed.lines.map((l) => l.assumptions)).toEqual([['One door only', note], [note]]);
+    expect(assumed.openQuestions.map((q) => q.impact)).toEqual(['medium', 'low']);
+    expect(reopensGate(assumed)).toBe(false);
+    // Nothing that would reopen the gate: the draft as it was.
+    const quiet = { lines: [line], openQuestions: [draft.openQuestions[1]!] };
+    expect(assumeReopeningQuestions(quiet)).toBe(quiet);
   });
 
   it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {

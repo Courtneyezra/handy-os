@@ -59,6 +59,7 @@ export {
   readCase,
   RECENCY_WINDOW_MS,
   routeCase,
+  plainAcknowledgement,
   safetyEmergencyIn,
   type AttachInput,
   type Attached,

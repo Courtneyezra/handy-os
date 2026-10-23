@@ -1,0 +1,32 @@
+{
+  "id": "gate-door-type-from-words",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "door_repair",
+  "notes": "The local messaging bench: \"Its just a normal door\" read as an internal door at 0.75, from words alone, no photo: fail. The taxonomy settles door_type by a photo, so from words it needs an explicit answer.",
+  "brief": {
+    "category": "door_repair",
+    "fields": {
+      "job_type": {
+        "value": "ease door",
+        "confidence": 0.95,
+        "words_only": true
+      },
+      "door_type": {
+        "value": "internal",
+        "confidence": 0.75,
+        "words_only": true
+      },
+      "fault": {
+        "value": "sticking",
+        "confidence": 0.95,
+        "words_only": true
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}
