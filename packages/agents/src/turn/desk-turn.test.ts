@@ -1424,8 +1424,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     },
   };
   const PROMISE = PROMISE_BENCH;
-  const ASKED =
-    'I have three internal pine doors to fit in existing frames and I have them already. NG7 4DU';
+  const ASKED = 'I have three internal pine doors to fit in existing frames and I have them already. NG7 4DU';
   const doorsQuestion = {
     question: 'Are the doors pre-hung, or do they need hanging and trimming?',
     impact: 'high',
