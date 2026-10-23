@@ -14,6 +14,7 @@ import {
   type CaseRouterInput,
   type OpenCase,
 } from '.';
+import { CASE_READING_MAX_TOKENS } from './reading';
 
 const AT = new Date('2026-10-18T10:00:00Z');
 const HOUR = 3_600_000;
@@ -778,6 +779,50 @@ describe('routeCase', () => {
       client,
     );
     expect(r).toMatchObject({ caseId: null, attachment: 'ambiguous', ask: true });
+  });
+
+  // The captain's bench (22 Oct 2026): the answer to our own question on the only open case was
+  // read with thinking that spent the 400-token budget, the JSON came back cut off, and the
+  // message went to Ben with the fixed acknowledgement instead of carrying on with the case.
+  describe('a reading cut off mid-answer', () => {
+    const jobs = open('case:tv-doorbell', 'tv mount and doorbell', 'scoping', 0);
+    const ANSWER = 'I have the bracket and yes just a price for fitting now please';
+    const CUT_OFF = '{"intent":"new_enquiry","case_id":"case:tv-doorb';
+    const sure = reading({ intent: 'new_enquiry', case_id: 'case:tv-doorbell', confidence: 0.9 });
+
+    it('is read with room for thinking before the answer', async () => {
+      expect(CASE_READING_MAX_TOKENS).toBeGreaterThanOrEqual(2000);
+    });
+
+    it('is read once more, and the answer carries on with the open case', async () => {
+      const client = new FakeModelClient({ router: ({ n }) => (n === 1 ? CUT_OFF : sure) });
+      const r = await routeCase(input(ANSWER, { openCases: [jobs] }), client);
+      expect(client.calls).toHaveLength(2);
+      expect(r).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: 'case:tv-doorbell',
+        toHuman: false,
+        escalations: [],
+        error: null,
+      });
+    });
+
+    it('cut off twice goes to Ben as a failed reading always has', async () => {
+      const client = new FakeModelClient({ router: () => CUT_OFF });
+      const r = await routeCase(input(ANSWER, { openCases: [jobs] }), client);
+      expect(client.calls).toHaveLength(2);
+      expect(r).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence'] });
+      expect(r.error).toMatch(/does not fit the schema/);
+    });
+
+    it('a provider failure or a refusal is not read again', async () => {
+      for (const out of [{ error: 'overloaded' }, { refused: true }]) {
+        const client = new FakeModelClient({ router: () => out });
+        const r = await routeCase(input(ANSWER, { openCases: [jobs] }), client);
+        expect(client.calls).toHaveLength(1);
+        expect(r).toMatchObject({ toHuman: true, escalations: ['low_confidence'] });
+      }
+    });
   });
 });
 

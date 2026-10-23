@@ -555,7 +555,8 @@ export async function retryProposalSummary(request: PriceRequest, llm: ModelClie
       system: SUMMARY_SYSTEM,
       user: `Write a proposalSummary for this job:\n${context ? `\nCustomer context: "${context}"\n` : ''}\n${linesList}`,
       schema: ProposalSummaryAnswer,
-      maxTokens: 200,
+      // Thinking spends from the same budget as the answer: a budget for the words alone cuts them off.
+      maxTokens: 1500,
       temperature: 0.2,
     });
     const parsed = ProposalSummaryAnswer.safeParse(raw);
@@ -598,7 +599,8 @@ export async function polishDescription(description: string, llm: ModelClient): 
       system: POLISH_SYSTEM,
       user: trimmed,
       schema: PolishAnswer,
-      maxTokens: 100,
+      // Thinking spends from the same budget as the answer: a budget for the words alone cuts them off.
+      maxTokens: 1000,
       temperature: 0,
     });
     const parsed = PolishAnswer.safeParse(raw);
