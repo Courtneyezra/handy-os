@@ -200,3 +200,29 @@ it("reads a list's per-job fields back as fields, and a value the taxonomy does 
   expect(brief.fields).not.toHaveProperty('wall_type');
   expect(brief.notes?.wall_type).toMatchObject({ value: 'wallpaper' });
 });
+
+it('does not revive ambiguous required or optional evidence after list edits are persisted', () => {
+  const { file, turn } = openConversation({ text: 'Keep only the second set of shelves' });
+  const { messages, byTurn } = leadThreadOf(file);
+  const fact = (value: string | number | boolean) => ({ value, confidence: 1, evidence: 1 });
+  const since = file.facts.length;
+  const write = (fields: Record<string, ReturnType<typeof fact>>) => {
+    expect(
+      recordLeadBrief(file, { category: 'odd_jobs', fields }, messages, () => turn.id, {}, since),
+    ).toEqual([]);
+    return leadBriefOf(file, byTurn);
+  };
+  const wall = jobFieldKey('wall_type', 'fit shelves');
+  const count = jobFieldKey('shelf_count', 'fit shelves');
+  write({ job_type: fact('fit shelves; fit shelves'), [wall]: fact('brick'), [count]: fact(3) });
+  const reduced = write({ job_type: fact('fit shelves') });
+  expect(reduced.fields[wall]).toBeUndefined();
+  expect(reduced.fields[count]).toBeUndefined();
+  expect(reduced.notes?.[wall]).toBeUndefined();
+  const restored = write({ job_type: fact('fit shelves; fit shelves') });
+  expect(restored.fields[wall]).toBeUndefined();
+  expect(restored.fields[count]).toBeUndefined();
+  const refreshed = write({ [wall]: fact('plasterboard'), job_type: fact('fit shelves'), [count]: fact(2) });
+  expect(refreshed.fields[wall]?.value).toBe('plasterboard');
+  expect(refreshed.fields[count]?.value).toBe('2');
+});

@@ -144,6 +144,7 @@ export {
   requiredFields,
   acceptedFields,
   jobFieldKey,
+  invalidatedJobFields,
   type GateBriefField,
   type GateBriefInput,
   type GateCategoryRule,

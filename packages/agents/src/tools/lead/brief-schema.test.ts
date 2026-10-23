@@ -106,3 +106,93 @@ describe('per-job brief evidence', () => {
     expect((await ask()).refused).toBeUndefined();
   });
 });
+
+it.each(['paint fence', 'paint shelves', 'repaint fence', 'decorate shelves'])(
+  'scopes the painting action in %s before its object',
+  async (job) => {
+    const c = leadCase({ thread: thread(['customer', `Please ${job} and fit a curtain pole`]) });
+    const ctx = toolContext(c);
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: 'odd_jobs',
+        fields: [
+          { key: 'job_type', value: `${job}; fit curtain pole`, confidence: 1, evidence_message: 1 },
+          { key: 'customer_supplies_materials', value: true, confidence: 1, evidence_message: 1 },
+        ],
+      },
+      ctx.config.tools,
+      ctx,
+    );
+    expect(result.refused).toBeUndefined();
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([
+      jobFieldKey('paint_surfaces', job),
+      jobFieldKey('room_size', job),
+      jobFieldKey('wall_type', 'fit curtain pole'),
+    ]);
+    expect(
+      (
+        await runLeadTool(
+          'update_brief',
+          {
+            category: null,
+            fields: [
+              { key: 'paint_surfaces', job: 1, value: 'walls', confidence: 1, evidence_message: 1 },
+              { key: 'room_size', job: 1, value: 'four metres across', confidence: 1, evidence_message: 1 },
+            ],
+          },
+          ctx.config.tools,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('wall_type', 'fit curtain pole')]);
+  },
+);
+
+it('drops ambiguous ownership when one of two identical jobs is cancelled', async () => {
+  const c = leadCase({ thread: thread(['customer', 'Cancel the first picture and keep the other']) });
+  const ctx = toolContext(c);
+  const fact = (key: string, value: string | boolean, job = 0) => ({
+    key,
+    value,
+    job,
+    confidence: 1,
+    evidence_message: 1,
+  });
+  const update = (fields: ReturnType<typeof fact>[]) =>
+    runLeadTool('update_brief', { category: 'odd_jobs', fields }, ctx.config.tools, ctx);
+  expect(
+    (
+      await update([
+        fact('job_type', 'hang picture; hang picture'),
+        fact('customer_supplies_materials', true),
+        fact('job_details', 'small frame', 1),
+      ])
+    ).refused,
+  ).toBeUndefined();
+  c.brief.notes = {
+    [jobFieldKey('frame_size', 'hang picture')]: { value: 'small', confidence: 1, evidence: 1 },
+  };
+  expect((await update([fact('job_type', 'hang picture')])).refused).toBeUndefined();
+  expect(c.brief.fields[jobFieldKey('job_details', 'hang picture')]).toBeUndefined();
+  expect(c.brief.notes[jobFieldKey('frame_size', 'hang picture')]).toBeUndefined();
+  expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('job_details', 'hang picture')]);
+  expect(
+    (
+      await runLeadTool(
+        'send_message',
+        { text: "What's the full postcode?", template: null },
+        ctx.config.tools,
+        ctx,
+      )
+    ).refused,
+  ).toMatch(/postcode is asked last/);
+  expect((await update([fact('job_type', 'hang picture; hang picture')])).refused).toBeUndefined();
+  expect(scopingStillNeeded(c)).toHaveLength(2);
+  expect(
+    (await update([fact('job_details', 'large frame', 1), fact('job_type', 'hang picture')])).refused,
+  ).toBeUndefined();
+  expect(scopingStillNeeded(c)).toEqual([]);
+  expect(c.brief.fields[jobFieldKey('job_details', 'hang picture')]?.value).toBe('large frame');
+});

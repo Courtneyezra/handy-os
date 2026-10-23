@@ -1,4 +1,4 @@
-import { jobFieldKey, listedJobs } from '@handy-os/domain';
+import { invalidatedJobFields, jobFieldKey, listedJobs } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -600,14 +600,24 @@ const updateBrief: LeadToolDef<{
         };
       }
     }
+    const invalidated = invalidatedJobFields(
+      GATE_TAXONOMY,
+      {
+        category: ctx.leadCase.brief.category,
+        fields: { ...ctx.leadCase.brief.notes, ...ctx.leadCase.brief.fields },
+      },
+      jobType,
+    );
+    dropped.push(...invalidated);
     if (category !== ctx.leadCase.brief.category) {
       for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
-        if (!allowed.has(key) || unlisted(key, field.value)) {
+        if (!invalidated.includes(key) && (!allowed.has(key) || unlisted(key, field.value))) {
           dropped.push(key);
           if (!fields[key]) notes[key] ??= field;
         }
       for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
-        if (allowed.has(key) && !unlisted(key, note.value)) fields[key] ??= note;
+        if (!invalidated.includes(key) && allowed.has(key) && !unlisted(key, note.value))
+          fields[key] ??= note;
     }
     ctx.effects.push({
       kind: 'brief',
@@ -617,6 +627,10 @@ const updateBrief: LeadToolDef<{
       ...(settled.length ? { settledQuestions: settled } : {}),
     });
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
+    for (const key of invalidated) {
+      delete ctx.leadCase.brief.fields[key];
+      if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
+    }
     for (const [key, field] of Object.entries(fields)) {
       ctx.leadCase.brief.fields[key] = field;
       if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];

@@ -143,8 +143,12 @@ export function listedJobs(
         jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
       category:
         rules.categories.find(
+          (c) => c.id === 'painting' && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
+        ) ??
+        rules.categories.find(
           (c) => c.id !== list.id && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job),
-        ) ?? null,
+        ) ??
+        null,
     }));
 }
 
@@ -153,6 +157,23 @@ export function jobFieldKey(key: string, job: string, occurrence = 1): string {
   for (const c of job.trim().toLowerCase())
     id = BigInt.asUintN(64, (id ^ BigInt(c.codePointAt(0)!)) * 1099511628211n);
   return `${key}__${id.toString(16)}${occurrence > 1 ? `_${occurrence}` : ''}`;
+}
+
+export function invalidatedJobFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  jobType: unknown,
+): string[] {
+  const before = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  const after = listedJobs(rules, brief.category, jobType);
+  const uncertain = before.filter(
+    ({ job }) =>
+      after.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length <
+      before.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length,
+  );
+  return Object.keys(brief.fields).filter((key) =>
+    uncertain.some((j) => key.endsWith(jobFieldKey('', j.job, j.occurrence))),
+  );
 }
 
 /**
