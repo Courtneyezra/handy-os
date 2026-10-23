@@ -110,7 +110,7 @@ import {
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
-import { safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
+import { plainAcknowledgement, safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -155,6 +155,7 @@ export type IntakeSkip =
   /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
   | 'not_conversational'
   | 'communication_held'
+  | 'acknowledgement'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
   | 'greeting';
 
@@ -846,6 +847,16 @@ async function prepare(
         outcome: { outcome: 'skipped', reason: 'greeting' },
         routerReply: { partyId: from.partyId, turnId: burst.at(-1)!.id, kind: 'greeting' },
       };
+    if (
+      classification.attachment === 'ambiguous' &&
+      !classification.escalations.length &&
+      row.channel === 'whatsapp' &&
+      plainAcknowledgement(
+        burst.map(turnWords).join('\n'),
+        burst.flatMap((t) => inboundDocumentIds(t.media)).length,
+      )
+    )
+      return skipped('acknowledgement');
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       const turnIds = burst.map((t) => t.id);

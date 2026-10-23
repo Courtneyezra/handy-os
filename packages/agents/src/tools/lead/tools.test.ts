@@ -937,7 +937,7 @@ describe('the guards', () => {
           ['agent', "What's the postcode, and have you got the new seat?"],
           ['customer', 'NG9 2AB, yes I have the seat'],
         ),
-        settledQuestions: ['q2.1', 'q2.2'],
+        settledQuestions: ['q2.1', 'q2.1b'],
       }),
       { ports },
     );
