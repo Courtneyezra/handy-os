@@ -1,5 +1,6 @@
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { z } from 'zod';
+import { acceptedFields } from '@handy-os/domain';
 
 export const RE_BRIEF_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
 
@@ -18,9 +19,19 @@ export type BriefFieldKind = 'listed' | 'number' | 'boolean' | 'words';
 
 // The taxonomy supplies keys and enums; these non-enum properties have scalar values.
 export function briefFieldKind(key: string, values?: readonly string[]): BriefFieldKind {
+  key = key.split('__')[0]!;
   if (values) return 'listed';
   if (
-    ['shelf_count', 'panel_count', 'panel_height_ft', 'board_count', 'tv_size_in', 'item_count'].includes(key)
+    [
+      'shelf_count',
+      'panel_count',
+      'panel_height_ft',
+      'board_count',
+      'tv_size_in',
+      'item_count',
+      'pole_count',
+      'door_count',
+    ].includes(key)
   )
     return 'number';
   if (
@@ -35,6 +46,10 @@ export function briefFieldKind(key: string, values?: readonly string[]): BriefFi
       'bracket_supplied',
       'cable_concealment',
       'wall_fixing',
+      'customer_supplies_paint',
+      'customer_supplies_poles',
+      'customer_supplies_doors',
+      'existing_frames',
     ].includes(key)
   )
     return 'boolean';
@@ -50,22 +65,38 @@ export function fieldValue(key: string, values?: readonly string[]): z.ZodType {
   return z.string();
 }
 
+/** One field a brief in a category may hold, with every value the taxonomy lists for it. */
+export interface BriefFieldRule {
+  key: string;
+  label: string;
+  values?: string[];
+}
+
+export function categoryFields(category: string | null, jobType: unknown = null): BriefFieldRule[] {
+  return acceptedFields(GATE_TAXONOMY, {
+    category,
+    fields: { job_type: { value: jobType, confidence: 1 } },
+  });
+}
+
 /**
  * The field keys a brief in this category may hold: the postcode, the taxonomy's fields, and any the
  * quoter's questions put back on the gate.
  */
-export function briefFieldKeys(category: string | null, reopened: readonly string[] = []): Set<string> {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
-  return new Set(['postcode', ...(entry?.fields.map((f) => f.key) ?? []), ...reopened]);
+export function briefFieldKeys(
+  category: string | null,
+  reopened: readonly string[] = [],
+  jobType: unknown = null,
+): Set<string> {
+  return new Set(['postcode', ...categoryFields(category, jobType).map((f) => f.key), ...reopened]);
 }
 
 /** `reopened`: the keys the quoter's questions put back on the gate, answered in the customer's words or a yes or no. */
 export function briefInputSchema(category: string | null, reopened: readonly string[] = []) {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const fact = (value: z.ZodType) =>
     z.strictObject({ value, confidence: z.number().min(0).max(1), evidence_message: z.number().int() });
   const fields: Record<string, z.ZodType> = { postcode: fact(fieldValue('postcode')).nullable().optional() };
-  for (const field of entry?.fields ?? [])
+  for (const field of categoryFields(category))
     fields[field.key] = fact(fieldValue(field.key, field.values)).nullable().optional();
   for (const key of reopened)
     fields[key] ??= fact(z.union([z.string(), z.boolean(), z.number()]))
@@ -89,12 +120,23 @@ export function briefInputSchema(category: string | null, reopened: readonly str
  */
 export function briefProviderSchema(category: string | null, reopened: readonly string[] = []) {
   const schema = briefInputSchema(category, reopened);
+  const keys = [
+    ...new Set([
+      'postcode',
+      ...GATE_TAXONOMY.categories.flatMap((c) => c.fields.map((f) => f.key)),
+      ...reopened,
+    ]),
+  ];
   return schema.extend({
     notes: z.string(),
     settled_questions: z.array(z.string().regex(/^q\d+\.\d+$/)),
     fields: z.array(
       z.strictObject({
-        key: z.enum(Object.keys(schema.shape.fields.shape) as [string, ...string[]]),
+        key: z
+          .string()
+          .describe(
+            `Field key: ${keys.join(', ')}. For a listed job append __ and its one-based position in job_type (door_type__2); shared fields have no suffix.`,
+          ),
         value: z.union([z.string(), z.number(), z.boolean()]),
         confidence: z.number().min(0).max(1),
         evidence_message: z.number().int(),

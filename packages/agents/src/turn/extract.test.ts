@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The brief's extraction pass, with scripted models: no key, no spend. The live scoping suite
  * measures what a real model extracts; these prove what the code holds whatever the model says.
@@ -11,6 +12,8 @@ import {
   briefArgs,
   extractBrief,
   extractionDue,
+  extractionFields,
+  extractionFieldRules,
   extractionSchema,
   renderExtraction,
   unrecorded,
@@ -21,8 +24,19 @@ import { runLeadTurn } from './loop';
 const context = { caseId: '00000000-0000-4000-8000-0000000000c1', turnId: null, runId: 'test' };
 const said = <T>(value: T, message: number) => ({ value, basis: 'said' as const, message });
 
-function extraction(over: Partial<BriefExtraction> = {}): BriefExtraction {
-  return { statements: [], fields: {}, flags: [], counts: [], terms: [], ...over };
+function extraction(
+  over: Omit<Partial<BriefExtraction>, 'fields'> & {
+    fields?: Record<string, Omit<BriefExtraction['fields'][number], 'key'> | null>;
+  } = {},
+): BriefExtraction {
+  return {
+    statements: [],
+    flags: [],
+    counts: [],
+    terms: [],
+    ...over,
+    fields: Object.entries(over.fields ?? {}).flatMap(([key, fact]) => (fact ? [{ key, ...fact }] : [])),
+  };
 }
 
 const tapCase = (over: Partial<LeadCase> = {}) =>
@@ -37,38 +51,74 @@ const tapCase = (over: Partial<LeadCase> = {}) =>
   });
 
 describe('the extraction schema', () => {
-  it("types each field by the category's taxonomy, so a yes/no field cannot come back as words", () => {
-    const schema = extractionSchema('tap_replacement');
-    const base = { statements: [], flags: [], counts: [], terms: [] };
-    const fields = { postcode: null, job_type: null, tap_type: null, under_sink_access: null };
-    expect(schema.safeParse({ ...base, fields }).success).toBe(true);
-    expect(
-      schema.safeParse({ ...base, fields: { ...fields, under_sink_access: said('clear access', 3) } })
-        .success,
-    ).toBe(false);
-    expect(
-      schema.safeParse({ ...base, fields: { ...fields, under_sink_access: said(true, 3) } }).success,
-    ).toBe(true);
-    expect(schema.safeParse({ ...base, fields: { ...fields, tap_type: said('two taps', 3) } }).success).toBe(
-      false,
+  it("reads each listed job's own fields on a list, so they are recorded where the gate looks", () => {
+    expect(extractionFields('odd_jobs', 'fit door; fit curtain pole; paint room').map((f) => f.key)).toEqual(
+      expect.arrayContaining([
+        'job_type',
+        'customer_supplies_materials',
+        jobFieldKey('door_type', 'fit door'),
+        jobFieldKey('existing_frames', 'fit door'),
+        jobFieldKey('wall_type', 'fit curtain pole'),
+        jobFieldKey('paint_surfaces', 'paint room'),
+        jobFieldKey('room_size', 'paint room'),
+      ]),
     );
-    const shelves = extractionSchema('shelving');
-    const shelfFields = {
-      postcode: null,
-      job_type: null,
-      shelf_count: said('3', 1),
-      wall_type: null,
-      customer_supplies_shelves: null,
+    expect(extractionFieldRules('odd_jobs', 'fit door').map((f) => f.storedKey)).toContain(
+      jobFieldKey('door_type', 'fit door'),
+    );
+    // A list that names no job of a kind of its own needs its jobs' details.
+    expect(['postcode', ...extractionFieldRules('odd_jobs').map((f) => f.key)]).toEqual([
+      'postcode',
+      'job_type',
+      'customer_supplies_materials',
+      'job_details',
+    ]);
+  });
+
+  it('extracts optional counts for both listed kinds and preserves duplicate job identities', () => {
+    const jobs = 'fit door; fit curtain pole; hang picture; hang picture';
+    const c = tapCase({
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: jobs, confidence: 1, evidence: 1 } },
+        questions: [],
+      },
+    });
+    const schema = extractionSchema('odd_jobs', jobs);
+    const fields = {
+      door_count__1: said(3, 1),
+      pole_count__2: said(2, 1),
+      job_details__3: said('small frame', 1),
+      job_details__4: said('large frame', 1),
     };
-    expect(shelves.safeParse({ ...base, fields: shelfFields }).success).toBe(false);
-    expect(shelves.safeParse({ ...base, fields: { ...shelfFields, shelf_count: said(3, 1) } }).success).toBe(
-      true,
-    );
+    const out = schema.parse(extraction({ fields }));
+    const { args, left } = briefArgs(out as BriefExtraction, 'odd_jobs', c);
+    expect(left).toEqual([]);
+    expect(args.fields).toEqual([
+      expect.objectContaining({ key: jobFieldKey('door_count', 'fit door'), value: 3 }),
+      expect.objectContaining({ key: jobFieldKey('pole_count', 'fit curtain pole'), value: 2 }),
+      expect.objectContaining({ key: jobFieldKey('job_details', 'hang picture'), value: 'small frame' }),
+      expect.objectContaining({ key: jobFieldKey('job_details', 'hang picture', 2), value: 'large frame' }),
+    ]);
+  });
+
+  it('checks field types and listed terms before recording provider values', () => {
+    const check = (key: string, value: string | number | boolean, category = 'tap_replacement') =>
+      briefArgs(extraction({ fields: { [key]: said(value, 3) } }), category, tapCase());
+    expect(check('under_sink_access', 'clear access').args.fields).toEqual([]);
+    expect(check('under_sink_access', true).args.fields).toEqual([
+      expect.objectContaining({ key: 'under_sink_access', value: true }),
+    ]);
+    expect(check('tap_type', 'two taps').args.fields).toEqual([]);
+    expect(check('shelf_count', '3', 'shelving').args.fields).toEqual([]);
+    expect(check('shelf_count', 3, 'shelving').args.fields).toEqual([
+      expect.objectContaining({ key: 'shelf_count', value: 3 }),
+    ]);
   });
 
   it('keeps a note typed by the array it is in: a flag is boolean, a count a number', () => {
     const schema = extractionSchema('tap_replacement');
-    const fields = { postcode: null, job_type: null, tap_type: null, under_sink_access: null };
+    const fields: BriefExtraction['fields'] = [];
     const base = { statements: [], fields, counts: [], terms: [] };
     expect(schema.safeParse({ ...base, flags: [{ fact: 'urgent', ...said('no', 1) }] }).success).toBe(false);
     expect(schema.safeParse({ ...base, flags: [{ fact: 'urgent', ...said(false, 1) }] }).success).toBe(true);

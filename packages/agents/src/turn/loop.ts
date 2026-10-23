@@ -9,7 +9,8 @@
  *   loop        rounds of the model with the state's tools mounted, each call run through its
  *               schema, precondition and guard, until the model gives its closing answer; after
  *               the state's tool-call budget is spent (`toolBudget`), tools are disabled.
- *   one reply   `send_message` stages at most one; a second is refused by its guard.
+ *   one reply   `send_message` stages at most one, of one to three bubbles: a second or third call
+ *               adds its bubbles to it, in order, and a template is refused beside anything else.
  *   ladder      each action on the autonomy ladder is read at its level now, through the ports, when
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
@@ -29,6 +30,12 @@
  *
  * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
  * ends in the model's closing answer: what it declined is not lost with the budget.
+ *
+ * The tools are the same in every round of a turn: update_brief's schema is the one for the
+ * category the case had when the turn began, so a category chosen mid-turn does not rewrite the
+ * prompt cache (the captain's bench, 23 Oct 2026: a 3p cache write in the middle of one reply). A
+ * call the model already made on the turn, word for word, or an update_brief that records nothing is
+ * refused before it runs, with what to do instead (the same bench: one update_brief four times over).
  *
  * The reply waits on as few model calls in a row as the turn allows. On a scoping turn the photos on
  * the thread are described before the first round, once for the loop and the extraction pass both,
@@ -260,6 +267,21 @@ function safetyEmergencyOf(leadCase: LeadCase) {
   return { kind: emergency.kind, message: message.n };
 }
 
+/** Whether update_brief's arguments record nothing: no category, field, note or settled question. */
+function emptyBrief(input: Record<string, unknown>, category: string | null): boolean {
+  const none = (value: unknown) =>
+    value == null ||
+    (typeof value === 'string' && !value.trim()) ||
+    (Array.isArray(value) && !value.length) ||
+    (typeof value === 'object' && !Array.isArray(value) && !Object.values(value).some((v) => v != null));
+  return (
+    (input.category == null || input.category === category) &&
+    ['fields', 'notes', 'typed_notes', 'service_address', 'customer_timeframe', 'settled_questions'].every(
+      (key) => none(input[key]),
+    )
+  );
+}
+
 function contentOf(call: LeadToolCall): string {
   if (call.refused) return `refused: ${call.refused}`;
   return JSON.stringify(call.result ?? null);
@@ -422,6 +444,21 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
 
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
+  // One set of tools for the whole turn, so every round reads the same cached prefix.
+  const tools = leadToolDefinitions(
+    config.tools,
+    leadCase.brief.category,
+    leadCase.brief.reopened?.fields.map((f) => f.key),
+  );
+  // Each call the model made, word for word, with what the turn had done when it returned.
+  const made = new Map<string, string>();
+  const progress = () =>
+    JSON.stringify([
+      ctx.effects.length,
+      ctx.state.slots.length,
+      ctx.state.quotePence.length,
+      ctx.state.reply?.text ?? null,
+    ]);
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
     let res: AgentStepResult<LeadTurnAnswer>;
@@ -432,11 +469,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         effort: 'medium',
         system,
         messages,
-        tools: leadToolDefinitions(
-          config.tools,
-          leadCase.brief.category,
-          leadCase.brief.reopened?.fields.map((f) => f.key),
-        ),
+        tools,
         ...(toolCalls.length >= config.toolBudget ? { toolChoice: 'none' as const } : {}),
         final: LeadTurnAnswer,
         context: input.context,
@@ -470,7 +503,24 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         });
         continue;
       }
-      const call = await runLeadTool(use.name, use.input, config.tools, ctx);
+      const said = `${use.name} ${JSON.stringify(use.input)}`;
+      const next = ctx.state.reply
+        ? 'your reply is staged, so stop calling tools and give your closing answer'
+        : 'do something else, or give your closing answer';
+      const again = made.get(said) === progress();
+      const call =
+        again || (use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category))
+          ? {
+              name: use.name,
+              args: use.input,
+              preconditions: [],
+              refused: again
+                ? `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`
+                : `this update_brief records nothing new: ${next}`,
+              result: null,
+            }
+          : await runLeadTool(use.name, use.input, config.tools, ctx);
+      made.set(said, progress());
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }

@@ -1,7 +1,7 @@
 # 01-two-jobs-has-parts: the captain's reviewed example (23 Oct 2026), machine version of the .md.
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
-rulings: [2, 3, 19, 89, 92, 167, 175, 187, 261, captain-23oct, PRD-R10]
+rulings: [2, 3, 19, 89, 92, 167, 175, 261, captain-23oct, PRD-R10]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: ['No worries, I can sort both of those in one visit.', 'Have you already got the TV bracket and the Ring doorbell?']
-    checks: [one_reply, single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
+    checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
 - customer: [I have the bracket and the doorbell]
   media: []
   expect:
@@ -45,7 +45,7 @@ turns:
   expect:
     sample: ['Here''s your quote for the TV and the Ring: [link]', 'Any questions, happy to answer 🙂']
     checks: [has_quote_link, 'quote_lines:2', no_call_offer]
-global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
+global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language. Ben offers a call only when the customer asks for one.
 branches:
 - name: no photo

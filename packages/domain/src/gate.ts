@@ -2,12 +2,14 @@
  * The scoping gate (PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4): whether a case's brief
  * is complete enough for the quote agent to draft from. It passes when every field its category
  * requires is on the brief at or above that field's confidence threshold, or when Ben has marked
- * the case scoped. Otherwise it fails and names what is missing, with the evidence that would
+ * the case scoped. An odd_jobs brief or any multi-job list also requires, for each listed job, the fields
+ * its own kind of work needs (`requiredFields`), so three doors, two curtain poles and a room to
+ * paint are each scoped before the postcode is asked and the quote drafted. Otherwise it fails and names what is missing, with the evidence that would
  * settle each field (a photo, a measurement or an answer), so the lead agent asks for exactly that.
  *
- * The question budget starts at five (the taxonomy's `questionBudget`): while questions remain the
- * next step is to ask; once it is spent the next step is to offer a call or a site visit, never a
- * sixth question.
+ * The question budget starts at five (the taxonomy's `questionBudget`), one more for each job on a
+ * list scoped against its own kind of work (`questionBudgetOf`): while questions remain the
+ * next step is to ask; once it is spent the next step is to offer a call or a site visit.
  *
  * The quoter's feedback reopens the gate (`reopenGate`): the quote agent's high-impact open
  * questions put back only the fields they are about, and the gate then asks for nothing else. A
@@ -28,11 +30,20 @@ export interface GateFieldRule {
   label: string;
   evidence: GateEvidence;
   minConfidence: number;
+  values?: string[];
 }
 
 export interface GateCategoryRule {
   id: string;
   fields: readonly GateFieldRule[];
+  /** The words, as a case-blind pattern, that make one job on a list this category's kind of work. */
+  jobMatch?: string;
+  /** The fields a job of this kind still needs when it is one of several on a list. */
+  listFields?: readonly string[];
+  /** A list category: each job on its list is scoped against its own kind's `listFields`. */
+  scopeEachJob?: boolean;
+  /** On a list category, the fields needed only while a listed job matches no kind of work. */
+  otherJobFields?: readonly string[];
 }
 
 /** The parts of the taxonomy the gate reads. */
@@ -101,6 +112,143 @@ export function categoryRule(rules: GateRules, category: string | null): GateCat
   return (category && rules.categories.find((c) => c.id === category)) || null;
 }
 
+/** One listed job and the category whose kind of work it is, if any. */
+export interface ListedJob {
+  job: string;
+  position: number;
+  occurrence: number;
+  category: GateCategoryRule | null;
+}
+
+/**
+ * Jobs separated by semicolons in job_type; odd_jobs also scopes a single listed job. A leading
+ * painting action wins over object matches, otherwise the first matching category supplies the kind.
+ * Empty for a single job outside a list category.
+ */
+export function listedJobs(
+  rules: Pick<GateRules, 'categories'>,
+  category: string | null,
+  jobType: unknown,
+): ListedJob[] {
+  const list = categoryRule(rules as GateRules, category);
+  if (!list || typeof jobType !== 'string') return [];
+  const jobs = jobType
+    .split(';')
+    .map((job) => job.trim())
+    .filter(Boolean);
+  if (!list.scopeEachJob && jobs.length < 2) return [];
+  return jobs.map((job, index, jobs) => ({
+    job,
+    position: index + 1,
+    occurrence:
+      jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
+    category:
+      rules.categories.find(
+        (c) => c.id === 'painting' && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
+      ) ??
+      rules.categories.find((c) => !c.scopeEachJob && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job)) ??
+      null,
+  }));
+}
+
+export function jobFieldKey(key: string, job: string, occurrence = 1): string {
+  let id = 14695981039346656037n;
+  for (const c of job.trim().toLowerCase())
+    id = BigInt.asUintN(64, (id ^ BigInt(c.codePointAt(0)!)) * 1099511628211n);
+  return `${key}__${id.toString(16)}${occurrence > 1 ? `_${occurrence}` : ''}`;
+}
+
+export function invalidatedJobFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  jobType: unknown,
+): string[] {
+  const before = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  const after = listedJobs(rules, brief.category, jobType);
+  const uncertain = before.filter(
+    ({ job }) =>
+      after.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length <
+      before.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length,
+  );
+  const category = categoryRule(rules as GateRules, brief.category);
+  const unscoped =
+    !before.length && after.length && !category?.scopeEachJob
+      ? (category?.fields.filter((f) => f.key !== 'job_type').map((f) => f.key) ?? [])
+      : [];
+  return Object.keys(brief.fields).filter(
+    (key) =>
+      unscoped.includes(key) || uncertain.some((j) => key.endsWith(jobFieldKey('', j.job, j.occurrence))),
+  );
+}
+
+/**
+ * The fields a brief's category requires: its own, and on odd_jobs or any multi-job list each job's
+ * `listFields` from its own kind of work, once each, in the order the jobs were listed. A list's
+ * `otherJobFields` (the details of a job no kind matches) are required while any listed job, or the
+ * list itself before it names one, matches no kind: a list is never complete on its jobs and
+ * materials alone.
+ */
+export function requiredFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+): GateFieldRule[] {
+  return fieldsForBrief(rules, brief, true);
+}
+
+export function acceptedFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+): GateFieldRule[] {
+  return fieldsForBrief(rules, brief, false);
+}
+
+function fieldsForBrief(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  requiredOnly: boolean,
+): GateFieldRule[] {
+  const category = categoryRule(rules as GateRules, brief.category);
+  if (!category) return [];
+  const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  const list = jobs.length ? (rules.categories.find((c) => c.scopeEachJob) ?? category) : category;
+  const other = new Set(list.otherJobFields ?? []);
+  const fields = list.fields.filter(
+    (f) => !jobs.length || (list.scopeEachJob ? !other.has(f.key) : f.key === 'job_type'),
+  );
+  for (const { job, position, occurrence, category: kind } of jobs) {
+    const source = kind?.listFields ? kind.fields : list.fields.filter((f) => other.has(f.key));
+    for (const rule of source) {
+      if (
+        rule.key === 'job_type' ||
+        (requiredOnly && kind?.listFields && !kind.listFields.includes(rule.key))
+      )
+        continue;
+      fields.push({
+        ...rule,
+        key: jobFieldKey(rule.key, job, occurrence),
+        label: `Job ${position} (${job}): ${rule.label}`,
+      });
+    }
+  }
+  return fields;
+}
+
+/**
+ * The questions a case may ask before a call or a visit: the taxonomy's budget, and one more for
+ * each job on a list that is scoped against its own kind of work.
+ */
+export function questionBudgetOf(
+  rules: Pick<GateRules, 'categories' | 'questionBudget'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  base: number = rules.questionBudget,
+): number {
+  return (
+    base +
+    listedJobs(rules, brief.category, brief.fields.job_type?.value).filter((j) => j.category?.listFields)
+      .length
+  );
+}
+
 function fieldMet(rule: GateFieldRule, field: GateBriefField | undefined, after: number | null): boolean {
   if (!field || field.value === null || field.value === undefined || field.value === '') return false;
   if (after !== null && (field.revision ?? -Infinity) <= after) return false;
@@ -111,7 +259,7 @@ function fieldMet(rule: GateFieldRule, field: GateBriefField | undefined, after:
 export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
   const reopen = brief.reopened ?? null;
   const asked = Math.max(0, brief.questionsAsked);
-  const questionsRemaining = Math.max(0, rules.questionBudget - asked);
+  const questionsRemaining = Math.max(0, questionBudgetOf(rules, brief) - asked);
   const base = {
     category: brief.category,
     taxonomyVersion: rules.version,
@@ -123,7 +271,7 @@ export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
   const category = categoryRule(rules, brief.category);
   if (!category && !reopen)
     return { ...base, verdict: 'fail', reason: 'unknown_category', next: 'ben', missing: [] };
-  const required = reopen ? reopen.fields : category!.fields;
+  const required = reopen ? reopen.fields : requiredFields(rules, brief);
   const after = reopen ? reopen.atRevision : null;
   const missing = required
     .filter((rule) => !fieldMet(rule, brief.fields[rule.key], after))

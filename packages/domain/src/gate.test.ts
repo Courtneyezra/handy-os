@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { gate, gateFieldSlug, reopenGate, type GateBriefInput, type GateRules } from './gate';
+import {
+  gate,
+  gateFieldSlug,
+  listedJobs,
+  jobFieldKey,
+  questionBudgetOf,
+  reopenGate,
+  requiredFields,
+  type GateBriefInput,
+  type GateRules,
+} from './gate';
 
 const RULES: GateRules = {
   version: 7,
@@ -268,5 +278,178 @@ describe('the gate reopened on the quoter questions', () => {
       'isolation_valve',
       'open_question_wall_fixing',
     ]);
+  });
+});
+
+// The captain's bench, 23 Oct 2026: three doors, two curtain poles and a room to paint on one odd_jobs
+// list gated on the list's own two fields, so nothing about the jobs was asked before the postcode.
+describe('the gate on a list of jobs', () => {
+  const field = (key: string, evidence: 'answer' | 'photo' = 'answer') => ({
+    key,
+    label: key,
+    evidence,
+    minConfidence: 0.7,
+  });
+  const LIST: GateRules = {
+    ...RULES,
+    categories: [
+      {
+        id: 'door_fitting',
+        jobMatch: '\\bdoors?\\b',
+        listFields: ['door_type', 'existing_frames'],
+        fields: [field('job_type'), field('door_type', 'photo'), field('existing_frames'), field('supply')],
+      },
+      {
+        id: 'painting',
+        jobMatch: '\\bpaint',
+        listFields: ['paint_surfaces'],
+        fields: [field('job_type'), field('paint_surfaces')],
+      },
+      {
+        id: 'curtain_poles',
+        jobMatch: '\\b(?:curtains?|poles?)\\b',
+        listFields: ['wall_type'],
+        fields: [field('job_type'), field('wall_type', 'photo')],
+      },
+      {
+        id: 'odd_jobs',
+        scopeEachJob: true,
+        otherJobFields: ['job_details'],
+        fields: [field('job_type'), field('customer_supplies_materials'), field('job_details')],
+      },
+    ],
+  };
+  const listed = (fields: GateBriefInput['fields']): GateBriefInput => ({
+    category: 'odd_jobs',
+    fields: {
+      job_type: { value: 'fit door; fit curtain pole; paint room; hang picture', confidence: 0.95 },
+      customer_supplies_materials: { value: true, confidence: 0.95 },
+      ...fields,
+    },
+    questionsAsked: 2,
+  });
+
+  it('names each job with its own kind of work, in the order listed', () => {
+    expect(
+      listedJobs(LIST, 'odd_jobs', 'fit door; fit curtain pole; paint room; hang picture').map((j) => [
+        j.job,
+        j.category?.id ?? null,
+      ]),
+    ).toEqual([
+      ['fit door', 'door_fitting'],
+      ['fit curtain pole', 'curtain_poles'],
+      ['paint room', 'painting'],
+      ['hang picture', null],
+    ]);
+    expect(listedJobs(LIST, 'door_fitting', 'fit door; paint room').map((j) => j.category?.id)).toEqual([
+      'door_fitting',
+      'painting',
+    ]);
+    expect(listedJobs(LIST, 'door_fitting', 'fit door')).toEqual([]);
+  });
+
+  it('holds a list until every job has what its own kind of work needs', () => {
+    const result = gate(LIST, listed({}));
+    expect(result.reason).toBe('fields_missing');
+    expect(result.missing.map((m) => m.key)).toEqual([
+      jobFieldKey('door_type', 'fit door'),
+      jobFieldKey('existing_frames', 'fit door'),
+      jobFieldKey('wall_type', 'fit curtain pole'),
+      jobFieldKey('paint_surfaces', 'paint room'),
+      jobFieldKey('job_details', 'hang picture'),
+    ]);
+    expect(requiredFields(LIST, listed({})).map((f) => f.key)).not.toContain('supply');
+    const scoped = listed({
+      [jobFieldKey('door_type', 'fit door')]: { value: 'internal pine', confidence: 0.9 },
+      [jobFieldKey('existing_frames', 'fit door')]: { value: true, confidence: 0.9 },
+      [jobFieldKey('wall_type', 'fit curtain pole')]: { value: 'brick', confidence: 0.8 },
+      [jobFieldKey('paint_surfaces', 'paint room')]: { value: 'walls and ceiling', confidence: 0.9 },
+    });
+    // The picture has no kind of its own, so the list needs its details (the captain, 23 Oct 2026).
+    expect(gate(LIST, scoped).missing.map((m) => m.key)).toEqual([
+      jobFieldKey('job_details', 'hang picture'),
+    ]);
+    const detailed = {
+      ...scoped,
+      fields: {
+        ...scoped.fields,
+        [jobFieldKey('job_details', 'hang picture')]: { value: 'one small frame', confidence: 0.9 },
+      },
+    };
+    expect(gate(LIST, detailed)).toMatchObject({ verdict: 'pass', reason: 'fields_met' });
+    // Every job of a kind of its own: no details asked beside each kind's fields.
+    const kinds = {
+      ...scoped,
+      fields: {
+        ...scoped.fields,
+        job_type: { value: 'fit door; fit curtain pole; paint room', confidence: 0.95 },
+      },
+    };
+    expect(gate(LIST, kinds)).toMatchObject({ verdict: 'pass', reason: 'fields_met' });
+    // A job of no kind of its own needs the list's fields and its details.
+    const picture = {
+      ...listed({}),
+      fields: { ...listed({}).fields, job_type: { value: 'hang picture', confidence: 0.95 } },
+    };
+    expect(gate(LIST, picture).missing.map((m) => m.key)).toEqual([
+      jobFieldKey('job_details', 'hang picture'),
+    ]);
+  });
+
+  it('keeps evidence separate for jobs sharing a field, including jobs added later', () => {
+    const rules = {
+      ...LIST,
+      categories: [
+        ...LIST.categories,
+        {
+          id: 'shelves',
+          jobMatch: 'shelves',
+          listFields: ['wall_type'],
+          fields: [field('wall_type')],
+        },
+      ],
+    };
+    const brief = listed({});
+    brief.fields = {
+      job_type: { value: 'fit shelves; fit curtain pole', confidence: 1 },
+      customer_supplies_materials: { value: true, confidence: 1 },
+      [jobFieldKey('wall_type', 'fit shelves')]: { value: 'brick', confidence: 1 },
+    };
+    expect(gate(rules, brief).missing.map((f) => f.key)).toEqual([
+      jobFieldKey('wall_type', 'fit curtain pole'),
+    ]);
+    brief.fields = {
+      ...brief.fields,
+      [jobFieldKey('wall_type', 'fit curtain pole')]: { value: 'brick', confidence: 1 },
+    };
+    expect(gate(rules, brief).verdict).toBe('pass');
+    brief.fields = {
+      ...brief.fields,
+      job_type: { value: 'fit shelves; fit curtain pole; fit more shelves', confidence: 1 },
+    };
+    expect(gate(rules, brief).missing.map((f) => f.key)).toEqual([
+      jobFieldKey('wall_type', 'fit more shelves'),
+    ]);
+  });
+
+  it('requires separate evidence for repeated identical jobs', () => {
+    const brief = listed({
+      job_type: { value: 'hang picture; hang picture', confidence: 1 },
+      [jobFieldKey('job_details', 'hang picture')]: { value: 'small frame', confidence: 1 },
+    });
+    expect(gate(LIST, brief).missing.map((f) => f.key)).toEqual([
+      jobFieldKey('job_details', 'hang picture', 2),
+    ]);
+    brief.fields = {
+      ...brief.fields,
+      [jobFieldKey('job_details', 'hang picture', 2)]: { value: 'large frame', confidence: 1 },
+    };
+    expect(gate(LIST, brief).verdict).toBe('pass');
+  });
+
+  it('gives a list one more question for each job scoped against its own kind of work', () => {
+    expect(questionBudgetOf(LIST, listed({}))).toBe(8);
+    expect(gate(LIST, listed({})).questionsRemaining).toBe(6);
+    expect(questionBudgetOf(RULES, tapBrief())).toBe(5);
   });
 });

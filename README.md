@@ -293,7 +293,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   quote will follow or finish automated scoping while its questions remain unanswered. The
   [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns question settlement and guards.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
-  owns the configuration contract. Photos or short video are invited early, once, and remain optional.
+  owns the configuration contract. Photos or a short video are invited once the job is described,
+  once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a
+  room to paint, several jobs in one room), a photo where a still is enough (answer 265).
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)
   describes which agent actions require Ben's approval; held replies appear on his exceptions queue
@@ -303,7 +305,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Every job she lists is one visit and one quote with a line for each, whatever the trade; it is
   never opened as a separate job. Everyday handyman work no category names is scoped as an odd job,
   never put off to Ben; only work Handy does not do, such as gas, is said kindly and left out. The
-  desk asks once whether that is everything when she lists several jobs (answer 187). Replies never
+  desk never asks whether that is everything (the captain, 23 Oct 2026, superseding answer 187): the
+  list is what she has described, and each job on it is scoped from what its own kind of work needs,
+  one question at a time, before the postcode. Replies never
   describe the desk's own mechanics: a job or case opened, split or filed, or routing jargon.
   Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).

@@ -23,8 +23,9 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
-import type { GateBriefInput } from '@handy-os/domain';
+import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
 import { scopingQuestionsIn } from '../tools/lead/tools';
+import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
   LeadBrief,
@@ -84,7 +85,8 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
   const visible = customerVisibleFacts(file);
   const revisionOf = new Map(file.facts.map((fact, i) => [fact.id, i + 1]));
   const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
-  const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+  // An odd_jobs brief or any multi-job list holds each job's fields from its own kind of work too.
+  const rules = categoryFields(category, visible.findLast((fact) => fact.key === 'job_type')?.value);
   const reopened = file.gateReopen
     ? {
         fields: file.gateReopen.fields.map((f) => ({ ...f })),
@@ -94,10 +96,25 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
     : null;
   const allowed = new Set<string>([
     'postcode',
-    ...(taxonomy?.fields.map((f) => f.key) ?? []),
+    ...rules.map((f) => f.key),
     ...(reopened?.fields.map((f) => f.key) ?? []),
   ]);
+  let previousJobType: unknown = null;
   for (const fact of visible) {
+    if (fact.key === 'job_type') {
+      for (const key of invalidatedJobFields(
+        GATE_TAXONOMY,
+        {
+          category,
+          fields: { ...notes, ...fields, job_type: { value: previousJobType, confidence: 1 } },
+        },
+        fact.value,
+      )) {
+        delete fields[key];
+        delete notes[key];
+      }
+      previousJobType = fact.value;
+    }
     if (fact.key === 'category') {
       continue;
     }
@@ -120,8 +137,7 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
         ? 'postcode'
         : fact.key;
     const target =
-      allowed.has(key) &&
-      taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(value)) !== false
+      allowed.has(key) && rules.find((field) => field.key === key)?.values?.includes(String(value)) !== false
         ? fields
         : notes;
     target[key] = {
@@ -250,6 +266,16 @@ export function recordLeadBrief(
   since = file.facts.length,
 ): string[] {
   const refused: string[] = [];
+  const category =
+    brief.category ?? customerVisibleFacts(file).findLast((f) => f.key === 'category')?.value ?? null;
+  const keepJobHistory =
+    listedJobs(GATE_TAXONOMY, category, brief.fields.job_type?.value).length > 0 ||
+    file.facts.some((f) => f.key === 'job_type' && listedJobs(GATE_TAXONOMY, category, f.value).length > 0) ||
+    GATE_TAXONOMY.categories.some(
+      (c) =>
+        c.scopeEachJob &&
+        (c.id === brief.category || file.facts.some((f) => f.key === 'category' && f.value === c.id)),
+    );
   for (const id of brief.settledQuestions ?? []) {
     const question = RE_QUESTION_ID.exec(id);
     const turnId = question ? turnIdOf(Number(question[1])) : null;
@@ -288,10 +314,19 @@ export function recordLeadBrief(
     if (!kept.ok) refused.push(`${key}: ${kept.reason}`);
     else
       for (let i = file.facts.length - 2; i >= since; i--)
-        if (file.facts[i]!.key === key && file.facts[i]!.by === LEAD_FACT_BY) file.facts.splice(i, 1);
+        if (
+          (key !== 'job_type' || !keepJobHistory) &&
+          file.facts[i]!.key === key &&
+          file.facts[i]!.by === LEAD_FACT_BY
+        )
+          file.facts.splice(i, 1);
     return 0;
   };
-  for (const [key, field] of Object.entries(brief.fields))
+  if (brief.fields.job_type) {
+    const field = brief.fields.job_type;
+    put('job_type', String(field.value), field.evidence, field.confidence);
+  }
+  for (const [key, field] of Object.entries(brief.fields).filter(([key]) => key !== 'job_type'))
     put(key === 'postcode' ? 'location' : key, String(field.value), field.evidence, field.confidence);
   for (const [key, note] of Object.entries(brief.notes ?? {})) {
     put(

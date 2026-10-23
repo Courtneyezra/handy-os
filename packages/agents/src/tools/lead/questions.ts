@@ -6,12 +6,13 @@
  *
  * What was asked is read off the thread: every scoping question in the agent's messages, a call
  * invitation aside. A later question that asks the same thing again is a reminder of the first, not
- * a question of its own. A question is settled when:
+ * a question of its own. A question is settled when the agent marked it settled (`update_brief`'s
+ * `settled_questions`), which the case record keeps (`LeadCase.settledQuestions`) for every later
+ * turn.
  *
- *   marked    the agent marked it settled (`update_brief`'s `settled_questions`), which the case
- *             record keeps (`LeadCase.settledQuestions`) for every later turn.
- *   all done  a later customer message plainly confirms the job list is complete, after an agent
- *             message whose only question asks that. All job-list reminders share one identity.
+ * "Is that everything?" is never open: the captain's 23 Oct 2026 answer ("(b) Never ask it",
+ * superseding answer 187) makes the job list what the customer has described, so one asked on an
+ * older thread waits on nothing and is never reminded.
  *
  * Pure: it reads the case and nothing else.
  */
@@ -37,9 +38,6 @@ export const RE_REMINDER =
 export const RE_QUOTE_PROMISE =
   /\b(?:quote|price)s?\b[^.?!]{0,40}\b(?:follows?|following|on (?:its|the) way|coming|will be (?:with you|sent|ready)|shortly|soon)\b|\b(?:send|get|have) (?:you |over )?(?:the|your|a) (?:quote|price)\b/i;
 
-const RE_JOB_LIST_ANSWER =
-  /^\s*(?:(?:yes[, ]+)?that(?:['’]s| is) (?:all|everything)|nothing else)[.! ]*(?:thanks|thank you)?[.! ]*$/i;
-
 const RE_SUPPLY_WORDS =
   /\b(?:suppl(?:y|ies|ied|ying)|provid(?:e|es|ed|ing)|bought|buy(?:ing)?|purchas(?:e|ed|ing)|sourc(?:e|ed|ing))\b/gi;
 
@@ -62,9 +60,6 @@ const matchingWords = (a: Set<string>, b: Set<string>) =>
   a.size > 0 && b.size > 0 && (a.size <= b.size ? includesAll(a, b) : includesAll(b, a));
 
 export function sameAsk(a: string, b: string, job: string): boolean {
-  const jobListA = RE_JOB_LIST_QUESTION.test(a);
-  const jobListB = RE_JOB_LIST_QUESTION.test(b);
-  if (jobListA || jobListB) return jobListA && jobListB;
   const x = subjectWords(a, job);
   const y = subjectWords(b, job);
   for (const property of ['count', ...askWords('supply')])
@@ -78,8 +73,18 @@ export function sameAsk(a: string, b: string, job: string): boolean {
 const RE_COMPOUND_ASK =
   /\b(?:and|or|but)\b|[,;]\s*(?:will|would|is|are|do|does|have|has|can|could|what|when|where|who|how)\b/i;
 
-const scopingQuestions = (text: string, isInvitation: (q: string) => boolean) =>
-  sentencesOf(text).filter((s) => isQuestion(s) && !isInvitation(s));
+/** Whether a question asks only whether the job list is complete, with no other ask after it. */
+function onlyJobListAsk(question: string): boolean {
+  const asks = [...question.matchAll(new RegExp(RE_JOB_LIST_QUESTION.source, 'gi'))];
+  const last = asks.at(-1);
+  return (
+    !!last &&
+    /^\s*(?:just\s+(?:checking|to\s+check)(?:\s+again)?\s*,?\s*)?(?:(?:is|are)\s+there|have\s+you\s+got)?\s*$/i.test(
+      question.slice(0, last.index),
+    ) &&
+    !RE_COMPOUND_ASK.test(question.slice(last.index + last[0].length))
+  );
+}
 
 /**
  * The questions still waiting on the customer, oldest first. `isInvitation` tells a call invitation
@@ -91,35 +96,21 @@ export function openQuestionsOf(
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
   const job = String(c.brief.fields.job_type?.value ?? '');
-  let open: OpenQuestion[] = [];
-  let lastAsked: OpenQuestion[] = [];
-  let singleJobListAsk = false;
+  const open: OpenQuestion[] = [];
   for (const m of c.thread) {
-    if (m.from === 'agent') {
-      lastAsked = [];
-      const questions = scopingQuestions(m.text, isInvitation);
-      const jobList = RE_JOB_LIST_QUESTION.exec(questions[0] ?? '');
-      singleJobListAsk =
-        questions.length === 1 &&
-        sentencesOf(m.text).filter(isQuestion).length === 1 &&
-        jobList !== null &&
-        !RE_COMPOUND_ASK.test(questions[0]!.slice(jobList.index));
-      questions.forEach((text, i) => {
+    if (m.from !== 'agent') continue;
+    // A question keeps its place among the message's scoping questions, as its id always has.
+    sentencesOf(m.text)
+      .filter((s) => isQuestion(s) && !isInvitation(s))
+      .forEach((text, i) => {
+        if (onlyJobListAsk(text)) return;
         const again = open.find((q) => sameAsk(text, q.text, job));
         if (again) {
           again.asked++;
-          lastAsked.push(again);
           return;
         }
-        const q = { id: `q${m.n}.${i + 1}`, message: m.n, text, asked: 1 };
-        open.push(q);
-        lastAsked.push(q);
+        open.push({ id: `q${m.n}.${i + 1}`, message: m.n, text, asked: 1 });
       });
-      continue;
-    }
-    if (m.from !== 'customer') continue;
-    if (singleJobListAsk && RE_JOB_LIST_ANSWER.test(m.text))
-      open = open.filter((q) => !(lastAsked[0] === q && RE_JOB_LIST_QUESTION.test(q.text)));
   }
 
   return open.filter((q) => !settled.has(q.id));

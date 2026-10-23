@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 23 Oct 2026, this record holds 264 answers, the highest being 264. A copy that does not
+AS AT 23 Oct 2026, this record holds 265 answers, the highest being 265. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -651,7 +651,7 @@ different thing and are not affected. His framing: "the agent can send or not if
 quote once the conversation has confirmed the job and holds a full postcode (answers 167, 175), never straight
 from a call alone, and Ben sets the price and sends it.
 **187. Checking the job list.** "Only when unclear", 22 Sep 2026, settling C23: one "is that everything?" only when
-there is more than one job or the customer is still sending; a single clear job goes straight ahead.
+there is more than one job or the customer is still sending; a single clear job goes straight ahead. SUPERSEDED by the captain's answer of 23 Oct 2026 on the golden-conversation review (Q12, "'Is that everything?' with two jobs"): "(b) Never ask it". The desk never asks "is that everything?" or "anything else on the list?": the job list is what the customer has described, and a later message adding a job joins the same case. The original answer stays above.
 **188. A caller who said no to messages.** His choice, 22 Sep 2026: "A generic WhatsApp anyway", reaffirming his
 board comment "A generic wahtsapp so they keep us in memory". NOT BUILT, by firstmate's decision, stated to him:
 a message sent only to keep us in mind is marketing, and a person who has refused has an absolute right under
@@ -1207,3 +1207,12 @@ customer asks for one: no call offer on the first reply to an enquiry, with the 
 emergency bridged call is unchanged. The postcode is asked once scoping is otherwise done and before the quote is
 drafted, only when it has not already been given in the conversation; no quote is drafted without it. After the quote
 link, Ben adds a line in the spirit of "Any questions, happy to answer." The tone ("Lovely", "Cheers", "No worries") stands.
+
+**265. Details for mixed odd jobs, and a narrated video where it suits (the call offer is unchanged).** Captain, 23 Oct
+2026, on the local chat bench: "For mixed odd jobs wes till need details if possible. We do push for videos and photos
+(prefer narated videos) Videos help more but it depends on the job and if a video or picture would be better suited."
+Each job on a list of mixed odd jobs is scoped for its details; a list is never complete on its jobs and who supplies
+the materials alone. Once the job is described, Ben asks once for media, with a reason: a short narrated video ("a quick
+video talking me through it is best") where a video suits the job (a leak, a door that sticks, a room to paint, several
+jobs in one room), a photo where a still is enough (the wall a TV goes on, a fitting to match). If the customer
+hesitates or says no, Ben does not insist and carries on (answer 3 stands).

@@ -216,7 +216,9 @@ below names the test or journey that proves it.
 - **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
   `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
   `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool. Each refuses with a
-  reason the model receives: one reply per turn; nothing while a person holds the thread; outside
+  reason the model receives: one reply per turn, of at most three bubbles, which a second or third
+  `send_message` on the turn adds to in order (a template is the whole reply on its own); nothing
+  while a person holds the thread; outside
   the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
   read it from the case's own quote on the turn; no date the diary did not give; no phone number or
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
@@ -224,7 +226,12 @@ below names the test or journey that proves it.
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
-  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; automatic settlement is limited to a plain all-done answer to a message whose only question asks whether the job list is complete; recording facts never settles questions; on WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
+  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
+  never settles questions; "is that everything?" or "anything else on the list?" is never asked,
+  and a list-completion-only question on an older thread is never open; a compound question with
+  a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
+  in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
+  ruling 264); on WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two; a call offer only when
   the customer asked for one, in Ben's first person, naming the next working morning truly (rulings 2,
   89, 93, 264); at most one emoji, a wave, a smile or a laugh, and none in a serious message; `ready` only
@@ -248,7 +255,9 @@ below names the test or journey that proves it.
   escalation sends the same line in production; see [the case router](#the-case-router-wp1).
 - **The closing answer survives the budget.** Once the state's tool-call budget is spent, the next
   round is asked with `toolChoice: 'none'`, so the turn still ends in the model's closing answer and
-  a refusal it made (`declined`) is kept. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
+  a refusal it made (`declined`) is kept. A call the model already made on the turn, word for word,
+  with nothing done since, and an `update_brief` that records nothing are refused before they run,
+  with what to do next. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
   none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
@@ -258,10 +267,12 @@ below names the test or journey that proves it.
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
-  `flag_human` refuses `new_job` before `post_job`. A case naming several jobs moves to ready only
-  after the job-list question on an earlier turn or the customer's explicit confirmation that the
-  list is complete (answer 187).
-  The gate-passed intake recognizes that thread evidence too.
+  `flag_human` refuses `new_job` before `post_job`. The
+  [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets) owns per-job requirements,
+  evidence ownership and question budgets, including lists whose jobs share a category. The case
+  lists each job's fields and what scoping still needs. The job list is what the customer has
+  described; it is never confirmed with "is that everything?" (the captain, 23 Oct 2026,
+  superseding answer 187).
   With no approved services answer, `business_facts` returns `SERVICES_SCOPE` rather than the
   general unapproved-fact fallback. `send_message` applies `internalMechanicsMatch` from
   @handy-os/desk. The worker's `enrich` reads call-offer state across the conversation's cases for
@@ -311,15 +322,19 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
 - **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
-  taxonomy so the agent can choose a category. The provider-facing `update_brief` schema refreshes
-  after category selection and limits field keys to that category plus postcode, with local validation
+  taxonomy so the agent can choose a category. The provider-facing `update_brief` schema is the one
+  for the category the turn began with, the same in every round so a category chosen mid-turn does
+  not rewrite the prompt cache. Field keys are strings described with the full taxonomy vocabulary;
+  runtime validation accepts only the current brief's fields and reopened keys, with local validation
   of declared value vocabularies. Postcode must be a full UK postcode; a town or area belongs in a
   `location` note. Supported extra facts use `typed_notes` (fact name, typed value,
   confidence and source message); free-form detail uses `notes`. Structured addresses and timing
   use `service_address` and `customer_timeframe`. The loop's provider schema sends fields as a
   repeated fact array; `notes` and `settled_questions` are required, using `''` and `[]` when empty,
-  rather than null. Settled question ids have the form `q2.1`. The extraction schema retains its
-  object-shaped fields and optional nullable values. Unsupported field keys are dropped and reported
+  rather than null. Each provider fact has exactly `key`, `value`, `confidence` and
+  `evidence_message`; listed-job keys append `__N`, the one-based position in `job_type`
+  (for example `door_type__2`), while shared keys have no suffix. Settled question ids have the
+  form `q2.1`. The extraction format is described below. Unsupported field keys are dropped and reported
   to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
   `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
@@ -334,8 +349,10 @@ below names the test or journey that proves it.
   category-selection call; no matching category skips extraction. The turn waits for extraction
   before returning; if the loop selected a new category the successful pass did not select, it
   reads again under that category after the loop. On an escalated turn its result is discarded.
-  Each field is its own property typed by the taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count
-  or a term.
+  Fields use a repeated array of `{key, value, basis, message}` with the same `__N` job-position
+  convention as `update_brief`; omitted facts have no entry. The provider grammar stays fixed as
+  the job list grows. Values are validated against the taxonomy before recording; notes remain
+  typed as flags, counts or terms.
   The model gives each value's basis (said, hedged, or a photo) and the confidence is that basis's
   number (`BASIS_CONFIDENCE`), not the model's. It lists every stated fact before recording, and a
   stated fact left unrecorded is put back to it once. The result goes through `update_brief`'s

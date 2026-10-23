@@ -1,3 +1,4 @@
+import { invalidatedJobFields, jobFieldKey, listedJobs } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -38,13 +39,18 @@ import {
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
-import { transition as jobTransition } from '@handy-os/domain';
+import { gate, questionBudgetOf, transition as jobTransition, type GateMissingField } from '@handy-os/domain';
 import { z } from 'zod';
-import { jobListConfirmed } from '../../quoting/job-list';
-import { jobPhrasesOf } from '../../job-coverage';
+import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { FACT_TOPICS } from './business-facts';
 import { RE_QUOTE_PROMISE, RE_REMINDER, openQuestionsOf, sameAsk, type OpenQuestion } from './questions';
-import { RE_BRIEF_POSTCODE, briefFieldKeys, briefPostalAddress, typedBriefNote } from './brief-schema';
+import {
+  RE_BRIEF_POSTCODE,
+  briefFieldKeys,
+  briefPostalAddress,
+  categoryFields,
+  typedBriefNote,
+} from './brief-schema';
 import type {
   BriefField,
   BriefValue,
@@ -81,6 +87,7 @@ const atNever = (action: LadderAction, instead: string) =>
 
 /** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
 export const MAX_QUESTIONS_PER_REPLY = 2;
+
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
 /** Replies a day to one customer, nudges included, before a person is asked to look. */
@@ -242,21 +249,32 @@ export function unansweredQuestions(
 
 const listed = (open: OpenQuestion[]) => open.map((q) => `${q.id} "${q.text}"`).join('; ');
 
-/** The jobs a brief's job_type names: several jobs are one value, separated by semicolons. */
-export function briefJobs(leadCase: Pick<LeadCase, 'brief'>): string[] {
-  const value = leadCase.brief.fields.job_type?.value;
-  return typeof value === 'string' ? jobPhrasesOf(value) : [];
+/**
+ * The questions this case may ask: the state's budget, and one more for each job on a list scoped
+ * against its own kind of work (`questionBudgetOf` in @handy-os/domain).
+ */
+export function caseQuestionBudget(
+  leadCase: Pick<LeadCase, 'brief'>,
+  config: Pick<LeadToolContext['config'], 'questionBudget'>,
+): number {
+  return questionBudgetOf(GATE_TAXONOMY, leadCase.brief, config.questionBudget);
 }
 
 /**
- * Whether the job list is settled for a draft (answer 187: one "is that everything?" only when
- * there is more than one job): one job needs no check; several need the question asked on an
- * earlier turn, or the customer to have said that is all.
+ * What the gate still needs about the job itself, the postcode aside: every field the category
+ * requires and, on a list, each listed job's own (`requiredFields` in @handy-os/domain). Empty with
+ * no category yet, once Ben has marked the case scoped, and while the quoter's questions hold it.
  */
-export function jobListSettled(leadCase: Pick<LeadCase, 'brief' | 'thread'>): boolean {
-  if (briefJobs(leadCase).length < 2) return true;
-  return jobListConfirmed(leadCase.thread);
+export function scopingStillNeeded(
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'>,
+): GateMissingField[] {
+  const { brief } = leadCase;
+  if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return [];
+  const verdict = gate(GATE_TAXONOMY, { category: brief.category, fields: brief.fields, questionsAsked: 0 });
+  return verdict.reason === 'fields_missing' ? verdict.missing : [];
 }
+
+const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
 
 /** The weekday a diary date falls on, in words. */
 function weekdayOf(date: string): string {
@@ -404,7 +422,13 @@ function briefValue(value: BriefValue): BriefValue {
 
 const updateBrief: LeadToolDef<{
   category: string | null;
-  fields: { key: string; value: BriefValue; confidence: number; evidence_message: number }[];
+  fields: {
+    key: string;
+    job?: number | null;
+    value: BriefValue;
+    confidence: number;
+    evidence_message: number;
+  }[];
   notes?:
     { key: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
   typed_notes?:
@@ -415,7 +439,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -435,13 +459,21 @@ const updateBrief: LeadToolDef<{
           : input.notes == null
             ? input.notes
             : 0;
-      return { ...input, fields, notes };
+      const scopedFields = Array.isArray(fields)
+        ? fields.map((field) => {
+            if (!field || typeof field !== 'object' || typeof field.key !== 'string') return field;
+            const match = /^(.*)__([1-9][0-9]*|0)$/.exec(field.key);
+            return match ? { ...field, key: match[1], job: Number(match[2]) } : field;
+          })
+        : fields;
+      return { ...input, fields: scopedFields, notes };
     },
     z.strictObject({
       category: z.string().nullable(),
       fields: z.array(
         z.strictObject({
           key: z.string(),
+          job: z.number().int().min(0).nullable().optional(),
           value: z.union([z.string(), z.number(), z.boolean()]),
           confidence: z.number(),
           evidence_message: z.number().int(),
@@ -486,10 +518,24 @@ const updateBrief: LeadToolDef<{
     const category = args.category ?? ctx.leadCase.brief.category;
     const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
     if (category && !taxonomy) return refuse('choose a category from the supplied taxonomy');
+    const jobType =
+      args.fields.find((f) => f.key === 'job_type')?.value ?? ctx.leadCase.brief.fields.job_type?.value;
+    const rules = categoryFields(category, jobType);
+    const jobs = listedJobs(GATE_TAXONOMY, category, jobType);
+    if (args.fields.some((f) => f.job != null && f.job !== 0 && !jobs[f.job - 1]))
+      return refuse('job must name a position on the current job_type list');
+    args.fields = args.fields.map((f) => {
+      const job = f.job == null || f.job === 0 ? null : jobs[f.job - 1]!;
+      return job ? { ...f, key: jobFieldKey(f.key, job.job, job.occurrence) } : f;
+    });
+    // A value outside the ones the taxonomy lists for a field is not that field.
+    const unlisted = (key: string, value: BriefValue) =>
+      rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
     // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
     const allowed = briefFieldKeys(
       category,
       ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
+      jobType,
     );
     // Only an open question is settled; an id that names none is left out, and the result says so.
     const open = unansweredQuestions(ctx.leadCase);
@@ -518,16 +564,12 @@ const updateBrief: LeadToolDef<{
       ['notes', args.notes ?? []],
     ] as const) {
       for (const f of facts) {
-        if (
-          kind === 'fields' &&
-          (!allowed.has(f.key) ||
-            taxonomy?.fields.find((field) => field.key === f.key)?.values?.includes(String(f.value)) ===
-              false)
-        ) {
+        if (kind === 'fields' && (!allowed.has(f.key) || unlisted(f.key, f.value))) {
           dropped.push(f.key);
           continue;
         }
-        if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
+        if (!RE_KEY.test(f.key.split('__')[0]!))
+          return refuse(`${f.key} is not a field name: use a lower-case slug`);
         if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
         if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
           return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
@@ -565,20 +607,23 @@ const updateBrief: LeadToolDef<{
         };
       }
     }
+    const invalidated = invalidatedJobFields(
+      GATE_TAXONOMY,
+      {
+        category: ctx.leadCase.brief.category,
+        fields: { ...ctx.leadCase.brief.notes, ...ctx.leadCase.brief.fields },
+      },
+      jobType,
+    );
+    dropped.push(...invalidated);
     if (category !== ctx.leadCase.brief.category) {
       for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
-        if (
-          !allowed.has(key) ||
-          taxonomy?.fields.find((f) => f.key === key)?.values?.includes(String(field.value)) === false
-        ) {
+        if (!invalidated.includes(key) && (!allowed.has(key) || unlisted(key, field.value))) {
           dropped.push(key);
           if (!fields[key]) notes[key] ??= field;
         }
       for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
-        if (
-          allowed.has(key) &&
-          taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(note.value)) !== false
-        )
+        if (!invalidated.includes(key) && allowed.has(key) && !unlisted(key, note.value))
           fields[key] ??= note;
     }
     ctx.effects.push({
@@ -589,6 +634,10 @@ const updateBrief: LeadToolDef<{
       ...(settled.length ? { settledQuestions: settled } : {}),
     });
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
+    for (const key of invalidated) {
+      delete ctx.leadCase.brief.fields[key];
+      if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
+    }
     for (const [key, field] of Object.entries(fields)) {
       ctx.leadCase.brief.fields[key] = field;
       if (ctx.leadCase.brief.notes) delete ctx.leadCase.brief.notes[key];
@@ -694,13 +743,18 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
-    "Stage this turn's one reply to the customer. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message on the turn adds its bubbles to the staged reply, in order. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.humanHoldsThread)
       return refuse('a person holds this thread: the agent sends nothing until released');
-    if (ctx.state.reply) return refuse('one reply per turn: this turn has already staged its reply');
+    // The reply's bubbles may come as separate calls; a template is the whole reply on its own.
+    const staged = ctx.state.reply;
+    if (staged && (staged.template !== null || args.template !== null))
+      return refuse(
+        'one reply per turn: this turn has already staged its reply, so stop calling tools and give your closing answer',
+      );
     if ((await ladderLevel(ctx, replyAction(ctx))) === 'never')
       return atNever(replyAction(ctx), 'flag_human so a person writes this reply');
     if (c.repliesToday >= ctx.dailyReplyCap)
@@ -725,8 +779,18 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
     // A fixed safety line goes exactly as written.
-    const text = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
-    if (!text) return refuse('a reply needs words');
+    const said = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
+    if (!said) return refuse('a reply needs words');
+    // A later call's bubbles follow the staged ones; a call that repeats the staged bubbles first
+    // is the whole reply again, and replaces them.
+    const text =
+      !staged || said === staged.text || said.startsWith(`${staged.text}\n\n`)
+        ? said
+        : `${staged.text}\n\n${said}`;
+    if (staged && bubblesOf(text).length > BUBBLE_CEILING)
+      return refuse(
+        `one reply is at most ${BUBBLE_CEILING} bubbles and yours already has ${bubblesOf(staged.text).length}: stop calling tools and give your closing answer`,
+      );
     const thin = bubblesOf(text).find((bubble) => !hasWords(bubble));
     if (thin !== undefined)
       return refuse(
@@ -789,11 +853,29 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
     );
+    // The captain, 23 Oct 2026 (superseding answer 187): "(b) Never ask it".
+    const jobList =
+      c.state === 'chat_scoping' || c.state === 'ready'
+        ? scoped.find((q) => RE_JOB_LIST_QUESTION.test(q))
+        : undefined;
+    if (jobList)
+      return refuse(
+        `"${jobList}": never ask whether that is everything or whether there is anything else; the job list is what the customer has described, and a job they add later joins it. Ask about the jobs themselves instead`,
+      );
     if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
-    if (scoped.length && c.questionsAsked + scoped.length > ctx.config.questionBudget)
+    // The postcode comes last (ruling 264): only once every job on the brief is scoped.
+    const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
+    const stillNeeded =
+      postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
+    if (stillNeeded.length)
       return refuse(
-        `the question budget of ${ctx.config.questionBudget} is spent: ask Ben (flag_human) instead of asking again`,
+        `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
+      );
+    const budget = caseQuestionBudget(c, ctx.config);
+    if (scoped.length && c.questionsAsked + scoped.length > budget)
+      return refuse(
+        `the question budget of ${budget} is spent: ask Ben (flag_human) instead of asking again`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
@@ -817,8 +899,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
       );
     ctx.state.reply = { text, template: null };
-    ctx.effects.push({ kind: 'reply', text, template: null });
-    return ok({ staged: 'reply', questions: questions.length });
+    const at = ctx.effects.findIndex((e) => e.kind === 'reply');
+    if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
+    else ctx.effects[at] = { kind: 'reply', text, template: null };
+    return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
   },
 };
 
@@ -864,10 +948,6 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       )
         return refuse(
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
-        );
-      if (ctx.trigger !== 'scoped' && !jobListSettled(c))
-        return refuse(
-          'the customer listed several jobs: ask once whether that is everything before the case is ready (answer 187)',
         );
       const open = ctx.trigger === 'scoped' ? [] : unansweredQuestions(c);
       if (open.length)

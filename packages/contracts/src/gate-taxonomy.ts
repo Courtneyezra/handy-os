@@ -11,7 +11,12 @@
  *
  * `odd_jobs` (version 3) is the eleventh: several small jobs a customer lists for one visit, or one
  * everyday job no other category names (a toilet seat, a picture to hang), so neither is left
- * without a category and handed to Ben to ask whether we do it.
+ * without a category and handed to Ben to ask whether we do it. Since version 4 each job on its list
+ * is scoped against its own kind of work: the first category whose `job_match` the job's words fit
+ * puts its `list_fields` on the gate (three doors, two curtain poles and a room to paint need what
+ * a door, a pole and a room each need). Since version 5 a job no category matches needs the list's
+ * `other_job_fields` (its details), so a list is never complete on its jobs and materials alone
+ * (the captain, 23 Oct 2026: "For mixed odd jobs wes till need details if possible").
  *
  * The file is snake_case like the fixtures; the parsed value is the shape the gate in
  * @handy-os/domain reads (`GateRules`). `GateBrief` is the brief as the gate reads it, the shape a
@@ -43,12 +48,32 @@ const GateField = z
     values: f.values,
   }));
 
+const pattern = z.string().refine(
+  (source) => {
+    try {
+      new RegExp(source, 'i');
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'a regular expression' },
+);
+
 const GateCategory = z
   .strictObject({
     id: slug,
     label: z.string().trim().min(1).max(120),
     /** The pricing category the quote's lines are drafted under. */
     job_category: z.enum(JOB_CATEGORIES),
+    /** The words, as a case-blind pattern, that make one job on a list this category's kind of work. */
+    job_match: pattern.optional(),
+    /** The fields a job of this kind still needs when it is one of several on a list. */
+    list_fields: z.array(slug).min(1).optional(),
+    /** A list category: each job on its list is scoped against its own kind's `list_fields`. */
+    scope_each_job: z.boolean().optional(),
+    /** On a list category, the fields needed only while a listed job matches no kind of work. */
+    other_job_fields: z.array(slug).min(1).optional(),
     fields: z.array(GateField).min(1).max(20),
   })
   .refine((c) => new Set(c.fields.map((f) => f.key)).size === c.fields.length, {
@@ -57,7 +82,29 @@ const GateCategory = z
   .refine((c) => c.fields.some((f) => f.key === 'job_type'), {
     message: 'every category requires job_type',
   })
-  .transform((c) => ({ id: c.id, label: c.label, jobCategory: c.job_category, fields: c.fields }));
+  .refine((c) => !c.job_match === !c.list_fields, {
+    message: 'job_match and list_fields go together',
+  })
+  .refine(
+    (c) => (c.list_fields ?? []).every((key) => key !== 'job_type' && c.fields.some((f) => f.key === key)),
+    { message: 'a list field is one of the category’s own fields, never job_type' },
+  )
+  .refine(
+    (c) =>
+      !c.other_job_fields ||
+      (c.scope_each_job &&
+        c.other_job_fields.every((key) => key !== 'job_type' && c.fields.some((f) => f.key === key))),
+    { message: 'other_job_fields are a list category’s own fields, never job_type' },
+  )
+  .transform((c) => ({
+    id: c.id,
+    label: c.label,
+    jobCategory: c.job_category,
+    ...(c.job_match ? { jobMatch: c.job_match, listFields: c.list_fields! } : {}),
+    ...(c.scope_each_job ? { scopeEachJob: true } : {}),
+    ...(c.other_job_fields ? { otherJobFields: c.other_job_fields } : {}),
+    fields: c.fields,
+  }));
 
 export const GateTaxonomy = z
   .strictObject({

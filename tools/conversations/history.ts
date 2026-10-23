@@ -21,6 +21,7 @@ import { setConversationControl } from '@handy-os/comms';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  GATE_TAXONOMY,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -28,6 +29,7 @@ import {
   type JobCategory,
 } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
+import { requiredFields } from '@handy-os/domain';
 import type { RealPostgres, SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
 import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
@@ -361,6 +363,16 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     pricePence: l.price ? pence(l.price) : null,
   }));
   const said = (value: unknown) => ({ value, confidence: 0.95, evidence_message: 1 });
+  // What each listed job's own kind of work needs before the case is ready (the gate's
+  // `requiredFields`), in invented words: the seeded quote is priced from the scenario, not these.
+  const scopedFields = Object.fromEntries(
+    requiredFields(GATE_TAXONOMY, {
+      category: 'odd_jobs',
+      fields: { job_type: { value: job, confidence: 1 } },
+    })
+      .filter((f) => !['job_type', 'customer_supplies_materials'].includes(f.key))
+      .map((f) => [f.key, said(f.values?.[0] ?? 'as the customer described')]),
+  );
   const step = (lead: SeedStep['lead']): SeedStep => ({
     lead,
     job,
@@ -383,7 +395,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         category: 'odd_jobs',
         fields: {
           job_type: said(job),
-          ...(ready ? { customer_supplies_materials: said('no') } : {}),
+          ...(ready ? { customer_supplies_materials: said('no'), ...scopedFields } : {}),
           ...(c.postcode ? { postcode: said(c.postcode) } : {}),
         },
         ...(address ? { service_address: said(address) } : {}),
@@ -431,10 +443,9 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         ? at - 30 * DAY
         : at - DAY;
   // The enquiry, its brief recorded; then the quote at the scenario's prices, drafted before the
-  // case is ready so the lane finds it standing; then the customer's "that's everything" makes it
-  // ready, and the property, the job's place and the offer follow as they do for any enquiry.
+  // case is ready so the lane finds it standing; then the customer's next message makes it ready, and the property, the job's place and the offer follow as they do for any enquiry.
   kit.moveTo(sentAt - 10 * 60_000);
-  kit.setStep(step([...brief(true), leadSend('Lovely, thanks. Is that everything you need doing?')]));
+  kit.setStep(step([...brief(true), leadSend('Lovely, thanks. I can get that priced up for you.')]));
   await kit.customerSays(enquiry);
   const partyId = kit.partyId()!;
   const [jobRow] = await kit.admin<{ id: string }>(
@@ -596,6 +607,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         day: day.day,
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
         ...(pickADay ? { tier: pickADay.tier } : {}),
       }),
       'checkout',

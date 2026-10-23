@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 264 answers, the highest being 264, as at 23 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `497690d267fce69fba41d083923377c6e8f6342d380f142f7a4ca47b7eddb696`          |
+| States of itself            | 265 answers, the highest being 265, as at 23 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `f00384dd1157bc6e13656944b4338411955572f42f2dc2326d79f9b8680abc31`          |
 
 ## Is the copy current?
 
@@ -27,8 +27,8 @@ pnpm evals:list -- --rulings-source /path/to/comms-expected-behaviour.md
 
 It prints `STALE` and exits 1 when the live record has moved on.
 
-Answer 264 (23 Oct 2026) was added to this copy from the captain's words as firstmate relayed them,
-ahead of the live record.
+Answers 264 and 265 (23 Oct 2026) were added to this copy from the captain's words as firstmate
+relayed them, ahead of the live record.
 
 ## Classification pass
 
@@ -57,10 +57,11 @@ committed. The test fails a copy that carries a phone number or an email address
 ## Marked superseded
 
 `docs/handover/PRD.md` is the requirements of record for the first release and overrides the signed
-specification where they disagree. Where a ruling's detail conflicts with it, the copy marks that
-detail SUPERSEDED in place, with a pointer to what replaces it. No answer is deleted, reworded or
-renumbered, the original words stay beside the mark, and each mark is appended to an existing line so
-the line numbers above still hold. A refresh from the live record carries these marks forward.
+specification where they disagree, and so does a later answer of the captain's that replaces an
+earlier one. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
+place, with a pointer to what replaces it. No answer is deleted, reworded or renumbered, the
+original words stay beside the mark, and each mark is appended to an existing line so the line
+numbers above still hold. A refresh from the live record carries these marks forward.
 
 | Answer | Detail marked                                                       | Superseded by                                                                        |
 | ------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -69,3 +70,4 @@ the line numbers above still hold. A refresh from the live record carries these 
 | 250    | short whisper, then connected automatically, no key press           | PRD requirement 6, TECHNICAL-DECISIONS 11: a one-key accept                          |
 | 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the template within two minutes of `call.ended`  |
 | 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
+| 187    | one "is that everything?" when there is more than one job           | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |

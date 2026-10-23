@@ -643,8 +643,10 @@ describe('the lead agent on the desk', () => {
     expect(onReady).not.toHaveBeenCalled();
   });
 
+  // The captain, 23 Oct 2026, superseding answer 187: "(b) Never ask it". The gate passed on the
+  // list the customer described, so the draft takes every job on it at once.
   it.each([true, false])(
-    'checks the discovered multi-task list on the lead path (previously asked: %s)',
+    'drafts the discovered multi-task list on the lead path without asking whether that is everything (asked on an older turn: %s)',
     async (asked) => {
       const draft = vi.fn(async (input: DraftInput) => ({
         quoteId: 'quote-1',
@@ -663,7 +665,7 @@ describe('the lead agent on the desk', () => {
         [
           ...(asked
             ? [
-                { tools: [{ name: 'send_message', input: { text: 'Is that everything?', template: null } }] },
+                { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
                 final(),
               ]
             : []),
@@ -712,20 +714,16 @@ describe('the lead agent on the desk', () => {
         text: 'Replace kitchen tap, a mixer. Yes access under the sink. Also fix gate latch. NG9 2AB.',
       });
       const resultFile = asked ? (await door.message({ from: DRAMA_PHONE, text: 'Yes please.' })).file : file;
-      expect(draft).toHaveBeenCalledTimes(asked ? 1 : 0);
-      if (asked) {
-        expect(draft.mock.calls[0]![0].lines.map((line) => line.title)).toEqual([
-          'Replace kitchen tap',
-          'Fix gate latch',
-        ]);
-        expect(resultFile.job.quoteRef).not.toBeNull();
-        expect(
-          resultFile.held.some((item) => /draft waits|asked once whether|deferred/.test(item.reason)),
-        ).toBe(false);
-      } else {
-        expect(resultFile.job.quoteRef).toBeNull();
-        expect(ledgerEntry(resultFile, JOB_LIST_SUBJECT)?.askedAt).toBeTruthy();
-      }
+      expect(draft).toHaveBeenCalledTimes(1);
+      expect(draft.mock.calls[0]![0].lines.map((line) => line.title)).toEqual([
+        'Replace kitchen tap',
+        'Fix gate latch',
+      ]);
+      expect(resultFile.job.quoteRef).not.toBeNull();
+      expect(
+        resultFile.held.some((item) => /draft waits|asked once whether|deferred/.test(item.reason)),
+      ).toBe(false);
+      expect(ledgerEntry(resultFile, JOB_LIST_SUBJECT)?.askedAt).toBeFalsy();
     },
   );
 
@@ -888,16 +886,19 @@ describe('the lead agent on the desk', () => {
                 ],
               },
             },
-            send('Happy to do both on one visit. Is that everything?'),
+            send('Happy to do both on one visit. Have you got the new toilet seat already?'),
           ],
         },
         final(),
-        // "I want them doing together please": the split and the unasked call offer are refused again.
+        // "I want them doing together please": the split and the unasked call offer are refused again,
+        // and the seat is asked again as a reminder; the postcode waits until the jobs are scoped.
         {
           tools: [
             { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
             { name: 'offer_call', input: { when: 'now' } },
-            send("Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?"),
+            send(
+              'Yes, both on one visit and one quote. Just checking, have you got the new toilet seat already?',
+            ),
           ],
         },
         final(),
@@ -910,9 +911,11 @@ describe('the lead agent on the desk', () => {
       text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
     });
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
-    expect(bench.received).toEqual(['Happy to do both on one visit. Is that everything?']);
+    expect(bench.received).toEqual([
+      'Happy to do both on one visit. Have you got the new toilet seat already?',
+    ]);
     expect(together.received).toEqual([
-      "Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?",
+      'Yes, both on one visit and one quote. Just checking, have you got the new toilet seat already?',
     ]);
     const said = door.gate.sent.map((s) => s.body).join('\n');
     expect(said).not.toMatch(/separate job|opened|Ben will confirm|whether we can do/i);
@@ -946,7 +949,7 @@ describe('the lead agent on the desk', () => {
       },
     };
     const reminder =
-      'Yes, both together on one visit. Just checking, is that everything, and will you be supplying the new toilet seat?';
+      'Yes, both together on one visit. Just checking, will you be supplying the new toilet seat?';
     const { door } = leadDoor(
       [
         { tools: [send('Hi, how can we help?')] },
@@ -959,12 +962,7 @@ describe('the lead agent on the desk', () => {
         },
         final(),
         {
-          tools: [
-            brief,
-            send(
-              'Happy to do both on one visit. Is that everything? Will you be supplying the new toilet seat?',
-            ),
-          ],
+          tools: [brief, send('Happy to do both on one visit. Will you be supplying the new toilet seat?')],
         },
         final(),
         // The bench turn, as the model played it.
@@ -1419,12 +1417,14 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       fields: [
         { key: 'job_type', value: 'fit door', confidence: 0.95, evidence_message: 1 },
         { key: 'customer_supplies_materials', value: true, confidence: 0.95, evidence_message: 1 },
+        { key: 'door_type__1', value: 'internal pine', confidence: 0.95, evidence_message: 1 },
+        { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
         { key: 'postcode', value: 'NG7 4DU', confidence: 0.97, evidence_message: 1 },
       ],
     },
   };
   const PROMISE = PROMISE_BENCH;
-  const ASKED = 'I have three doors to fit and I have them already. NG7 4DU';
+  const ASKED = 'I have three internal pine doors to fit in existing frames and I have them already. NG7 4DU';
   const doorsQuestion = {
     question: 'Are the doors pre-hung, or do they need hanging and trimming?',
     impact: 'high',

@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The lead agent's tools: each guard refuses in code with a reason the agent receives, and a
  * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
@@ -5,9 +6,19 @@
 import { describe, expect, it } from 'vitest';
 import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
+import { categoryFields } from './brief-schema';
 import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import { asBubbles, figuresIn, morningCallInvitation, questionsIn } from './tools';
+import {
+  asBubbles,
+  caseQuestionBudget,
+  figuresIn,
+  morningCallInvitation,
+  questionsIn,
+  scopingStillNeeded,
+} from './tools';
+import { listedJobs } from '@handy-os/domain';
+import { renderCase } from '../../turn/prompt';
 import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -84,15 +95,11 @@ describe('the guards', () => {
 
   it('stages one reply per turn and nothing while a person holds the thread', async () => {
     const ctx = toolContext();
-    const first = await runLeadTool(
-      'send_message',
-      { text: 'Thanks, is it a mixer tap?', template: null },
-      ALL,
-      ctx,
-    );
-    expect(first.refused).toBeUndefined();
-    const second = await runLeadTool('send_message', { text: 'Also, hello.', template: null }, ALL, ctx);
-    expect(second.refused).toMatch(/one reply per turn/);
+    const send = (text: string, template: string | null = null) =>
+      runLeadTool('send_message', { text, template }, ALL, ctx);
+    expect((await send('Thanks, is it a mixer tap?')).refused).toBeUndefined();
+    expect((await send('', 'holding_line_v1')).refused).toMatch(/one reply per turn/);
+    expect(ctx.state.reply?.text).toBe('Thanks, is it a mixer tap?');
     const held = toolContext(leadCase({ humanHoldsThread: true }));
     expect((await runLeadTool('send_message', { text: 'Hi', template: null }, ALL, held)).refused).toMatch(
       /a person holds this thread/,
@@ -863,7 +870,55 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
-  it('asks once whether that is everything before a case with several jobs is ready (answer 187)', async () => {
+  // The captain's bench, 23 Oct 2026: the agent sent its reply as two calls and the second, the only
+  // question, was refused, so the customer who said "a few things" was asked nothing.
+  it('joins a reply sent as separate calls into one reply of up to three bubbles, in order', async () => {
+    const ctx = toolContext(
+      leadCase({
+        thread: thread(['customer', 'Can I get a quote for a few things? Do you do door fitting?']),
+      }),
+    );
+    const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    const first = await send(
+      'Hello, yes I can get a quote together for you. Door fitting is something I do.',
+    );
+    expect(first.result).toEqual({ staged: 'reply', bubbles: 1, questions: 0 });
+    const second = await send('What are the few things you need doing?');
+    expect(second.refused).toBeUndefined();
+    expect(second.result).toEqual({ staged: 'reply', bubbles: 2, questions: 1 });
+    expect(ctx.state.reply?.text).toBe(
+      'Hello, yes I can get a quote together for you. Door fitting is something I do.\n\nWhat are the few things you need doing?',
+    );
+    // One reply effect, holding both bubbles: the desk sends them as one reply.
+    expect(ctx.effects.filter((e) => e.kind === 'reply')).toEqual([
+      { kind: 'reply', text: ctx.state.reply!.text, template: null },
+    ]);
+    // The whole reply again replaces it rather than doubling its first bubble.
+    expect((await send(ctx.state.reply!.text)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(2);
+    expect(
+      (await send("If you can send a quick video of the room, that's best for pricing it.")).refused,
+    ).toBeUndefined();
+    const fourth = await send('Is the wall above the windows plasterboard or brick?');
+    expect(fourth.refused).toMatch(/at most 3 bubbles and yours already has 3: stop calling tools/);
+    expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(3);
+    // A joined bubble meets every guard the whole reply does.
+    const asking = toolContext();
+    await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, asking);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Is it dripping? Is it loud?', template: null },
+          ALL,
+          asking,
+        )
+      ).refused,
+    ).toMatch(/at most 2 questions/);
+    expect(asking.state.reply?.text).toBe('Is it a mixer tap?');
+  });
+
+  it('never asks whether that is everything, and several jobs go to ready without it (the captain, 23 Oct 2026)', async () => {
     const brief = {
       category: 'odd_jobs',
       fields: {
@@ -882,37 +937,34 @@ describe('the guards', () => {
           ['agent', "What's the postcode, and have you got the new seat?"],
           ['customer', 'NG9 2AB, yes I have the seat'],
         ),
+        settledQuestions: ['q2.1'],
       }),
       { ports },
     );
-    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, unasked)).refused).toMatch(
-      /ask once whether that is everything/,
-    );
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, unasked)).refused).toBeUndefined();
+    for (const text of [
+      'Is that everything you need doing?',
+      'Just checking, is there anything else on the list besides the seat and the picture?',
+      "Lovely. Is that everything, and what's the postcode?",
+    ]) {
+      const ctx = toolContext(leadCase({ brief, thread: unasked.leadCase.thread }), { ports });
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toMatch(
+        /never ask whether that is everything/,
+      );
+      expect(ctx.state.reply).toBeNull();
+    }
+    // Asked on an older thread, it waits on nothing: the case still moves on.
     const asked = toolContext(
       leadCase({
         brief,
         thread: thread(
           ['customer', 'A toilet seat that needs changing and a picture to put up'],
-          ['agent', "Happy to do both on one visit. Is that everything, and what's the postcode?"],
-          ['customer', 'That is all. NG9 2AB, and I have the seat'],
+          ['agent', 'Happy to do both on one visit. Is that everything?'],
+          ['customer', 'NG9 2AB, and I have the seat'],
         ),
       }),
       { ports },
     );
-    expect(
-      (
-        await runLeadTool(
-          'update_brief',
-          {
-            category: null,
-            fields: [],
-            settled_questions: ['q2.1'],
-          },
-          ALL,
-          asked,
-        )
-      ).refused,
-    ).toBeUndefined();
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, asked)).refused).toBeUndefined();
     // One job needs no check.
     const one = toolContext(
@@ -925,6 +977,85 @@ describe('the guards', () => {
       { ports },
     );
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, one)).refused).toBeUndefined();
+  });
+
+  // The captain's bench, 23 Oct 2026: odd_jobs gated on job_type and supply alone, so three doors,
+  // two curtain poles and a room to paint went to the postcode with nothing asked about them.
+  it('scopes each job on a list from its own kind of work before the postcode is asked', async () => {
+    const jobs = 'fit door; fit curtain pole; paint room';
+    expect(
+      listedJobs(GATE_TAXONOMY, 'odd_jobs', `${jobs}; fix sticking door; mount tv; fit ring doorbell`).map(
+        (j) => j.category?.id ?? null,
+      ),
+    ).toEqual(['door_fitting', 'curtain_poles', 'painting', 'door_repair', 'tv_mounting', null]);
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'I have 3 doors to fit, 2x curtain poles to fit and a room to paint. Im in ng7'],
+        ['agent', 'Do you have the doors, curtain poles and paint already?'],
+        ['customer', 'yes I have the stuff'],
+      ),
+      brief: {
+        category: 'odd_jobs',
+        fields: {
+          job_type: { value: jobs, confidence: 0.95, evidence: 1 },
+          customer_supplies_materials: { value: true, confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+      settledQuestions: ['q2.1'],
+      questionsAsked: 1,
+    });
+    expect(caseQuestionBudget(c, configFor('chat_scoping'))).toBe(8);
+    const ask = async (text: string) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
+    expect(await ask("Lovely, that makes it simpler. What's the full postcode?")).toMatch(
+      /the postcode is asked last, once every job is scoped, and the brief still needs door_type__.*existing_frames__.*wall_type__.*paint_surfaces__.*room_size__/,
+    );
+    expect(await ask('Lovely. Are the doors internal ones, going into the existing frames?')).toBeUndefined();
+    // The list's brief takes each kind of work's fields, and only the values the taxonomy lists.
+    const ctx = toolContext(c);
+    const fact = (key: string, value: string | boolean) => ({
+      key,
+      job: key === 'door_type' || key === 'existing_frames' ? 1 : key === 'wall_type' ? 2 : 3,
+      value,
+      confidence: 0.9,
+      evidence_message: 3,
+    });
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [
+          fact('door_type', 'internal, pine'),
+          fact('existing_frames', true),
+          fact('wall_type', 'wallpaper'),
+          fact('paint_surfaces', 'walls and ceiling'),
+          fact('room_size', 'about 4m by 3m'),
+        ],
+      },
+      ALL,
+      ctx,
+    );
+    expect(recorded.result).toMatchObject({
+      dropped: [jobFieldKey('wall_type', 'fit curtain pole')],
+      recorded: [
+        jobFieldKey('door_type', 'fit door'),
+        jobFieldKey('existing_frames', 'fit door'),
+        jobFieldKey('paint_surfaces', 'paint room'),
+        jobFieldKey('room_size', 'paint room'),
+      ],
+    });
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('wall_type', 'fit curtain pole')]);
+    expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(
+      /- Job 2: fit curtain pole \(curtain_poles\): wall_type: Plasterboard, brick or block above the window[\s\S]*Scoping still needs, before the postcode .*: wall_type/,
+    );
+    c.brief.fields[jobFieldKey('wall_type', 'fit curtain pole')] = {
+      value: 'brick',
+      confidence: 0.9,
+      evidence: 3,
+    };
+    expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toBeUndefined();
+    expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(/Scoping still needs: nothing/);
   });
 
   it.each(['ben', 'handyman'] as const)(
@@ -1032,7 +1163,7 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
   for (const category of GATE_TAXONOMY.categories) {
     const schema = briefInputSchema(category.id);
     expect(Object.keys(schema.shape.fields.shape).sort()).toEqual(
-      ['postcode', ...category.fields.map((f) => f.key)].sort(),
+      ['postcode', ...categoryFields(category.id).map((f) => f.key)].sort(),
     );
     expect(
       schema.safeParse({

@@ -1,3 +1,6 @@
+import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { briefArgs, extractionSchema, type BriefExtraction } from './extract';
+import { gate, jobFieldKey } from '@handy-os/domain';
 import { expect, it } from 'vitest';
 import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -73,7 +76,7 @@ it('keeps structured address and timeframe contracts through a mixed brief updat
     ctx,
   );
   expect(result.refused).toBeUndefined();
-  expect(result.result).toMatchObject({ dropped_count: 1 });
+  expect(result.result).toMatchObject({ dropped_count: 0 });
   for (const effect of ctx.effects) {
     if (effect.kind === 'brief')
       expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
@@ -171,4 +174,163 @@ it.each([
   expect(reopenAnswers(file)).toEqual(
     matches ? [{ question: 'Please confirm the detail', answer: value }] : [],
   );
+});
+
+// The captain's bench, 23 Oct 2026: on a list each job is scoped from its own kind of work, so its
+// fields are read back as fields on the next turn, where the gate looks for them.
+it("reads a list's per-job fields back as fields, and a value the taxonomy does not list as a note", () => {
+  const { file, turn } = openConversation({ text: '3 internal doors to fit and a room to paint, NG7 4DU' });
+  const { messages, byTurn } = leadThreadOf(file);
+  recordLeadBrief(
+    file,
+    {
+      category: 'odd_jobs',
+      fields: {
+        job_type: { value: 'fit door; paint room', confidence: 0.95, evidence: 1 },
+        [jobFieldKey('door_type', 'fit door')]: { value: 'internal', confidence: 0.9, evidence: 1 },
+        [jobFieldKey('door_count', 'fit door')]: { value: 3, confidence: 0.9, evidence: 1 },
+      },
+      notes: { wall_type: { value: 'wallpaper', confidence: 0.9, evidence: 1 } },
+    },
+    messages,
+    () => turn.id,
+    {},
+  );
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.fields[jobFieldKey('door_type', 'fit door')]).toMatchObject({ value: 'internal' });
+  expect(brief.fields[jobFieldKey('door_count', 'fit door')]).toMatchObject({ value: '3' });
+  expect(brief.fields).not.toHaveProperty('wall_type');
+  expect(brief.notes?.wall_type).toMatchObject({ value: 'wallpaper' });
+});
+
+it('does not revive ambiguous required or optional evidence after list edits are persisted', () => {
+  const { file, turn } = openConversation({ text: 'Keep only the second set of shelves' });
+  const { messages, byTurn } = leadThreadOf(file);
+  const fact = (value: string | number | boolean) => ({ value, confidence: 1, evidence: 1 });
+  const since = file.facts.length;
+  const write = (fields: Record<string, ReturnType<typeof fact>>) => {
+    expect(
+      recordLeadBrief(file, { category: 'odd_jobs', fields }, messages, () => turn.id, {}, since),
+    ).toEqual([]);
+    return leadBriefOf(file, byTurn);
+  };
+  const wall = jobFieldKey('wall_type', 'fit shelves');
+  const count = jobFieldKey('shelf_count', 'fit shelves');
+  write({ job_type: fact('fit shelves; fit shelves'), [wall]: fact('brick'), [count]: fact(3) });
+  const reduced = write({ job_type: fact('fit shelves') });
+  expect(reduced.fields[wall]).toBeUndefined();
+  expect(reduced.fields[count]).toBeUndefined();
+  expect(reduced.notes?.[wall]).toBeUndefined();
+  const restored = write({ job_type: fact('fit shelves; fit shelves') });
+  expect(restored.fields[wall]).toBeUndefined();
+  expect(restored.fields[count]).toBeUndefined();
+  const refreshed = write({ [wall]: fact('plasterboard'), job_type: fact('fit shelves'), [count]: fact(2) });
+  expect(refreshed.fields[wall]?.value).toBe('plasterboard');
+  expect(refreshed.fields[count]?.value).toBe('2');
+});
+
+it('requires both same-category TVs through recording, extraction, read-back and readiness', async () => {
+  const { file, turn } = openConversation({
+    text: 'Mount two TVs, one brick wall and one plasterboard wall',
+  });
+  const { messages, byTurn } = leadThreadOf(file);
+  expect(
+    recordLeadBrief(
+      file,
+      {
+        category: 'tv_mounting',
+        fields: {
+          job_type: { value: 'mount tv', confidence: 1, evidence: 1 },
+          tv_size_in: { value: 55, confidence: 1, evidence: 1 },
+          wall_type: { value: 'brick', confidence: 1, evidence: 1 },
+          bracket_supplied: { value: true, confidence: 1, evidence: 1 },
+          cable_concealment: { value: false, confidence: 1, evidence: 1 },
+        },
+      },
+      messages,
+      () => turn.id,
+      {},
+    ),
+  ).toEqual([]);
+  const c = leadCase({ thread: messages, brief: leadBriefOf(file, byTurn) });
+  const ctx = toolContext(c, {
+    ports: {
+      facts: () => [],
+      gate: (brief, lc) => {
+        const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
+        return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+      },
+    },
+  });
+  const fact = (key: string, value: string | number | boolean, job = 0) => ({
+    key,
+    value,
+    job,
+    confidence: 1,
+    evidence_message: 1,
+  });
+  const jobs = 'mount tv; mount tv';
+  const first = await runLeadTool(
+    'update_brief',
+    {
+      category: 'tv_mounting',
+      fields: [
+        fact('job_type', jobs),
+        fact('customer_supplies_materials', true),
+        fact('postcode', 'NG9 2AB'),
+        fact('tv_size_in', 55, 1),
+        fact('wall_type', 'brick', 1),
+        fact('bracket_supplied', true, 1),
+        fact('cable_concealment', false, 1),
+      ],
+    },
+    ctx.config.tools,
+    ctx,
+  );
+  expect(first.refused).toBeUndefined();
+  expect(first.result).toMatchObject({
+    dropped: expect.arrayContaining(['tv_size_in', 'wall_type', 'bracket_supplied', 'cable_concealment']),
+  });
+  const persist = () => {
+    for (const effect of ctx.effects.splice(0))
+      if (effect.kind === 'brief')
+        expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
+    return leadBriefOf(file, byTurn);
+  };
+  const saved = persist();
+  expect(c.brief.fields.wall_type).toBeUndefined();
+  expect(saved.notes?.wall_type).toBeUndefined();
+  expect(saved.fields[jobFieldKey('bracket_supplied', 'mount tv')]?.value).toBe(true);
+  expect(gate(GATE_TAXONOMY, { ...saved, questionsAsked: 0 }).missing.map((f) => f.key)).toEqual([
+    jobFieldKey('tv_size_in', 'mount tv', 2),
+    jobFieldKey('wall_type', 'mount tv', 2),
+  ]);
+  expect((await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx)).refused).toMatch(
+    /gate does not pass/,
+  );
+  const schema = extractionSchema('tv_mounting', jobs);
+  const extracted = schema.parse({
+    statements: [],
+    flags: [],
+    counts: [],
+    terms: [],
+    fields: [
+      { key: 'tv_size_in__2', value: 32, basis: 'said', message: 1 },
+      { key: 'wall_type__2', value: 'plasterboard', basis: 'said', message: 1 },
+      { key: 'bracket_supplied__2', value: true, basis: 'said', message: 1 },
+    ],
+  });
+  const { args, left } = briefArgs(extracted as BriefExtraction, 'tv_mounting', c);
+  expect(left).toEqual([]);
+  expect(
+    (await runLeadTool('update_brief', args as unknown as Record<string, unknown>, ctx.config.tools, ctx))
+      .refused,
+  ).toBeUndefined();
+  const complete = persist();
+  expect(complete.fields[jobFieldKey('wall_type', 'mount tv')]?.value).toBe('brick');
+  expect(complete.fields[jobFieldKey('wall_type', 'mount tv', 2)]?.value).toBe('plasterboard');
+  expect(gate(GATE_TAXONOMY, { ...complete, questionsAsked: 0 }).verdict).toBe('pass');
+  expect(
+    (await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx)).refused,
+  ).toBeUndefined();
 });

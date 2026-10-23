@@ -2,7 +2,7 @@
   "id": "two-small-jobs-one-visit",
   "title": "Two small jobs in one message give one job with two lines, and no Ben card",
   "kind": "regression",
-  "note": "The captain's bench (22 October 2026): a customer listed a toilet seat to change and a picture to put up in one message, and the lead agent opened the picture as a separate job, asked the facts file whether we do toilet seats and replied \"I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat. Fancy a quick call?\". Jobs are not split by trade: every job a customer lists is one visit and one quote with a line for each, everyday handyman work is scoped (the odd_jobs category) and never put off to Ben, the desk's own mechanics never reach the customer, and a call is offered once in a conversation. The scripted lead agent first makes the bench's moves, and the guards in code refuse each of them.",
+  "note": "The captain's bench (22 October 2026): a customer listed a toilet seat to change and a picture to put up in one message, and the lead agent opened the picture as a separate job, asked the facts file whether we do toilet seats and replied \"I've opened the picture hanging as a separate job, and Ben will confirm whether we can do the toilet seat. Fancy a quick call?\". Jobs are not split by trade: every job a customer lists is one visit and one quote with a line for each, everyday handyman work is scoped (the odd_jobs category) and never put off to Ben, the desk's own mechanics never reach the customer, a call is offered once in a conversation, and the desk never asks whether that is everything (the captain, 23 October 2026, superseding answer 187). The scripted lead agent first makes the bench's moves, and the guards in code refuse each of them.",
   "persona": {
     "name": "Jordan Example",
     "about": "An invented homeowner with two small jobs for one visit.",
@@ -54,8 +54,16 @@
               "openCases": 1,
               "forBen": false,
               "noPrice": true,
-              "says": ["both on one visit", "is that everything\\?"],
-              "neverSays": ["separate job", "opened", "Ben will confirm", "whether we can", "call"]
+              "says": ["both on one visit", "new toilet seat"],
+              "neverSays": [
+                "separate job",
+                "opened",
+                "Ben will confirm",
+                "whether we can",
+                "call",
+                "is that everything",
+                "anything else"
+              ]
             }
           ]
         },
@@ -72,13 +80,13 @@
               "forBen": false,
               "noPrice": true,
               "says": ["one visit"],
-              "neverSays": ["separate job", "Ben will confirm", "call"]
+              "neverSays": ["separate job", "Ben will confirm", "call", "is that everything", "postcode"]
             }
           ]
         },
         {
           "do": "customer",
-          "text": "NG9 2AB, and yes I've got the new toilet seat",
+          "text": "NG9 2AB, and yes I've got the new toilet seat. The picture is one small frame for the hallway",
           "checkpoints": [
             {
               "id": "one-quote-two-lines",

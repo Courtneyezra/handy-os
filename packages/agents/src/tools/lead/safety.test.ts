@@ -55,7 +55,7 @@ describe('the fixed safety lines', () => {
     async (_kind, line) => {
       const call = await send(line);
       expect(call.refused).toBeUndefined();
-      expect(call.result).toEqual({ staged: 'reply', questions: 0 });
+      expect(call.result).toEqual({ staged: 'reply', bubbles: 1, questions: 0 });
     },
   );
 

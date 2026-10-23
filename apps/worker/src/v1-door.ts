@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The door the V1 journeys are played through.
  *
@@ -453,12 +454,18 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ),
         ],
       };
+    // A postcode asked before the job is scoped is refused (ruling 264): ask what the gate names first.
+    const scopeFirst = last.results
+      .map((r) => /the brief still needs \w+ \(([^)]+)\)/.exec(r.content)?.[1])
+      .find(Boolean);
+    if (scopeFirst)
+      return { tools: [leadSend(`Thanks. Just checking, could you tell me: ${scopeFirst.toLowerCase()}?`)] };
     // The bench's reply was refused for its mechanics: the turn is played again on the one case.
     if (TWO_SMALL_JOBS.test(text) && last.results.some((r) => /desk's own mechanics/.test(r.content)))
       return {
         tools: [
           oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
-          leadSend('Happy to do both on one visit. Is that everything?'),
+          leadSend('Happy to do both on one visit. Have you got the new toilet seat already?'),
         ],
       };
     return leadFinal;
@@ -482,20 +489,30 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       tools: [
         { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
         { name: 'offer_call', input: { when: 'now' } },
-        // "Is that everything?" is still unanswered: asked again, as a reminder.
+        // The seat is still unanswered: asked again, as a reminder. The postcode waits for scoping.
         leadSend(
-          "Yes, both on one visit and one quote. Just checking, is that everything? What's the postcode, and have you got the new seat?",
+          'Yes, both on one visit and one quote. Just checking, have you got the new toilet seat already?',
         ),
       ],
     };
   if (/got the new toilet seat/i.test(text))
     return {
       tools: [
-        // The customer answered the rest and named no more work: the open "is that everything?" is settled.
+        // The customer answered the seat question and gave the postcode and the picture's size: it is settled.
         {
-          ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+          ...oddJobsBrief(n, {
+            postcode: 'NG9 2AB',
+            customer_supplies_materials: true,
+            [jobFieldKey('job_details', 'replace toilet seat')]: 'a standard toilet seat swap',
+            [jobFieldKey('job_details', 'hang picture')]: 'one small frame for the hallway',
+          }),
           input: {
-            ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }).input,
+            ...oddJobsBrief(n, {
+              postcode: 'NG9 2AB',
+              customer_supplies_materials: true,
+              [jobFieldKey('job_details', 'replace toilet seat')]: 'a standard toilet seat swap',
+              [jobFieldKey('job_details', 'hang picture')]: 'one small frame for the hallway',
+            }).input,
             settled_questions: [
               ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
                 /\b(q\d+\.\d+) \(/g,
@@ -660,7 +677,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         leadBrief(n, [['job_type', 'bed frame repair and dripping tap']]),
-        leadSend("Sorry to hear about the dip. What's the full postcode for the job?"),
+        // The postcode waits until the jobs are scoped (ruling 264).
+        leadSend('Sorry to hear about the dip. Is the kitchen tap a mixer, a pillar or a monobloc?'),
       ],
     };
   if (/single-lever mixer/i.test(text))
@@ -687,7 +705,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         leadBrief(n, [['job_type', 'replace kitchen tap']]),
-        leadSend("Thanks. What's the postcode, and is it a mixer tap with one lever?"),
+        leadSend('Thanks. Is it a mixer tap with one lever?'),
       ],
     };
   if (/fence/i.test(text))

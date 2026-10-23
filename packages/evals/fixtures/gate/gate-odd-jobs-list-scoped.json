@@ -1,0 +1,50 @@
+{
+  "id": "gate-odd-jobs-list-scoped",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "odd_jobs",
+  "notes": "The same three jobs, each scoped from its own kind of work: the doors internal and into the existing frames, a brick wall above the windows, walls and ceiling of a room about 4m by 3m: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "odd_jobs",
+    "fields": {
+      "job_type": {
+        "value": "fit door; fit curtain pole; paint room",
+        "confidence": 0.95
+      },
+      "customer_supplies_materials": {
+        "value": true,
+        "confidence": 0.95
+      },
+      "postcode": {
+        "value": "NG7 4DU",
+        "confidence": 0.95
+      },
+      "door_type__67090f69d89bafcc": {
+        "value": "internal",
+        "confidence": 0.9
+      },
+      "existing_frames__67090f69d89bafcc": {
+        "value": true,
+        "confidence": 0.9
+      },
+      "wall_type__e3620c6c812b3218": {
+        "value": "brick",
+        "confidence": 0.8
+      },
+      "paint_surfaces__7068308de56d1b76": {
+        "value": "walls and ceiling",
+        "confidence": 0.9
+      },
+      "room_size__7068308de56d1b76": {
+        "value": "about 4m by 3m",
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 5
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

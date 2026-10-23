@@ -1,0 +1,38 @@
+{
+  "id": "gate-painting-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "painting",
+  "notes": "A living room to paint, walls and ceiling, its size given, the customer has the paint: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "painting",
+    "fields": {
+      "job_type": {
+        "value": "paint living room",
+        "confidence": 0.9
+      },
+      "paint_surfaces": {
+        "value": "walls and ceiling",
+        "confidence": 0.9
+      },
+      "room_size": {
+        "value": "about 4m by 3m",
+        "confidence": 0.8
+      },
+      "customer_supplies_paint": {
+        "value": true,
+        "confidence": 0.9
+      },
+      "postcode": {
+        "value": "NG7 4DU",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 3
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}
