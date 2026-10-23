@@ -50,6 +50,44 @@ describe("the lead agent's requests as the provider compiles them", () => {
     }
   });
 
+  // Live refusal req_011CgK7jfeirKU9f7EQMDeyh, 23 Oct 2026: adding job
+  // to each fact exceeded the compiled grammar despite passing the numeric budget.
+  it('emits the four-property brief fact protocol in every state and category', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      for (const category of [null, ...GATE_TAXONOMY.categories.map((c) => c.id)]) {
+        const tool = leadToolDefinitions(entry.tools, category, ['reopened_key']).find(
+          (tool) => tool.name === 'update_brief',
+        );
+        if (!tool) continue;
+        const schema = tool.input_schema as {
+          properties: {
+            fields: {
+              items: {
+                properties: Record<string, unknown>;
+                required: string[];
+                additionalProperties: boolean;
+              };
+            };
+          };
+        };
+        const item = schema.properties.fields.items;
+        expect(Object.keys(item.properties).sort()).toEqual([
+          'confidence',
+          'evidence_message',
+          'key',
+          'value',
+        ]);
+        expect([...item.required].sort()).toEqual([
+          'confidence',
+          'evidence_message',
+          'key',
+          'value',
+        ]);
+        expect(item.additionalProperties).toBe(false);
+      }
+    }
+  });
+
   it('refuses the request that was refused live: chat_scoping at 3fc27c10, TV mounting', () => {
     const load = grammarLoad(
       tooLarge.tools as Pick<ProviderToolDefinition, 'input_schema' | 'strict'>[],

@@ -132,13 +132,10 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
     settled_questions: z.array(z.string().regex(/^q\d+\.\d+$/)),
     fields: z.array(
       z.strictObject({
-        key: z.enum(keys as [string, ...string[]]),
-        job: z
-          .number()
-          .int()
-          .min(0)
+        key: z
+          .string()
           .describe(
-            'One-based position in the semicolon-separated job_type for per-job fields; 0 for shared fields',
+            `Field key: ${keys.join(', ')}. For a listed job append __ and its one-based position in job_type (door_type__2); shared fields have no suffix.`,
           ),
         value: z.union([z.string(), z.number(), z.boolean()]),
         confidence: z.number().min(0).max(1),

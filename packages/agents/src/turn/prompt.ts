@@ -52,7 +52,7 @@ function listedJobsBlock(c: LeadCase): string[] {
   return [
     ...(jobs.length
       ? [
-          `Each job on the list, scoped from the fields its own kind of work needs (record each field with job set to the numbered position below; a job with no kind needs its own job_details):\n${jobs
+          `Each job on the list, scoped from the fields its own kind of work needs (record each field with __ and the numbered position below appended to its key, such as door_type__2; a job with no kind needs its own job_details):\n${jobs
             .map(({ job, position, category }) => {
               const fields = (category?.listFields ?? []).map((key) => {
                 const field = category!.fields.find((f) => f.key === key)!;

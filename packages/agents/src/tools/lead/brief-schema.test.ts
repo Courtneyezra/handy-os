@@ -17,12 +17,11 @@ describe('stable brief provider vocabulary', () => {
       fields: [
         {
           key: 'job_type',
-          job: 0,
           value: 'fit shelves; fit curtain pole',
           confidence: 1,
           evidence_message: 1,
         },
-        { key: 'wall_type', job: 1, value: 'brick', confidence: 1, evidence_message: 1 },
+        { key: 'wall_type__1', value: 'brick', confidence: 1, evidence_message: 1 },
       ],
     });
     expect((await runLeadTool('update_brief', input, mounted, ctx)).refused).toBeUndefined();
@@ -31,7 +30,7 @@ describe('stable brief provider vocabulary', () => {
     const update = schema.parse({
       ...input,
       category: 'tap_replacement',
-      fields: [{ key: 'door_type', job: 0, value: 'internal', confidence: 1, evidence_message: 1 }],
+      fields: [{ key: 'door_type', value: 'internal', confidence: 1, evidence_message: 1 }],
     });
     expect((await runLeadTool('update_brief', update, mounted, ctx)).result).toMatchObject({
       dropped: expect.arrayContaining(['door_type']),
@@ -74,8 +73,7 @@ describe('per-job brief evidence', () => {
     const update = (fields: Record<string, unknown>[]) =>
       runLeadTool('update_brief', { category: 'odd_jobs', fields }, ctx.config.tools, ctx);
     const fact = (key: string, value: string | boolean, job: number | null = null) => ({
-      key,
-      job,
+      key: job ? `${key}__${job}` : key,
       value,
       confidence: 1,
       evidence_message: 1,
@@ -154,9 +152,8 @@ it('drops ambiguous ownership when one of two identical jobs is cancelled', asyn
   const c = leadCase({ thread: thread(['customer', 'Cancel the first picture and keep the other']) });
   const ctx = toolContext(c);
   const fact = (key: string, value: string | boolean, job = 0) => ({
-    key,
+    key: job ? `${key}__${job}` : key,
     value,
-    job,
     confidence: 1,
     evidence_message: 1,
   });

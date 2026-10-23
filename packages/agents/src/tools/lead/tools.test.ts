@@ -1182,7 +1182,7 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
     }
     const provider = leadToolDefinitions(['update_brief'], category.id)[0]!;
     const fields = z.fromJSONSchema(provider.input_schema.properties.fields as never);
-    const fact = { key: 'postcode', job: 0, value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
+    const fact = { key: 'postcode', value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
     expect(fields.safeParse([fact]).success).toBe(true);
     expect(fields.safeParse([{ key: 'postcode', value: 'NG9 2AB', confidence: 0.9 }]).success).toBe(false);
     expect(fields.safeParse([{ ...fact, extra: true }]).success).toBe(false);
@@ -1434,7 +1434,7 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       service_address: null,
       customer_timeframe: null,
       settled_questions: [],
-      fields: [{ key, job: 0, value, confidence: 0.95, evidence_message: 1 }],
+      fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
       typed_notes: [
         { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },
         { fact: 'extra_count', value: 2, confidence: 0.95, evidence_message: 1 },
