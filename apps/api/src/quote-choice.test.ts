@@ -784,7 +784,11 @@ it('reconciles selected emergency labour before both null and date-tier charges'
         .map((line) => ({ ...line, minutes: 30, labourPence: 4500, materialsPence: 0, adjustmentPence: 0 })),
     };
     for (const tier of [null, 'pick_a_day', 'flex', 'priority'] as const) {
-      const minimumAndUplift = { ...version, lines: [{ ...version.lines[0]!, adjustmentPence: 5000 }] };
+      const minimumAndUplift = {
+        ...version,
+        pricing: { ...version.pricing, emergencyMinimum: { [version.lines[0]!.lineKey]: 4500 } },
+        lines: [{ ...version.lines[0]!, adjustmentPence: 5000 }],
+      };
       const reissued = await recordedQuoteChoices.charge(scope, minimumAndUplift, {
         accepted: [version.lines[0]!.lineKey],
         tier,
@@ -805,6 +809,10 @@ it('reconciles selected emergency labour before both null and date-tier charges'
         );
         const carried = {
           ...version,
+          pricing: {
+            ...version.pricing,
+            emergencyMinimum: { [version.lines[0]!.lineKey]: 4500, [version.lines[1]!.lineKey]: -4500 },
+          },
           lines: version.lines.map((line, i) => ({ ...line, adjustmentPence: i === 0 ? 4500 : -4500 })),
         };
         const carry = await recordedQuoteChoices.charge(scope, carried, { accepted, tier });

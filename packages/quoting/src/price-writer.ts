@@ -25,6 +25,7 @@
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
  */
+import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   refuseProductionHost,
@@ -204,6 +205,7 @@ export class QuoteEditRejectedError extends Error {
 /** What a version remembers of how it was priced, so an edit prices under the same conditions. */
 const PricingRecord = z.looseObject({
   emergencyRate: EmergencyRateSchema.optional(),
+  emergencyMinimum: EmergencyMinimumSchema,
   signals: z
     .object({
       urgency: z.enum(['standard', 'priority', 'emergency']),
@@ -1729,7 +1731,14 @@ export async function startManualQuote(
       pricing: {
         signals,
         batchDiscountPercent: 0,
-        ...(emergencyRate ? { emergencyRate } : {}),
+        ...(emergencyRate
+          ? {
+              emergencyRate,
+              emergencyMinimum: Object.fromEntries(
+                totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
+              ),
+            }
+          : {}),
         manualPreviewKey: preview.previewKey,
         manualRequestKey: requestKey,
       },
@@ -2031,6 +2040,17 @@ async function priceEdit(
     if (limits.length) throw new QuoteEditRejectedError(limits);
   }
   const record = PricingRecord.parse(base.pricing);
+  if (record.emergencyRate && paid) {
+    record.emergencyMinimum = emergencyMinimumForLines(
+      preservedLines.filter((line) => line.status !== 'declined'),
+      record.emergencyRate.minimumChargePence,
+    );
+  }
+  const previousMinimum = { ...record.emergencyMinimum };
+  const keptMinimum = preservedLines
+    .filter((line) => line.status !== 'declined')
+    .reduce((sum, line) => sum + (previousMinimum[line.lineKey] ?? 0), 0);
+
   const lead = await liveLeadPartyId(scope, base.jobId);
   const pricedFor = lead ? partyActor(lead) : null;
   const reassigned = record.engine === 'rate_card' && base.pricedFor !== pricedFor;
@@ -2112,7 +2132,10 @@ async function priceEdit(
                       record.emergencyRate.minimumChargePence -
                         preservedLines
                           .filter((line) => line.status !== 'declined')
-                          .reduce((sum, line) => sum + line.labourPence + line.adjustmentPence, 0),
+                          .reduce(
+                            (sum, line) => sum + line.labourPence + (previousMinimum[line.lineKey] ?? 0),
+                            0,
+                          ),
                     ),
                   },
                 }
@@ -2128,27 +2151,36 @@ async function priceEdit(
           },
           settings,
         );
+  if (record.emergencyRate) {
+    record.emergencyMinimum = Object.fromEntries(
+      totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
+    );
+    for (const line of totals.lineItems) {
+      const old = base.lines.find((candidate) => candidate.lineKey === line.lineId);
+      if (!old || preservedLines.some((candidate) => candidate.lineKey === line.lineId)) continue;
+      const adjustment = old.adjustmentPence - (previousMinimum[line.lineId] ?? 0);
+      line.adjustmentPence += adjustment;
+      totals.finalPricePence += adjustment;
+    }
+  }
   if (preservedLines.length) {
     const originals = new Map(preservedLines.map((line) => [line.lineKey, line]));
     const priced = new Map(totals.lineItems.map((line) => [line.lineId, line]));
     if (record.emergencyRate && toPrice.length) {
-      const credit = Math.min(
-        totals.subtotalPence,
-        Math.max(
-          0,
-          preservedLines
-            .filter((line) => line.status !== 'declined')
-            .reduce((sum, line) => sum + line.adjustmentPence, 0),
-        ),
-      );
+      const credit = Math.min(totals.subtotalPence, Math.max(0, keptMinimum));
       const shares = allocateBucketsToLines(
         credit,
         totals.lineItems.map((line) => line.guardedPricePence),
       );
       totals.lineItems.forEach((line, i) => {
         line.adjustmentPence -= shares[i]!;
+        record.emergencyMinimum[line.lineId] = (record.emergencyMinimum[line.lineId] ?? 0) - shares[i]!;
       });
       totals.finalPricePence -= credit;
+    }
+    if (record.emergencyRate) {
+      for (const line of preservedLines)
+        record.emergencyMinimum[line.lineKey] = previousMinimum[line.lineKey] ?? 0;
     }
     const extraTotal = toPrice.length ? totals.finalPricePence : 0;
     totals.lineItems = plan.lines.map((line) => {

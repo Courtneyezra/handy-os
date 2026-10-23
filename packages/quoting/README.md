@@ -114,7 +114,9 @@ emergency** prices every line's labour at the business's published emergency att
 until the business configures its rate, preview and send refuse with “Set the emergency attendance
 rate in settings first”, and the builder disables the emergency option. Category guardrails do not
 change emergency labour. Every edit, including added lines, uses the recorded `pricing.emergencyRate`;
-the job minimum is an adjustment, never part of a line's scalable rate. Customer line selection
+the job minimum is recorded by line in `pricing.emergencyMinimum`, never inferred from other
+adjustments or included in a line's scalable rate. Reissues preserve this record separately from
+their uplift; edits credit only its unused balance. Customer line selection
 reconciles the minimum against the lines kept; extra work credits any top-up already charged before
 adding more labour, so the minimum is charged once.
 

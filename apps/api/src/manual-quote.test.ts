@@ -23,7 +23,13 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { memoryObjectStore, startDraftOfferChain } from '@handy-os/orchestration';
+import {
+  memoryObjectStore,
+  startDraftOfferChain,
+  reportProgress,
+  proposeExtraWork,
+  pendingExtraWork,
+} from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
@@ -659,7 +665,7 @@ it('keeps the emergency minimum once through time edits, added lines and accepte
   ]);
 });
 
-it.each([false, true])(
+it.each([false, true, 'extra'] as const)(
   'preserves emergency adjustments through selection and checkout (reissue: %s)',
   async (reissue) => {
     const jobId = await newJob();
@@ -701,15 +707,17 @@ it.each([false, true])(
       byPartyId: seeded.first.parties.operator,
       emergency: true,
       edit: {
-        lines: ['leak', 'pipe'].map((lineKey) => ({
+        lines: (reissue === 'extra' ? ['leak'] : ['leak', 'pipe']).map((lineKey) => ({
           lineKey,
-          add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 },
+          add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: reissue === 'extra' ? 60 : 30 },
         })),
       },
     };
     const preview = await previewManualQuote(t.db, seeded.first, input);
     expect(preview.totalPence).toBe(9000);
-    expect(preview.lines.map((line) => line.amountPence)).toEqual([4500, 4500]);
+    expect(preview.lines.map((line) => line.amountPence)).toEqual(
+      reissue === 'extra' ? [9000] : [4500, 4500],
+    );
     const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
     await approveOrEditQuote(t.db, seeded.first, { versionId: sent.versionId, byPartyId: handyman });
     const link = await withBusiness(t.db, seeded.first, (scope) =>
@@ -723,7 +731,7 @@ it.each([false, true])(
         quotePage: {
           payments,
           documents: createFakeDocumentStore(),
-          notices: { providers: createFakeProviders(), now: () => NOW },
+          notices: { providers: createFakeProviders(`${jobId}:checkout`), now: () => NOW },
           paymentWebhookSecretFor: () => SECRET,
           publicBaseUrl: ORIGIN,
           webBaseUrl: 'https://app.example.invalid',
@@ -755,15 +763,17 @@ it.each([false, true])(
       expect(version.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(9500);
       const full = QuoteChoicePrice.parse(await (await post('price', {})).json());
       expect(full.totalPence).toBe(9500);
-      expected += version.lines.find((line) => line.lineKey === 'leak')!.adjustmentPence;
+      if (reissue === 'extra') expected = 9500;
+      else expected += version.lines.find((line) => line.lineKey === 'leak')!.adjustmentPence;
     }
-    const pricedResponse = await post('price', { declined: ['pipe'] });
+    const declined = reissue === 'extra' ? [] : ['pipe'];
+    const pricedResponse = await post('price', { declined });
     expect(pricedResponse.status).toBe(200);
     const priced = QuoteChoicePrice.parse(await pricedResponse.json());
     expect(priced.totalPence).toBe(expected);
     const day = priced.dates![0]!;
     const checkout = await post('checkout', {
-      declined: ['pipe'],
+      declined,
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
@@ -787,5 +797,27 @@ it.each([false, true])(
       [jobId],
     );
     expect(invoices[0]!.total_gross_pence).toBe(expected);
+    if (reissue === 'extra') {
+      const notices = { providers: createFakeProviders(`${jobId}:progress`), now: () => testNow };
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+      const proposed = await proposeExtraWork(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          byPartyId: handyman,
+          line: { title: 'Secure pipe', category: 'plumbing_minor', minutes: 30 },
+        },
+        { ...notices, quoteLinkUrl: () => 'https://app.example.invalid/quote' },
+      );
+      expect(proposed.status).toBe('proposed');
+      const offered = await withBusiness(t.db, seeded.first, (scope) => pendingExtraWork(scope, jobId));
+      expect(offered!.totalPence).toBe(14000);
+      expect(offered!.pricePence).toBe(4500);
+      expect(offered!.version.pricing).toMatchObject({
+        emergencyMinimum: { leak: 0, [offered!.version.lines[1]!.lineKey]: 0 },
+      });
+    }
   },
 );

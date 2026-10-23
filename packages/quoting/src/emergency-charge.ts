@@ -1,31 +1,33 @@
-import { allocateBucketsToLines, foldDeltaIntoLines, labourAtRate } from '@handy-os/domain';
+import { foldDeltaIntoLines, labourAtRate } from '@handy-os/domain';
+import { z } from 'zod';
 import { EmergencyRateSchema } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
+
+export const EmergencyMinimumSchema = z.record(z.string(), z.number().int()).default({});
+
+export function emergencyMinimumForLines(
+  lines: readonly { lineKey: string; labourPence: number; materialsPence: number }[],
+  minimumChargePence: number,
+): Record<string, number> {
+  const shortfall = Math.max(0, minimumChargePence - lines.reduce((sum, line) => sum + line.labourPence, 0));
+  const shares = foldDeltaIntoLines(
+    shortfall,
+    lines.map((line) => line.labourPence + line.materialsPence),
+  );
+  return Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
+}
 
 export function emergencyChargeLines(version: QuoteVersionView, accepted: readonly string[]) {
   const rate = EmergencyRateSchema.safeParse(version.pricing.emergencyRate);
   if (!rate.success) return null;
-  const all = version.lines;
-  const labour = all.map((line) => labourAtRate(line.minutes, rate.data.hourlyPence));
-  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
-  const originalMinimum = foldDeltaIntoLines(
-    Math.max(0, rate.data.minimumChargePence - sum(labour)),
-    all.map((line, i) => labour[i]! + line.materialsPence),
-  );
-  const residual = all.map((line, i) => line.adjustmentPence - originalMinimum[i]!);
-  const adjustment = sum(residual);
-  const shares = allocateBucketsToLines(
-    Math.abs(adjustment),
-    residual.map((value) => Math.max(0, value * Math.sign(adjustment))),
-  );
-  const kept = all.flatMap((line, i) =>
-    accepted.includes(line.lineKey)
-      ? [{ ...line, labourPence: labour[i]!, adjustmentPence: shares[i]! * Math.sign(adjustment) }]
-      : [],
-  );
-  const topUp = foldDeltaIntoLines(
-    Math.max(0, rate.data.minimumChargePence - sum(kept.map((line) => line.labourPence))),
-    kept.map((line) => line.labourPence + line.materialsPence),
-  );
-  return kept.map((line, i) => ({ ...line, adjustmentPence: line.adjustmentPence + topUp[i]! }));
+  const recorded = EmergencyMinimumSchema.parse(version.pricing.emergencyMinimum);
+  const kept = version.lines
+    .filter((line) => accepted.includes(line.lineKey))
+    .map((line) => ({
+      ...line,
+      labourPence: labourAtRate(line.minutes, rate.data.hourlyPence),
+      adjustmentPence: line.adjustmentPence - (recorded[line.lineKey] ?? 0),
+    }));
+  const minimum = emergencyMinimumForLines(kept, rate.data.minimumChargePence);
+  return kept.map((line) => ({ ...line, adjustmentPence: line.adjustmentPence + minimum[line.lineKey]! }));
 }
