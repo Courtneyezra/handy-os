@@ -547,7 +547,8 @@ export class Desk implements DeskLike {
       if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
       const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
-        if (!t.slots.length) return humanCallback(`${why}; no free call time could be confirmed`);
+        if (!t.slots.length && a?.kind !== 'later')
+          return humanCallback(`${why}; no free call time could be confirmed`);
         recordTimesAgain(offer, at, t.slots, why, turn.id);
         return {
           line: callOfferLine('call_offer_pick', pickLineText(t.slots, false)),
@@ -605,7 +606,7 @@ export class Desk implements DeskLike {
         return timesAgain(`a call now could not ring (${rung.detail})`);
       }
       if (a.kind === 'later')
-        return humanCallback(`the customer requested a call time to arrange: ${turn.body.trim()}`);
+        return timesAgain(`the customer requested a call time to arrange: ${turn.body.trim()}`);
       return timesAgain(
         !canRing
           ? 'a yes to the call when no call can ring now'
@@ -4301,6 +4302,7 @@ export class Desk implements DeskLike {
     const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
     const answer = standing
       ? readOfferAnswer(turn.body, standing, {
+          emergency: true,
           callRead: asksForCall(turn.body),
           media: turn.media.length > 0,
           now: this.now(),

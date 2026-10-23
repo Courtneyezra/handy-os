@@ -128,11 +128,14 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
+    ['Yes please', true],
+    ['Yes please. Tomorrow would be better', false],
+    ["Yes please. In five minutes since I'm at work.", false],
     ['Yes please. In five minutes would be ideal.', false],
     ['Yes please. At 3pm if possible.', false],
     ['Yes please. In five minutes if possible.', false],
-    ['Yes please. The leak started this afternoon.', true],
-    ['Yes please. It began an hour ago.', true],
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
   ])('uses the shared reader on the lead ordinary-call path: %s', async (text, ring) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'ordinary-bridge' }));
     const { door } = leadDoor([], {}, () => false, {
@@ -150,7 +153,8 @@ describe('the lead agent on the desk', () => {
       slots: [],
     });
     door.store.put(first.file);
-    await door.message({ from: DRAMA_PHONE, text });
+    const answer = await door.message({ from: DRAMA_PHONE, text });
+    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
   });
 
@@ -200,6 +204,8 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
+    "In five minutes since I'm at work.",
+    "At 3pm since I'm at work.",
     'Tomorrow morning would be good.',
     'Tomorrow would be better because I was at work today.',
     'Later please, I was busy.',
@@ -228,7 +234,7 @@ describe('the lead agent on the desk', () => {
     'After work.',
     'Tonight.',
     'This afternoon.',
-  ])('does not ring now when a yes is followed by %s', async (deferral) => {
+  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -239,8 +245,25 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
-    expect(ringNow).not.toHaveBeenCalled();
+    expect(ringNow).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
+    'does not ring an emergency after an explicit decline: %s',
+    async (text) => {
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+      const { door } = leadDoor([], {}, () => false, {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+        },
+      });
+      await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+      await door.message({ from: DRAMA_PHONE, text });
+      expect(ringNow).not.toHaveBeenCalled();
+    },
+  );
 
   it('rings for a new emergency ten minutes after an ordinary call has finished', async () => {
     let at = new Date('2026-10-20T10:00:00Z');

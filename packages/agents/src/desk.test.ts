@@ -991,11 +991,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
   });
 
   it.each([
+    ['Yes please', true],
+    ['Yes please. Tomorrow would be better', false],
+    ["Yes please. In five minutes since I'm at work.", false],
     ['Yes please. In five minutes would be ideal.', false],
     ['Yes please. At 3pm if possible.', false],
     ['Yes please. In five minutes if possible.', false],
-    ['Yes please. The leak started this afternoon.', true],
-    ['Yes please. It began an hour ago.', true],
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
   ])('uses the shared timing decision for ordinary offers: %s', async (text, ring) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'timing-bridge' }));
     const door = offerDoor({
@@ -1007,7 +1010,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     expect(offered.file.callOffer?.state).toBe('offered');
-    await door.message({ from: DRAMA_PHONE, text });
+    const answer = await door.message({ from: DRAMA_PHONE, text });
+    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
   });
 

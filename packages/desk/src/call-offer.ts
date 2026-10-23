@@ -462,10 +462,8 @@ const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
-const RE_FUTURE_CALLBACK =
-  /\b(?:tomorrow|tonight|this evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday|another time|not (?:right )?now)\b/i;
-const RE_PAST_JOB_EVENT = /\b(?:started|began|broke|happened|ago|since)\b/i;
-const RE_PAST_HISTORY = /\b(?:was|were|started|began|broke|happened|ago|since|been)\b/i;
+const RE_ROUTINE_TIMING =
+  /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
 const RE_TIMING_START =
   /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
@@ -626,26 +624,33 @@ export function pickedSlot(
 export function readOfferAnswer(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date } = {},
+  opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
 ): OfferAnswer | null {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
-  const besideYes = sentences.some((sentence) => ringsNow(sentence, false));
   const answers = sentences.map((sentence) =>
-    readOfferSentence(
-      sentence,
-      offer,
-      {
-        ...opts,
-        callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
-      },
-      besideYes,
-    ),
+    readOfferSentence(sentence, offer, {
+      ...opts,
+      callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
+    }),
   );
+  const declined = answers.find((answer) => answer?.kind === 'declined');
+  if (declined) return declined;
+  const consent =
+    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
+    (sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence))
+      ? { kind: 'yes' as const }
+      : null);
+  if (consent) {
+    if (
+      !opts.emergency &&
+      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
+    )
+      return { kind: 'later' };
+    return consent;
+  }
   return (
-    answers.find((answer) => answer?.kind === 'declined') ??
     answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
     answers.find((answer) => answer?.kind === 'slot') ??
-    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     null
   );
 }
@@ -654,21 +659,10 @@ function readOfferSentence(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
   opts: { callRead?: boolean; media?: boolean; now?: Date },
-  besideYes: boolean,
 ): OfferAnswer | null {
   const body = text.trim();
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
   const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
-  const futureTime = body
-    .split(/[,;]|\b(?:because|but|and|so)\b/i)
-    .some(
-      (part) =>
-        RE_FUTURE_CALLBACK.test(part) ||
-        ((timesIn(part).length > 0 || RE_CALL_DELAY.test(part) || RE_PUT_OFF.test(normalised(part))) &&
-          (namesTheCall || !RE_PAST_JOB_EVENT.test(part))) ||
-        (RE_DAY.test(part) && (namesTheCall || !RE_PAST_HISTORY.test(part))),
-    );
-  if (!futureTime && !namesTheCall && RE_PAST_HISTORY.test(body) && !opts.media) return null;
   const pickOnly = slotPickOnly(body);
   const namesTime = timesIn(body).length > 0;
   const now = opts.now ?? new Date();
@@ -679,7 +673,10 @@ function readOfferSentence(
   if (slot) return { kind: 'slot', slot };
   if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  if (futureTime && (besideYes || namesTheCall || RE_TIMING_START.test(body)))
+  if (
+    (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
+    (namesTheCall || RE_TIMING_START.test(body))
+  )
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };

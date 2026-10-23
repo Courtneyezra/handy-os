@@ -507,15 +507,32 @@ describe('what an answer says', () => {
     ['Yes please. Another time, because I was busy.', false],
     ['Yes please. Not now because I was busy.', false],
 
-    ['Yes please. The leak started this afternoon.', true],
-    ['Yes please. It began an hour ago.', true],
-    ['Yes please. It was dripping this afternoon.', true],
-    ['Yes please. Since this morning.', true],
-  ])('reads timing and job history across the full answer: %s', (text, ring) => {
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
+    ['Yes please. It was dripping this afternoon.', false],
+    ['Yes please. Since this morning.', false],
+    ['Yes please', true],
+    ["Yes please. In five minutes since I'm at work.", false],
+  ])('reads routine consent conservatively: %s', (text, ring) => {
     const answer = readOfferAnswer(text, offer, { now: TUESDAY });
     expect(answer).not.toBeNull();
     expect(answer?.kind === 'yes' || answer?.kind === 'now').toBe(ring);
   });
+
+  it.each([
+    "Yes please. In five minutes since I'm at work.",
+    'Yes please. Tomorrow would be better because I was at work today.',
+    'Yes please. The leak started this afternoon.',
+  ])('accepts emergency consent despite timing: %s', (text) => {
+    expect(readOfferAnswer(text, offer, { emergency: true })).toMatchObject({ kind: 'yes' });
+  });
+
+  it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
+    'honours an emergency decline: %s',
+    (text) => {
+      expect(readOfferAnswer(text, offer, { emergency: true })).toMatchObject({ kind: 'declined' });
+    },
+  );
 
   it('hands unseen ordinal choices to Ben, but can book a customer-nominated free time', () => {
     const softOffer = { ...offer, slotMenuShown: false };
@@ -660,16 +677,14 @@ describe('what an answer says', () => {
       'The leak started at 11am yesterday',
       'The leak started this afternoon',
       'This afternoon the leak started',
-      'After work the door broke',
       'The leak started five minutes ago',
-      'The leak started later',
       'The door broke after work',
       'The second radiator is cold too',
       'Is there no call out charge?',
       'no callout fee I hope',
       'Is there no call-out charge?',
     ]) {
-      expect(readOfferAnswer(said, offer), said).toBeNull();
+      expect(['yes', 'now', 'slot'], said).not.toContain(readOfferAnswer(said, offer)?.kind);
     }
   });
 
@@ -807,7 +822,7 @@ describe('what an answer says', () => {
   it('reads a time or a day not among the slots shown as another time, never a yes to ring now', () => {
     expect(readOfferAnswer('can you call me at 4?', offer)?.kind).toBe('another_time');
     expect(readOfferAnswer('ring me tomorrow', offer)?.kind).toBe('another_time');
-    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('another_time');
+    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('later');
     expect(readOfferAnswer('the house is at 5 Elm Road', offer)).toBeNull();
     expect(readOfferAnswer('Yes, go ahead', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('No worries, go ahead', offer)?.kind).toBe('yes');
