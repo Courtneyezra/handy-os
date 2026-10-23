@@ -184,7 +184,7 @@ function reopenKey(category: GateCategoryRule | null, q: QuoterOpenQuestion): st
   const named = gateFieldSlug(q.field ?? '');
   const own = category?.fields.find((f) => f.key === q.field?.trim() || f.key === named);
   if (own) return own.key;
-  return /^[a-z]/.test(named) ? named : `open_question_${q.id.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+  return /^[a-z]/.test(named) ? named : gateFieldSlug(`open_question_${q.id}`);
 }
 
 /**
@@ -211,8 +211,22 @@ export function reopenGate(
       if (!fieldMet(rule, brief.fields[rule.key], previous.atRevision)) fields.set(rule.key, rule);
   const reopened: GateFieldRule[] = [];
   for (const q of reopening) {
-    const key = reopenKey(category, q);
-    const rule = category?.fields.find((f) => f.key === key) ?? {
+    const base = reopenKey(category, q);
+    const canonical = category?.fields.find((f) => f.key === base);
+    let key = base;
+    if (!canonical) {
+      let collision = 0;
+      while (
+        (fields.has(key) && fields.get(key)!.label !== q.question) ||
+        category?.fields.some((f) => f.key === key)
+      ) {
+        const id = gateFieldSlug(q.id).slice(0, 20) || 'question';
+        const suffix = `_${id}${collision ? `_${collision}` : ''}`;
+        key = `${base.slice(0, 40 - suffix.length).replace(/_+$/, '')}${suffix}`;
+        collision++;
+      }
+    }
+    const rule = canonical ?? {
       key,
       label: q.question,
       evidence: 'answer' as const,
