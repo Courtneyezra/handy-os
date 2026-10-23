@@ -1,0 +1,436 @@
+/** The runner end to end on a private real PostgreSQL, with scripted models only: no live call. */
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import {
+  CASE_ROUTER_SYSTEM,
+  EXTRACTION_SYSTEM,
+  QUOTE_AGENT_SYSTEM,
+  emptyRecord,
+  resetSpendMeterForTests,
+} from '@handy-os/agents';
+import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { beginGuard, EXIT_SPEND, noSpendFlags, readLedger } from '@handy-os/evals';
+import { MESSAGING_BUDGET } from './spend';
+import { createFakeModel } from '@handy-os/quoting/testing';
+import { leadScript, leadSend, metered } from '../v1/scripted-production';
+import { conversationsMain } from './cli';
+import { caseReading, FAKE_JUDGE } from './fake';
+import { JUDGE_SYSTEM } from './judge';
+import type { RunReport } from './report';
+
+const base = join(process.cwd(), 'eval-results', 'conversations-tests');
+mkdirSync(base, { recursive: true });
+const dirs: string[] = [];
+afterEach(() => {
+  resetSpendMeterForTests();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const place = (name: string) => {
+  const dir = mkdtempSync(join(base, `${name}-`));
+  dirs.push(dir);
+  return dir;
+};
+const reportIn = (root: string): { json: RunReport; md: string } => {
+  const run = JSON.parse(readFileSync(join(root, 'last.json'), 'utf8')) as { dir: string };
+  return {
+    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport,
+    md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
+  };
+};
+/** The run's own directory, from the line the runner prints last. */
+const logInto = (root: string) => (line: string) => {
+  const dir = /^Report: (.+)\/report\.md$/.exec(line)?.[1];
+  if (dir) writeFileSync(join(root, 'last.json'), JSON.stringify({ dir }));
+};
+
+it('plays scenario 01 with --fake through the webhook, the production desk and the media path', async () => {
+  const root = place('fake');
+  const exit = await conversationsMain(['--fake', '--only', '01'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json, md } = reportIn(root);
+  expect(json.mode).toBe('fake');
+  const [scenario] = json.scenarios;
+  expect(scenario!.id).toBe('01-two-jobs-has-parts');
+  // Scripted models draft no quote, so the scenario cannot pass; the run says so.
+  expect(json.status).toBe('failed');
+  expect(exit).toBe(1);
+  expect(scenario!.paths.map((p) => p.name)).toEqual(['main', 'branch from turn 3: no photo']);
+  const [main, branch] = scenario!.paths;
+  expect(main!.error).toBeNull();
+  expect(main!.turns).toHaveLength(7);
+  const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
+  // A bare hello gets the case router's fixed greeting, and no case is opened for it.
+  expect(main!.turns[0]!.replies).toEqual(['Hi, how can I help?']);
+  // The burst of two messages is read as one turn and answered once, on one case.
+  expect(check(2, 'one_reply')?.pass).toBe(true);
+  expect(check(2, 'single_case')?.pass).toBe(true);
+  expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
+  expect(check(3, 'asks_photo')?.pass).toBe(true);
+  expect(check(4, 'max_questions:1')?.pass).toBe(true);
+  expect(check(5, 'asks_postcode')?.pass).toBe(true);
+  // Every reply is judged, and the global checks apply to it.
+  expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
+  for (const path of scenario!.paths)
+    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length))
+      expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass).toBe(true);
+  expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
+  // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
+  expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
+  expect(main!.turns[6]!.error).toMatch(/no open offer/);
+  // The branch plays the first three turns again on a fresh database, then its own.
+  expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
+    [1, true, false],
+    [2, true, false],
+    [3, true, false],
+    [4, false, true],
+    [5, false, true],
+  ]);
+  // The full transcript, with the photos as the scenario described them.
+  expect(
+    main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
+  ).toBe(true);
+  expect(scenario!.status).toBe('error');
+  expect(scenario!.reason).toMatch(/main: turn 7: .*no open offer/);
+  expect(md).toContain('| 01-two-jobs-has-parts | error |');
+  expect(md).toContain('> Hi, how can I help?');
+}, 300_000);
+
+it('drafts a quote, has the handyman approve it and checks the link the customer is sent', async () => {
+  const root = place('quote');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '90-one-shelf.yaml'),
+    `id: 90-one-shelf
+title: One shelf, quoted and approved
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900124' }
+turns:
+  - customer: ['Can you put up one small shelf? Plasterboard wall, I have the shelf, NG1 1AA']
+    media: [{ kind: photo, describe: 'A bare plasterboard wall above a desk.' }]
+    expect:
+      checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1]
+  - action: handyman_approves_quote
+    expect:
+      checks: [one_reply, has_quote_link, quote_lines:1]
+global_checks: [first_person_ben, judge_min:4]
+judge: Friendly.
+`,
+  );
+  const said = (value: unknown) => ({ value, confidence: 0.95, evidence_message: 1 });
+  const quoting = createFakeModel();
+  let leadSaw = '';
+  const fake = new FakeModelClient({
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM
+        ? caseReading(call.user)
+        : call.system === JUDGE_SYSTEM
+          ? FAKE_JUDGE
+          : routerReading(),
+    // The lead agent records the shelf's brief and calls it ready, so the quote agent drafts it.
+    lead: leadScript((opening) => {
+      leadSaw = opening;
+      return [
+        {
+          name: 'update_brief',
+          input: {
+            category: 'shelving',
+            fields: {
+              job_type: said('Hang one small shelf'),
+              shelf_count: said('1'),
+              wall_type: said('plasterboard'),
+              customer_supplies_shelves: said('yes'),
+              postcode: said('NG1 1AA'),
+            },
+          },
+        },
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend("Lovely, that's everything. I'll get your price over shortly."),
+      ];
+    }),
+    composer: () => composerWrites('Thanks for the details.'),
+    specialist: (call) => {
+      // The lead agent's brief, read from the conversation: the shelf, as the customer said it.
+      if (call.system === EXTRACTION_SYSTEM) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'shelving' };
+        const stated = (value: unknown) => ({ value, basis: 'said', message: 1 });
+        return {
+          statements: [
+            { message: 1, fact: 'put up one small shelf', kind: 'job_detail', recorded_as: 'job_type' },
+          ],
+          fields: {
+            postcode: stated('NG1 1AA'),
+            job_type: stated('put up one small shelf'),
+            shelf_count: stated(1),
+            wall_type: stated('plasterboard'),
+            customer_supplies_shelves: stated(true),
+          },
+          flags: [],
+          counts: [],
+          terms: [],
+        };
+      }
+      // The job list the customer asked for.
+      if (call.user.startsWith('Customer:'))
+        return {
+          lines: [
+            {
+              title: 'Put up one small shelf',
+              category: 'shelving',
+              qty: 1,
+              detail: null,
+              assumptions: ['The wall takes plasterboard fixings'],
+              notIncluded: [],
+            },
+          ],
+          missing: [],
+        };
+      if (call.system === QUOTE_AGENT_SYSTEM)
+        return {
+          lines: [
+            {
+              line_key: null,
+              description: 'Put up one customer-supplied shelf',
+              hours: 0.5,
+              materials: [],
+              confidence: 0.8,
+              assumptions: ['The wall takes plasterboard fixings'],
+              category: 'shelving',
+              not_included: [],
+              scope_steps: ['Mark and drill the fixings', 'Fit the shelf level', 'Clear away'],
+            },
+          ],
+          open_questions: [],
+          no_catalogue_match: [],
+          explanation: 'We will put up your shelf on the plasterboard wall.',
+          headline: 'Your shelf, up and level',
+          job_top_line: 'One shelf put up',
+        };
+      return { category: null };
+    },
+  });
+  const client = metered(fake, async (call) => {
+    // Quoting's public fake answers the engine's own requests, parsed with the requested schema.
+    if (
+      call.role === 'specialist' &&
+      call.system !== QUOTE_AGENT_SYSTEM &&
+      call.system !== EXTRACTION_SYSTEM &&
+      !call.user.startsWith('Customer:')
+    )
+      for (const task of ['price_lines', 'polish_description', 'proposal_summary'] as const) {
+        const candidate = await quoting.structured({
+          task,
+          system: call.system,
+          user: call.user,
+          schema: call.schema,
+          maxTokens: call.maxTokens ?? 4000,
+          temperature: 0,
+        });
+        const fit = call.schema.safeParse(candidate);
+        if (fit.success)
+          return {
+            output: fit.data,
+            record: emptyRecord(call.role, call.model, call.effort, 0),
+            refused: false,
+            error: null,
+          };
+      }
+    return fake.structured(call);
+  });
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    client,
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const [first, second] = json.scenarios[0]!.paths[0]!.turns;
+  const failed = [first!, second!].flatMap((t) => t.checks.filter((c) => !c.pass));
+  expect({ failed, errors: [first!.error, second!.error] }).toEqual({ failed: [], errors: [null, null] });
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
+  // The photo reached the lead agent as the scenario described it, through the media path.
+  expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
+  expect(second!.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
+  expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
+}, 300_000);
+
+it('builds what the customer already has before the first turn: a quote sent, a booked job its handyman holds', async () => {
+  const root = place('setup');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '91-question-about-quote.yaml'),
+    `id: 91-question-about-quote
+title: A question about a quote already sent
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900125' }
+  open_cases:
+    - kind: quote
+      state: sent
+      job: replace kitchen mixer tap; regrout shower
+      postcode: NG9 2AB
+      lines:
+        - { title: Replace kitchen mixer tap, price: '£145.00' }
+        - { title: Regrout bottom three rows of shower tiles, price: '£120.00' }
+turns:
+  - customer: ['How much was the tap bit on its own?']
+    expect:
+      sample: ['The tap line is £145.00.']
+      checks: [one_reply, 'says_any:"£145.00"', no_price, single_case]
+judge: Friendly.
+`,
+  );
+  writeFileSync(
+    join(scenarios, '92-handyman-holds-job.yaml'),
+    `id: 92-handyman-holds-job
+title: A booked job the handyman holds
+setup:
+  clock: '2026-10-26T10:00:00+00:00'
+  customer: { name: 'Test Customer', phone: '+447700900126' }
+  open_cases:
+    - { kind: job, state: booked, date: '2026-10-28', job: fit a new back door lock, postcode: NG7 4AA }
+  handyman_claimed: true
+turns:
+  - customer: ['Is he still coming on Wednesday?']
+    expect:
+      checks: [silent, routes_to_handyman]
+judge: Friendly.
+`,
+  );
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json, md } = reportIn(root);
+  const [quote, booked] = json.scenarios;
+  expect(quote!.paths[0]!.setup).toEqual([
+    'a quote sent: Replace kitchen mixer tap £145.00; Regrout bottom three rows of shower tiles £120.00',
+    'the conversation is with the desk, not the handyman (handyman_claimed: false)',
+  ]);
+  // The earlier messages are the start of the transcript, the quote link among them.
+  const before = quote!.paths[0]!.transcript.filter((l) => l.history);
+  expect(before.some((l) => l.from === 'ben' && /\/q\/[A-Za-z0-9_-]+/.test(l.text))).toBe(true);
+  expect(quote!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
+  expect(booked!.paths[0]!.setup).toEqual([
+    'a job booked for 2026-10-28 with the deposit paid: Fit a new back door lock',
+    'the handyman holds the conversation',
+  ]);
+  expect(booked!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
+  expect(md).toContain('On record before the first turn:');
+}, 300_000);
+
+it('rejects the parallel-run option', async () => {
+  await expect(conversationsMain(['--allow-parallel'])).rejects.toThrow('Unknown argument --allow-parallel');
+});
+
+it('rechecks the messaging balance under the lock and closes a refused guard', async () => {
+  const root = place('budget');
+  const guardDir = join(root, 'guard');
+  const ledgerDir = join(root, 'ledger');
+  mkdirSync(ledgerDir);
+  const ledger = join(ledgerDir, 'spend.jsonl');
+  writeFileSync(
+    ledger,
+    JSON.stringify({
+      t: 'start',
+      runId: 'earlier',
+      kind: 'golden-conversations',
+      at: MESSAGING_BUDGET.since,
+    }) + '\n',
+  );
+  const client = new FakeModelClient({});
+  const exit = await conversationsMain(['--only', '01'], {
+    client,
+    guardDir,
+    ledgerDir,
+    outputRoot: root,
+    log: (line) => {
+      if (line.startsWith('spend: projected'))
+        appendFileSync(
+          ledger,
+          JSON.stringify({ t: 'spend', runId: 'earlier', at: MESSAGING_BUDGET.since, pence: 2400 }) + '\n',
+        );
+    },
+  });
+  expect(exit).toBe(EXIT_SPEND);
+  const out = readdirSync(root).find((name) => name.startsWith('conversations-'))!;
+  const report = JSON.parse(readFileSync(join(root, out, 'report.json'), 'utf8')) as RunReport;
+  expect(report.status).toBe('refused');
+  expect(report.scenarios).toEqual([]);
+  expect(report.error).toContain('less than this run');
+  expect(readLedger(guardDir)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ t: 'end', outcome: 'refused' })]),
+  );
+  const next = beginGuard({
+    runId: 'next',
+    kind: 'test',
+    projectedPence: 0,
+    flags: noSpendFlags(),
+    dir: guardDir,
+    log: () => {},
+  });
+  expect(next).not.toBeNull();
+  next?.finish('finished');
+});
+
+it('stops an unplayable action as incomplete before playing later turns', async () => {
+  const root = place('unplayable-action');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '93-missing-form.yaml'),
+    `id: 93-missing-form
+title: Web form without setup
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900127' }
+turns:
+  - action: web_form_submitted
+    expect:
+      checks: [silent]
+  - customer: ['Hi']
+    expect:
+      checks: [one_reply]
+judge: Friendly.
+`,
+  );
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(exit).toBe(1);
+  expect(json.scenarios).toHaveLength(1);
+  expect(json.scenarios[0]).toMatchObject({
+    status: 'incomplete',
+    reason: 'stopped at a turn not playable yet: main: turn 1: a web form needs setup.form with its message',
+    paths: [
+      {
+        name: 'main',
+        turns: [],
+        error: null,
+        unplayable: 'turn 1: a web form needs setup.form with its message',
+      },
+    ],
+  });
+}, 300_000);

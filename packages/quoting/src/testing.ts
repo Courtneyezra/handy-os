@@ -1,11 +1,11 @@
 /**
  * Fakes for tests: a model client and an agent runner that answer from a script, and the fixture
- * price list as a lookup. Nothing here calls a model, a network or a database, and nothing here is
- * for production.
+ * price list as a lookup. The quote fixture helper also drafts through the price writer in the
+ * supplied test database scope. No live model or network is called; nothing here is for production.
  */
 import { randomUUID } from 'node:crypto';
 import type { BusinessScope } from '@handy-os/db';
-import { refuseProductionHost } from '@handy-os/contracts';
+import { refuseProductionHost, type JobCategory } from '@handy-os/contracts';
 import { FIXTURE_SKUS, type SkuFixture } from '@handy-os/db/testing';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
@@ -196,4 +196,137 @@ export async function priceTestJob(scope: BusinessScope, jobId: string, minutes 
     },
     { llm: createFakeModel(), retryDelayMs: 0 },
   );
+}
+
+/** One invented line of a fixture quote: its words, its category and the price it should come to. */
+export interface TestQuoteLine {
+  title: string;
+  category: JobCategory;
+  /** What the line should come to, the customer's price for it. */
+  pricePence: number;
+  /** Working time; by default the time at which the engine can come to the price is searched for. */
+  minutes?: number;
+  assumptions?: string[];
+  notIncluded?: string[];
+}
+
+/**
+ * Draft an invented quote, through the engine and the one writer, at the prices given: a quote the
+ * customer already had before a test conversation begins. The engine sets every selling price, so
+ * each line's working time and suggested price are searched with the engine itself until the line
+ * comes to its price; where nothing reaches it exactly, the nearest is drafted. Answers the version drafted and
+ * what each line came to.
+ */
+export async function draftTestQuote(
+  scope: BusinessScope,
+  jobId: string,
+  lines: readonly TestQuoteLine[],
+): Promise<{ quoteId: string; versionId: string; amountsPence: number[] }> {
+  const { draftQuoteInTestScope } = await import('./price-writer');
+  const { priceEstimate } = await import('./estimate-pricing');
+  const { loadPricingSettings } = await import('./settings');
+  const { loadSkuLookup } = await import('./sku');
+  const estimateLine = (line: TestQuoteLine, lineId: string, minutes: number) => ({
+    lineId,
+    title: line.title,
+    category: line.category,
+    minutesLow: minutes,
+    minutesHigh: minutes,
+    minutesPoint: minutes,
+    materials: [],
+    flags: [],
+    confidence: 'high' as const,
+    reasoning: 'invented fixture',
+    timeSource: 'model' as const,
+    unresolved: null,
+    procedure: [],
+    assumptions: line.assumptions ?? [],
+    notIncluded: line.notIncluded ?? [],
+    modelMinutes: minutes,
+    addedFromThread: false,
+  });
+  const estimate = (estimated: ReturnType<typeof estimateLine>[]) => ({
+    status: 'complete' as const,
+    confidence: 'high' as const,
+    model: 'fake',
+    job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
+    lines: estimated,
+  });
+  const { settings } = await loadPricingSettings(scope);
+  const skuLookup = await loadSkuLookup(scope);
+  const comesTo = async (line: TestQuoteLine, minutes: number, suggested: number) =>
+    (
+      await priceEstimate(
+        { estimate: estimate([estimateLine(line, 'line_1', minutes)]) },
+        { settings, skuLookup, llm: createFakeModel({ priceFor: () => suggested }), retryDelayMs: 0 },
+      )
+    ).totals.totalPence;
+  /** The suggestion at this working time that comes nearest the price, by halving. */
+  const nearest = async (line: TestQuoteLine, minutes: number) => {
+    let [low, high] = [1, line.pricePence * 4];
+    let best = { minutes, suggested: line.pricePence, miss: Infinity };
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const amount = await comesTo(line, minutes, mid);
+      if (Math.abs(amount - line.pricePence) < best.miss)
+        best = { minutes, suggested: mid, miss: Math.abs(amount - line.pricePence) };
+      if (amount === line.pricePence) break;
+      if (amount < line.pricePence) low = mid + 1;
+      else high = mid - 1;
+    }
+    return best;
+  };
+  const searchAll = async (targets: number[]) => {
+    const chosen: { minutes: number; suggested: number }[] = [];
+    for (const [i, line] of lines.entries()) {
+      const aim = { ...line, pricePence: targets[i]! };
+      const times = line.minutes ? [line.minutes] : Array.from({ length: 48 }, (_, k) => (k + 1) * 15);
+      let best = { minutes: times[0]!, suggested: aim.pricePence, miss: Infinity };
+      for (const minutes of times) {
+        const found = await nearest(aim, minutes);
+        if (found.miss < best.miss) best = found;
+        if (best.miss === 0) break;
+      }
+      chosen.push(best);
+    }
+    return chosen;
+  };
+  // Several lines share a batch discount: aim each line above its price by the discount, and again.
+  let targets = lines.map((line) => line.pricePence);
+  let chosen = await searchAll(targets);
+  for (let round = 0; round < 3 && lines.length > 1; round++) {
+    const whole = await priceEstimate(
+      { estimate: estimate(lines.map((line, i) => estimateLine(line, `line_${i + 1}`, chosen[i]!.minutes))) },
+      {
+        settings,
+        skuLookup,
+        llm: createFakeModel({ priceFor: (lineId) => chosen[Number(lineId.slice(5)) - 1]?.suggested ?? 1 }),
+        retryDelayMs: 0,
+      },
+    );
+    const { discountPence, totalPence } = whole.totals;
+    const kept = totalPence / (totalPence + discountPence);
+    const next = lines.map((line) => Math.round(line.pricePence / kept));
+    if (next.every((t, i) => t === targets[i])) break;
+    targets = next;
+    chosen = await searchAll(targets);
+  }
+  const drafted = await draftQuoteInTestScope(
+    scope,
+    {
+      jobId,
+      estimate: estimate(lines.map((line, i) => estimateLine(line, `line_${i + 1}`, chosen[i]!.minutes))),
+    },
+    {
+      llm: createFakeModel({ priceFor: (lineId) => chosen[Number(lineId.slice(5)) - 1]?.suggested ?? 1 }),
+      retryDelayMs: 0,
+    },
+  );
+  const { loadQuoteVersion } = await import('./quotes');
+  const view = await loadQuoteVersion(scope, drafted.versionId);
+  return {
+    quoteId: drafted.quoteId,
+    versionId: drafted.versionId,
+    amountsPence: (view?.lines ?? []).map((l) => l.labourPence + l.materialsPence + l.adjustmentPence),
+  };
 }

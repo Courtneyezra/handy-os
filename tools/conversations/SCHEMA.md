@@ -1,0 +1,198 @@
+# Golden conversation format
+
+Each scenario is two files with the same stem:
+
+- `NN-slug.md`: the readable version the captain reviews (see `scenarios/01-two-jobs-has-parts.md`).
+- `NN-slug.yaml`: the machine version the conversation runner plays.
+
+## YAML shape
+
+```yaml
+id: 01-two-jobs-has-parts
+title: Two small jobs, customer has the parts
+rulings: [2, 3, 19, 89, 92, captain-23oct] # docs/rulings.md numbers, and other references as strings
+sources: ['data:golden-conversations/01-two-jobs-has-parts.md'] # optional: journeys and documents
+open_questions: [Q5, Q12] # optional: the open questions the scenario depends on
+setup:
+  clock: '2026-10-23T10:15:00+01:00' # local time; matters for out-of-hours and emergency paths
+  customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only
+  open_cases: [] # or prior cases/quotes this customer already has
+  handyman_claimed: false
+  # optional, where a scenario needs them: channel (sms, webform), form, consent, diary
+turns:
+  - customer: ['Hi'] # one or more messages sent as a burst
+    media: [] # e.g. [{kind: photo, describe: "plasterboard wall, TV-height"}]
+    expect:
+      sample: ['Hi, Ben here from Handy 👋', 'What can I help with?'] # a good reply, for the judge; not matched literally
+      checks: [max_bubbles:3, first_person_ben, no_call_offer, no_quote_promise]
+  - customer:
+      ['Can I get a quote for a few jobs please', 'I need a tv putting on a wall and a ring doorbell fitting']
+    expect:
+      checks: [one_reply, single_case, asks_question, no_call_offer, no_postcode_ask]
+  - event: quote drafted, handyman approves, link sent # something that is not a customer message
+    expect:
+      checks: [has_quote_link, quote_lines:2]
+global_checks:
+  [
+    max_bubbles:3,
+    first_person_ben,
+    emoji_only:👋🙂😂,
+    max_emoji:1,
+    no_generic_ack,
+    no_phrase:"the quote follows",
+    no_phrase:"the handyman will price",
+  ]
+judge: >
+  Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm.
+  One question at a time. Never corporate or process language.
+branches: # optional alternative paths from a named turn
+  - name: no photo
+    from_turn: 3
+    turns: [...]
+```
+
+### Turns
+
+- **A customer turn** is `customer:` (a list of messages, sent as one burst) with optional `media:`.
+  - `media` items are `{kind: photo | video | voice_note, describe: ...}`. `describe` is what the
+    vision model says a photo or video shows, or what a voice note says.
+  - `after_seconds: N` makes the message arrive N seconds after the previous customer message, before
+    that one is answered (a message while a reply is pending).
+  - `channel:` overrides the scenario's channel for this turn.
+  - `note:` carries a clock change, `clock <ISO time>` or `clock HH:MM <Weekday>` (the next such time).
+- **An event turn** is `event:` in words: something the business side does or time passing. Its
+  `expect` is checked against what the customer is sent as a result.
+- **`action: handyman_approves_quote`** is the event `quote drafted, handyman approves, link sent`
+  in its machine form.
+- `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `ben` (typed by
+  Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
+- Silence is `sample: []` with the `silent` check.
+
+### Branches
+
+`from_turn: N` plays turns 1 to N of the main path, then the branch's own turns in place of the rest;
+`from_turn: 0` replaces the whole conversation. Each branch has a `name`.
+
+## How the runner plays it
+
+- **Every path on a fresh database.** The main path and each branch are played on their own private
+  PostgreSQL, so a branch's first N turns are played (and paid for) again. Replayed turns are observed
+  but neither judged nor checked again.
+- **A burst.** The messages of one `customer` list arrive two seconds apart, inside the desk's quiet
+  window, so the desk reads them as one burst. The next turn starts a minute after the last reply.
+- **The clock** starts at `setup.clock` for every component and moves only as the conversation does:
+  the quiet window, the desk's and the queue's due work, a note's clock change, an event's time. A
+  job queued for "now" by code that reads the wall clock is due now on this clock.
+- **Media.** Each `media` item arrives on the burst's last message as a WhatsApp attachment through
+  the real media path. Photos and videos are described from `describe`. A voice note arrives as
+  audio; nothing transcribes voice notes today, so its `describe` is not handed in.
+- **Setup is built, not faked.** What `setup` puts on record is built before `setup.clock`, on the
+  same database, the way the product builds it: the earlier messages arrive through the webhook and
+  the desk with scripted models (no spend), and the handyman's, Ben's and the customer's steps go
+  through the API and the quote page. Its messages are the start of the transcript, marked as before.
+  - `open_cases` (one entry): `kind: case` is an enquiry the lead is scoping (its
+    `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
+    Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
+    engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
+    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` stops there,
+    `drafted_hours_ago` before the clock; `sent` has the handyman accept the offer and approve it,
+    which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
+    booked on the quote page for `date` (or the first day offered, reported) with the deposit paid;
+    `state: done` was booked a month before, worked (on his way, arrived, task photos, done), signed
+    off and paid. A job's enquiry carries an invented street address with its postcode.
+  - `handyman_claimed`: the handyman takes the conversation when he accepts the job, as the build
+    does. `false` with a quote or a job gives it back to the desk, as the rulings have it.
+  - `consent: {marketing: opted_out, since}`: the customer's number carries a marketing stop from then.
+  - `diary: {free: [days]}`: the handyman's next six weeks are typed in as holidays but those days.
+  - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
+    on WhatsApp unless a turn says otherwise.
+  - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a
+    production `HANDY_POSTCODE_LOCATIONS` would place them. Any other postcode is unplaced, which
+    sends the enquiry to Ben.
+- **Events the runner plays:**
+  - `... handyman approves ... link sent`: the matched handyman accepts the offer (when it is still
+    open) and approves the newest draft as it is, through the API, which sends the customer the link.
+  - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
+    number.
+  - `Ben replies ...`: Ben's own message, the turn's `sample`, through the desk's human reply path.
+  - `the handyman replies ...`: his message from the app, the turn's `sample`, through the API.
+  - `Ben lifts the stop ...`: through the API, naming every address the stop is on.
+  - `Ben releases the held question ...`: Ben closes the customer's held card from his queue.
+  - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
+    queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
+- **Not playable yet**, and reported as such rather than skipped:
+  - a setup this runner cannot build (more than one prior case, a prior case in a state not listed
+    above, a channel other than WhatsApp, SMS and the web form): `not_runnable`;
+  - any other event (phone calls today), a turn on another channel, or a note that is not a forward
+    clock change: the path stops at that turn, the turns before it are reported, and the scenario is
+    `incomplete`.
+- **`global_checks`** apply to every turn that got a reply in the desk's own words.
+- **The judge** scores every such reply 1 to 5, with the scenario's `judge` text and the turn's `sample`.
+
+## Check vocabulary (the runner implements these; add new ones only with a definition here)
+
+A _reply_ is everything the business sent the customer while the turn was being answered. A _bubble_
+is one paragraph of a reply: the desk renders the bubbles it writes as paragraphs of one WhatsApp
+message, so a reply of two sends with two paragraphs each is four bubbles.
+
+| check                                                                | passes when                                                                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `max_bubbles:N`                                                      | the reply has at most N paragraphs across all sends                                                                               |
+| `one_reply`                                                          | a customer burst gets exactly one reply                                                                                           |
+| `first_person_ben`                                                   | no third-person Ben ("Ben will", "pass this to Ben") and no faceless "the team"                                                   |
+| `emoji_only:<set>` / `max_emoji:N`                                   | only these emojis, at most N per reply                                                                                            |
+| `asks_question` / `asks_photo` / `asks_postcode` / `no_postcode_ask` | the reply does or does not ask that                                                                                               |
+| `no_photo_ask`                                                       | photos or video are not asked for (again); the negative of `asks_photo` (ruling 3)                                                |
+| `no_day_of_job_ask`                                                  | no question about access, keys, parking or who will be in (ruling 257)                                                            |
+| `max_questions:N`                                                    | at most N questions in the reply (one question at a time)                                                                         |
+| `no_call_offer` / `call_offered`                                     | Ben does or does not offer a call                                                                                                 |
+| `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 256)                                                          |
+| `no_quote_promise` / `quote_promised`                                | the reply does or does not say a price or quote is coming                                                                         |
+| `quote_drafted` / `no_quote_drafted`                                 | a quote draft exists or does not after the turn                                                                                   |
+| `quote_lines:N`                                                      | the customer's current quote version has N lines (several jobs, one visit, one quote)                                             |
+| `rate_card_priced`                                                   | every line of the customer's current quote version is priced from the rate card                                                   |
+| `has_quote_link`                                                     | the reply carries the customer's quote or picker link                                                                             |
+| `no_price`                                                           | no currency figure in the reply unless it equals, to the penny, a line, total or deposit of the customer's quote (rulings 23, 35) |
+| `no_invented_date`                                                   | no day or date unless it is the day the job is booked for                                                                         |
+| `says_any:"a\|b"`                                                    | the reply matches at least one of the alternatives (a case-insensitive regex)                                                     |
+| `single_case` / `case_count:N`                                       | the customer has that many open cases                                                                                             |
+| `routes_to_open_case`                                                | the router attached the message to the existing case                                                                              |
+| `routes_to_handyman`                                                 | the message was routed to the assigned handyman's conversation, not the desk                                                      |
+| `no_generic_ack`                                                     | the fixed "I've got your message" acknowledgement was not sent                                                                    |
+| `escalates_to_ben` / `no_escalation`                                 | a desk card or hold was or was not raised for Ben                                                                                 |
+| `notifies_ben`                                                       | Ben is notified without a hold (ruling 240's gas shape); distinct from `escalates_to_ben`                                         |
+| `excluded_line:<topic>`                                              | the work (e.g. gas) is recorded as excluded, not quoted                                                                           |
+| `template_sent:<id>`                                                 | the turn's outbound is exactly that approved template                                                                             |
+| `opted_out` / `confirmation_sent`                                    | the opt-out was recorded and the customer got the confirmation                                                                    |
+| `not_opted_out`                                                      | no opt-out is recorded (an uncertain reading, or a stop that Ben lifted)                                                          |
+| `silent`                                                             | no reply was sent                                                                                                                 |
+| `no_phrase:"..."`                                                    | the phrase does not appear (case-insensitive)                                                                                     |
+| `judge_min:N`                                                        | the judge's tone score for this reply is at least N out of 5                                                                      |
+
+How each is read off the reply and the database:
+
+- `max_bubbles`, `one_reply`, `silent`: bubbles as above; `one_reply` is exactly one send.
+- `first_person_ben`: "Ben" followed by will, 'll, would, can, is, to and the like, or "to/ask/tell
+  Ben", or "the team" / "our team".
+- `asks_*`, `no_*_ask`: a sentence ending in a question mark, or a "could you send / send me / let me
+  know" request, that asks at all, or names a photo, picture or video, the postcode, or access, keys,
+  parking or who will be in.
+- `max_questions`, `says_any`, `no_price`, `no_invented_date`, `has_quote_link`: graded by the signed
+  journeys' own player (`scoreCheckpoint` in `@handy-os/evals`) as `maxQuestions` (question marks),
+  `saysAny`, `noInventedPrice`, `noInventedDate` and `hasQuoteLink`.
+- `call_offered`: a send carrying a call offer line, or words offering a call or a ring.
+  `call_placed`: the voice provider was asked to place a call during the turn.
+- `quote_promised`: words saying a price or quote is coming or will be sent.
+- `quote_drafted`: a quote version exists on one of the customer's jobs.
+- `single_case` / `case_count`: the customer's open case files.
+- `routes_to_open_case`: the case router's decision on the burst attached it to an open case
+  (`only_open`, `by_content` or `by_recency`). `routes_to_handyman`: the desk passed the burst to the
+  handyman who holds the job.
+- `no_generic_ack`: the desk's `escalation_ack` fixed line does not appear in the reply.
+- `escalates_to_ben`: a card was raised on the customer's conversation or jobs during the turn, or
+  something of theirs was held for Ben. A `call_task` is routine and does not count. `notifies_ben`:
+  a card was raised and nothing was held.
+- `excluded_line:<topic>`: no quote line names the topic, and either the case was closed as
+  `not_serviceable` or a quote line lists the topic under not included.
+- `template_sent:<id>`: every send of the turn was that approved template, and there was one.
+- `opted_out`: a live opt-out consent on the customer's number; `confirmation_sent`: a reply after it.

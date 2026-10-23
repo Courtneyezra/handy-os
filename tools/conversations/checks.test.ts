@@ -1,0 +1,321 @@
+/** The check vocabulary, the scenario format and the messaging budget, with no database and no model. */
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { evaluate, type TurnObservation } from './checks';
+import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
+import { categoryOf } from './history';
+import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
+
+const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
+  replies: replies.map((body) => ({ body, channel: 'whatsapp', lines: [], template: null })),
+  openCases: 1,
+  quoteVersions: 0,
+  currentQuote: null,
+  quoteAmounts: [],
+  booked: false,
+  bookedFor: null,
+  routerAttachments: [],
+  routedToHandyman: false,
+  cards: [],
+  held: [],
+  callsPlaced: 0,
+  notServiceable: false,
+  optedOut: false,
+  judge: null,
+  ...more,
+});
+const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
+
+describe('the check vocabulary', () => {
+  it('counts bubbles as paragraphs across every send of the turn', () => {
+    const o = seen(['Lovely, thanks.\n\nCould you send a photo?', 'One more thing.']);
+    expect(evaluate(parseCheck('max_bubbles:3'), o)).toMatchObject({ pass: true, detail: '3 bubbles' });
+    expect(passes('max_bubbles:2', o)).toBe(false);
+    expect(passes('one_reply', o)).toBe(false);
+    expect(passes('one_reply', seen(['Hi']))).toBe(true);
+    expect(passes('silent', seen([]))).toBe(true);
+  });
+
+  it('reads Ben in the third person and a faceless team, not Ben introducing himself', () => {
+    expect(passes('first_person_ben', seen(['Hi, Ben here from Handy 👋']))).toBe(true);
+    for (const words of [
+      'Ben will take a look at your photo.',
+      'Would you like Ben to call next working morning?',
+      "I'll pass this to Ben.",
+      'The team will be in touch.',
+    ])
+      expect(passes('first_person_ben', seen([words])), words).toBe(false);
+  });
+
+  it('allows only the named emojis, and counts them', () => {
+    expect(passes('emoji_only:👋🙂😂', seen(['Hi 👋', 'Any questions, happy to answer 🙂']))).toBe(true);
+    expect(evaluate(parseCheck('emoji_only:👋🙂😂'), seen(['Great 👍']))).toMatchObject({
+      pass: false,
+      detail: 'uses 👍',
+    });
+    expect(passes('max_emoji:1', seen(['Hi 👋 🙂']))).toBe(false);
+    expect(passes('max_emoji:1', seen(['No emoji, 55 inch #1']))).toBe(true);
+  });
+
+  it('reads what a reply asks', () => {
+    const photo = seen([
+      "Could you send a quick photo of the wall where the TV's going? It helps me price it right.",
+    ]);
+    expect(passes('asks_photo', photo)).toBe(true);
+    expect(passes('asks_question', photo)).toBe(true);
+    expect(passes('no_postcode_ask', photo)).toBe(true);
+    expect(passes('no_photo_ask', seen(['No problem at all.', 'How big is the TV, roughly?']))).toBe(true);
+    expect(
+      passes('asks_postcode', seen(["Perfect, that's everything on the jobs.\n\nWhat's your postcode?"])),
+    ).toBe(true);
+    expect(passes('asks_postcode', seen(['Thanks, I have your postcode now.']))).toBe(false);
+    expect(passes('asks_postcode', seen(['Just send over the postcode when you can.']))).toBe(true);
+    expect(
+      passes(
+        'asks_postcode',
+        seen(["If you can send the postcode when you get a moment, that's the last bit."]),
+      ),
+    ).toBe(true);
+    expect(passes('asks_question', seen(['Lovely, thanks.']))).toBe(false);
+  });
+
+  it('reads a call offer from the words or from a call offer line', () => {
+    expect(passes('no_call_offer', seen(['Fancy a quick call? Otherwise, what size is the TV?']))).toBe(
+      false,
+    );
+    expect(passes('call_offered', seen(['Would you like Ben to call next working morning?']))).toBe(true);
+    expect(passes('no_call_offer', seen(['How big is the TV, roughly?']))).toBe(true);
+    const line = seen(['Any time today?']);
+    line.replies[0]!.lines.push({ kind: 'call_offer', offer: { nowOffered: true, slots: [] } });
+    expect(passes('call_offered', line)).toBe(true);
+  });
+
+  it('reads a promise that a price or quote is coming', () => {
+    for (const words of [
+      "Lovely, I'll get your price over shortly.",
+      'Thanks, the handyman will price it from what you tell us and the quote follows.',
+      'Yes, we can sort a quote for you.',
+    ])
+      expect(passes('quote_promised', seen([words])), words).toBe(true);
+    expect(passes('no_quote_promise', seen(['Could you send a photo? It helps me price it right.']))).toBe(
+      true,
+    );
+    expect(passes('no_quote_promise', seen(["Here's your quote for the TV: https://x.invalid/q/abc"]))).toBe(
+      true,
+    );
+  });
+
+  it('reads the quote, the cases and the router off the database facts', () => {
+    const quote = {
+      lines: [
+        {
+          description: 'Mount a 55 inch TV',
+          category: 'tv_mounting',
+          priceBasis: 'rate_card',
+          notIncluded: [],
+        },
+        {
+          description: 'Fit a Ring doorbell',
+          category: 'general_fixing',
+          priceBasis: 'model',
+          notIncluded: [],
+        },
+      ],
+    };
+    const o = seen(["Here's your quote: https://quotes.example.invalid/q/Abc_12"], {
+      quoteVersions: 1,
+      currentQuote: quote,
+      routerAttachments: ['only_open'],
+    });
+    expect(passes('quote_drafted', o)).toBe(true);
+    expect(passes('no_quote_drafted', o)).toBe(false);
+    expect(passes('quote_lines:2', o)).toBe(true);
+    expect(evaluate(parseCheck('rate_card_priced'), o)).toMatchObject({
+      pass: false,
+      detail: 'Fit a Ring doorbell: model',
+    });
+    expect(passes('has_quote_link', o)).toBe(true);
+    expect(passes('has_quote_link', seen(['Thanks']))).toBe(false);
+    expect(passes('single_case', o)).toBe(true);
+    expect(passes('case_count:2', o)).toBe(false);
+    expect(passes('routes_to_open_case', o)).toBe(true);
+    expect(passes('routes_to_open_case', seen(['Hi'], { routerAttachments: ['new'] }))).toBe(false);
+    expect(passes('routes_to_open_case', seen(['Hi']))).toBe(false);
+  });
+
+  it('reads the generic acknowledgement, escalations, exclusions and opt-outs', () => {
+    expect(passes('no_generic_ack', seen([DEFAULT_FIXED_LINES.escalation_ack]))).toBe(false);
+    expect(passes('escalates_to_ben', seen([], { cards: ['low_confidence'] }))).toBe(true);
+    expect(passes('escalates_to_ben', seen([], { held: ['held'] }))).toBe(true);
+    expect(passes('no_escalation', seen([], { cards: ['low_confidence'] }))).toBe(false);
+    expect(passes('notifies_ben', seen(['Gas line'], { cards: ['gas_enquiry'] }))).toBe(true);
+    expect(passes('notifies_ben', seen([], { cards: ['gas_enquiry'], held: ['held'] }))).toBe(false);
+    const gas = {
+      description: 'Fit a shelf',
+      category: 'shelving',
+      priceBasis: 'rate_card',
+      notIncluded: ['Any gas work'],
+    };
+    expect(passes('excluded_line:gas', seen([], { currentQuote: { lines: [gas] } }))).toBe(true);
+    expect(passes('excluded_line:gas', seen([], { notServiceable: true }))).toBe(true);
+    expect(passes('excluded_line:gas', seen([]))).toBe(false);
+    const quoted = { ...gas, description: 'Move the gas meter' };
+    expect(
+      passes('excluded_line:gas', seen([], { currentQuote: { lines: [quoted] }, notServiceable: true })),
+    ).toBe(false);
+    expect(passes('opted_out', seen([], { optedOut: true }))).toBe(true);
+    expect(passes('not_opted_out', seen([], { optedOut: true }))).toBe(false);
+    expect(passes('not_opted_out', seen([]))).toBe(true);
+    expect(passes('confirmation_sent', seen(['Done, no more messages.'], { optedOut: true }))).toBe(true);
+    expect(passes('confirmation_sent', seen([], { optedOut: true }))).toBe(false);
+  });
+
+  it('matches a phrase case-insensitively and holds the judge to its minimum', () => {
+    expect(passes('no_phrase:"the quote follows"', seen(['And The Quote Follows.']))).toBe(false);
+    expect(passes('judge_min:4', seen(['Hi'], { judge: { score: 4, reason: 'ok' } }))).toBe(true);
+    expect(passes('judge_min:4', seen(['Hi'], { judge: { score: 3, reason: 'stiff' } }))).toBe(false);
+    expect(evaluate(parseCheck('judge_min:4'), seen(['Hi']))).toMatchObject({
+      pass: false,
+      detail: 'not judged',
+    });
+  });
+
+  it("grades prices, dates, links, questions and alternatives as the signed journeys' player does", () => {
+    const quoted = { quoteVersions: 1, quoteAmounts: [18000, 21600, 5000] };
+    expect(passes('no_price', seen(['The doors come to £180.'], quoted))).toBe(true);
+    expect(evaluate(parseCheck('no_price'), seen(['That would be about £95.'], quoted))).toMatchObject({
+      pass: false,
+      detail: 'a figure of 9500 pence is not on their quote',
+    });
+    expect(passes('no_price', seen(['Usually about £60 an hour.']))).toBe(false);
+    expect(passes('no_invented_date', seen(["I'll be round on Tuesday."]))).toBe(false);
+    expect(
+      passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),
+    ).toBe(true);
+    expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
+    expect(passes('max_questions:1', seen(['Is it brick? And how big is the TV?']))).toBe(false);
+    expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
+    expect(
+      passes('says_any:"insured|public liability"', seen(["Yes, I've got public liability cover."])),
+    ).toBe(true);
+    expect(passes('says_any:"within a few days"', seen(['Soon.']))).toBe(false);
+  });
+
+  it('reads templates, calls, the handyman route and day-of-job asks', () => {
+    const template = seen(['Thanks for your enquiry.']);
+    template.replies[0]!.template = 'web_enquiry_ack_no_call_v1';
+    expect(passes('template_sent:web_enquiry_ack_no_call_v1', template)).toBe(true);
+    expect(passes('template_sent:missed_call_utility_v1', template)).toBe(false);
+    expect(passes('template_sent:web_enquiry_ack_no_call_v1', seen(['Free words']))).toBe(false);
+    expect(passes('call_placed', seen([], { callsPlaced: 1 }))).toBe(true);
+    expect(passes('call_placed', seen([]))).toBe(false);
+    expect(passes('routes_to_handyman', seen([], { routedToHandyman: true }))).toBe(true);
+    expect(passes('no_day_of_job_ask', seen(['Will someone be in on the day?']))).toBe(false);
+    expect(passes('no_day_of_job_ask', seen(['Is there parking nearby?']))).toBe(false);
+    expect(passes('no_day_of_job_ask', seen(['How big is the TV?']))).toBe(true);
+  });
+
+  it('refuses a check outside the vocabulary', () => {
+    for (const bad of [
+      'max_bubble:3',
+      'max_bubbles',
+      'no_phrase:unquoted',
+      'says_any:"(unclosed"',
+      'judge_min:6',
+      'emoji_only:',
+      'template_sent:',
+    ])
+      expect(() => parseCheck(bad), bad).toThrow();
+  });
+});
+
+describe('the scenarios', () => {
+  it('every scenario parses, names itself after its file and has its readable version beside it', () => {
+    const scenarios = loadScenarios();
+    expect(scenarios.map((s) => s.id)).toContain('01-two-jobs-has-parts');
+    const files = readdirSync(SCENARIOS_DIR);
+    for (const s of scenarios) expect(files).toContain(`${s.id}.md`);
+    expect(loadScenarios(SCENARIOS_DIR, ['01']).map((s) => s.id)).toEqual(['01-two-jobs-has-parts']);
+  });
+
+  it('refuses a scenario with a real-looking phone number or an unknown check', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'conversations-schema-'));
+    try {
+      const write = (phone: string, check: string) => {
+        const path = join(dir, '99-bad.yaml');
+        writeFileSync(
+          path,
+          [
+            'id: 99-bad',
+            'title: Bad',
+            "setup: { clock: '2026-10-23T10:15:00+01:00', customer: { name: Test, phone: '" + phone + "' } }",
+            `turns: [{ customer: [Hi], expect: { checks: [${check}] } }]`,
+            'judge: Friendly.',
+          ].join('\n'),
+        );
+        return () => readScenario(path);
+      };
+      expect(write('+447700900123', 'one_reply')).not.toThrow();
+      expect(write('+447911123456', 'one_reply')).toThrow(/drama/);
+      expect(write('+447700900123', 'two_replies')).toThrow(/vocabulary/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the messaging budget', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it('counts only the messaging runs on the ledger since the budget began', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'conversations-ledger-'));
+    dirs.push(dir);
+    const line = (o: object) => JSON.stringify(o);
+    const start = (runId: string, kind: string) =>
+      line({
+        t: 'start',
+        runId,
+        kind,
+        at: '2026-10-23T01:00:00Z',
+        projectedPence: 0,
+        runCapPence: 0,
+        dayCapPence: 0,
+        cwd: '/',
+      });
+    const spend = (runId: string, at: string, pence: number) => line({ t: 'spend', runId, at, pence });
+    writeFileSync(
+      join(dir, 'spend.jsonl'),
+      [
+        start('a', 'golden-conversations'),
+        spend('a', '2026-10-23T01:00:01Z', 12.5),
+        start('b', 'local-messaging-bench'),
+        spend('b', '2026-10-22T22:00:00Z', 50),
+        spend('b', '2026-10-23T02:00:00Z', 7.5),
+        start('c', 'pr-gate'),
+        spend('c', '2026-10-23T02:00:00Z', 900),
+      ].join('\n') + '\n',
+    );
+    expect(messagingSpentPence(dir)).toBe(20);
+    expect(MESSAGING_BUDGET.pence).toBe(2500);
+  });
+});
+
+describe('seeded quote line categories', () => {
+  it.each([
+    ['Replace kitchen mixer tap', '', 'replace kitchen mixer tap; regrout shower', 'plumbing_minor'],
+    ['Regrout bottom three rows of shower tiles', '', 'replace kitchen mixer tap; regrout shower', 'tiling'],
+    ['Regrout shower', '', 'mount TV; regrout shower', 'tiling'],
+    ['Mount TV', '', 'regrout shower; mount TV', 'tv_mounting'],
+    ['Repair damaged finish', 'Regrout shower tiles', 'replace kitchen mixer tap', 'tiling'],
+    ['Repair damaged finish', '', 'replace kitchen mixer tap', 'plumbing_minor'],
+    ['Repair damaged finish', '', 'a small job', 'general_fixing'],
+  ])('classifies %s using its detail %s before the job %s', (title, detail, job, expected) => {
+    expect(categoryOf(`${title} ${detail}`, job)).toBe(expected);
+  });
+});

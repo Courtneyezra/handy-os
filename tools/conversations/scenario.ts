@@ -1,0 +1,325 @@
+/**
+ * The golden conversations' machine format (./SCHEMA.md): the YAML a scenario is written in, read
+ * into typed turns and checks. A check outside the vocabulary is refused when the file is read, so a
+ * typo never reads as a check that passed. Unsupported setups and turns are reported as not
+ * runnable or incomplete, never silently skipped; ./SCHEMA.md owns the supported paths.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'yaml';
+import { z } from 'zod';
+
+export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
+
+/** The checks that take no argument. */
+export const PLAIN_CHECKS = [
+  'one_reply',
+  'first_person_ben',
+  'asks_question',
+  'asks_photo',
+  'asks_postcode',
+  'no_postcode_ask',
+  'no_photo_ask',
+  'no_day_of_job_ask',
+  'no_call_offer',
+  'call_offered',
+  'call_placed',
+  'no_quote_promise',
+  'quote_promised',
+  'quote_drafted',
+  'no_quote_drafted',
+  'rate_card_priced',
+  'has_quote_link',
+  'no_price',
+  'no_invented_date',
+  'single_case',
+  'routes_to_open_case',
+  'routes_to_handyman',
+  'no_generic_ack',
+  'escalates_to_ben',
+  'no_escalation',
+  'notifies_ben',
+  'opted_out',
+  'not_opted_out',
+  'confirmation_sent',
+  'silent',
+] as const;
+/** The checks that take a whole number. */
+export const COUNT_CHECKS = [
+  'max_bubbles',
+  'max_emoji',
+  'max_questions',
+  'case_count',
+  'quote_lines',
+  'judge_min',
+] as const;
+
+export type Check =
+  | { kind: (typeof PLAIN_CHECKS)[number]; text: string }
+  | { kind: (typeof COUNT_CHECKS)[number]; n: number; text: string }
+  | { kind: 'emoji_only'; allowed: string[]; text: string }
+  | { kind: 'excluded_line'; topic: string; text: string }
+  | { kind: 'template_sent'; template: string; text: string }
+  | { kind: 'no_phrase'; phrase: string; text: string }
+  | { kind: 'says_any'; pattern: string; text: string };
+
+const VARIATION_SELECTOR = new RegExp(String.fromCharCode(0xfe0f), 'g');
+/** One emoji as a reader sees it, with the variation selector that only changes how it is drawn removed. */
+export const graphemes = (text: string): string[] =>
+  Array.from(new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text), (s) =>
+    s.segment.replace(VARIATION_SELECTOR, ''),
+  );
+
+const quoted = (text: string, value: string) => {
+  const inner = /^"(.+)"$/.exec(value)?.[1];
+  if (!inner) throw new Error(`${text}: takes a quoted value, ${text.split(':')[0]}:"..."`);
+  return inner;
+};
+
+export function parseCheck(text: string): Check {
+  const at = text.indexOf(':');
+  const name = at < 0 ? text : text.slice(0, at);
+  const value = at < 0 ? null : text.slice(at + 1);
+  if (value === null && (PLAIN_CHECKS as readonly string[]).includes(name))
+    return { kind: name as (typeof PLAIN_CHECKS)[number], text };
+  if (value !== null && (COUNT_CHECKS as readonly string[]).includes(name)) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0) throw new Error(`${text}: ${name} takes a whole number`);
+    if (name === 'judge_min' && (n < 1 || n > 5)) throw new Error(`${text}: the judge scores 1 to 5`);
+    return { kind: name as (typeof COUNT_CHECKS)[number], n, text };
+  }
+  if (name === 'emoji_only' && value) return { kind: 'emoji_only', allowed: graphemes(value), text };
+  if (name === 'excluded_line' && value?.trim()) return { kind: 'excluded_line', topic: value.trim(), text };
+  if (name === 'template_sent' && value?.trim())
+    return { kind: 'template_sent', template: value.trim(), text };
+  if (name === 'no_phrase' && value) return { kind: 'no_phrase', phrase: quoted(text, value), text };
+  if (name === 'says_any' && value) {
+    const pattern = quoted(text, value);
+    try {
+      new RegExp(pattern, 'i');
+    } catch {
+      throw new Error(`${text}: the alternatives do not compile as a regular expression`);
+    }
+    return { kind: 'says_any', pattern, text };
+  }
+  throw new Error(`${text} is not in the check vocabulary (tools/conversations/SCHEMA.md)`);
+}
+
+const checkList = z.array(z.string().min(1)).transform((list, ctx) => {
+  const out: Check[] = [];
+  for (const text of list)
+    try {
+      out.push(parseCheck(text));
+    } catch (error) {
+      ctx.addIssue({ code: 'custom', message: (error as Error).message });
+    }
+  return out;
+});
+
+const drama = z
+  .string()
+  .regex(/^\+44(?:7700900|1632960)\d{3}$/, 'test phone numbers are in Ofcom drama ranges only');
+
+const expect = z.strictObject({
+  sample: z.array(z.string()).default([]),
+  checks: checkList.default([]),
+  /** Not the desk's own words: `template:<id>`, `ben` or `handyman`. The voice checks and the judge do not apply. */
+  sender: z
+    .string()
+    .regex(/^(?:template:[a-z0-9_]+|ben|handyman)$/)
+    .optional(),
+});
+type Expect = z.infer<typeof expect>;
+export const MEDIA_KINDS = ['photo', 'video', 'voice_note'] as const;
+type Media = { kind: (typeof MEDIA_KINDS)[number]; describe: string };
+
+/** The channels a customer turn can arrive on in this runner. Others are kept and reported as not playable. */
+export const PLAYABLE_CHANNELS = ['whatsapp', 'sms'] as const;
+/** What a business-side event is, read from its words. The replies' words are the turn's sample. */
+export const ACTIONS = [
+  'handyman_approves_quote',
+  'web_form_submitted',
+  'ben_replies',
+  'handyman_replies',
+  'ben_lifts_stop',
+  'ben_releases_held',
+] as const;
+
+export type Turn =
+  | {
+      customer: string[];
+      media: Media[];
+      /** Seconds after the previous customer message; the previous turn is then not answered first. */
+      afterSeconds: number | null;
+      channel: string | null;
+      note: string | null;
+      expect: Expect;
+    }
+  | { action: (typeof ACTIONS)[number]; note: string | null; expect: Expect }
+  /** Time passes with no message: the clock moves on and the desk and queue run. */
+  | { advanceMs: number; event: string; note: string | null; expect: Expect }
+  /** A business-side event the runner cannot play yet: the path stops here, and says so. */
+  | { unsupported: string; note: string | null; expect: Expect };
+
+const UNITS: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
+
+/** What an `event:` line is, read from its words; null when the runner cannot play it yet. */
+export function readEvent(
+  event: string,
+): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | null {
+  const said: [RegExp, (typeof ACTIONS)[number]][] = [
+    [/\bhandyman approves\b.*\blink sent\b/i, 'handyman_approves_quote'],
+    [/^web form submitted\b/i, 'web_form_submitted'],
+    [/^Ben replies\b/i, 'ben_replies'],
+    [/\bhandyman replies\b/i, 'handyman_replies'],
+    [/^Ben lifts the stop\b/i, 'ben_lifts_stop'],
+    [/^Ben releases the held\b/i, 'ben_releases_held'],
+  ];
+  const action = said.find(([re]) => re.test(event.trim()))?.[1];
+  if (action) return { action };
+  const passing = /^(\d+) (?:more )?(minute|hour|day)s? pass/i.exec(event.trim());
+  if (passing) return { advanceMs: Number(passing[1]) * UNITS[passing[2]!.toLowerCase()]! };
+  return null;
+}
+
+/** A turn: customer messages (with any media), an `action`, or an `event` in words. */
+const turn = z
+  .strictObject({
+    customer: z.array(z.string()).optional(),
+    media: z.array(z.strictObject({ kind: z.enum(MEDIA_KINDS), describe: z.string().min(1) })).optional(),
+    after_seconds: z.number().positive().optional(),
+    channel: z.string().optional(),
+    action: z.enum(ACTIONS).optional(),
+    event: z.string().min(1).optional(),
+    note: z.string().optional(),
+    expect: expect.default({ sample: [], checks: [] }),
+  })
+  .superRefine((t, ctx) => {
+    const kinds = [t.customer, t.action, t.event].filter((k) => k !== undefined).length;
+    if (kinds !== 1)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a turn is exactly one of customer messages, an action or an event',
+      });
+    else if (t.customer === undefined && (t.media?.length || t.after_seconds || t.channel))
+      ctx.addIssue({ code: 'custom', message: 'media, after_seconds and channel belong to a customer turn' });
+    else if (t.customer && !t.customer.length && !t.media?.length)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a customer turn sends at least one message or one attachment',
+      });
+  })
+  .transform((t): Turn => {
+    const note = t.note ?? null;
+    if (t.customer)
+      return {
+        customer: t.customer,
+        media: t.media ?? [],
+        afterSeconds: t.after_seconds ?? null,
+        channel: t.channel ?? null,
+        note,
+        expect: t.expect,
+      };
+    if (t.action) return { action: t.action, note, expect: t.expect };
+    const read = readEvent(t.event!);
+    if (!read) return { unsupported: `the event "${t.event}" is not playable yet`, note, expect: t.expect };
+    return 'action' in read
+      ? { ...read, note, expect: t.expect }
+      : { ...read, event: t.event!, note, expect: t.expect };
+  });
+
+export const ScenarioFile = z
+  .strictObject({
+    id: z.string().regex(/^\d{2,}-[a-z0-9-]+$/),
+    title: z.string().min(1),
+    rulings: z.array(z.union([z.number().int().positive(), z.string().min(1)])).default([]),
+    sources: z.array(z.string()).default([]),
+    open_questions: z.array(z.string()).default([]),
+    setup: z.strictObject({
+      clock: z.string().refine((s) => /[+-]\d{2}:\d{2}$|Z$/.test(s) && Number.isFinite(Date.parse(s)), {
+        message: 'clock is an ISO time with its UTC offset',
+      }),
+      customer: z.strictObject({ name: z.string().min(1), phone: drama }),
+      open_cases: z.array(z.unknown()).default([]),
+      handyman_claimed: z.boolean().default(false),
+      channel: z.string().optional(),
+      form: z.unknown().optional(),
+      consent: z.unknown().optional(),
+      diary: z.unknown().optional(),
+    }),
+    turns: z.array(turn).min(1),
+    global_checks: checkList.default([]),
+    judge: z.string().min(1),
+    branches: z
+      .array(
+        z.strictObject({
+          from_turn: z.number().int().min(0),
+          name: z.string().optional(),
+          title: z.string().optional(),
+          turns: z.array(turn).min(1),
+        }),
+      )
+      .default([]),
+  })
+  .superRefine((s, ctx) => {
+    for (const b of s.branches)
+      if (b.from_turn > s.turns.length)
+        ctx.addIssue({ code: 'custom', message: `a branch from turn ${b.from_turn} is past the last turn` });
+  });
+export type Scenario = z.infer<typeof ScenarioFile>;
+
+/** Why the runner cannot play a scenario at all yet; null when it can. */
+export function notRunnable(s: Scenario, unbuildable: (s: Scenario) => string[] = () => []): string | null {
+  const why = unbuildable(s);
+  if (
+    s.setup.channel &&
+    !(PLAYABLE_CHANNELS as readonly string[]).includes(s.setup.channel) &&
+    s.setup.channel !== 'webform'
+  )
+    why.push(`the ${s.setup.channel} channel`);
+  return why.length ? `not playable yet: ${why.join(', ')}` : null;
+}
+
+export function readScenario(path: string): Scenario {
+  const parsed = ScenarioFile.safeParse(parse(readFileSync(path, 'utf8')));
+  if (!parsed.success)
+    throw new Error(
+      `${path}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
+    );
+  const stem = path
+    .split('/')
+    .at(-1)!
+    .replace(/\.ya?ml$/, '');
+  if (parsed.data.id !== stem) throw new Error(`${path}: id ${parsed.data.id} is not the file's name`);
+  return parsed.data;
+}
+
+/** A file in the directory that could not be read as a scenario, and why. */
+export interface InvalidScenario {
+  id: string;
+  invalid: string;
+}
+
+/**
+ * Every scenario file in a directory, in file order; `only` keeps those whose name starts with one
+ * of its entries. A file that does not read as a scenario comes back as what was wrong with it.
+ */
+export function loadScenarios(
+  dir: string = SCENARIOS_DIR,
+  only: string[] = [],
+): (Scenario | InvalidScenario)[] {
+  const stems = readdirSync(dir)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .sort()
+    .filter((f) => {
+      const stem = f.replace(/\.ya?ml$/, '');
+      return !only.length || only.some((o) => stem === o || stem.startsWith(`${o}-`));
+    });
+  return stems.map((f) => {
+    try {
+      return readScenario(join(dir, f));
+    } catch (error) {
+      return { id: f.replace(/\.ya?ml$/, ''), invalid: (error as Error).message };
+    }
+  });
+}
