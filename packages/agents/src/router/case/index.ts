@@ -32,10 +32,12 @@ import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase } from './attach';
 import {
+  acknowledgementContinuation,
   caseBelts,
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
+  plainAcknowledgement,
   scopingContinuation,
   type CaseBelts,
 } from './belts';
@@ -44,10 +46,12 @@ import { readCase, type CaseReading, type CaseRouterInput } from './reading';
 
 export { attachCase, RECENCY_WINDOW_MS, type AttachInput, type Attached } from './attach';
 export {
+  acknowledgementContinuation,
   caseBelts,
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
+  plainAcknowledgement,
   safetyEmergencyIn,
   scopingContinuation,
   type CaseBelts,
@@ -95,8 +99,9 @@ export interface CaseRoute {
    */
   greeting: boolean;
   /**
-   * A message on WhatsApp to the only open case while it is still being scoped, read below the floor
-   * with nothing else in it for Ben (`scopingContinuation`): it carries on with that case, read in code
+   * A message on WhatsApp to the only open case while it is still being scoped (`scopingContinuation`),
+   * or a plain thanks or ok to the only open case at any stage (`acknowledgementContinuation`), read
+   * below the floor with nothing else in it for Ben: it carries on with that case, read in code
    * whatever the model's confidence, and the desk answers it there.
    */
   continuation: boolean;
@@ -112,6 +117,14 @@ export interface CaseRouterOptions {
   /** The confidence floor (PRD.md requirement 2); the business's setting, else the default. */
   lowConfidence?: number;
 }
+
+/** What a message carrying on with a case is about, by the case's stage; before a quote, the enquiry. */
+const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
+  quoted: 'quote_followup',
+  accepted: 'quote_followup',
+  booked: 'booked_job',
+  done: 'post_job',
+};
 
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
 
@@ -199,9 +212,10 @@ async function readRoute(
     !!contentFreeGreeting(input.text, input.mediaCount) &&
     !forBen;
   // A message on WhatsApp that can only be about the one case still being scoped carries on with it,
-  // however unsure the reading: a sure reading attaches by the rules as they stand. Anything a person
-  // must see first (a complaint, safety, legal or urgent words, or a reading of a complaint or of
-  // urgency) and a failed reading go to Ben as before.
+  // however unsure the reading, and so does a plain thanks or ok to the only open case at any stage:
+  // a sure reading attaches by the rules as they stand. Anything a person must see first (a
+  // complaint, safety, legal or urgent words, or a reading of a complaint or of urgency) and a failed
+  // reading go to Ben as before.
   const continuing =
     customer &&
     !!reading &&
@@ -210,7 +224,10 @@ async function readRoute(
     !forBen &&
     intent !== 'complaint' &&
     urgency === 'none'
-      ? scopingContinuation(input.openCases, input.at)
+      ? (scopingContinuation(input.openCases, input.at) ??
+        (plainAcknowledgement(input.text, input.mediaCount)
+          ? acknowledgementContinuation(input.openCases)
+          : null))
       : null;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
   const beltDecided = customer && (forBen || greeting || !!continuing);
@@ -227,8 +244,8 @@ async function readRoute(
     !input.openCases.some((c) => c.ref === reading?.case_id)
       ? scopingContinuation(input.openCases, input.at)
       : null;
-  // A continuation is the enquiry still being scoped, on the case it carries on with.
-  const routed: RouterIntent = continuing ? 'new_enquiry' : intent;
+  // A continuation is the case's own business at its stage: the enquiry until it is quoted.
+  const routed: RouterIntent = continuing ? (STAGE_INTENT[continuing.stage] ?? 'new_enquiry') : intent;
   const carriedOn = continuing ?? addedWork;
   const attached = carriedOn
     ? { caseId: carriedOn.ref, attachment: 'only_open' as const }

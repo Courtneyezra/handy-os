@@ -10,6 +10,7 @@ import {
   caseBelts,
   contentFreeGreeting,
   escalationsOf,
+  plainAcknowledgement,
   routeCase,
   type CaseRouterInput,
   type OpenCase,
@@ -746,6 +747,84 @@ describe('routeCase', () => {
     expect(
       await routeCase(input('Can you also fix a dripping tap?', { openCases: [shelves] }), sure),
     ).toMatchObject({ continuation: false, toHuman: false, caseId: 'case:shelves', attachment: 'only_open' });
+  });
+
+  // The local messaging bench (23 Oct 2026, +447700900702): "Thanks" twelve minutes after "I'll send
+  // the quote over", on the only case, at ready, was read as unclear at 0.3 and went to Ben with the
+  // fixed acknowledgement, since only a case still being scoped carried on.
+  const door = open('case:door', 'ease door', 'ready', 0.2);
+  it.each([
+    ['ready', 'new_enquiry'],
+    ['quoted', 'quote_followup'],
+    ['accepted', 'quote_followup'],
+    ['booked', 'booked_job'],
+    ['done', 'post_job'],
+  ])('a plain thanks to the only open case at %s carries on with it, never to Ben', async (stage, intent) => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+    for (const text of ['Thanks', 'ok cheers Ben', 'Lovely, thank you 👍'])
+      expect(await routeCase(input(text, { openCases: [{ ...door, stage }] }), client), text).toMatchObject({
+        intent,
+        caseId: 'case:door',
+        attachment: 'only_open',
+        continuation: true,
+        toHuman: false,
+        escalations: [],
+      });
+    // However long ago the case's last message was.
+    expect(
+      await routeCase(input('Thanks', { openCases: [{ ...door, stage, lastActivityAt: null }] }), client),
+    ).toMatchObject({ continuation: true, escalations: [] });
+  });
+
+  it('a plain thanks is read in code; anything that says more is not one', () => {
+    for (const text of [
+      'Thanks',
+      'thank you',
+      'Ok',
+      'okay thanks',
+      'Cheers Ben',
+      'Great, thanks!',
+      'Lovely, thank you 👍',
+      '👍',
+      'Thanks so much',
+      "that's great thanks",
+      'No worries, will do',
+      'Perfect. Thanks again',
+    ])
+      expect(plainAcknowledgement(text, 0), text).toBe(text);
+    for (const text of [
+      'No thanks',
+      'Thanks for nothing',
+      'Thanks, when is he coming?',
+      'Ok?',
+      'ok but the door still sticks',
+      'Great, see you Tuesday',
+      'Thanks 😡',
+      'thanks, the door is oak',
+      '',
+    ])
+      expect(plainAcknowledgement(text, 0), text).toBeNull();
+    expect(plainAcknowledgement('Thanks', 1)).toBeNull();
+  });
+
+  it('real ambiguity still goes to Ben: a thanks beside another case, a photo, or a word more', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+    const toBen = async (text: string, over: Partial<CaseRouterInput>) =>
+      expect(await routeCase(input(text, over), client), text).toMatchObject({
+        continuation: false,
+        toHuman: true,
+        escalations: ['low_confidence'],
+      });
+    await toBen('Thanks', { openCases: [door, open('case:tap', 'kitchen tap', 'quoted', 1)] });
+    await toBen('Thanks', { openCases: [door], mediaCount: 1 });
+    await toBen('Thanks, but the door is a fire door', { openCases: [door] });
+    await toBen('Thanks for nothing', { openCases: [door] });
+    await toBen('Thanks', { openCases: [door], channel: 'form' });
+    await toBen('Thanks', { openCases: [] });
+    // A complaint in the words is read first, whatever comes with it.
+    expect(
+      await routeCase(input('Thanks, but your handyman was rude to me', { openCases: [door] }), client),
+    ).toMatchObject({ continuation: false, escalations: expect.arrayContaining(['complaint']) });
   });
 
   // The captain's bench (22 Oct 2026): "is it posible to get a quote for some jobs I have?" opened a

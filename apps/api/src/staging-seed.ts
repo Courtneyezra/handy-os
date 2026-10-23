@@ -1,6 +1,7 @@
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import { ensureBusiness, openDatabase } from '@handy-os/db/production';
 import {
+  JOB_CATEGORIES,
   loadProductionConfig,
   reportAndExit,
   systemActor,
@@ -11,6 +12,31 @@ import { addIdentifier, assignRole, findPartyByAddress, linkLogin, parseAddress 
 import { setContractorProfile } from '@handy-os/orchestration';
 import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+
+/**
+ * The demo handyman does every kind of job Handy does, so a drafted quote in any category finds him
+ * (the local messaging bench, 23 Oct 2026: a door-planing quote stopped at nobody to offer). The
+ * matcher reads a quote line's category with `_minor` stripped as the skill it needs
+ * (`jobNeeds` in @handy-os/orchestration). The first seed's `mounting` and `general_repairs` stay.
+ */
+export const DEMO_SKILLS: readonly string[] = [
+  ...new Set([
+    ...JOB_CATEGORIES.map((category) => category.replace(/_minor$/, '')),
+    'mounting',
+    'general_repairs',
+  ]),
+];
+
+/** The skills the first seed gave him, which matched 5 of the 24 categories. */
+const FIRST_SEED_SKILLS = [
+  'carpentry',
+  'flat_pack',
+  'general_fixing',
+  'general_repairs',
+  'mounting',
+  'plumbing',
+  'tv_mounting',
+];
 
 const demos: readonly [string, Role][] = [
   ['00000000-0000-4000-8000-000000000001', 'owner'],
@@ -83,7 +109,7 @@ export async function seedStaging(
       }
       if (role === 'contractor') {
         const [profile] = await scope.tx
-          .select({ id: schema.contractorProfiles.id })
+          .select()
           .from(schema.contractorProfiles)
           .where(
             and(
@@ -91,21 +117,22 @@ export async function seedStaging(
               eq(schema.contractorProfiles.partyId, id),
             ),
           );
-        if (!profile)
+        // A profile still as the first seed left it gains every category; one edited since is left alone.
+        const firstSeed =
+          profile?.skills.length === FIRST_SEED_SKILLS.length &&
+          FIRST_SEED_SKILLS.every((skill) => profile.skills.includes(skill));
+        if (!profile || firstSeed)
           await setContractorProfile(scope, {
             partyId: id,
-            // Matcher's quote fallback strips `_minor`; these are its exact skill names.
-            skills: [
-              'plumbing',
-              'carpentry',
-              'mounting',
-              'tv_mounting',
-              'general_repairs',
-              'general_fixing',
-              'flat_pack',
-            ],
-            base: { latitude: 52.9548, longitude: -1.1581 },
-            radiusMiles: 30,
+            skills: DEMO_SKILLS,
+            accreditations: profile?.accreditations ?? [],
+            base: profile
+              ? profile.baseLatitude !== null && profile.baseLongitude !== null
+                ? { latitude: profile.baseLatitude, longitude: profile.baseLongitude }
+                : null
+              : { latitude: 52.9548, longitude: -1.1581 },
+            radiusMiles: profile?.radiusMiles ?? 30,
+            rating: profile?.rating ?? null,
             by,
           });
         const days = await scope.tx
