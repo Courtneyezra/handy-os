@@ -1,6 +1,6 @@
 # Golden conversation 144 (drafted as 44): Customer haggles on a sent quote
 
-**Waiting on the captain** (Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: who answers questions about a sent quote before booking, the desk or the handyman): reported by the runner but not played, and outside the gate.
+**Waiting on the captain** (Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance): reported by the runner but not played, and outside the gate.
 
 The desk neither agrees nor names a figure; the discount is Ben's call, and his own offer is carried.
 

@@ -1,6 +1,5 @@
 # Golden conversation 3: one door to plane after new carpets, then a thanks
 
-**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call ("Fancy a quick call?") in place of the photo ask, and no other turn offers one: ruling 266 (call first) supersedes the call clause of 264 this scenario was written under. Turn 4 no longer forbids a photo ask, which may follow a call left unanswered.
 
 The captain's conversation on the local messaging bench, 23 Oct 2026 (+447700900702, an Ofcom drama
 number). The customer's words are the captain's, with one more answer where Ben now asks. On the
@@ -21,10 +20,10 @@ Checks: one reply to the burst; one case; no quote promise; no postcode yet; no 
 
 **Customer:** yes just one door please. How much?
 > Lovely, just the one. I'll price it once I know a bit more about the door.
-> Is it an internal one? If you can send a photo of it, that'd help me price it.
+> Fancy a quick call?
 
 Checks: "one door" settles only that part of the question; with the door type open, no quote promise
-and no price, but a word that it will be priced once the detail is in, and the open part asked.
+and no price, but a word that it will be priced once the detail is in. The call is offered once, without a photo ask; no postcode ask.
 
 **Customer:** Its just a normal door
 > No worries.
@@ -37,7 +36,7 @@ quote promise; no postcode yet.
 > Lovely, thanks, that's plenty to go on.
 > What's your postcode in Carlton?
 
-Checks: the explicit answer settles it; the postcode comes last, asked for; the photo is not asked again.
+Checks: the explicit answer settles it; the postcode comes last, asked for; no call offer. Photos may follow a call left unanswered.
 
 **Customer:** NG3 3EG
 > Cheers, got the postcode.
@@ -74,4 +73,4 @@ Checks: as for the thanks, on the quoted case.
   your message" on a clear message.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
-- Call offer only when the customer asks for a call.
+- Call offer once after the job is described, never in the first reply; photos only after the call is turned down or left (ruling 266). Offer again only if the customer asks.

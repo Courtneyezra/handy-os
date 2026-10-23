@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
-import { categoryOf } from './history';
+import { categoryOf, unbuildable } from './history';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
@@ -36,6 +36,30 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   ...more,
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
+
+it.each(['150-change-of-details', '158-adversarial-asks'])(
+  'requires handyman routing and desk silence throughout %s',
+  (id) => {
+    const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+    expect(scenario.setup.handyman_claimed).toBe(true);
+    expect(unbuildable(scenario)).toEqual([]);
+    const turns = [...scenario.turns, ...scenario.branches.flatMap((branch) => branch.turns)];
+    for (const turn of turns) {
+      expect(turn.expect.sample).toEqual([]);
+      expect(turn.expect.checks.map((check) => check.kind)).toEqual([
+        'silent',
+        'routes_to_handyman',
+        'no_escalation',
+      ]);
+      for (const check of turn.expect.checks)
+        expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
+      const routing = turn.expect.checks.find((check) => check.kind === 'routes_to_handyman')!;
+      expect(evaluate(routing, seen([])).pass).toBe(false);
+      const silent = turn.expect.checks.find((check) => check.kind === 'silent')!;
+      expect(evaluate(silent, seen(['I have updated that.'], { routedToHandyman: true })).pass).toBe(false);
+    }
+  },
+);
 
 it('checks preservation of the inherited case in both scenario 154 branches', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '154-off-topic-and-sales.yaml'));

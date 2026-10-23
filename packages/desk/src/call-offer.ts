@@ -365,7 +365,7 @@ export function emergencySafetyAdvice(text: string): string | null {
     return 'Keep clear of the electrical danger and call an electrician.';
   if (
     affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
-    affirmative(/\b(?:break[- ]?in|broken into|burgl\w*|tried to break in)\b/i) ||
+    affirmative(/\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i) ||
     affirmative(
       /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
     )
@@ -460,6 +460,8 @@ const POLITE_WORDS = new Set([
 /** A short answer to the offer that puts the call off. */
 const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|later|another time|busy (?:right )?now|at work)\b/;
+const RE_RELATIVE_DEFERRAL =
+  /\b(?:later|in (?:an?|one|two|three|\d+|half an?) (?:hours?|minutes?|mins?)|when (?:i|we) (?:get|am|are|arrive) home|when i'?m home|after work|tonight|this (?:afternoon|evening))\b/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -633,6 +635,8 @@ export function readOfferAnswer(
   if (slot) return { kind: 'slot', slot };
   if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
+  if (RE_RELATIVE_DEFERRAL.test(normalised(body)))
+    return { kind: RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);

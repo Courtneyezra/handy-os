@@ -1,6 +1,5 @@
 # Golden conversation 107 (drafted as 07): Customer hasn't got the parts
 
-**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left.
 
 Ben offers to supply the part; a price question before the quote gets no figure.
 
@@ -16,10 +15,9 @@ Checks: asks a question; no postcode ask; no call offer; call_task_raised.
 
 **Customer:** I haven't got one, can you get one?
 > Yep, I can supply one.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, could you send a photo of the old fan? It helps me match the size.
+> Fancy a quick call?
 
-Checks: 'We supply, they can request' (ruling 140). asks for a photo or video; offers a call; no price that is not on the quote; attached to the open case.
+Checks: 'We supply, they can request' (ruling 140). no photo ask; offers a call; no price that is not on the quote; attached to the open case.
 
 **Customer:** [photo: round white extractor fan high on a tiled bathroom wall]
 > Cheers, that's a round wall fan by the look of it.

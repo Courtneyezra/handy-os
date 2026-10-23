@@ -120,7 +120,15 @@ describe('the lead agent on the desk', () => {
     expect(rings).toHaveLength(1);
   });
 
-  it('does not ring now when a yes is followed by a deferred time', async () => {
+  it.each([
+    'Tomorrow morning would be good.',
+    'In an hour, when I get home.',
+    'Later.',
+    'When I get home.',
+    'After work.',
+    'Tonight.',
+    'This afternoon.',
+  ])('does not ring now when a yes is followed by %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -130,7 +138,7 @@ describe('the lead agent on the desk', () => {
       },
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
-    await door.message({ from: DRAMA_PHONE, text: 'Yes please. Tomorrow morning would be good.' });
+    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
     expect(ringNow).not.toHaveBeenCalled();
   });
 

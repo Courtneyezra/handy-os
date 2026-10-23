@@ -1,6 +1,6 @@
 # Golden conversation 139 (drafted as 39): Back about an open quote, adding a job
 
-**Waiting on the captain** (F5: who answers questions about a sent quote before booking, the desk or the handyman): reported by the runner but not played, and outside the gate.
+**Waiting on the captain** (F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance): reported by the runner but not played, and outside the gate.
 
 A customer with a sent quote asks to add a job: a revision that replaces the quote when sent; no figure from the desk.
 

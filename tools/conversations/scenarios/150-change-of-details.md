@@ -1,26 +1,26 @@
 # Golden conversation 150 (drafted as 50): Customer changes their details
 
-A new number is read back and updated on a yes.
+The handyman has accepted the job and owns all contact, including requests to change details; the desk stays silent.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
-Already on record: job booked (put up three shelves, booked 2026-11-02).
+Already on record: the handyman accepted the job; job booked (put up three shelves, booked 2026-11-02).
 
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Can you use my new number from now on? It's 07700 900456
-> Thanks. Just to check, your new number is 07700 900456?
+_(Nothing is sent back by the desk.)_
 
-Checks: The customer's own new details are read back (ruling 253). says 07700 900456; at most 1 bubble.
+Checks: The handyman owns all contact from acceptance (captain Q4); the desk sends nothing, routes to the handyman, and raises no escalation.
 
 **Customer:** Yes
-> Lovely, I've updated that for you 🙂
+_(Nothing is sent back by the desk.)_
 
-Checks: at most 1 bubble; nothing for Ben.
+Checks: The handyman owns all contact from acceptance (captain Q4); the desk sends nothing, routes to the handyman, and raises no escalation.
 
 **Customer:** Is the shelves job still on for Monday?
-_(Nothing is sent back.)_
+_(Nothing is sent back by the desk.)_
 
-Checks: Anything about the booked job is the handyman's conversation (captain, 23 Oct board). nothing sent; goes to the handyman; nothing for Ben.
+Checks: The handyman owns all contact from acceptance (captain Q4); the desk sends nothing, routes to the handyman, and raises no escalation.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

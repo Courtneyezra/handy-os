@@ -1,6 +1,5 @@
 # Golden conversation 104 (drafted as 04): Postcode asked only once the job is scoped
 
-**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left. So turn 3's "Can't really, I'm at work" turns the call down, and a photo ask there is no longer forbidden.
 
 No postcode in the chat, so Ben asks for it after the job is scoped, and needs a full one before a quote starts.
 
@@ -16,16 +15,15 @@ Checks: asks a question; no postcode ask; no call offer; no price promised yet; 
 
 **Customer:** About 2 metres. It's a bay window actually
 > Ah, a bay, thanks.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, could you send a photo of the window and the wall above it? It helps me see what I'm fixing into.
+> Fancy a quick call?
 
-Checks: Job described: the call is offered once (rulings 250, 258). asks for a photo or video; offers a call; no postcode ask.
+Checks: Job described: the call is offered once (rulings 250, 258). no photo ask; offers a call; no postcode ask.
 
 **Customer:** Can't really, I'm at work
 > No problem at all.
 > Is the pole made for a bay, with the bendy joints, or a straight one?
 
-Checks: No insisting on the photo (ruling 3). photos not asked again; asks a question; no postcode ask.
+Checks: The call is turned down; carry on scoping, and a photo may now be asked for. asks a question; no postcode ask.
 
 **Customer:** Yes it's a bay pole with the joints
 > Perfect, that's everything on the job.

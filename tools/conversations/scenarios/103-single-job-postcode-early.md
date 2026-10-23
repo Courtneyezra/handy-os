@@ -1,6 +1,5 @@
 # Golden conversation 103 (drafted as 03): One job, postcode in the first message
 
-**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left.
 
 A single clear job with the postcode given up front: the postcode is never asked again.
 
@@ -16,10 +15,9 @@ Checks: Postcode already given, so never asked; one question. one case; asks a q
 
 **Customer:** Yes same type, just a mixer
 > Lovely.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, could you send a quick photo of the tap and under the sink? It helps me price it right.
+> Fancy a quick call?
 
-Checks: The job is described and this is not the first reply, so the call is offered once (rulings 250, 258); photo asked once, with a reason (ruling 3). attached to the open case; not the generic acknowledgement; asks for a photo or video; offers a call; no postcode ask.
+Checks: The job is described and this is not the first reply, so the call is offered once (rulings 250, 258); photos follow only after the call is turned down or left (ruling 266). attached to the open case; not the generic acknowledgement; no photo ask; offers a call; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
 > Cheers, I can see isolation valves on both pipes there.

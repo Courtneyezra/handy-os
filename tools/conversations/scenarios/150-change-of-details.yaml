@@ -13,18 +13,18 @@ setup:
     job: put up three shelves
     postcode: NG3 6AA
     handyman: accepted
-  handyman_claimed: false
+  handyman_claimed: true
 turns:
 - customer: ['Can you use my new number from now on? It''s 07700 900456']
   media: []
   expect:
-    sample: ['Thanks. Just to check, your new number is 07700 900456?']
-    checks: ['says_any:"07700 900456"', 'max_bubbles:1']
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
 - customer: ['Yes']
   media: []
   expect:
-    sample: ['Lovely, I''ve updated that for you 🙂']
-    checks: ['max_bubbles:1', no_escalation]
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
 - customer: ['Is the shelves job still on for Monday?']
   media: []
   expect:

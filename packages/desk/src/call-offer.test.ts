@@ -217,6 +217,8 @@ describe('who is offered, and when', () => {
     ["Sorry it's so late, water's coming through the kitchen ceiling from the bathroom", 'stopcock'],
     ["Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA", 'secure'],
     ["The back door won't lock since the frame split", 'secure'],
+    ['We have been burgled', 'secure'],
+    ['Our house was broken into', 'secure'],
     ["Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!", 'phone'],
     ["I'm locked out, the front door latch has jammed and I'm stood outside with the kids.", 'phone'],
   ])('bridges an emergency early with safety advice: %s', (body, advice) => {
@@ -226,6 +228,9 @@ describe('who is offered, and when', () => {
 
   it.each([
     'A gate repair asap',
+    'Can you fit a burglar alarm?',
+    'Can you fit a break-in alarm?',
+    'Can you replace my burglar alarm battery?',
     'My kitchen tap is dripping',
     'This is not an emergency',
     'The tap needs replacing; there is no water leaking',
@@ -673,6 +678,18 @@ describe('what an answer says', () => {
       "don't ring now, I'm driving",
     ]) {
       expect(['later', 'another_time', 'declined'], said).toContain(readOfferAnswer(said, offer)?.kind);
+    }
+    for (const deferral of [
+      'in an hour',
+      'later',
+      'when I get home',
+      'after work',
+      'tonight',
+      'this afternoon',
+      'In an hour, when I get home.',
+    ]) {
+      for (const text of [deferral, `Yes please. ${deferral}`])
+        expect(['later', 'another_time'], text).toContain(readOfferAnswer(text, offer)?.kind);
     }
     expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('give me a ring', offer)?.kind).toBe('yes');

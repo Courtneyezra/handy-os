@@ -1,6 +1,6 @@
 # Golden conversation 143 (drafted as 43): Dates on a sent quote
 
-**Waiting on the captain** (Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: who answers questions about a sent quote before booking, the desk or the handyman): reported by the runner but not played, and outside the gate.
+**Waiting on the captain** (Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance): reported by the runner but not played, and outside the gate.
 
 Booking stays on the picker. The lead-time line in the approved words, a free day read from the diary, and the Flex discount from the quote page.
 

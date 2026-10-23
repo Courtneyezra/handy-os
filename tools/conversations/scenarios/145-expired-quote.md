@@ -1,6 +1,6 @@
 # Golden conversation 145 (drafted as 45): Opened quote has expired
 
-**Waiting on the captain** (F5: who answers questions about a sent quote before booking, the desk or the handyman): reported by the runner but not played, and outside the gate.
+**Waiting on the captain** (F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance): reported by the runner but not played, and outside the gate.
 
 The customer asks to book an expired quote: they regenerate it on the link, where the 5% is applied; the desk does not mention it, and gives the reason only from a signed row if asked.
 
