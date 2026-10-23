@@ -85,7 +85,7 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
   const visible = customerVisibleFacts(file);
   const revisionOf = new Map(file.facts.map((fact, i) => [fact.id, i + 1]));
   const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
-  // A list category's brief holds each listed job's fields from its own kind of work too.
+  // An odd_jobs brief or any multi-job list holds each job's fields from its own kind of work too.
   const rules = categoryFields(category, visible.findLast((fact) => fact.key === 'job_type')?.value);
   const reopened = file.gateReopen
     ? {

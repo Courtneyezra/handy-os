@@ -228,7 +228,8 @@ below names the test or journey that proves it.
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
-  and one asked on an older thread is never open (the captain, 23 Oct 2026, superseding answer 187);
+  and a list-completion-only question on an older thread is never open; a compound question with
+  a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
   ruling 264); on WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two; a call offer only when

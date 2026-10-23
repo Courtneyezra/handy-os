@@ -182,7 +182,7 @@ export function invalidatedJobFields(
 }
 
 /**
- * The fields a brief's category requires: its own, and on a list category each listed job's
+ * The fields a brief's category requires: its own, and on odd_jobs or any multi-job list each job's
  * `listFields` from its own kind of work, once each, in the order the jobs were listed. A list's
  * `otherJobFields` (the details of a job no kind matches) are required while any listed job, or the
  * list itself before it names one, matches no kind: a list is never complete on its jobs and
