@@ -224,8 +224,9 @@ below names the test or journey that proves it.
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
-  [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
-  "the quote will follow" while one is open in scoping, and the agent marks one its customer's
+  [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
+  joined by "and" is a question of its own) asked again only as a reminder, no
+  "the quote will follow" while one is open in scoping or while the gate still needs a field, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
   and a list-completion-only question on an older thread is never open; a compound question with
@@ -445,6 +446,14 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   `followup-scoping-burst` and `followup-scoping-correction` played with the bench's readings in
   [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts), and the journey
   [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json).
+  A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
+  mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
+  floor carries on the same way with the only open case at any stage and however long ago
+  (`acknowledgementContinuation`), read as that stage's intent, so the lead agent answers it with a
+  few words or nothing and Ben gets no card. Several open cases, a belt or a reading Ben must see
+  first leave it as it is. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
+  and the golden conversation
+  [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval
@@ -469,7 +478,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence outside the greeting and scoping-continuation exceptions above,
+- **Escalation.** Low confidence outside the greeting, scoping-continuation and acknowledgement exceptions above,
   a complaint, safety or legal content, and urgency go to Ben's queue before any reply beyond an
   acknowledgement (`escalate.ts`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
