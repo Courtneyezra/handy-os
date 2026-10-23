@@ -477,8 +477,12 @@ describe('a worker that stops between the send and the record', () => {
     };
     void runDeskQueue(t.db, business, { desk: dying, now });
     await went;
-    const offered = only(wiresTo(phone).slice(1));
-    expect(offered.body).toBe('Thanks for that.\n\nFancy a quick call?');
+    // Each bubble went as its own WhatsApp.
+    expect(
+      wiresTo(phone)
+        .slice(1)
+        .map((m) => m.body),
+    ).toEqual(['Thanks for that.', 'Fancy a quick call?']);
 
     // Nothing of that run reached the desk's record, and the turn is still on the queue.
     const before = await storedFor(lead.partyId);
@@ -496,12 +500,12 @@ describe('a worker that stops between the send and the record', () => {
     if (outcome.outcome !== 'handled') throw new Error(`the turn was ${outcome.outcome}`);
 
     // Nothing went twice: the gate answered the second attempt from its record.
-    expect(wiresTo(phone)).toHaveLength(2);
+    expect(wiresTo(phone)).toHaveLength(3);
     const recorded = await turnsOf(lead.conversationId);
     expect(recorded.map((turn) => turn.direction)).toEqual(['inbound', 'outbound', 'inbound', 'outbound']);
     const reply = recorded[3]!;
     expect(reply.status).toBe('sent');
-    expect(reply.body).toBe(offered.body);
+    expect(reply.body).toBe('Thanks for that.\n\nFancy a quick call?');
     expect(reply.lines).toMatchObject([{ kind: 'call_offer', offer: { nowOffered: false, slots: SLOTS } }]);
 
     // And the desk recorded what went, never what the second attempt would have written.

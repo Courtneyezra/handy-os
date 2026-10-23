@@ -84,6 +84,7 @@ import {
   coveredByReply,
   createCaseFile,
   customerTurnOf,
+  asksForCall,
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
@@ -122,7 +123,7 @@ import {
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
-import { raiseCallTask } from '@handy-os/scheduling';
+import { outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
@@ -1015,8 +1016,13 @@ async function prepare(
     jobId,
     by: DESK_INTAKE,
   });
-  // Escalated leads already have Ben's card; only routine leads need a call task (PRD 5; WP2).
-  if (!classification?.escalations.length && (await callFirstOn(scope)))
+  // Escalated leads already have Ben's card; only routine leads need a call task (PRD 5; WP2). Out of
+  // hours there is one only when the customer asked for a call (ruling 264).
+  if (
+    !classification?.escalations.length &&
+    (!outOfCallHours(first.occurredAt) || burst.some((turn) => asksForCall(turn.body))) &&
+    (await callFirstOn(scope))
+  )
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,

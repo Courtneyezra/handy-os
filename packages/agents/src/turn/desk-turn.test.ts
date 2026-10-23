@@ -838,7 +838,7 @@ describe('the lead agent on the desk', () => {
     expect(second.received).toEqual(['Is it a mixer tap?']);
   });
 
-  it("keeps the bench's two small jobs on one case, with no Ben card, no mechanics and one call offer", async () => {
+  it("keeps the bench's two small jobs on one case, with no Ben card, no mechanics and no unasked call offer", async () => {
     // The captain's bench, 22 Oct 2026, replayed with the model's own moves scripted: it opened the
     // picture as a separate job, asked the facts file whether we do toilet seats and told the
     // customer "I've opened the picture hanging as a separate job, and Ben will confirm whether we
@@ -883,11 +883,11 @@ describe('the lead agent on the desk', () => {
                 ],
               },
             },
-            send('Happy to do both on one visit. Is that everything? Fancy a quick call?'),
+            send('Happy to do both on one visit. Is that everything?'),
           ],
         },
         final(),
-        // "I want them doing together please": the split and the second call offer are refused again.
+        // "I want them doing together please": the split and the unasked call offer are refused again.
         {
           tools: [
             { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
@@ -905,15 +905,14 @@ describe('the lead agent on the desk', () => {
       text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
     });
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
-    expect(bench.received).toEqual([
-      'Happy to do both on one visit. Is that everything? Fancy a quick call?',
-    ]);
+    expect(bench.received).toEqual(['Happy to do both on one visit. Is that everything?']);
     expect(together.received).toEqual([
       "Yes, both on one visit and one quote. What's the postcode, and have you got the new seat?",
     ]);
     const said = door.gate.sent.map((s) => s.body).join('\n');
     expect(said).not.toMatch(/separate job|opened|Ben will confirm|whether we can do/i);
-    expect(said.match(/Fancy a quick call\?/g)).toHaveLength(1);
+    // Nobody asked for a call, so none is offered (ruling 264).
+    expect(said).not.toMatch(/call/i);
     // One case, one job: nothing opened beside it and no card on Ben's list.
     expect(openCase).not.toHaveBeenCalled();
     const file = together.file;
@@ -1133,7 +1132,10 @@ describe('the lead agent on the desk', () => {
           },
         },
       );
-      const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+      const offered = await door.message({
+        from: DRAMA_PHONE,
+        text: 'My tap drips. Can you give me a ring?',
+      });
       expect(offered.file.callOffer?.state).toBe('offered');
       offered.file.callOffer!.slots = [
         {
@@ -1179,7 +1181,7 @@ describe('the lead agent on the desk', () => {
       ],
       { nudges: { sent: started, replied } },
     );
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips. Can you give me a ring?' });
     expect(offered.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
     expect(started).toHaveBeenCalledOnce();
     const fromTurnId = offered.file.turns.findLast((t) => t.direction === 'outbound')!.id;
@@ -1349,7 +1351,7 @@ describe('the lead agent on the desk', () => {
   });
 });
 
-it('holds oversized free text instead of sending a renderer-rejected bubble', async () => {
+it('refuses free text too long for three bubbles and holds the turn instead of sending it', async () => {
   const text = Array(4)
     .fill(
       'We have recorded the details of the work you described and will use that information to help the handyman understand the work involved at your property.',
@@ -1363,5 +1365,5 @@ it('holds oversized free text instead of sending a renderer-rejected bubble', as
   expect(result.delivered).toBe(false);
   expect(result.decision).toBe('hold');
   expect(door.gate.sent).toHaveLength(0);
-  expect(file.held.some((item) => item.reason.includes('could not be rendered (ceiling)'))).toBe(true);
+  expect(file.held.some((item) => /refused: keep it to 3 short bubbles/.test(item.reason))).toBe(true);
 });

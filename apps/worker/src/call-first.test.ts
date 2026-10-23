@@ -190,6 +190,31 @@ describe('production call-first', () => {
     }
   });
 
+  it('puts an out-of-hours call task on Ben’s desk only for a lead that asked for a call (ruling 264)', async () => {
+    const previous = at;
+    try {
+      // A Tuesday evening, after Ben's call hours.
+      at = new Date('2026-10-06T19:30:00Z');
+      const quiet = await write(`+447700900${n++}`, 'Please fix my leaking kitchen tap. NG9 2AB');
+      const asked = await write(
+        `+447700900${n++}`,
+        'Please fix my leaking kitchen tap. Can you give me a ring?',
+      );
+      at = new Date('2026-10-06T19:31:00Z');
+      await work(models());
+      const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (task) => task.reason === 'call_task',
+      );
+      const firstTurns = tasks.map(
+        (task) => (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId,
+      );
+      expect(firstTurns).not.toContain(quiet.turnId);
+      expect(firstTurns).toContain(asked.turnId);
+    } finally {
+      at = previous;
+    }
+  });
+
   it.each(['ask_one_question', 'needs_ben'])(
     'offers in the first reply after basic what/where while scope is %s',
     async (decision) => {

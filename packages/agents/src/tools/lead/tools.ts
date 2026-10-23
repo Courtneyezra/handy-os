@@ -23,12 +23,18 @@ import {
   type LeadTool,
 } from '@handy-os/contracts';
 import {
+  BUBBLE_CEILING,
+  BUBBLE_MAX_CHARS,
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
+  asksForCall,
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
+  OFFICE_HOURS,
+  render,
   sentencesOf,
+  ukParts,
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
@@ -91,7 +97,6 @@ export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as c
 export const RE_CONTACT_DETAIL =
   /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
-export const CALL_NEXT_MORNING_OFFER = 'Would you like Ben to call next working morning?';
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 /** Every figure of money in a text, in pence. */
@@ -109,14 +114,108 @@ export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion);
 }
 
-const CALL_INVITATIONS = {
-  now: ['Fancy a quick call?', 'Would you like Ben to call now?'],
-  next_working_morning: [CALL_NEXT_MORNING_OFFER],
-} as const;
+/** The call offers, in Ben's first person (ruling 89): the desk is Ben, so it never says "Ben will call". */
+const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall I give you a ring now?'] as const;
+const RE_MORNING_INVITATION =
+  /^shall i give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
+/** The third-person offers the desk sent before, still read as offers on a thread that carries one. */
+const EARLIER_INVITATIONS = [
+  'would you like ben to call now?',
+  'would you like ben to call next working morning?',
+];
+
+/**
+ * The next working morning's call offer, naming the day truly from the UK office clock: this
+ * morning before opening on a working day, tomorrow, or the weekday after a weekend.
+ */
+export function morningCallInvitation(now: Date): string {
+  const today = ukParts(now);
+  if (OFFICE_HOURS.days.includes(today.weekday) && today.hour < OFFICE_HOURS.startHour)
+    return 'Shall I give you a ring this morning?';
+  let ahead = 1;
+  while (!OFFICE_HOURS.days.includes((today.weekday + ahead) % 7)) ahead++;
+  const day = WEEKDAYS[(today.weekday + ahead) % 7]!;
+  return ahead === 1
+    ? 'Shall I give you a ring tomorrow morning?'
+    : `Shall I give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
+}
 
 export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
-  const phrases: readonly string[] = when ? CALL_INVITATIONS[when] : Object.values(CALL_INVITATIONS).flat();
-  return phrases.some((phrase) => phrase.toLowerCase() === text.trim().toLowerCase());
+  const said = text.trim().toLowerCase();
+  const now = CALL_NOW_INVITATIONS.some((phrase) => phrase.toLowerCase() === said);
+  const morning = RE_MORNING_INVITATION.test(said);
+  if (when === 'now') return now;
+  if (when === 'next_working_morning') return morning;
+  return now || morning || EARLIER_INVITATIONS.includes(said);
+}
+
+/** The most sentences one WhatsApp bubble carries (ruling 93: about 160 characters, one or two sentences). */
+export const MAX_BUBBLE_SENTENCES = 2;
+
+/**
+ * A reply as the short bubbles a person sends (rulings 2, 93): a paragraph of more than two sentences
+ * is broken into bubbles of two, and a call offer the model wrote inside a paragraph with other words
+ * is lifted out into a bubble of its own, last.
+ */
+export function asBubbles(text: string): string {
+  let offer: string | null = null;
+  const bubbles = text.split(/\n\s*\n+/).flatMap((paragraph) => {
+    // Lines a paragraph breaks itself (a sign-off) stay as written.
+    if (paragraph.trim().includes('\n')) return [paragraph];
+    const sentences = sentencesOf(paragraph);
+    const invitation = sentences.find((sentence) => isCallInvitation(sentence));
+    if (sentences.length < 2) return [paragraph];
+    if (invitation) offer = invitation.trim();
+    const rest = sentences.filter((sentence) => sentence !== invitation);
+    if (!invitation && rest.length <= MAX_BUBBLE_SENTENCES) return [paragraph];
+    const out: string[] = [];
+    for (let i = 0; i < rest.length; i += MAX_BUBBLE_SENTENCES)
+      out.push(rest.slice(i, i + MAX_BUBBLE_SENTENCES).join(' '));
+    return out;
+  });
+  return (offer ? [...bubbles, offer] : bubbles).join('\n\n');
+}
+
+/**
+ * Whether the customer asked for a call (ruling 264): the router read a call request on this turn,
+ * or a message of theirs since anyone else last wrote asks for one. A call is never offered unasked.
+ */
+export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thread'>): boolean {
+  if (leadCase.requests?.some((request) => request.intent === 'asking_for_call')) return true;
+  const since = leadCase.thread.findLastIndex((m) => m.from !== 'customer');
+  return leadCase.thread.slice(since + 1).some((m) => asksForCall(m.text));
+}
+
+/** The emojis a reply may carry (ruling 264): a wave, a smile or a laugh, one at most. */
+export const ALLOWED_EMOJIS = ['👋', '🙂', '😂'] as const;
+const RE_EMOJI = /\p{Extended_Pictographic}(?:\uFE0F)?/gu;
+
+/** What is wrong with a reply's emojis, or null. */
+export function emojiProblem(text: string, serious: boolean): string | null {
+  const found = text.match(RE_EMOJI) ?? [];
+  if (!found.length) return null;
+  if (serious) return 'no emoji in a serious message (a complaint, an emergency, a stop, a hand-over to Ben)';
+  const other = found.find(
+    (emoji) => !(ALLOWED_EMOJIS as readonly string[]).includes(emoji.replace('\uFE0F', '')),
+  );
+  if (other) return `"${other}" is not one of ours: only ${ALLOWED_EMOJIS.join(' ')}, where it fits`;
+  if (found.length > 1) return 'one emoji at most in a reply';
+  return null;
+}
+
+/** Whether the case has a postcode for the quote: the brief's field, the service address's, or the job's location. */
+export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>): boolean {
+  const field = leadCase.brief.fields.postcode?.value;
+  if (typeof field === 'string' && RE_BRIEF_POSTCODE.test(field.trim())) return true;
+  if (leadCase.location && RE_BRIEF_POSTCODE.test(leadCase.location.trim())) return true;
+  const address = leadCase.brief.notes?.service_address?.value;
+  if (typeof address !== 'string') return false;
+  try {
+    const postcode = (JSON.parse(address) as { postcode?: unknown }).postcode;
+    return typeof postcode === 'string' && RE_BRIEF_POSTCODE.test(postcode.trim());
+  } catch {
+    return false;
+  }
 }
 
 export function scopingQuestionsIn(text: string): string[] {
@@ -519,11 +618,13 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call from Ben: now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only, and once per conversation.',
+    'Offer the customer a call from you, Ben, only when they have asked for one: now inside working hours, the next working morning outside them. Say the offer in your reply. Never unasked, never to a customer who asked for text only, and once per conversation.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
+    if (!customerAskedForCall(c))
+      return refuse('a call is offered only when the customer asks for one (ruling 264): carry on in chat');
     if ((await ladderLevel(ctx, 'offer_call')) === 'never')
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
@@ -535,7 +636,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     ctx.effects.push({ kind: 'offer_call', when: args.when });
     return ok({
       offered: args.when,
-      wording: CALL_INVITATIONS[args.when][0],
+      wording: args.when === 'now' ? CALL_NOW_INVITATIONS[0] : morningCallInvitation(ctx.now),
       note: 'make the offer in your one reply; use the exact wording when supplied',
     });
   },
@@ -559,7 +660,7 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
     if ((await ladderLevel(ctx, 'business_facts')) === 'never')
       return atNever(
         'business_facts',
-        'tell the customer Ben will confirm, and flag_human with fact_not_approved',
+        'tell the customer you will check and come back to them, and flag_human with fact_not_approved',
       );
     const answers = await ctx.ports.facts(args.topic);
     // Whether we do a job is not a fact to put off to Ben: everyday work in a home is ours.
@@ -573,7 +674,7 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
       return ok({
         topic: args.topic,
         answers: [],
-        note: 'no approved answer: tell the customer Ben will confirm, and flag_human with fact_not_approved',
+        note: 'no approved answer: tell the customer you will check and come back to them, and flag_human with fact_not_approved',
       });
     return ok({ topic: args.topic, answers });
   },
@@ -612,10 +713,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
-    const text = args.text.trim();
+    // A fixed safety line goes exactly as written.
+    const text = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
     if (!text) return refuse('a reply needs words');
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
+    if (c.channel === 'whatsapp' && !render('whatsapp', text).ok)
+      return refuse(
+        `keep it to ${BUBBLE_CEILING} short bubbles, a blank line between them, each one or two sentences of about ${BUBBLE_MAX_CHARS} characters`,
+      );
     // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
     const safety = isSafetyLine(text);
     if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
@@ -627,6 +733,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${mechanics}" tells the customer the desk's own mechanics: never say a job or case was opened or split, that something was flagged or passed on, or that someone will check whether we do ordinary work; say what happens next for them`,
       );
+    const emoji = emojiProblem(
+      text,
+      safety ||
+        ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
+    );
+    if (emoji) return refuse(emoji);
     const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
@@ -653,6 +765,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('a call invitation needs offer_call with the matching time on this turn');
     if (offer?.kind === 'offer_call' && !questions.some((q) => isCallInvitation(q, offer.when)))
       return refuse('a call offer needs its authorized invitation in the reply');
+    const morning = morningCallInvitation(ctx.now);
+    const wrongDay = questions.find(
+      (q) => isCallInvitation(q, 'next_working_morning') && q.trim().toLowerCase() !== morning.toLowerCase(),
+    );
+    if (wrongDay) return refuse(`"${wrongDay}" names the wrong day: say "${morning}" exactly`);
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
     );
@@ -660,7 +777,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     if (scoped.length && c.questionsAsked + scoped.length > ctx.config.questionBudget)
       return refuse(
-        `the question budget of ${ctx.config.questionBudget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
+        `the question budget of ${ctx.config.questionBudget} is spent: ask Ben (flag_human) instead of asking again`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
@@ -755,6 +872,11 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           : []),
       ];
       if (missing.length) return refuse(`ready needs ${missing.join(' and ')}`);
+      // The quote is not drafted without a postcode; it is asked last, once scoping is done (ruling 264).
+      if (!briefHasPostcode(c))
+        return refuse(
+          'no postcode on the brief: ask for the postcode now, unless they gave it already, then record it with update_brief',
+        );
     }
     ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
     return ok(

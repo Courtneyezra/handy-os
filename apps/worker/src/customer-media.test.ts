@@ -395,7 +395,8 @@ it('offers text or a call when the download fails, without claiming to see the p
   expect(sent).toHaveLength(1);
   expect(sent[0]!.body).toContain("couldn't open");
   expect(sent[0]!.body).toContain('type it out');
-  expect(sent[0]!.body).toContain('have a quick call');
+  // A call is offered only when the customer asks for one (ruling 264).
+  expect(sent[0]!.body).not.toMatch(/call|ring/);
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
     mediaFailed: 1,
@@ -419,10 +420,11 @@ it('keeps an unsupported voice note visible and sends the honest fallback once, 
   await workDeskQueue(t.db, seeded.first, deps);
   expect(provider.read).not.toHaveBeenCalled();
   const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
-  expect(sent).toHaveLength(1);
-  expect(sent[0]!.body).toContain('listen to voice notes');
-  expect(sent[0]!.body).toContain('type it out');
-  expect(sent[0]!.body).toContain('shall I give you a ring');
+  // One reply, its bubbles each a WhatsApp of their own: the answer, then the fallback, once.
+  expect(sent.map((m) => m.body)).toEqual([
+    'Thanks for what you sent. What is the postcode for the job?',
+    "I can't listen to voice notes here. Can you type it out for me?",
+  ]);
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
     media: [],

@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { AUTONOMY_LEVELS, type AutonomyLevel, type LadderAction } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
-import { configFor, leadCase } from '../tools/lead/test-case';
+import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import type { LeadPorts, LeadTrigger } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
 
@@ -55,7 +55,11 @@ function turn(action: keyof typeof ACTIONS, level: AutonomyLevel, reads: string[
     },
   };
   return runLeadTurn({
-    leadCase: leadCase(),
+    // A call is offered only to a customer who asked for one (ruling 264).
+    leadCase:
+      action === 'offer_call'
+        ? leadCase({ thread: thread(['customer', 'My kitchen tap drips. NG9 2AB. Can you give me a ring?']) })
+        : leadCase(),
     config: configFor('chat_scoping'),
     trigger,
     ports,

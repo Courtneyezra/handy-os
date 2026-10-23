@@ -72,10 +72,8 @@ export type FixedLineKind =
   | 'greeting';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
-  voice_note_unavailable:
-    "I can't listen to voice notes here. Can you type it out, or shall I give you a ring?",
-  customer_media_unavailable:
-    "I couldn't open that. Can you send it again, type it out or have a quick call?",
+  voice_note_unavailable: "I can't listen to voice notes here. Can you type it out for me?",
+  customer_media_unavailable: "I couldn't open that. Can you send it again or type it out?",
   gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.\n\nThanks\nBen",
   asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.\n\nThanks\nBen",
   complaint:

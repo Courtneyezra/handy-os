@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 3 Oct 2026, this record holds 263 answers, the highest being 263. A copy that does not
+AS AT 23 Oct 2026, this record holds 264 answers, the highest being 264. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1196,3 +1196,14 @@ safety checks applied to them; quick preset replies stay.
 
 **263. The assigned handyman sees his own job's price (supersedes 103 for the new system).** Captain, 5 Oct 2026: the
 per-job price is visible to the assignee; no totals or ledger (answers 102 and 104 unchanged).
+
+**264. Emojis, a call only on request, the postcode last, and "any questions" after the quote (supersedes the
+automatic call offer of answers 143, 192, 250, 258 and 259).** Captain, 23 Oct 2026, on the local chat bench: "emojis
+are ok in correct placements but only a wave or smile or laughing if needed , call offer only on request, as for a
+postcode post scoping completed before we can quote if not mentioned in the chat above. Ben can say any question,
+happy to answer, Tone is perfect." Emojis: only a wave, a smile or a laugh, where natural such as a greeting, at most one
+a reply, none in a serious message (a complaint, an emergency, a stop). The desk offers or arranges a call only when the
+customer asks for one: no call offer on the first reply to an enquiry, with the quote, or anywhere else unprompted; the
+emergency bridged call is unchanged. The postcode is asked once scoping is otherwise done and before the quote is
+drafted, only when it has not already been given in the conversation; no quote is drafted without it. After the quote
+link, Ben adds a line in the spirit of "Any questions, happy to answer." The tone ("Lovely", "Cheers", "No worries") stands.

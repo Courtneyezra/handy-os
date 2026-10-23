@@ -504,7 +504,7 @@ describe('lead service boundaries', () => {
               ],
             },
     });
-    await writesIn(phone, 'My tap drips. NG9 2AB');
+    await writesIn(phone, 'My tap drips. NG9 2AB. Can you give me a ring?');
     later(QUIET_MS);
     await workDeskQueue(t.db, business, worker(client));
     expect(wiresTo(phone).at(-1)?.body).toMatch(/Fancy a quick call\?/);
@@ -886,4 +886,87 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
   } finally {
     await isolated.close();
   }
+});
+
+describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each its own WhatsApp', () => {
+  const answersWith = (text: string, offer = false) =>
+    new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                ...(offer ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
+                { name: 'send_message', input: { text, template: null } },
+              ],
+            },
+    });
+
+  async function bench(customerSays: string, client: FakeModelClient) {
+    const phone = mobile();
+    const paced = providers.messaging.paced.length;
+    await writesIn(phone, customerSays);
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const sent = wiresTo(phone);
+    // One turn on the conversation, its bubbles kept as paragraphs.
+    const [turn] = await t.admin<{ body: string }>(
+      `select t.body from turns t
+         join party_identifiers pi on pi.id = t.party_identifier_id and pi.business_id = t.business_id
+        where pi.value = $1 and t.direction = 'outbound'`,
+      [phone],
+    );
+    return { sent, paced: providers.messaging.paced.length - paced, turn: turn! };
+  }
+
+  it.each([
+    [
+      'written as bubbles',
+      "No worries, I can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIf you can send a photo of the wall, that'd help me price it.",
+      [
+        'No worries, I can sort both of those.',
+        'Have you got the bracket and the doorbell already?',
+        "If you can send a photo of the wall, that'd help me price it.",
+      ],
+    ],
+    [
+      'crammed into one paragraph',
+      "No worries, I can sort both of those. Have you got the bracket and the doorbell already? If you can send a photo of the wall, that'd help me price it.",
+      [
+        'No worries, I can sort both of those. Have you got the bracket and the doorbell already?',
+        "If you can send a photo of the wall, that'd help me price it.",
+      ],
+    ],
+  ])(
+    'sends a reply %s as at most three WhatsApp messages, with no call offered unasked',
+    async (_, text, bubbles) => {
+      const { sent, paced, turn } = await bench(
+        'I need a tv putting on a wall and a ring doorbell fitting',
+        answersWith(text),
+      );
+      expect(sent.map((m) => m.body)).toEqual(bubbles);
+      expect(sent.length).toBeLessThanOrEqual(3);
+      expect(sent.every((m) => m.channel === 'whatsapp' && !m.body.includes('\n\n'))).toBe(true);
+      // Spaced like a person typing.
+      expect(paced).toBe(bubbles.length - 1);
+      expect(turn.body).toBe(bubbles.join('\n\n'));
+    },
+  );
+
+  it('refuses a call offer the customer did not ask for, so none goes', async () => {
+    const { sent } = await bench(
+      'I need a tv putting on a wall and a ring doorbell fitting',
+      answersWith('No worries, I can sort both of those. Fancy a quick call?', true),
+    );
+    expect(sent.map((m) => m.body).join(' ')).not.toMatch(/call|ring you/i);
+  });
+
+  it('offers the call a customer asked for in a bubble of its own, last', async () => {
+    const { sent } = await bench(
+      'I need a tv putting on a wall. Can you give me a ring?',
+      answersWith('No worries, I can sort that. Fancy a quick call?', true),
+    );
+    expect(sent.map((m) => m.body)).toEqual(['No worries, I can sort that.', 'Fancy a quick call?']);
+  });
 });

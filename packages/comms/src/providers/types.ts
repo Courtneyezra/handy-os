@@ -66,6 +66,11 @@ export interface MessagingProvider {
    * provider cannot answer.
    */
   lineType(phone: string): Promise<LineType>;
+  /**
+   * How the wire waits between the bursts of one WhatsApp reply. A real provider leaves it out and
+   * the gate waits on a timer; a fake answers at once and keeps what it was asked to wait.
+   */
+  pace?(ms: number): Promise<void>;
 }
 
 export interface EmailMessage {

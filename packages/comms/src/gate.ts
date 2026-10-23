@@ -2,7 +2,7 @@ import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { takeThread, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -125,11 +125,15 @@ const isRunId = (value: unknown): value is string => typeof value === 'string' &
  * billed and could arrive out of order, so they are joined into one message. Same words, one send.
  */
 export function smsBody(body: string): string {
+  return burstsOf(body).join('\n\n');
+}
+
+/** A body's bursts, in order: the words between its lone `---` lines. */
+export function burstsOf(body: string): string[] {
   return body
     .split(/\n\s*---\s*\n/)
     .map((part) => part.trim())
-    .filter(Boolean)
-    .join('\n\n');
+    .filter(Boolean);
 }
 
 interface MessageContent {
@@ -273,6 +277,8 @@ interface Plan {
   channel: MessageChannel;
   to: string;
   body: string;
+  /** A desk reply's WhatsApp bubbles, each its own message in order; absent when the body goes as one. */
+  bursts?: string[];
   subject: string | null;
   template: TemplateRef | null;
   postCallFollowup: boolean;
@@ -297,6 +303,8 @@ interface Delivery {
   attempts: SendAttempt[];
   sent: { channel: MessageChannel; deliveryId: string } | null;
   whatsappFailure?: WhatsAppFailure;
+  /** A later burst the provider did not take after the first went: the rest of the reply is missing. */
+  burstFailed?: true;
 }
 
 type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
@@ -581,6 +589,7 @@ async function decide(
   }
 
   let body = approved?.body ?? message.body.trim();
+  let bursts: string[] | undefined;
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
   // Personal numbers never cross between a handyman and a customer, whoever wrote the words (PRD NN6).
   if (await carriesSomeoneElsesContact(scope, body, message.toPartyId))
@@ -731,7 +740,10 @@ async function decide(
     (channel === 'whatsapp' || channel === 'sms')
   ) {
     const keep = lines.data.filter((line) => line.kbId !== null).map((line) => line.text);
-    // Bubble separators are an internal format, never words to send to Twilio.
+    // Bubble separators are an internal format, never words to send to Twilio: on WhatsApp each
+    // burst goes as its own message (ruling 2), and the turn keeps them as paragraphs.
+    const split = burstsOf(body).map((burst) => withoutDashPunctuation(burst, keep));
+    if (channel === 'whatsapp' && split.length > 1) bursts = split;
     body = withoutDashPunctuation(smsBody(body), keep);
     lines.data = lines.data.map((line) =>
       line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
@@ -808,6 +820,7 @@ async function decide(
       channel,
       to: target.value,
       body,
+      ...(bursts ? { bursts } : {}),
       subject,
       template,
       postCallFollowup,
@@ -1369,6 +1382,9 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
+  // The first burst carries the turn: its delivery id, its receipts and any SMS fallback, which sends
+  // the whole body. The rest follow once it went, outside the authorization's transaction.
+  const [first, ...later] = plan.bursts ?? [plan.body];
   const whatsapp = await authorized(
     () =>
       attempt('whatsapp', () =>
@@ -1376,14 +1392,19 @@ async function deliver(
           turnId: plan.turnId,
           from: plan.from.whatsapp!,
           to: plan.to,
-          body: plan.body,
+          body: first!,
           ...(plan.template ? { template: plan.template } : {}),
         }),
       ),
     'whatsapp',
   );
   if (!whatsapp) return { attempts: [], sent: null };
-  if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
+  if (whatsapp.ok)
+    return {
+      attempts: [whatsapp],
+      sent: sentBy(whatsapp),
+      ...((await laterBursts(plan, providers, later)) ? {} : { burstFailed: true as const }),
+    };
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
   if (
     whatsapp.unknown ||
@@ -1399,6 +1420,27 @@ async function deliver(
     sent: fallback ? sentBy(fallback) : null,
     whatsappFailure,
   };
+}
+
+/**
+ * A reply's later bursts, each its own WhatsApp after its typing gap. They carry no turn id: the turn's
+ * receipts follow its first burst. False when the provider did not take one; the rest are not sent.
+ */
+async function laterBursts(plan: Plan, providers: Providers, bursts: string[]): Promise<boolean> {
+  const pace = (ms: number) =>
+    providers.messaging.pace
+      ? providers.messaging.pace(ms)
+      : new Promise<void>((done) => setTimeout(done, ms));
+  for (const burst of bursts) {
+    // Spaced by roughly its typing time, so the bubbles land in order and read like a person (rulings 2, 91).
+    await pace(typingGap(burst));
+    try {
+      await providers.messaging.sendWhatsApp({ from: plan.from.whatsapp!, to: plan.to, body: burst });
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------- recording the outcome
@@ -1619,6 +1661,15 @@ async function settle(
     return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
   }
   const { channel, deliveryId } = delivery.sent;
+  // The reply went in part: a person finishes it.
+  if (delivery.burstFailed)
+    await noteUndelivered(scope, {
+      jobId: plan.jobId,
+      conversationId: plan.conversationId,
+      sender: plan.sender,
+      turnId: plan.turnId,
+      by: plan.approver,
+    });
   const fellBack = delivery.attempts.length > 1;
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
   await scope.tx

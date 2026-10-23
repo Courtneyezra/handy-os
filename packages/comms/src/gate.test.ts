@@ -23,7 +23,7 @@ import {
   recordMarketingConsent,
   recordOptOut,
 } from '@handy-os/identity';
-import { takeThread, releaseThread, threadHolds } from '@handy-os/desk';
+import { GAP_MAX_MS, GAP_MIN_MS, takeThread, releaseThread, threadHolds } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
@@ -315,23 +315,85 @@ describe('outbound punctuation at the one gate', () => {
     },
   );
 
-  it('sends paragraph breaks instead of internal bubble markers and keeps that copy on a retry', async () => {
+  it('sends each bubble as its own WhatsApp, in order after its typing gap, and keeps the copy as paragraphs on a retry', async () => {
     const customer = await whatsappCustomer();
     const message = await reply(customer.partyId, {
       sender: 'agent.desk',
       approver: agentActor('desk'),
       runId: 'bubble-tone-test',
-      body: 'Got that--thanks.\n---\nWhat is the postcode?',
+      body: 'Got that--thanks.\n---\nWhat is the postcode?\n---\nA photo of the wall would help.',
     });
+    const paced = providers.messaging.paced.length;
     const first = await send(message);
     expect(first.outcome).toBe('sent');
-    expect(providers.messaging.sent.at(-1)?.body).toBe('Got that, thanks.\n\nWhat is the postcode?');
-    expect(providers.messaging.sent.at(-1)?.body).not.toMatch(/--|—|–/);
+    const sent = providers.messaging.sent.filter((m) => m.to === customer.phone);
+    expect(sent.map((m) => m.body)).toEqual([
+      'Got that, thanks.',
+      'What is the postcode?',
+      'A photo of the wall would help.',
+    ]);
+    expect(sent.map((m) => m.channel)).toEqual(['whatsapp', 'whatsapp', 'whatsapp']);
+    expect(sent.map((m) => m.body).join(' ')).not.toMatch(/--|—|–|\n/);
+    // The first carries the turn and its receipts; the gap before each later one is short.
+    if (first.outcome !== 'sent') return;
+    expect(sent.map((m) => m.turnId)).toEqual([first.turnId, undefined, undefined]);
+    expect(first.deliveryId).toBe(sent[0]!.id);
+    expect(providers.messaging.paced).toHaveLength(paced + 2);
+    for (const gap of providers.messaging.paced.slice(paced)) {
+      expect(gap).toBeGreaterThanOrEqual(GAP_MIN_MS);
+      expect(gap).toBeLessThanOrEqual(GAP_MAX_MS);
+    }
+    const [row] = await t.admin<{ body: string }>('select body from turns where id = $1', [first.turnId]);
+    expect(row!.body).toBe('Got that, thanks.\n\nWhat is the postcode?\n\nA photo of the wall would help.');
     expect(await send({ ...message, body: 'Changed copy' })).toMatchObject({
       duplicate: true,
-      body: 'Got that, thanks.\n\nWhat is the postcode?',
+      body: 'Got that, thanks.\n\nWhat is the postcode?\n\nA photo of the wall would help.',
     });
+    expect(wires(customer.phone)).toEqual(['whatsapp', 'whatsapp', 'whatsapp']);
+  });
+
+  it('sends one bubble as one WhatsApp with no wait', async () => {
+    const customer = await whatsappCustomer();
+    const paced = providers.messaging.paced.length;
+    const result = await send(
+      await reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'one-bubble-test',
+        body: 'No worries, I can get that priced up.',
+      }),
+    );
+    expect(result.outcome).toBe('sent');
     expect(wires(customer.phone)).toEqual(['whatsapp']);
+    expect(providers.messaging.paced).toHaveLength(paced);
+  });
+
+  it('a later bubble the provider refuses stops the rest and puts the half-sent reply in front of Ben', async () => {
+    const customer = await whatsappCustomer();
+    const pace = providers.messaging.pace;
+    providers.messaging.pace = async () => providers.messaging.failNext('whatsapp', customer.phone, 63016);
+    const result = await send(
+      await reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'burst-failure-test',
+        jobId: seeded.first.jobId,
+        body: 'Lovely, thanks.\n---\nWhat is the postcode?\n---\nA photo would help.',
+      }),
+    ).finally(() => {
+      providers.messaging.pace = pace;
+    });
+    // The first bubble went, so the turn is sent; the reply is not whole, so a person finishes it.
+    expect(result.outcome).toBe('sent');
+    if (result.outcome !== 'sent') return;
+    expect(providers.messaging.sent.filter((m) => m.to === customer.phone).map((m) => m.body)).toEqual([
+      'Lovely, thanks.',
+    ]);
+    expect(
+      await t.admin(`select context->>'refusal' as refusal from exceptions where public_key = $1`, [
+        `message_unsent:${result.turnId}`,
+      ]),
+    ).toEqual([{ refusal: 'delivery_failed' }]);
   });
 
   it.each(['whatsapp'] as const)('preserves human text on %s', async (channel) => {
@@ -510,7 +572,8 @@ describe('a send that goes', () => {
       body: ['Thanks for that.', gas.text, offer.text].join('\n\n'),
       lines: [gas, offer],
     });
-    expect(wires(customer.phone)).toEqual(['whatsapp']);
+    // One WhatsApp per bubble, the first time only.
+    expect(wires(customer.phone)).toEqual(['whatsapp', 'whatsapp', 'whatsapp']);
     // They are in the turn's own row; the event record carries no words.
     const [turn] = await t.admin<{ lines: unknown }>(`select lines from turns where id = $1`, [
       (first as { turnId: string }).turnId,

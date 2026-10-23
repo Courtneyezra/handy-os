@@ -223,7 +223,11 @@ below names the test or journey that proves it.
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
-  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; automatic settlement is limited to a plain all-done answer to a message whose only question asks whether the job list is complete; recording facts never settles questions; a brief field only from a message a customer, a call or a person wrote, never a price;
+  words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; automatic settlement is limited to a plain all-done answer to a message whose only question asks whether the job list is complete; recording facts never settles questions; on WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
+  last, and a paragraph of more than two sentences broken into bubbles of two; a call offer only when
+  the customer asked for one, in Ben's first person, naming the next working morning truly (rulings 2,
+  89, 93, 264); at most one emoji, a wave, a smile or a laugh, and none in a serious message; `ready` only
+  with a postcode on the brief or the job; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes, no scoping question is still being asked (a validated optional call
   invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed for Ben to approve at the
@@ -558,8 +562,9 @@ while preserving their detail as notes. The [tool tests](src/tools/lead/tools.te
 [eval binding tests](../../tools/evals/lead.test.ts) prove object-shaped fields retain their names
 for N+1 trajectory matching.
 
-Free-text lead replies rejected by the renderer are held without delivery; template direct bubbles
-retain their existing path. The oversized-reply regression is in
+A free-text lead reply too long for three WhatsApp bubbles is refused by `send_message`, so the model
+can shorten it; one that still is not staged or rendered is held without delivery. Template direct
+bubbles retain their existing path. The oversized-reply regression is in
 [desk-turn tests](src/turn/desk-turn.test.ts).
 
 The date guard checks numbers next to temporal markers rather than rejecting quantities merely
