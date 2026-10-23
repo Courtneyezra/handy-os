@@ -117,7 +117,7 @@ export function historyStart(s: Scenario): number {
 }
 
 /** A job category for a line, read from its words: what the matcher and the engine price it under. */
-export function categoryOf(words: string): JobCategory {
+export function categoryOf(words: string, fallback = ''): JobCategory {
   const rules: [RegExp, JobCategory][] = [
     [/\btv\b|television/i, 'tv_mounting'],
     [/\block\b|\blocks\b/i, 'lock_change'],
@@ -135,7 +135,11 @@ export function categoryOf(words: string): JobCategory {
     [/plaster|hole/i, 'plastering'],
     [/shed|roof felt/i, 'carpentry'],
   ];
-  return rules.find(([re]) => re.test(words))?.[1] ?? 'general_fixing';
+  return (
+    rules.find(([re]) => re.test(words))?.[1] ??
+    rules.find(([re]) => re.test(fallback))?.[1] ??
+    'general_fixing'
+  );
 }
 
 const pence = (price: string) => Math.round(Number(price.replace(/[£,\s]/g, '')) * 100);
@@ -353,7 +357,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   const lines = (c.lines ?? [{ title: job[0]!.toUpperCase() + job.slice(1), price: '' }]).map((l) => ({
     title: l.title,
     detail: l.detail,
-    category: categoryOf(`${l.title} ${job}`),
+    category: categoryOf(`${l.title} ${l.detail ?? ''}`, job),
     pricePence: l.price ? pence(l.price) : null,
   }));
   const said = (value: unknown) => ({ value, confidence: 0.95, evidence_message: 1 });

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
+import { categoryOf } from './history';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
@@ -302,5 +303,19 @@ describe('the messaging budget', () => {
     );
     expect(messagingSpentPence(dir)).toBe(20);
     expect(MESSAGING_BUDGET.pence).toBe(2500);
+  });
+});
+
+describe('seeded quote line categories', () => {
+  it.each([
+    ['Replace kitchen mixer tap', '', 'replace kitchen mixer tap; regrout shower', 'plumbing_minor'],
+    ['Regrout bottom three rows of shower tiles', '', 'replace kitchen mixer tap; regrout shower', 'tiling'],
+    ['Regrout shower', '', 'mount TV; regrout shower', 'tiling'],
+    ['Mount TV', '', 'regrout shower; mount TV', 'tv_mounting'],
+    ['Repair damaged finish', 'Regrout shower tiles', 'replace kitchen mixer tap', 'tiling'],
+    ['Repair damaged finish', '', 'replace kitchen mixer tap', 'plumbing_minor'],
+    ['Repair damaged finish', '', 'a small job', 'general_fixing'],
+  ])('classifies %s using its detail %s before the job %s', (title, detail, job, expected) => {
+    expect(categoryOf(`${title} ${detail}`, job)).toBe(expected);
   });
 });
