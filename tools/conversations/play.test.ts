@@ -83,6 +83,9 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(check(5, 'asks_postcode')?.pass).toBe(true);
   // Every reply is judged, and the global checks apply to it.
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
+  for (const path of scenario!.paths)
+    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length))
+      expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
   expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
@@ -388,3 +391,46 @@ it('rechecks the messaging balance under the lock and closes a refused guard', a
   expect(next).not.toBeNull();
   next?.finish('finished');
 });
+
+it('stops an unplayable action as incomplete before playing later turns', async () => {
+  const root = place('unplayable-action');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '93-missing-form.yaml'),
+    `id: 93-missing-form
+title: Web form without setup
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900127' }
+turns:
+  - action: web_form_submitted
+    expect:
+      checks: [silent]
+  - customer: ['Hi']
+    expect:
+      checks: [one_reply]
+judge: Friendly.
+`,
+  );
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(exit).toBe(1);
+  expect(json.scenarios).toHaveLength(1);
+  expect(json.scenarios[0]).toMatchObject({
+    status: 'incomplete',
+    reason: 'stopped at a turn not playable yet: main: turn 1: a web form needs setup.form with its message',
+    paths: [
+      {
+        name: 'main',
+        turns: [],
+        error: null,
+        unplayable: 'turn 1: a web form needs setup.form with its message',
+      },
+    ],
+  });
+}, 300_000);

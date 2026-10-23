@@ -886,6 +886,7 @@ async function preparePlay(
           }
         }
       } catch (e) {
+        if (e instanceof UnplayableTurn) throw e;
         error = e instanceof Error ? e.message : String(e);
       }
       const observation = await observe(burst, before);
