@@ -132,7 +132,7 @@ export const DEFAULT_SOURCING: Record<MaterialGroup, SupplyRoute> = {
 
 export const DEFAULT_MATERIALS_SETTINGS: MaterialsSettings = {
   repriceIntervalDays: 7,
-  // Monthly, on the weekly grid: every fourth run crawls the categories. The captain sets the cadence.
+  // Monthly on the weekly grid after a successful sweep; incomplete sweeps stay due (see categoriesDue).
   categoryCrawlIntervalDays: 28,
   staleAfterDays: 30,
   sourcing: DEFAULT_SOURCING,

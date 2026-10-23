@@ -447,8 +447,9 @@ its lines when it is priced, so a run never moves a price a customer has seen.
     step's Apify run and dataset saying how far it got. `material_import.started` and
     `material_import.progressed` record that; `material_import.recorded` holds the end: supplier,
     source, outcome and counts.
-  - A crawl whose actor runs all fail, or which has nothing routed to Screwfix, is recorded as
-    failed. Whatever pages it read stay written; nothing else is touched.
+  - At the end of the plan, a crawl is recorded as failed if no step has status `SUCCEEDED`,
+    including when nothing is routed to Screwfix. Whatever pages it read stay written; nothing
+    else is touched. Reaching the spend cap closes the crawl as completed, as described below.
   - Nothing is deleted. An item a supplier stops listing simply goes stale.
 - **Staleness.** An imported price older than `materials.stale_after_days` (30) is hidden from the
   agent. An item a person entered has no captured price and never goes stale. The catalogue's
@@ -470,7 +471,7 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   ended and its items are read. Each of those is its own transaction, fenced by the queue claim.
   A slice enqueues the next, named for its number, at once or after a minute if Apify has nothing
   new yet. A killed slice loses at most the page in hand, and the next slice carries on from the
-  row. A crawl still running when the next day's run begins was cut off; it is closed as failed.
+  row. A crawl still running when a later run begins was cut off; it is closed as failed.
   An actor run started just before its slice died is unknown to the row and is started again, so
   repeated interruptions at that point can pay for the same step again.
 - **Spend cap** (`materials.apify_max_charge_usd`, $25). Before each actor run starts, what the run
