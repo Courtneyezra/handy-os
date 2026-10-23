@@ -68,7 +68,7 @@ const newJob = () =>
     postcode: 'NG1 1AA',
   });
 const files = memoryObjectStore({ durability: 'stored' });
-function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]> = {}) {
+function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]> = {}, clock = () => NOW) {
   return createApp({
     auth: {
       db: t.db,
@@ -81,7 +81,7 @@ function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]>
         handyman: { provider: 'clerk', subject: handyman ?? 'nobody', expiresAt: new Date('2099-01-01') },
       }),
       clerkWebhookSigningSecret: null,
-      now: () => NOW,
+      now: clock,
     },
     photos: files,
     ...extras,
@@ -659,107 +659,133 @@ it('keeps the emergency minimum once through time edits, added lines and accepte
   ]);
 });
 
-it('charges the emergency minimum when the customer declines a line, from preview through checkout', async () => {
-  const jobId = await newJob();
-  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-  await withBusiness(t.db, seeded.first, async (scope) => {
-    await setQuotingSetting(
-      scope,
-      'quoting.emergency_rate',
-      { version: 4, hourlyPence: 9000, minimumChargePence: 9000 },
-      systemActor('test'),
+it.each([false, true])(
+  'preserves emergency adjustments through selection and checkout (reissue: %s)',
+  async (reissue) => {
+    const jobId = await newJob();
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setQuotingSetting(
+        scope,
+        'quoting.emergency_rate',
+        { version: 4, hourlyPence: 9000, minimumChargePence: 9000 },
+        systemActor('test'),
+      );
+      const id = randomUUID();
+      await scope.tx
+        .insert(schema.assignments)
+        .values({ id, businessId: scope.businessId, jobId, contractorPartyId: handyman, role: 'lead' });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId: handyman, role: 'lead' },
+        jobId,
+        idempotencyKey: `test:assignment:${id}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: seeded.first.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: systemActor('test'),
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:address:${jobId}`,
+        jobId,
+      });
+    });
+    const input = {
+      jobId,
+      byPartyId: seeded.first.parties.operator,
+      emergency: true,
+      edit: {
+        lines: ['leak', 'pipe'].map((lineKey) => ({
+          lineKey,
+          add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 },
+        })),
+      },
+    };
+    const preview = await previewManualQuote(t.db, seeded.first, input);
+    expect(preview.totalPence).toBe(9000);
+    expect(preview.lines.map((line) => line.amountPence)).toEqual([4500, 4500]);
+    const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
+    await approveOrEditQuote(t.db, seeded.first, { versionId: sent.versionId, byPartyId: handyman });
+    const link = await withBusiness(t.db, seeded.first, (scope) =>
+      createQuoteLink(scope, { quoteId: sent.quoteId, by: systemActor('test') }),
     );
-    const id = randomUUID();
-    await scope.tx
-      .insert(schema.assignments)
-      .values({ id, businessId: scope.businessId, jobId, contractorPartyId: handyman, role: 'lead' });
-    await appendEvent(scope, {
-      type: 'assignment.made',
-      actor: systemActor('test'),
-      subjectId: id,
-      payload: { jobId, contractorPartyId: handyman, role: 'lead' },
-      jobId,
-      idempotencyKey: `test:assignment:${id}`,
+    let testNow = NOW;
+    const payments = createFakePaymentProvider({ now: () => testNow });
+    const api = app(
+      handyman,
+      {
+        quotePage: {
+          payments,
+          documents: createFakeDocumentStore(),
+          notices: { providers: createFakeProviders(), now: () => NOW },
+          paymentWebhookSecretFor: () => SECRET,
+          publicBaseUrl: ORIGIN,
+          webBaseUrl: 'https://app.example.invalid',
+        },
+      },
+      () => testNow,
+    );
+    const post = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown) =>
+      api.fetch(
+        new Request(ORIGIN + QUOTE_PAGE_ROUTES[route].replace(':token', link.token), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    let expected = 9000;
+    if (reissue) {
+      await post('open', {});
+      testNow = new Date(NOW.getTime() + 49 * 60 * 60 * 1000);
+      const refreshed = await post('refresh', {});
+      expect(refreshed.status).toBe(200);
+      expect(QuotePageView.parse(await refreshed.json()).quote!.totalPence).toBe(9500);
+      const version = await withBusiness(
+        t.db,
+        seeded.first,
+        async (scope) => (await loadQuoteForJob(scope, jobId))!.current!,
+      );
+      expect(version.totalPence).toBe(9500);
+      expect(version.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(9500);
+      const full = QuoteChoicePrice.parse(await (await post('price', {})).json());
+      expect(full.totalPence).toBe(9500);
+      expected += version.lines.find((line) => line.lineKey === 'leak')!.adjustmentPence;
+    }
+    const pricedResponse = await post('price', { declined: ['pipe'] });
+    expect(pricedResponse.status).toBe(200);
+    const priced = QuoteChoicePrice.parse(await pricedResponse.json());
+    expect(priced.totalPence).toBe(expected);
+    const day = priced.dates![0]!;
+    const checkout = await post('checkout', {
+      declined: ['pipe'],
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
     });
-    await scope.tx
-      .update(schema.jobs)
-      .set({ propertyId: seeded.first.propertyId })
-      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-    await appendEvent(scope, {
-      type: 'job.enquiry_projected',
-      actor: systemActor('test'),
-      subjectId: jobId,
-      payload: { scopeVersion: 1 },
-      idempotencyKey: `test:address:${jobId}`,
-      jobId,
-    });
-  });
-  const input = {
-    jobId,
-    byPartyId: seeded.first.parties.operator,
-    emergency: true,
-    edit: {
-      lines: ['leak', 'pipe'].map((lineKey) => ({
-        lineKey,
-        add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 },
-      })),
-    },
-  };
-  const preview = await previewManualQuote(t.db, seeded.first, input);
-  expect(preview.totalPence).toBe(9000);
-  expect(preview.lines.map((line) => line.amountPence)).toEqual([4500, 4500]);
-  const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
-  await approveOrEditQuote(t.db, seeded.first, { versionId: sent.versionId, byPartyId: handyman });
-  const link = await withBusiness(t.db, seeded.first, (scope) =>
-    createQuoteLink(scope, { quoteId: sent.quoteId, by: systemActor('test') }),
-  );
-  const payments = createFakePaymentProvider({ now: () => NOW });
-  const api = app(handyman, {
-    quotePage: {
-      payments,
-      documents: createFakeDocumentStore(),
-      notices: { providers: createFakeProviders(), now: () => NOW },
-      paymentWebhookSecretFor: () => SECRET,
-      publicBaseUrl: ORIGIN,
-      webBaseUrl: 'https://app.example.invalid',
-    },
-  });
-  const post = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown) =>
-    api.fetch(
-      new Request(ORIGIN + QUOTE_PAGE_ROUTES[route].replace(':token', link.token), {
+    expect(checkout.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await checkout.json());
+    expect(started.amountPence).toBe(priced.deposit.duePence);
+    const reference = started.payUrl.split('/').at(-1)!;
+    payments.settlePayment(reference, testNow);
+    const webhook = payments.webhookFor(reference, SECRET, testNow);
+    const settled = await api.fetch(
+      new Request(`${ORIGIN}/webhooks/payments/${seeded.first.businessId}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        body: webhook.rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
       }),
     );
-  const pricedResponse = await post('price', { declined: ['pipe'] });
-  expect(pricedResponse.status).toBe(200);
-  const priced = QuoteChoicePrice.parse(await pricedResponse.json());
-  expect(priced.totalPence).toBe(9000);
-  const day = priced.dates![0]!;
-  const checkout = await post('checkout', {
-    declined: ['pipe'],
-    day: day.day,
-    slot: day.slots[0],
-    paymentOption: 'deposit_then_balance',
-  });
-  expect(checkout.status).toBe(200);
-  const started = QuoteCheckoutStarted.parse(await checkout.json());
-  expect(started.amountPence).toBe(priced.deposit.duePence);
-  const reference = started.payUrl.split('/').at(-1)!;
-  payments.settlePayment(reference, NOW);
-  const webhook = payments.webhookFor(reference, SECRET, NOW);
-  const settled = await api.fetch(
-    new Request(`${ORIGIN}/webhooks/payments/${seeded.first.businessId}`, {
-      method: 'POST',
-      body: webhook.rawBody,
-      headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
-    }),
-  );
-  expect(await settled.json()).toEqual({ ok: true, outcome: 'booked' });
-  const invoices = await t.admin<{ total_gross_pence: number }>(
-    'select total_gross_pence from invoices where job_id = $1',
-    [jobId],
-  );
-  expect(invoices[0]!.total_gross_pence).toBe(9000);
-});
+    expect(await settled.json()).toEqual({ ok: true, outcome: 'booked' });
+    const invoices = await t.admin<{ total_gross_pence: number }>(
+      'select total_gross_pence from invoices where job_id = $1',
+      [jobId],
+    );
+    expect(invoices[0]!.total_gross_pence).toBe(expected);
+  },
+);

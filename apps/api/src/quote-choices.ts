@@ -23,11 +23,11 @@ import {
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { foldDeltaIntoLines, labourAtRate, type TierPremium } from '@handy-os/domain';
+import type { TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
   decideQuoteLines,
-  EmergencyRateSchema,
+  emergencyChargeLines,
   flexOptionsOf,
   keptTierPrice,
   loadFlexConfig,
@@ -161,21 +161,13 @@ export const recordedQuoteChoices: QuoteChoices = {
     })),
   charge: async (scope, version, { accepted, tier }) => {
     const kept = keptLines(version, accepted);
-    const rate = EmergencyRateSchema.safeParse(version.pricing.emergencyRate);
-    const labour = rate.success ? kept.map((line) => labourAtRate(line.minutes, rate.data.hourlyPence)) : [];
-    const topUp = rate.success
-      ? foldDeltaIntoLines(Math.max(0, rate.data.minimumChargePence - sumPence(labour)), labour)
-      : [];
-    const lines = pricedLinesOfQuote(
-      rate.success
-        ? kept.map((line, i) => ({ ...line, labourPence: labour[i]!, adjustmentPence: topUp[i]! }))
-        : kept,
-    );
+    const emergency = emergencyChargeLines(version, accepted);
+    const lines = pricedLinesOfQuote(emergency ?? kept);
     if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
     const options = flexOptionsOf(version.flexOptions);
     const option = options?.tiers.find((o) => o.tier === tier);
     if (!options || !option) throw new TierUnavailableError(tier);
-    if (rate.success) return { lines, discountPence: 0, premiumPence: 0 };
+    if (emergency) return { lines, discountPence: 0, premiumPence: 0 };
     const base = sumPence(lines.map((line) => line.grossPence));
     const labourPence = sumPence(
       lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence),

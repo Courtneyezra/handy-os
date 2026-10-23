@@ -359,3 +359,5 @@ export {
   type RecordedPriceFactor,
 } from './rate-card-pricing';
 export { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
+
+export { emergencyChargeLines } from './emergency-charge';

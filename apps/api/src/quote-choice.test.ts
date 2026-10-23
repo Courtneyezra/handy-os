@@ -784,10 +784,31 @@ it('reconciles selected emergency labour before both null and date-tier charges'
         .map((line) => ({ ...line, minutes: 30, labourPence: 4500, materialsPence: 0, adjustmentPence: 0 })),
     };
     for (const tier of [null, 'pick_a_day', 'flex', 'priority'] as const) {
+      const minimumAndUplift = { ...version, lines: [{ ...version.lines[0]!, adjustmentPence: 5000 }] };
+      const reissued = await recordedQuoteChoices.charge(scope, minimumAndUplift, {
+        accepted: [version.lines[0]!.lineKey],
+        tier,
+      });
+      expect(reissued.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9500);
+
       for (const accepted of [version.lines.map((line) => line.lineKey), [version.lines[0]!.lineKey]]) {
         const result = await recordedQuoteChoices.charge(scope, version, { accepted, tier });
         expect(result.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
         expect(result).toMatchObject({ discountPence: 0, premiumPence: 0 });
+        const uplifted = {
+          ...version,
+          lines: version.lines.map((line) => ({ ...line, adjustmentPence: 300 })),
+        };
+        const uplift = await recordedQuoteChoices.charge(scope, uplifted, { accepted, tier });
+        expect(uplift.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(
+          9000 + accepted.length * 300,
+        );
+        const carried = {
+          ...version,
+          lines: version.lines.map((line, i) => ({ ...line, adjustmentPence: i === 0 ? 4500 : -4500 })),
+        };
+        const carry = await recordedQuoteChoices.charge(scope, carried, { accepted, tier });
+        expect(carry.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
       }
     }
   });
