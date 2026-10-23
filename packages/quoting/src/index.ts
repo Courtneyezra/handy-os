@@ -260,7 +260,6 @@ export {
   type FlexOptions,
 } from './flex-options';
 export {
-  DEFAULT_EMERGENCY_RATE,
   DEFAULT_FLEX_CONFIG,
   DEFAULT_PRICE_CARD,
   DEFAULT_RATE_CARD,
