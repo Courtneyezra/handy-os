@@ -37,6 +37,20 @@ describe('the questions still open', () => {
     ]);
   });
 
+  it.each([
+    'Is there anything else on the list besides the doors?',
+    'Just checking, is there anything else on the list besides the doors?',
+    'Have you got anything else on the list?',
+    'Are there any other jobs?',
+    'Have you got any more bits?',
+  ])('never keeps the legacy list-completion question open: %s', (question) => {
+    expect(
+      open({
+        thread: thread(['customer', 'Fit doors'], ['agent', question], ['customer', 'no thats all for now']),
+      }),
+    ).toEqual([]);
+  });
+
   it('retains ambiguous questions after partial answers, counterquestions and overlapping facts', () => {
     for (const reply of ["Yes, that's everything", 'Can you supply it?']) {
       expect(
@@ -57,6 +71,9 @@ describe('the questions still open', () => {
     for (const question of [
       'Will you be supplying the toilet seat?',
       'Have you got the new seat, and is that everything?',
+      'Have you got the new seat, and is there anything else on the list besides the doors?',
+      'Is there anything else on the list besides the doors, and have you got the new seat?',
+      'Have you got anything else on the list, and will you supply the toilet seat?',
       'Is that everything, and will you be supplying the new toilet seat?',
       'Is that everything; will you be supplying the new toilet seat?',
       'Will you supply the toilet seat and what is the postcode?',
@@ -433,6 +450,35 @@ describe('the guards over open questions', () => {
     expect(
       await send('Just checking again, are you supplying the new toilet seat?', reminded),
     ).toBeUndefined();
+  });
+
+  it('allows a fully scoped case to become ready after the bench reply-5 question', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Replace the tap'],
+        ['agent', 'Is there anything else on the list besides the doors?'],
+        ['customer', 'no thats all for now'],
+      ),
+      brief: {
+        category: 'tap_replacement',
+        fields: {
+          job_type: { value: 'replace tap', confidence: 1, evidence: 1 },
+          tap_type: { value: 'mixer', confidence: 1, evidence: 1 },
+          under_sink_access: { value: true, confidence: 1, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    const ctx = toolContext(c, {
+      ports: {
+        gate: (brief, lc) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+        },
+      },
+    });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });
 
   it('keeps the case out of ready while a question is open, until it is marked settled', async () => {

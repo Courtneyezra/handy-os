@@ -32,4 +32,4 @@ export function jobListState(file: CaseFile, now: Date): JobListState {
  * never an open question (`tools/lead/questions.ts`).
  */
 export const RE_JOB_LIST_QUESTION =
-  /\b(?:is that (?:everything|all|it)|anything else|any other (?:jobs?|work|bits)|any more (?:jobs?|work|bits))\b/i;
+  /\b(?:is that (?:everything|all|it)|(?:(?:is|are) there |have you got )?(?:anything else|any other (?:jobs?|work|bits)|any more (?:jobs?|work|bits)))\b/i;
