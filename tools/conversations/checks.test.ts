@@ -215,6 +215,12 @@ describe('the check vocabulary', () => {
     expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
     expect(passes('asks_question', seen(["Tell me what the few things are, and I'll price it."]))).toBe(true);
     expect(
+      passes(
+        'asks_question',
+        seen(["Yes, no problem at all 👋 Tell me what jobs you've got and I'll get them priced up."]),
+      ),
+    ).toBe(true);
+    expect(
       passes('says_any:"insured|public liability"', seen(["Yes, I've got public liability cover."])),
     ).toBe(true);
     expect(passes('says_any:"within a few days"', seen(['Soon.']))).toBe(false);

@@ -718,6 +718,17 @@ async function preparePlay(
           [b, burst],
         )
       : [];
+    // The opt-out classifier's verdict on each message: a blocked one hands the conversation to a person.
+    const communication = burst.length
+      ? await database.admin<{ reading: string }>(
+          `select concat_ws(' ', 'communication', payload->'arguments'->>'kind', payload->'arguments'->>'confidence',
+                    case when (payload->'arguments'->>'blocked')::boolean then 'blocked' end) as reading
+             from events
+            where business_id=$1 and type in ('router.decided', 'agent.decided') and subject_id = any($2::uuid[])
+              and payload->>'action' = 'communication.classified'`,
+          [b, burst],
+        )
+      : [];
     const heldForJob = burst.length
       ? await database.admin<{ id: string }>(
           `select id from events where business_id=$1 and type='turn.held_for_job' and subject_id = any($2::uuid[])`,
@@ -767,7 +778,7 @@ async function preparePlay(
           })
         : null,
       routerAttachments: routed.map((r) => r.attachment),
-      routerReadings: routed.map((r) => r.reading),
+      routerReadings: [...communication, ...routed].map((r) => r.reading),
       routedToHandyman: routedOn,
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
