@@ -571,9 +571,16 @@ describe('the Screwfix crawl', () => {
     );
   });
 
+  it('retries the categories the week after a spend-capped crawl', async () => {
+    const apify = recordedApify();
+    const { last } = await crawl(seeded.second, apify, '2026-12-13');
+    expect(apify.started.map((s) => s.key)).toEqual([SEALANTS, TAP]);
+    expect(last.outcome).toBe('completed');
+  });
+
   it('records a failed run and leaves the price list alone when no actor run can start', async () => {
     const before = await importedSkus(seeded.second);
-    const { last } = await crawl(seeded.second, recordedApify(RECORDED, { refuse: [TAP] }), '2026-12-13');
+    const { last } = await crawl(seeded.second, recordedApify(RECORDED, { refuse: [TAP] }), '2026-12-14');
     expect(last).toMatchObject({ outcome: 'failed', added: 0, priced: 0 });
     expect((await importRun(seeded.second, last.importId)).detail).toMatchObject({
       failure: 'no actor run succeeded',
@@ -595,6 +602,17 @@ describe('the Screwfix crawl', () => {
     expect(last.outcome).toBe('completed');
     // The first ask finds the page already pushed; the next two find nothing new and wait.
     expect(waits.filter((w) => w === POLL_MS)).toHaveLength(2);
+  });
+
+  it.each([
+    { runOn: '2027-02-07', nextOn: '2027-02-14', options: { refuse: [SEALANTS] } },
+    { runOn: '2027-04-04', nextOn: '2027-04-11', options: { stop: [SEALANTS] } },
+  ])('retries an unsuccessful category step after $runOn', async ({ runOn, nextOn, options }) => {
+    const partial = await crawl(seeded.second, recordedApify(RECORDED, options), runOn);
+    expect(partial.last.outcome).toBe('completed');
+    const apify = recordedApify();
+    await crawl(seeded.second, apify, nextOn);
+    expect(apify.started.map((s) => s.key)).toEqual([SEALANTS, TAP]);
   });
 });
 

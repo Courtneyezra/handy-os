@@ -258,7 +258,7 @@ count was read):
 
 | Run                                                         | Products              | Cost at $4.75 per 1,000 plus starts |
 | ----------------------------------------------------------- | --------------------- | ----------------------------------- |
-| Category crawl of the allow list (167 categories)           | about 5,000 to 17,000 | about $25 to $85                    |
+| Category crawl of the allow list (165 categories)           | about 5,000 to 17,000 | about $25 to $85                    |
 | Keyword top-up (74 keywords routed to Screwfix, 12 at most) | at most 888           | at most about $4.60                 |
 | A month: one category crawl and four top-ups                |                       | about $45 to $105                   |
 

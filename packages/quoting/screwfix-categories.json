@@ -506,18 +506,6 @@
       "approxProducts": 80
     },
     {
-      "path": "decorating/interior-paints/cat850142",
-      "group": "decorating",
-      "category": "painting",
-      "approxProducts": 500
-    },
-    {
-      "path": "decorating/exterior-paints/cat14800001",
-      "group": "decorating",
-      "category": "painting",
-      "approxProducts": 150
-    },
-    {
       "path": "decorating/primer-paints/cat850180",
       "group": "decorating",
       "category": "painting",
@@ -1095,6 +1083,20 @@
       "category": "painting",
       "approxProducts": 400,
       "why": "Wallpaper: the customer usually chooses and buys it."
+    },
+    {
+      "path": "decorating/interior-paints/cat850142",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 500,
+      "why": "Left out under the captain's sourcing split: bulk paint comes from the merchant. Could be added back if the captain wants small tins from Screwfix."
+    },
+    {
+      "path": "decorating/exterior-paints/cat14800001",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 150,
+      "why": "Left out under the captain's sourcing split: bulk paint comes from the merchant. Could be added back if the captain wants small tins from Screwfix."
     }
   ],
   "excluded": [

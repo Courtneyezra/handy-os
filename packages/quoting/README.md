@@ -413,7 +413,7 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   its path after `/c/` on screwfix.com, its material group and its job category. Tools, workwear,
   storage, garden equipment, heating appliances and what Handy does not fit are left out. The file
   also records the categories flagged for the captain (tool accessories consumed on the job, and a
-  few Handy may not fit) and the departments excluded, with rough product counts. It is a draft for
+  few Handy may not fit, plus interior and exterior paints because bulk paint comes from the merchant) and the departments excluded, with rough product counts. It is a draft for
   the captain's review. A business replaces the list through the setting, so Ben can add or drop a
   category without code.
 - **The keyword top-up** (`materials-seed.json`, `materials.seed_keywords`). These are the earlier

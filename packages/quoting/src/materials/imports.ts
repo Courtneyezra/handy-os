@@ -311,9 +311,17 @@ async function categoriesDue(scope: BusinessScope, now: Date, intervalDays: numb
         ne(schema.materialImports.outcome, 'failed'),
       ),
     );
-  return !recent.some(({ detail }) =>
-    ((detail as Partial<CrawlDetail>).plan ?? []).some((step) => step.kind === 'category'),
-  );
+  return !recent.some(({ detail }) => {
+    const crawl = detail as Partial<CrawlDetail> & { stoppedBy?: string };
+    const plan = crawl.plan ?? [];
+    return (
+      !crawl.stoppedBy &&
+      plan.some((step) => step.kind === 'category') &&
+      plan.every((step, index) =>
+        step.kind !== 'category' ? true : crawl.steps?.[index]?.status === 'SUCCEEDED',
+      )
+    );
+  });
 }
 
 /**
