@@ -232,9 +232,9 @@ export function leadCaseOf(
 
 /**
  * Write the agent's brief back on the record: one fact per field, with its source turn and
- * confidence. A turn writes a key and value once: the facts from `since` (where the turn's facts
- * begin; this call's own by default) are the turn's, and the same key and value again only raises
- * the first one's confidence. The questions the agent marked settled go on the ask ledger.
+ * confidence. Among the lead facts from `since` (where the turn's facts begin; this call's own
+ * by default), only the last accepted value and evidence for each key are kept. The questions the
+ * agent marked settled go on the ask ledger.
  */
 export function recordLeadBrief(
   file: CaseFile,

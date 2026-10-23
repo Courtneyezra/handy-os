@@ -20,7 +20,7 @@ packages' services and never a table.
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                                                                                                                                             |
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                             |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                                           |
-| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply, then the brief's extraction pass; see [the lead agent](#the-lead-agent-wp3)                                                     |
+| `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3) for brief extraction                                                     |
 | `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                                           |
 
 ## What runs, and what does not yet
@@ -208,11 +208,8 @@ below names the test or journey that proves it.
   to the conversation and the one reply goes through the desk's one exit. On model failure,
   staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
-  and their decision audits survive a later model failure. On a scoping turn the thread's photos
-  are described once before the first round, for the loop and the extraction pass both, and the
-  extraction pass runs beside the loop rather than after it, so the reply waits on the loop's
-  rounds alone; the pass reads again after the loop only when the loop chose a category the pass did
-  not read under. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  and their decision audits survive a later model failure. The brief extraction described below
+  runs alongside the loop. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
@@ -222,7 +219,7 @@ below names the test or journey that proves it.
   the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
   read it from the case's own quote on the turn; no date the diary did not give; no phone number or
   email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
-  at most two questions a reply, never one asked before, within the state's question
+  at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts)) asked again only as a reminder, no
   "the quote will follow" while one is open in scoping, and the agent marks one its customer's
@@ -316,13 +313,16 @@ below names the test or journey that proves it.
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
   identity escalation and refusal of customer-set prices.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
-  brief holds (`src/turn/extract.ts`). After the loop of an inbound turn in a state that mounts
-  `update_brief`, and never on a turn that escalated, a structured call (the lead model, role
-  `specialist`) reads the whole thread, photo descriptions included, against the category's
+  brief holds (`src/turn/extract.ts`). On an inbound turn in a state that mounts `update_brief`,
+  undescribed photos are read before the first round, with media reads shared by the loop and
+  extraction. A structured call (the lead model, role `specialist`) then runs alongside the loop,
+  reading a snapshot of the whole thread, photo descriptions included, against the category's
   `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
   [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
-  category-selection call; no matching category skips extraction. Each field is its own property
-  typed by the taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count
+  category-selection call; no matching category skips extraction. The turn waits for extraction
+  before returning; if the loop selected a new category the successful pass did not select, it
+  reads again under that category after the loop. On an escalated turn its result is discarded.
+  Each field is its own property typed by the taxonomy, so a yes/no field cannot come back as words, and a note is a flag, a count
   or a term.
   The model gives each value's basis (said, hedged, or a photo) and the confidence is that basis's
   number (`BASIS_CONFIDENCE`), not the model's. It lists every stated fact before recording, and a

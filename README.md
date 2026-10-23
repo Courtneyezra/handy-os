@@ -287,7 +287,10 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Questions stay within the state's configured budget; when it is exhausted the desk offers a call.
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
-  Repeated questions are refused. The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
+  An unanswered question may be repeated only as an explicit reminder. The desk does not say the
+  quote will follow or finish automated scoping while its questions remain unanswered. The
+  [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns question settlement and guards.
+  The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
   owns the configuration contract. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)

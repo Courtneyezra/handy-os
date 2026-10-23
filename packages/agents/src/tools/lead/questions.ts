@@ -10,6 +10,8 @@
  *
  *   marked    the agent marked it settled (`update_brief`'s `settled_questions`), which the case
  *             record keeps (`LeadCase.settledQuestions`) for every later turn.
+ *   all done  a later customer message plainly confirms the job list is complete, after an agent
+ *             message whose only question asks that. All job-list reminders share one identity.
  *
  * Pure: it reads the case and nothing else.
  */
