@@ -255,6 +255,7 @@ it('requires both same-category TVs through recording, extraction, read-back and
   const c = leadCase({ thread: messages, brief: leadBriefOf(file, byTurn) });
   const ctx = toolContext(c, {
     ports: {
+      facts: () => [],
       gate: (brief, lc) => {
         const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
         return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };

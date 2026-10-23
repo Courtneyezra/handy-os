@@ -60,7 +60,7 @@ describe("the lead agent's requests as the provider compiles them", () => {
           (tool) => tool.name === 'update_brief',
         );
         if (!tool) continue;
-        const schema = tool.input_schema as {
+        const schema = tool.input_schema as unknown as {
           properties: {
             fields: {
               items: {

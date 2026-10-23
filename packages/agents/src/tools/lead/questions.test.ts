@@ -472,6 +472,7 @@ describe('the guards over open questions', () => {
     });
     const ctx = toolContext(c, {
       ports: {
+        facts: () => [],
         gate: (brief, lc) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
