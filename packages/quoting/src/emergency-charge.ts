@@ -18,9 +18,10 @@ export function emergencyMinimumForLines(
 }
 
 export function emergencyChargeLines(version: QuoteVersionView, accepted: readonly string[]) {
-  const rate = EmergencyRateSchema.safeParse(version.pricing.emergencyRate);
+  const pricing = z.looseObject({}).parse(version.pricing);
+  const rate = EmergencyRateSchema.safeParse(pricing.emergencyRate);
   if (!rate.success) return null;
-  const recorded = EmergencyMinimumSchema.parse(version.pricing.emergencyMinimum);
+  const recorded = EmergencyMinimumSchema.parse(pricing.emergencyMinimum);
   const kept = version.lines
     .filter((line) => accepted.includes(line.lineKey))
     .map((line) => ({

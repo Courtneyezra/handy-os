@@ -5,6 +5,7 @@
  * and tiers, and an engine draft, which offers no tiers.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
@@ -776,7 +777,7 @@ it('reconciles selected emergency labour before both null and date-tier charges'
     const version = {
       ...current,
       pricing: {
-        ...current.pricing,
+        ...z.looseObject({}).parse(current.pricing),
         emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
       },
       lines: current.lines
