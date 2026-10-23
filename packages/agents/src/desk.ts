@@ -53,7 +53,6 @@ import {
   CALL_NOW_LINE,
   morningSlot,
   EMERGENCY_CALL_LINE,
-  EMERGENCY_RING_AGAIN_AFTER_MS,
   EMERGENCY_UNBRIDGED_LINE,
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
@@ -4290,8 +4289,7 @@ export class Desk implements DeskLike {
   /**
    * The emergency call on the lead lane (rulings 256, 266; the captain's "(a) Offer then ring"). The
    * reply carries the safety advice and the call, and Ben's leg is placed on the same turn, at any
-   * hour; the bridge still checks its switch, the customer's consent and Ben's line. A repeat
-   * emergency message within the hour of a call rung does not ring him again. Null when nothing
+   * hour; the bridge still checks its switch, the customer's consent and Ben's line. Null when nothing
    * here applies, or when Ben could not be rung: the turn then goes on as it would have.
    */
   private async emergencyBridge(
@@ -4307,10 +4305,6 @@ export class Desk implements DeskLike {
     const offerDeps = (await this.callOfferSwitch()).deps;
     if (!offerDeps) return null;
     const at = this.now();
-    const recent = file.callOffer?.history.some(
-      (h) => h.event === 'rung_now' && at.getTime() - Date.parse(h.at) < EMERGENCY_RING_AGAIN_AFTER_MS,
-    );
-    if (recent) return null;
     const rung = offerDeps.acts
       ? await offerDeps.acts.ringNow(file, `desk:${file.id}:${turn.id}:call_now`).catch((error: unknown) => {
           rethrowObsoleteWork(error);

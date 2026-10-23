@@ -5,7 +5,7 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_LIST_SUBJECT, ledgerEntry } from '@handy-os/desk';
+import { JOB_LIST_SUBJECT, ledgerEntry, recordOffer, recordRungNow } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
@@ -99,9 +99,43 @@ describe('the lead agent on the desk', () => {
     expect(first.received.at(-1)).toBe("I'll give you a ring now.");
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    // A further emergency message within the hour does not ring him again.
-    await door.message({ from: DRAMA_PHONE, text: 'Water is still pouring out everywhere' });
-    expect(rings).toHaveLength(1);
+    await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring out of another pipe and I cannot stop it',
+    });
+    expect(rings).toHaveLength(2);
+  });
+
+  it('rings for a new emergency ten minutes after an ordinary call has finished', async () => {
+    let at = new Date('2026-10-20T10:00:00Z');
+    let busy = true;
+    const ringNow = vi.fn(async () =>
+      busy
+        ? { ok: false as const, detail: 'Ben is busy' }
+        : { ok: true as const, bridgeId: 'emergency-bridge' },
+    );
+    const { door } = leadDoor([], {}, () => false, {
+      now: () => at,
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => !busy, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const file = door.conversationOf(DRAMA_PHONE)!;
+    recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    recordRungNow(file.callOffer!, at, 'ordinary-bridge', 'ordinary-turn');
+    door.store.put(file);
+    busy = false;
+    at = new Date(at.getTime() + 10 * 60_000);
+    const result = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring out of a pipe and I cannot stop it',
+    });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
+    expect(result.received.at(-1)).toBe("I'll give you a ring now.");
   });
 
   it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {

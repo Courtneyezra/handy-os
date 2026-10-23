@@ -253,7 +253,7 @@ below names the test or journey that proves it.
   tools and guards, with no brief update and no scoping. On the lead lane an emergency of ruling
   256's kinds (`emergencyCallNeeded`) rings Ben through the bridge first, at any hour and before any
   escalation reply, and the customer gets the safety advice with "I'll give you a ring now." in its
-  own bubble; a further emergency message within the hour does not ring him again, and a call that
+  own bubble; the existing bridge busy check prevents ringing while Ben is on a call. A call that
   cannot be placed falls back to the safety line and a callback card. Proved by
   [`desk.test.ts`](src/desk.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by

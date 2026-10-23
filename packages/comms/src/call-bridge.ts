@@ -1888,7 +1888,14 @@ async function reopenOfferAfterCustomerMiss(
       const held = await storedCallFile(scope, row);
       if (!held?.file.callOffer) return;
       const slots = await nextCallbackSlots(scope, now);
-      if (!recordCustomerMissed(held.file.callOffer, now, row.id, slots)) return;
+      const offer = held.file.callOffer;
+      let offeredBridgeId = row.id;
+      if (offer.takenAs === 'now' && offer.bridgeId && offer.bridgeId !== row.id) {
+        const original = await lockBridge(scope, offer.bridgeId);
+        if (!original?.runId || !row.runId || benRetryRun(original.runId) !== row.runId.slice(4)) return;
+        offeredBridgeId = original.id;
+      }
+      if (!recordCustomerMissed(offer, now, offeredBridgeId, slots)) return;
       await saveCaseFile(scope, held, { by: BRIDGE, now });
     });
   try {

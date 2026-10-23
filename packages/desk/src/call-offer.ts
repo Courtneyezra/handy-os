@@ -189,8 +189,6 @@ export const INBOUND_MISSED_LINE =
   'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.';
 /** The call that rides on an emergency's safety advice, rung at once (rulings 256, 266). */
 export const EMERGENCY_CALL_LINE = "I'll give you a ring now.";
-/** How long after an emergency call is rung a further emergency message leaves Ben's line alone. */
-export const EMERGENCY_RING_AGAIN_AFTER_MS = 60 * 60_000;
 /** An emergency when Ben could not be rung: the advice stands and he picks it up himself (ruling 89). */
 export const EMERGENCY_UNBRIDGED_LINE = "I'll pick this up as soon as I can.";
 
@@ -667,7 +665,7 @@ export function nextCallMorning(at: Date): { ahead: number; weekday: number; day
   return {
     ahead,
     weekday: (today.weekday + ahead) % 7,
-    day: ukDayKey(new Date(at.getTime() + ahead * 86_400_000)),
+    day: ukDayKey(new Date(Date.UTC(today.year, today.month - 1, today.day + ahead, 12))),
   };
 }
 
