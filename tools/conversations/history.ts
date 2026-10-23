@@ -181,11 +181,11 @@ export function seedClient(step: () => SeedStep): ModelClient {
         if (call.user.startsWith('Choose the job category')) return { category: 'odd_jobs' };
         return {
           statements: [{ message: 1, fact: s.job, kind: 'job_detail', recorded_as: 'job_type' }],
-          fields: {
-            job_type: said(s.job),
-            customer_supplies_materials: said('no'),
-            ...(s.postcode ? { postcode: said(s.postcode) } : {}),
-          },
+          fields: [
+            { key: 'job_type', ...said(s.job) },
+            { key: 'customer_supplies_materials', ...said('no') },
+            ...(s.postcode ? [{ key: 'postcode', ...said(s.postcode) }] : []),
+          ],
           flags: [],
           counts: [],
           terms: [],
@@ -591,8 +591,11 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
 
   // ---- the customer books a day and pays the deposit on the quote page ---------------------------
   const view = QuotePageView.parse(await ok(await page(QUOTE_PAGE_ROUTES.open, {}), 'the quote page'));
-  // Pick a Day: the first of the quote's date tiers when it offers them, else the page's own dates.
-  const pickADay = view.quote?.dateTiers.find((t) => t.chooser === 'exact_date' && t.discountBps === 0);
+  // Pick a Day: the full-price exact-date tier when the quote offers tiers (not Priority, which
+  // carries a premium and starts inside the cancellation period), else the page's own dates.
+  const pickADay = view.quote?.dateTiers.find(
+    (t) => t.chooser === 'exact_date' && t.discountBps === 0 && t.premiumPence === undefined,
+  );
   const offered = (pickADay?.days ?? view.dates).filter((d) => d.slots.length);
   const wanted = c.date ? offered.find((d) => d.day === c.date) : undefined;
   const fromClock = new Date(at).toISOString().slice(0, 10);
@@ -607,7 +610,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         day: day.day,
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
-        startWithinCancellationPeriod: true,
         ...(pickADay ? { tier: pickADay.tier } : {}),
       }),
       'checkout',

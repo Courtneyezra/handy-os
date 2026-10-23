@@ -406,20 +406,26 @@ export function leadAgentFor(
     },
     async recordGate(file, turn, decision) {
       await withBusiness(db, context, async (scope) => {
-        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        if (await loggedAlready(scope, file.id, [gateKey(turn, decision)])) return;
         await writeGate(scope, file.id, turn, decision, now());
       });
     },
     async recordDecisions(file, turn, decisions) {
       await withBusiness(db, context, async (scope) => {
-        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        const keys = decisions.map((d) => decisionKey(turn, d));
+        if (await loggedAlready(scope, file.id, keys)) return;
         await writeDecisions(scope, file.id, turn, decisions, now());
       });
     },
     // A turn's whole log in one transaction: a retried turn finds none of a failed attempt's.
     async recordTurn(file, turn, entries) {
       await withBusiness(db, context, async (scope) => {
-        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        const keys = entries.flatMap((entry) =>
+          entry.kind === 'decisions'
+            ? entry.decisions.map((d) => decisionKey(turn, d))
+            : [gateKey(turn, entry.decision)],
+        );
+        if (await loggedAlready(scope, file.id, keys)) return;
         for (const entry of entries)
           await (entry.kind === 'decisions'
             ? writeDecisions(
@@ -444,7 +450,6 @@ async function writeGate(
   decision: LeadGateRecord,
   at: Date,
 ) {
-  const key = `${turn.turnId ?? turn.runId}:gate.${decision.kind}`;
   return recordGateDecision(scope, {
     ...decision,
     caseFileId,
@@ -457,7 +462,7 @@ async function writeGate(
         : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
     autonomy: 'auto',
     at,
-    idempotencyKey: key,
+    idempotencyKey: gateKey(turn, decision),
   });
 }
 
@@ -469,7 +474,6 @@ async function writeDecisions(
   at: Date,
 ): Promise<void> {
   for (const d of decisions) {
-    const key = `${turn.turnId ?? turn.runId}:${d.step}`;
     await recordAgentDecision(scope, {
       caseFileId,
       turnId: turn.turnId,
@@ -482,17 +486,27 @@ async function writeDecisions(
       rationale: oneLine(d.rationale, d.action),
       autonomy: d.autonomy,
       at,
-      idempotencyKey: key,
+      idempotencyKey: decisionKey(turn, d),
     });
   }
 }
 
-async function inboundLogExists(
+const gateKey = (turn: LoggedTurn, decision: LeadGateRecord) =>
+  `${turn.turnId ?? turn.runId}:gate.${decision.kind}`;
+const decisionKey = (turn: LoggedTurn, decision: LeadDecision) =>
+  `${turn.turnId ?? turn.runId}:${decision.step}`;
+
+/**
+ * Whether an earlier attempt at the turn already committed this write: then a retry neither repeats
+ * it nor extends it. Only the write's own keys count, so the decisions the desk logs before the turn
+ * loop (a date change, a call offer's answer) never hide the loop's log that follows them.
+ */
+async function loggedAlready(
   scope: BusinessScope,
   caseFileId: string,
-  turnId: string | null,
+  keys: readonly string[],
 ): Promise<boolean> {
-  if (!turnId) return false;
+  if (!keys.length) return false;
   const [prior] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
@@ -501,10 +515,9 @@ async function inboundLogExists(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.subjectId, caseFileId),
         eq(schema.events.type, 'agent.decided'),
-        sql`${schema.events.payload}->>'turnId' = ${turnId}`,
-        or(
-          sql`${schema.events.payload}->>'agent' = 'lead'`,
-          sql`${schema.events.payload}->>'action' = 'gate.reopen'`,
+        inArray(
+          schema.events.idempotencyKey,
+          keys.map((key) => `agent.decided:${key}`),
         ),
       ),
     )
