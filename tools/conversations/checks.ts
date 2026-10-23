@@ -38,6 +38,8 @@ export interface TurnObservation {
   bookedFor: string | null;
   /** The case router's attachment for each turn of the burst (`new`, `only_open`, ...). */
   routerAttachments: string[];
+  /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
+  routerReadings: string[];
   /** The burst went to the handyman who holds the job, not to the desk. */
   routedToHandyman: boolean;
   /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */

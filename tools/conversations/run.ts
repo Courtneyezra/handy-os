@@ -18,6 +18,8 @@ export interface TurnResult {
   /** What happened instead of a customer message: an action or an event. */
   action: string | null;
   replies: string[];
+  /** The case router's reading of the burst, for reading a turn back. */
+  router: string[];
   judge: { score: number; reason: string } | null;
   checks: CheckResult[];
   error: string | null;
@@ -169,6 +171,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           customer,
           action: happening(turn),
           replies,
+          router: observation.routerReadings,
           judge,
           checks,
           error: [error, judgeError].filter(Boolean).join('; ') || null,

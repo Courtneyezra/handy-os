@@ -662,6 +662,7 @@ async function preparePlay(
         booked: false,
         bookedFor: null,
         routerAttachments: [],
+        routerReadings: [],
         routedToHandyman: routedOn,
         cards,
         held,
@@ -707,8 +708,11 @@ async function preparePlay(
       [b, partyId],
     );
     const routed = burst.length
-      ? await database.admin<{ attachment: string }>(
-          `select payload->'arguments'->>'attachment' as attachment from events
+      ? await database.admin<{ attachment: string; reading: string }>(
+          `select payload->'arguments'->>'attachment' as attachment,
+                  concat_ws(' ', payload->'arguments'->>'intent', payload->'arguments'->>'confidence',
+                    payload->'arguments'->>'attachment', payload->'arguments'->>'escalations') as reading
+             from events
             where business_id=$1 and type='router.decided' and subject_id = any($2::uuid[])
               and payload->'arguments' ? 'attachment'`,
           [b, burst],
@@ -763,6 +767,7 @@ async function preparePlay(
           })
         : null,
       routerAttachments: routed.map((r) => r.attachment),
+      routerReadings: routed.map((r) => r.reading),
       routedToHandyman: routedOn,
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
