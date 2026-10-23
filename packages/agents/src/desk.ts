@@ -1322,6 +1322,26 @@ export class Desk implements DeskLike {
       if (bridged) return bridged;
     }
 
+    // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
+    // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
+    const gasOnly =
+      ctx.escalation.length > 0 &&
+      ctx.escalation.every((e) => e === 'safety') &&
+      !safetyEmergencyIn(turn.body) &&
+      regulatedLineFor(turn.body) === 'gas' &&
+      !regulatedWithoutLine('regulated', turn.body);
+    if (gasOnly) {
+      await this.tellOfRegulatedWork(file, turn, regulatedMatch(turn.body) ?? 'gas', true);
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        await this.line('gas'),
+        this.nothing(file, party.personId, runId, calls, 'gas: the gas line, Ben told, nothing held'),
+      );
+    }
+
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
       // The customer was told when the case's escalation opened; until Ben closes it, a later message

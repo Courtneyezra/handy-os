@@ -987,6 +987,25 @@ describe('the lead agent on the desk', () => {
     expect(file.held).toEqual([]);
   });
 
+  // Golden conversation 119 (rulings 240, 254): a boiler service read as safety got nothing or the
+  // generic acknowledgement and a hold; gas is answered with Ben's line, and he is told, not held.
+  it('answers gas with the fixed gas line, tells Ben and holds nothing', async () => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const before = agentCalls(door).length;
+    const incoming = { ...first.turn, id: 'gas-inbound', body: 'Hi, can you service my boiler?' };
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)?.body).toMatch(/Gas Safe registered engineer/);
+    expect(door.notices.map((n) => n.kind)).toEqual(['regulated_work']);
+    expect(first.file.held.filter((item) => item.reason.startsWith('router_escalation'))).toEqual([]);
+    expect(agentCalls(door)).toHaveLength(before);
+    // A gas smell is an emergency, not this line.
+    const smell = { ...first.turn, id: 'gas-smell', body: 'I can smell gas in the kitchen' };
+    const smelt = await door.desk.handleTurn(first.file, smell, { escalation: ['safety'] });
+    expect(smelt.note).toMatch(/^to Ben first: safety/);
+  });
+
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {
     const { door } = leadDoor([
       {
