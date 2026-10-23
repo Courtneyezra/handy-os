@@ -47,7 +47,6 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
-import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
@@ -64,6 +63,7 @@ export interface LeadDeskDeps {
    * Absent, the conversation's own reading stands.
    */
   enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
+  hasReplied?(file: CaseFile, turnId: string): Promise<boolean>;
   /**
    * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
    * Ben is asked to draft it, so a ready case never waits on nobody. The draft it made, when it made
@@ -186,8 +186,7 @@ function filled(templateId: string, variables: Record<string, string>): string {
   return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[n] ?? '');
 }
 
-/** "I'll get it priced up", "price that all up": the quote following, in Ben's words. */
-const RE_PRICED_UP = /\bpric(?:e|ed|ing)\b(?:\s+[\w’']+){0,3}?\s+up\b/i;
+const RE_DRAFT_WORDS = /quote|price|pric|cost|send .* over/i;
 
 /**
  * The reply with every sentence that says the quote will follow taken out, as for a quote still
@@ -198,7 +197,7 @@ export function withoutQuotePromise(text: string): string {
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
-        .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence) && !RE_PRICED_UP.test(sentence))
+        .filter((sentence) => !RE_DRAFT_WORDS.test(sentence))
         .join(' '),
     )
     .filter(Boolean)
@@ -324,6 +323,8 @@ export async function leadDeskTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
+  if (trigger === 'inbound' && (await lead.hasReplied?.(file, turn.id)))
+    return { result: null, sent: null, held: false, note: 'lead agent: the reply is already on record' };
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
   const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
@@ -571,12 +572,13 @@ export async function leadDeskTurn(
   const channel: ReplyChannel =
     turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
   const window = windowOf(party, channel, hooks.now);
-  const template = result.reply.template
-    ? {
-        id: result.reply.template,
-        variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
-      }
-    : null;
+  const template =
+    !undrafted && result.reply.template
+      ? {
+          id: result.reply.template,
+          variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
+        }
+      : null;
   const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
   if (!template && !text) {
     hooks.log('lead agent: the reply only said the quote would follow, and the draft waits for Ben');

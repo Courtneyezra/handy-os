@@ -22,7 +22,7 @@ import {
   type QuoteSummary,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
+import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, sendResultOf } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   autonomyLevel,
@@ -183,6 +183,13 @@ export function leadAgentFor(
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): LeadDeskDeps {
   return {
+    async hasReplied(file, turnId) {
+      return withBusiness(
+        db,
+        context,
+        async (scope) => (await sendResultOf(scope, `desk:${file.id}:${turnId}:lead`))?.outcome === 'sent',
+      );
+    },
     ...(nudges
       ? {
           nudges: {
@@ -430,13 +437,15 @@ export function leadAgentFor(
 
 type LoggedTurn = { turnId: string | null; runId: string; jobId: string | null };
 
-function writeGate(
+async function writeGate(
   scope: BusinessScope,
   caseFileId: string,
   turn: LoggedTurn,
   decision: LeadGateRecord,
   at: Date,
 ) {
+  const key = `${turn.turnId ?? turn.runId}:gate.${decision.kind}`;
+  if (await decisionExists(scope, key)) return;
   return recordGateDecision(scope, {
     ...decision,
     caseFileId,
@@ -449,7 +458,7 @@ function writeGate(
         : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
     autonomy: 'auto',
     at,
-    idempotencyKey: `${turn.runId}:gate.${decision.kind}`,
+    idempotencyKey: key,
   });
 }
 
@@ -460,7 +469,9 @@ async function writeDecisions(
   decisions: LeadDecision[],
   at: Date,
 ): Promise<void> {
-  for (const d of decisions)
+  for (const d of decisions) {
+    const key = `${turn.turnId ?? turn.runId}:${d.step}`;
+    if (await decisionExists(scope, key)) continue;
     await recordAgentDecision(scope, {
       caseFileId,
       turnId: turn.turnId,
@@ -473,8 +484,22 @@ async function writeDecisions(
       rationale: oneLine(d.rationale, d.action),
       autonomy: d.autonomy,
       at,
-      idempotencyKey: `${turn.runId}:${d.step}`,
+      idempotencyKey: key,
     });
+  }
+}
+
+async function decisionExists(scope: BusinessScope, key: string): Promise<boolean> {
+  const [prior] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.idempotencyKey, `agent.decided:${key}`),
+      ),
+    );
+  return !!prior;
 }
 
 /**

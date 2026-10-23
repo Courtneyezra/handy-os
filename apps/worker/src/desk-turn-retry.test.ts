@@ -193,11 +193,12 @@ const sentTo = (phone: string) =>
 
 describe('the bench conversation on the worker', () => {
   it.each([
-    ['runs once', false],
-    ['fails once writing its log, then succeeds', true],
+    ['runs once', 'none'],
+    ['fails once writing its log, then succeeds', 'log'],
+    ['fails after sending before the case is saved, then succeeds', 'sent'],
   ])(
     "reopens the gate on the quoter's free-text field and %s with one set of side effects",
-    async (_name, failsOnce) => {
+    async (_name, failure) => {
       const phone = mobile();
       const client = benchClient();
       const real = leadAgentFor(t.db, business, now);
@@ -210,9 +211,16 @@ describe('the bench conversation on the worker', () => {
           client,
           lead: {
             ...real,
+            enrich: async (file, leadCase) => {
+              if (failure === 'sent' && !failed && sentTo(phone).length) {
+                failed = true;
+                throw new Error('the connection was reset after sending');
+              }
+              return real.enrich!(file, leadCase);
+            },
             // A transient failure writing the turn's log, after the draft was stored and before the reply.
             recordTurn: async (...args: Parameters<NonNullable<LeadDeskDeps['recordTurn']>>) => {
-              if (failsOnce && !failed) {
+              if (failure === 'log' && !failed) {
                 failed = true;
                 throw new Error('the connection was reset');
               }
@@ -226,13 +234,21 @@ describe('the bench conversation on the worker', () => {
       const first = await workDeskQueue(t.db, business, deps);
       const quoting = () => client.calls.filter((c) => c.system === QUOTE_AGENT_SYSTEM).length;
       const intake = () => client.calls.filter((c) => c.user.startsWith('Customer:')).length;
-      if (failsOnce) {
+      if (failure !== 'none') {
         expect(first.turns[0]?.outcome).toEqual({ outcome: 'failed', gaveUp: false });
-        expect(sentTo(phone)).toEqual([]);
+        expect(sentTo(phone)).toHaveLength(failure === 'sent' ? 1 : 0);
+        const before = failure === 'sent' ? await recordOf(phone) : null;
+        const leadCalls = () => client.calls.filter((call) => call.role === 'lead').length;
+        const callsBefore = leadCalls();
         expect(quoting()).toBe(1);
         clock += RETRY_BASE_MS;
         const retried = await workDeskQueue(t.db, business, deps);
         expect(retried.turns[0]?.outcome).toMatchObject({ outcome: 'handled' });
+        if (before) {
+          expect((await recordOf(phone)).decisions).toEqual(before.decisions);
+          expect(leadCalls()).toBe(callsBefore);
+          expect((await workDeskQueue(t.db, business, deps)).turns).toEqual([]);
+        }
       } else expect(first.turns[0]?.outcome).toMatchObject({ outcome: 'handled' });
 
       // The retry read back the draft the failed attempt stored: no quoting model was called again.
@@ -244,9 +260,11 @@ describe('the bench conversation on the worker', () => {
       const { file, versions, projections, decisions } = await recordOf(phone);
       // One draft, and the conversation holds it: it waits for the customer's answer.
       expect(versions).toHaveLength(1);
-      expect(file.job.quoteRef).toBe(versions[0]!.quote_id);
-      expect(file.stage).toBe('scoping');
-      expect(file.gateReopen?.fields.map((f) => f.key)).toEqual(['fit_three_internal_doors']);
+      if (failure !== 'sent') {
+        expect(file.job.quoteRef).toBe(versions[0]!.quote_id);
+        expect(file.stage).toBe('scoping');
+        expect(file.gateReopen?.fields.map((f) => f.key)).toEqual(['fit_three_internal_doors']);
+      }
       // Each projection once, under keys that never collide.
       expect(projections.map((p) => p.type).sort()).toEqual([
         'job.enquiry_projected',

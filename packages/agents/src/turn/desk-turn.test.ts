@@ -1541,6 +1541,7 @@ describe('a reply with the quote promise taken out', () => {
       "Lovely, that's everything I need.",
     ],
     ['Thanks, your quote will follow.', ''],
+    ["Thanks. I'll prepare the quote and send it over.", 'Thanks.'],
     ['Thanks. Which room is it?', 'Thanks. Which room is it?'],
   ])('%j becomes %j', (text, kept) => expect(withoutQuotePromise(text)).toBe(kept));
 });

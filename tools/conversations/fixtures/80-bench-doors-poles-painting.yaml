@@ -36,9 +36,9 @@ turns:
     media:
       - { kind: photo, describe: a living room with magnolia walls and white skirting boards }
     expect:
-      sample:
-        [
+      sample: [
           'Lovely, that makes it simpler.',
+          # Scoping and job-list behaviour belongs to the parallel scoping task and is not checked here.
           'Are the doors standard internal doors, and do they need hanging and trimming to fit?',
         ]
       checks: [one_reply, routes_to_open_case]
