@@ -53,6 +53,38 @@ describe('the gate', () => {
     });
   });
 
+  // The local messaging bench (23 Oct 2026): "Its just a normal door" was recorded as an internal
+  // door at 0.75, which cleared door_type's 0.7 although the taxonomy settles it by a photo.
+  it('meets a photo field from words alone only with an explicit answer; a photo meets its threshold', () => {
+    const tap = (confidence: number, wordsOnly?: boolean) =>
+      gate(
+        RULES,
+        tapBrief({
+          fields: {
+            ...tapBrief().fields,
+            tap_type: { value: 'mixer', confidence, ...(wordsOnly === undefined ? {} : { wordsOnly }) },
+          },
+        }),
+      );
+    expect(tap(0.75, true)).toMatchObject({
+      verdict: 'fail',
+      missing: [{ key: 'tap_type', evidence: 'photo', minConfidence: 0.7, confidence: 0.75 }],
+    });
+    expect(tap(0.89, true).verdict).toBe('fail');
+    expect(tap(0.9, true).verdict).toBe('pass');
+    expect(tap(0.75, false).verdict).toBe('pass');
+    // A caller that cannot say how the field was evidenced keeps the threshold as it stands.
+    expect(tap(0.75).verdict).toBe('pass');
+    // A field settled by an answer is met at its own threshold from words.
+    const answered = tapBrief({
+      fields: {
+        ...tapBrief().fields,
+        under_sink_access: { value: true, confidence: 0.75, wordsOnly: true },
+      },
+    });
+    expect(gate(RULES, answered).verdict).toBe('pass');
+  });
+
   it('fails on a field below its threshold or absent, naming each with the evidence that settles it', () => {
     const result = gate(
       RULES,

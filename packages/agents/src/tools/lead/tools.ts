@@ -898,6 +898,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
       );
+    // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
+    const unscoped =
+      c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
+        ? ctx.ports.gate?.(c.brief, c)
+        : undefined;
+    if (unscoped && !unscoped.pass)
+      return refuse(
+        `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
+      );
     ctx.state.reply = { text, template: null };
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });

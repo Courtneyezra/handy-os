@@ -153,7 +153,8 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
 
 /**
  * The brief as the gate reads it (`gate` in @handy-os/domain). A field with no revision was
- * recorded on this turn, after any reopen the case carries.
+ * recorded on this turn, after any reopen the case carries. A field whose message carries no photo
+ * or video is words alone (`wordsOnly`); one with no message on the thread is left unsaid.
  */
 export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
   const after = Number.MAX_SAFE_INTEGER;
@@ -175,6 +176,9 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
             )
               ? 0
               : (f.revision ?? after),
+          ...(f.evidence === null || f.evidence === undefined
+            ? {}
+            : { wordsOnly: !leadCase.thread.some((m) => m.n === f.evidence && m.media.length > 0) }),
         },
       ]),
     ),

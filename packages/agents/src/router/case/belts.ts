@@ -213,7 +213,8 @@ const ACK_WORD = String.raw`(?:ok(?:ay)?|okey dokey|alright|all right|cool|great
 const ACK_TAIL = String.raw`(?:ben|mate|so much|again|very much|a lot|then|for (?:that|this|letting me know|your help|getting back to me))`;
 const ACKNOWLEDGEMENT = new RegExp(String.raw`^${ACK_WORD}(?: (?:${ACK_WORD}|${ACK_TAIL}))*$`, 'i');
 /** A friendly emoji, which an acknowledgement may carry or be: any other one says more. */
-const ACK_EMOJI = /(?:👍|👌|🙏|🙂|😊|😀|😁|☺|❤|👏|🤝|✅)[\u{1F3FB}-\u{1F3FF}\ufe0f\u200d]*/gu;
+const ACK_EMOJI =
+  /(?:\u{1F44D}|\u{1F44C}|\u{1F64F}|\u{1F642}|\u{1F60A}|\u{1F600}|\u{1F601}|\u{263A}|\u{2764}|\u{1F44F}|\u{1F91D}|\u{2705})(?:[\u{1F3FB}-\u{1F3FF}]|\u{FE0F}|\u{200D})*/gu;
 
 /**
  * A thanks, an ok, a cheers or a great and nothing else ("Thanks", "Ok cheers Ben", "Lovely, thank

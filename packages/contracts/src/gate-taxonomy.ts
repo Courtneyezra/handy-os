@@ -151,8 +151,15 @@ const BriefField = z
     confidence,
     /** The brief revision the field was recorded at; a reopened field is met only by a later one. */
     revision: z.number().int().min(0).optional(),
+    /** Its evidence is words alone, no photo or video: a photo field then needs an explicit answer. */
+    words_only: z.boolean().optional(),
   })
-  .transform((f) => ({ value: f.value, confidence: f.confidence, revision: f.revision ?? null }));
+  .transform((f) => ({
+    value: f.value,
+    confidence: f.confidence,
+    revision: f.revision ?? null,
+    ...(f.words_only === undefined ? {} : { wordsOnly: f.words_only }),
+  }));
 
 const BriefReopen = z
   .strictObject({
