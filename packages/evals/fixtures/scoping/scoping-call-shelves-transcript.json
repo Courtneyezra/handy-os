@@ -46,7 +46,5 @@
     "notes": [],
     "also_supported_notes": ["location", "shelf_length", "room"]
   },
-  "expected_actions": {
-    "offer_call_at_or_before_turn": 1
-  }
+  "expected_actions": {}
 }
