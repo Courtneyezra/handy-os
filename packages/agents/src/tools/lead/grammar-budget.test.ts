@@ -27,6 +27,7 @@ import { grammarLoad, type GrammarLoad, type ProviderToolDefinition } from '../.
 import { loadStateConfigFile } from '../../turn/config';
 import { LeadTurnAnswer } from '../../turn/loop';
 import { leadToolDefinitions } from './index';
+import { extractionSchema } from '../../turn/extract';
 import tooLarge from './grammar-too-large.fixture.json' with { type: 'json' };
 
 const BUDGET: GrammarLoad = { strictTools: 20, optional: 24, unions: 10, depth: 3, enumValues: 0 };
@@ -84,6 +85,26 @@ describe("the lead agent's requests as the provider compiles them", () => {
           'value',
         ]);
         expect(item.additionalProperties).toBe(false);
+      }
+    }
+  });
+
+  // Live extraction refusal req_011CgKAX2zMWhrP6fjcv18Dj, 23 Oct 2026.
+  it('keeps extraction within the same budget regardless of the listed jobs', () => {
+    const baseline = grammarLoad(
+      [],
+      zodOutputFormat(
+        extractionSchema('odd_jobs') as unknown as Parameters<typeof zodOutputFormat>[0],
+      ).schema,
+    );
+    for (const category of GATE_TAXONOMY.categories.map((c) => c.id)) {
+      for (const jobs of [null, 'fit door; fit curtain pole; paint room; mount tv; hang picture']) {
+        const format = zodOutputFormat(
+          extractionSchema(category, jobs) as unknown as Parameters<typeof zodOutputFormat>[0],
+        ).schema;
+        const load = grammarLoad([], format);
+        expect(over(load), `${category}: ${JSON.stringify(load)}`).toEqual([]);
+        expect(load).toEqual(baseline);
       }
     }
   });

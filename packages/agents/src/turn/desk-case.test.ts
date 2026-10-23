@@ -313,12 +313,11 @@ it('requires both same-category TVs through recording, extraction, read-back and
     flags: [],
     counts: [],
     terms: [],
-    fields: {
-      ...Object.fromEntries(Object.keys(schema.shape.fields.shape).map((key) => [key, null])),
-      [jobFieldKey('tv_size_in', 'mount tv', 2)]: { value: 32, basis: 'said', message: 1 },
-      [jobFieldKey('wall_type', 'mount tv', 2)]: { value: 'plasterboard', basis: 'said', message: 1 },
-      [jobFieldKey('bracket_supplied', 'mount tv', 2)]: { value: true, basis: 'said', message: 1 },
-    },
+    fields: [
+      { key: 'tv_size_in__2', value: 32, basis: 'said', message: 1 },
+      { key: 'wall_type__2', value: 'plasterboard', basis: 'said', message: 1 },
+      { key: 'bracket_supplied__2', value: true, basis: 'said', message: 1 },
+    ],
   });
   const { args, left } = briefArgs(extracted as BriefExtraction, 'tv_mounting', c);
   expect(left).toEqual([]);
