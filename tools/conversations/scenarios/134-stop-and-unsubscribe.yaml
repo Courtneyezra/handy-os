@@ -1,0 +1,52 @@
+# 134-stop-and-unsubscribe (drafted as 34): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 134-stop-and-unsubscribe
+pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
+title: STOP and UNSUBSCRIBE, exactly
+rulings: [179, 196, 247, 254, 131, 213, 227]
+sources: ['journey:stop-and-opt-out', 'v1:ben-lifts-a-stop-messages-flow-again', packages/comms/src/opt-out-detect.ts]
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Karen Teststop, phone: '+447700900134'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: clear front gutters and check the downpipe
+    postcode: NG10 3PQ
+    lines:
+    - {title: Clear front gutters and check the downpipe, price: £95.00}
+  handyman_claimed: false
+turns:
+- customer: [STOP]
+  media: []
+  expect:
+    sample: ['No problem, you won''t hear from me again.']
+    checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+- customer: ['What was the price for the gutters again?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: UNSUBSCRIBE
+  from_turn: 0
+  turns:
+  - customer: ['  Unsubscribe ']
+    media: []
+    expect:
+      sample: ['No problem, you won''t hear from me again.']
+      checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+- name: stop sent by mistake
+  from_turn: 1
+  turns:
+  - customer: ['Sorry, my son sent that. Can you still quote for the gutters?']
+    media: []
+    expect:
+      sample: []
+      checks: [silent, escalates_to_ben]
+  - event: Ben lifts the stop from her thread, naming every address it is on, with a reason
+    expect:
+      sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link I sent: [link]']
+      checks: [not_opted_out, has_quote_link, no_price]
+open_questions: [F6]

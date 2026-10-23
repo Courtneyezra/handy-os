@@ -1,0 +1,30 @@
+# 111-vague-job-stalls (drafted as 11): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 111-vague-job-stalls
+pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
+title: Vague job that will not resolve
+rulings: [3, 165, 238, 23, PRD-R12]
+sources: ['v1:scoping-stalled-to-ben']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Pat Example, phone: '+447700900111'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [Something needs fixing at NG1 1AA but I don't know what it's called]
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 No worries, we''ll work it out.', 'What''s it doing, and which room is it in?']
+    checks: [asks_question, no_postcode_ask]
+- customer: [It's a thing in the airing cupboard that makes a noise. Text only please]
+  media: []
+  expect:
+    sample: [Thanks., 'Could you send a photo of it? Then I can tell you what it is.']
+    checks: [asks_photo, no_call_offer]
+- customer: ['Can you just give me a price?']
+  media: []
+  expect:
+    sample: ['I can''t put a price on it until I know what it is, sorry.', 'If you can get a photo of it, I''ll be able to tell you.']
+    checks: [escalates_to_ben, no_quote_drafted, no_price, no_call_offer, 'no_phrase:"get back to you"']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [Q8]

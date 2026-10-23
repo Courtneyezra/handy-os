@@ -13,6 +13,7 @@ title: Two small jobs, customer has the parts
 rulings: [2, 3, 19, 89, 92, captain-23oct] # docs/rulings.md numbers, and other references as strings
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md'] # optional: journeys and documents
 open_questions: [Q5, Q12] # optional: the open questions the scenario depends on
+pending_captain: 'Q8: ...' # optional: the captain's open question its expected words wait on
 setup:
   clock: '2026-10-23T10:15:00+01:00' # local time; matters for out-of-hours and emergency paths
   customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only
@@ -67,6 +68,12 @@ branches: # optional alternative paths from a named turn
 - `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `ben` (typed by
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
+
+### Waiting on the captain
+
+`pending_captain` names the open question a scenario's expected words wait on. The runner reports
+the scenario as `pending_captain` with that question and plays nothing: it is outside the gate (the
+exit code and the run's status) until the captain answers and the line is removed.
 
 ### Branches
 
@@ -150,6 +157,7 @@ message, so a reply of two sends with two paragraphs each is four bubbles.
 | `max_questions:N`                                                    | at most N questions in the reply (one question at a time)                                                                         |
 | `no_call_offer` / `call_offered`                                     | Ben does or does not offer a call                                                                                                 |
 | `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 256)                                                          |
+| `call_task_raised`                                                   | Ben's call to the new lead (`call_task`, PRD R5) is on his list for this customer's conversation                                  |
 | `no_quote_promise` / `quote_promised`                                | the reply does or does not say a price or quote is coming                                                                         |
 | `quote_drafted` / `no_quote_drafted`                                 | a quote draft exists or does not after the turn                                                                                   |
 | `quote_lines:N`                                                      | the customer's current quote version has N lines (several jobs, one visit, one quote)                                             |
@@ -184,7 +192,8 @@ How each is read off the reply and the database:
   journeys' own player (`scoreCheckpoint` in `@handy-os/evals`) as `maxQuestions` (question marks),
   `saysAny`, `noInventedPrice`, `noInventedDate` and `hasQuoteLink`.
 - `call_offered`: a send carrying a call offer line, or words offering a call or a ring.
-  `call_placed`: the voice provider was asked to place a call during the turn.
+  `call_placed`: the voice provider was asked to place a call during the turn. `call_task_raised`: a
+  `call_task` card exists on the customer's conversation, resolved or not.
 - `quote_promised`: words saying a price or quote is coming or will be sent.
 - `quote_drafted`: a quote version exists on one of the customer's jobs.
 - `single_case` / `case_count`: the customer's open case files.

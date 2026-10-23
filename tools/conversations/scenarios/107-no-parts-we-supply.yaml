@@ -1,0 +1,48 @@
+# 107-no-parts-we-supply (drafted as 07): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 107-no-parts-we-supply
+title: Customer hasn't got the parts
+rulings: [140, 23, 164, 3, 92, 167, 265, captain-23oct]
+sources: ['journey:quote-to-booking']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Ruth Madeup, phone: '+447700900107'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hello, my bathroom extractor fan has packed up, can you replace it?']
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 Yes, I can replace that.', 'Have you got a new fan, or would you like me to supply one?']
+    checks: [asks_question, no_postcode_ask, no_call_offer, call_task_raised]
+- customer: ['I haven''t got one, can you get one?']
+  media: []
+  expect:
+    sample: ['Yep, I can supply one.', 'If it''s easier to talk it through, I can give you a quick ring now.', 'Otherwise, could you send a photo of the old fan? It helps me match the size.']
+    checks: [asks_photo, call_offered, no_price, routes_to_open_case]
+- customer: []
+  media:
+  - {kind: photo, describe: round white extractor fan high on a tiled bathroom wall}
+  expect:
+    sample: ['Cheers, that''s a round wall fan by the look of it.', 'Does it come on with the light, or has it got its own pull cord?']
+    checks: ['max_questions:1', no_photo_ask]
+- customer: [With the light]
+  media: []
+  expect:
+    sample: ['Lovely, that''s everything on the job.', 'What''s your postcode?']
+    checks: [asks_postcode]
+- customer: [NG8 1FP]
+  media: []
+  expect:
+    sample: [Thanks. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_promised]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: asks the price of the part
+  from_turn: 2
+  turns:
+  - customer: ['How much would the fan be?']
+    media: []
+    expect:
+      sample: [The fan and the fitting will both be on your quote., 'Does the old one come on with the light, or has it got its own cord?']
+      checks: [no_price, no_escalation, no_photo_ask]

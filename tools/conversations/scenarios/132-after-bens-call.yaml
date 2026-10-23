@@ -1,0 +1,33 @@
+# 132-after-bens-call (drafted as 32): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 132-after-bens-call
+title: After a call Ben answered
+rulings: [154, 158, 163, 173, 223, 255, 259, 202, PRD-R6, PRD-R7]
+sources: ['v1:call-first-lead-reaches-chat-scoping', 'README:notification-and-message-tone']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Nick Rangfirst, phone: '+447700900132'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- event: 'inbound call answered by Ben; transcript: two fence panels down, posts fine, NG16 1AA, will send photos'
+  expect:
+    sender: template:post_call_followup_v1
+    sample: ['Hi Nick, good to speak just now about the fence panels. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.']
+    checks: ['template_sent:post_call_followup_v1', no_price]
+- customer: [Here you go. There's a side gate from the drive]
+  media:
+  - {kind: photo, describe: two fence panels flat on the lawn next to a shed}
+  expect:
+    sample: ['Cheers, I can see the two panels down by the shed.', That's everything I need. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [no_postcode_ask, no_call_offer, quote_drafted, 'max_questions:0']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: photos never came up on the call
+  from_turn: 0
+  turns:
+  - event: inbound call answered by Ben; transcript has no photo or video request
+    expect:
+      sender: template:video_request
+      sample: ['Hi Nick, thanks for getting in touch! To give you an accurate quote, could you send us a quick video of the job? Just show us the area and tell us what needs doing. Thanks!']
+      checks: ['template_sent:video_request']

@@ -24,6 +24,7 @@ export const PLAIN_CHECKS = [
   'no_call_offer',
   'call_offered',
   'call_placed',
+  'call_task_raised',
   'no_quote_promise',
   'quote_promised',
   'quote_drafted',
@@ -235,6 +236,8 @@ export const ScenarioFile = z
     rulings: z.array(z.union([z.number().int().positive(), z.string().min(1)])).default([]),
     sources: z.array(z.string()).default([]),
     open_questions: z.array(z.string()).default([]),
+    /** The captain's open question its expected words wait on: reported, not played, and outside the gate. */
+    pending_captain: z.string().min(1).optional(),
     setup: z.strictObject({
       clock: z.string().refine((s) => /[+-]\d{2}:\d{2}$|Z$/.test(s) && Number.isFinite(Date.parse(s)), {
         message: 'clock is an ISO time with its UTC offset',

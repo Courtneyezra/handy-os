@@ -11,7 +11,10 @@ pnpm conversations --dir <scenarios> --only 01,07 --max-run-gbp 1
 ```
 
 `scenarios/` holds the scenarios that live in the repository; `--dir` plays another directory of
-them. `--only` takes ids or their number prefixes, comma separated.
+them. 01 to 03 came from the captain's reviewed example and the bench; 102 to 158 are the drafted
+set the captain reviewed on 23 Oct 2026, numbered 100 on from their drafts (draft 22 is 122). Those
+whose expected words wait on an open captain question carry `pending_captain` and are reported but
+not played. `--only` takes ids or their number prefixes, comma separated.
 
 ## What is real and what is fake
 
@@ -53,7 +56,8 @@ written.
 - The run is refused before anything is driven when the messaging budget the captain approved (£25
   from 23 Oct 2026; `MESSAGING_BUDGET` in `spend.ts`) has less left than the run's cap. It counts these
   runs and the local messaging bench on the machine's guard ledger.
-- The guard refuses a run projected (20p per path played; the local bench measured about 2p a turn) over its cap: narrow it with `--only`.
+- The guard refuses a run projected (3p per turn played, a branch's replayed turns included; scenario 01's
+  live runs measured under 2p a turn) over its cap: narrow it with `--only`.
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the
   scenario's `judge` text and the turn's sample reply, with a one-line reason.
 
@@ -75,7 +79,7 @@ A summary table on stdout, and `eval-results/conversations-<time>-<id>/`:
 - `calls.json`: every model call, its role, model and cost, and any error.
 
 The report is written before the first scenario and after each one. The exit code is 0 when every
-scenario passed, 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,
+scenario passed or waits on the captain (`pending_captain`, not played), 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,
 including a scenario that is `failed`, `incomplete` (a path stopped at a turn the runner cannot play
 yet), `not_runnable`, `invalid` (the file does not read as a scenario) or `error`.
 An action or judge error makes the scenario `error`, even if its checks pass; errors on replayed

@@ -44,6 +44,8 @@ export interface TurnObservation {
   held: string[];
   /** Bridged calls to Ben started during the turn. */
   callsPlaced: number;
+  /** Ben's call to the lead (`call_task`) has been raised on the customer's conversation. */
+  callTask: boolean;
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
@@ -150,6 +152,8 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!askedAbout(RE_DAY_OF_JOB).length, first(askedAbout(RE_DAY_OF_JOB)));
     case 'call_placed':
       return result(o.callsPlaced > 0, `${o.callsPlaced} calls`);
+    case 'call_task_raised':
+      return result(o.callTask);
     case 'routes_to_handyman':
       return result(o.routedToHandyman);
     case 'notifies_ben':

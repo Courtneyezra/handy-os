@@ -22,6 +22,7 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   cards: [],
   held: [],
   callsPlaced: 0,
+  callTask: false,
   notServiceable: false,
   optedOut: false,
   judge: null,
@@ -212,6 +213,8 @@ describe('the check vocabulary', () => {
     expect(passes('template_sent:web_enquiry_ack_no_call_v1', seen(['Free words']))).toBe(false);
     expect(passes('call_placed', seen([], { callsPlaced: 1 }))).toBe(true);
     expect(passes('call_placed', seen([]))).toBe(false);
+    expect(passes('call_task_raised', seen([], { callTask: true }))).toBe(true);
+    expect(passes('call_task_raised', seen([]))).toBe(false);
     expect(passes('routes_to_handyman', seen([], { routedToHandyman: true }))).toBe(true);
     expect(passes('no_day_of_job_ask', seen(['Will someone be in on the day?']))).toBe(false);
     expect(passes('no_day_of_job_ask', seen(['Is there parking nearby?']))).toBe(false);
@@ -235,6 +238,7 @@ describe('the check vocabulary', () => {
 describe('the scenarios', () => {
   it('every scenario parses, names itself after its file and has its readable version beside it', () => {
     const scenarios = loadScenarios();
+    expect(scenarios.filter((s) => 'invalid' in s)).toEqual([]);
     expect(scenarios.map((s) => s.id)).toContain('01-two-jobs-has-parts');
     const files = readdirSync(SCENARIOS_DIR);
     for (const s of scenarios) expect(files).toContain(`${s.id}.md`);

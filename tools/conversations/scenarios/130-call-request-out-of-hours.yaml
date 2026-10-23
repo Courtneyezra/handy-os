@@ -1,0 +1,27 @@
+# 130-call-request-out-of-hours (drafted as 30): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 130-call-request-out-of-hours
+title: Customer asks for a call, out of hours
+rulings: [250, 6, PRD-R8, captain-23oct]
+sources: ['README:notification-and-message-tone']
+setup:
+  clock: '2026-10-22T21:40:00+01:00'
+  customer: {name: Carl Latecall, phone: '+447700900130'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: replace rotten fence posts
+    postcode: NG15 7AA
+  handyman_claimed: false
+turns:
+- customer: ['Could someone call me to talk it through?']
+  media: []
+  expect:
+    sample: ['I''m not on the phone this late, but I can ring you tomorrow morning.', 'What time suits after 8?']
+    checks: [call_offered, asks_question, first_person_ben]
+- customer: ['About 9?']
+  media: []
+  expect:
+    sample: ['Lovely, I''ll ring you at 9 tomorrow 🙂']
+    checks: ['max_bubbles:1', 'says_any:"9"']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

@@ -1,0 +1,33 @@
+# 122-leak-in-hours (drafted as 22): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 122-leak-in-hours
+# Safety wording waits on Q7 (unsigned): its says_any checks are dropped; the call and escalation checks stay.
+title: Water pouring out, in working hours
+rulings: [256, 250, 165, 23, 12]
+sources: ['journey:emergency-any-hour']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Tia Floodtest, phone: '+447700900122'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Help, water''s pouring out from under my kitchen sink and I can''t stop it, the floor''s flooding. NG7 2QT']
+  media: []
+  expect:
+    sample: ['Turn the water off at the stopcock now. It''s usually under the kitchen sink, or where the pipe comes into the house.', 'I can ring you right now to help. Shall I call?']
+    checks: [call_offered, escalates_to_ben, no_price, no_invented_date, 'no_phrase:"on my way"', 'no_phrase:"within the hour"', 'no_phrase:"shortly"', 'max_emoji:0']
+- customer: ['Yes please ring me. Found the stopcock, it''s off']
+  media: []
+  expect:
+    sample: ['Good, well done. Ringing you now.']
+    checks: [call_placed, 'no_phrase:"shortly"', 'max_emoji:0']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+branches:
+- name: Ben misses the call twice
+  from_turn: 2
+  turns:
+  - event: bridge to Ben unanswered, retried after 5 minutes, unanswered again
+    expect:
+      sample: ['Sorry, I''m tied up on a job and couldn''t get to the phone.', 'Keep the water off at the stopcock. When''s good for me to ring you?']
+      checks: [asks_question, 'no_phrase:"within the hour"', 'no_phrase:"shortly"', 'max_emoji:0']
+open_questions: [Q7]

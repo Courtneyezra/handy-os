@@ -1,0 +1,38 @@
+# 146-booked-job-questions (drafted as 46): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 146-booked-job-questions
+pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
+title: Booked customer asks about the day
+rulings: [156, 183, 7, 23, 140, 202, 203, 204, 238, 257]
+sources: ['journey:booked-job-questions']
+setup:
+  clock: '2026-10-27T11:00:00+00:00'
+  customer: {name: Helen Booked, phone: '+447700900146'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-03'
+    job: replace two fence panels and a post
+    postcode: NG2 7AA
+    lines:
+    - {title: Supply and fit two fence panels and one post, price: £260.00}
+    deposit_paid: true
+  handyman_claimed: false
+turns:
+- customer: ['Do I need to be in on the day, and roughly what time will he get there?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+- event: the handyman replies from his app
+  expect:
+    sender: handyman
+    sample: ['Hi Helen, I''ll be with you about 9 on Tuesday. If you''re out, can I get round to the garden on my own?']
+    checks: []
+- customer: ['I''ll be at work but the side gate''s unlocked, he can go straight round']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [F6]

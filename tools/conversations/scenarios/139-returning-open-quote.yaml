@@ -1,0 +1,35 @@
+# 139-returning-open-quote (drafted as 39): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 139-returning-open-quote
+pending_captain: "F5: who answers questions about a sent quote before booking, the desk or the handyman"
+title: Back about an open quote, adding a job
+rulings: [243, 244, 245, 23, 35, 187]
+sources: ['journey:quote-revision']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Hugo Addmore, phone: '+447700900139'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: hang two internal doors
+    postcode: NG9 1AB
+    lines:
+    - {title: Hang two internal doors (customer's doors), price: £180.00}
+  handyman_claimed: false
+turns:
+- customer: ['Hi, I''ve still got your quote for the doors. Could you also put a new handle on the back door while you''re here?']
+  media: []
+  expect:
+    sample: ['Course, I can add that to the same visit.', 'Have you got the new handle, and is it the same type as the old one?']
+    checks: [routes_to_open_case, single_case, no_price, 'no_phrase:"I''ve added"', 'no_phrase:"updated quote is"']
+- customer: ['Yes got one, same type']
+  media: []
+  expect:
+    sample: ['Lovely, that''s everything.', I'll get your quote redone with the handle on and send you the new link.]
+    checks: [quote_drafted, no_price]
+- event: revised quote drafted, handyman approves, link sent
+  expect:
+    sample: ['Here''s your updated quote with the back door handle on: [link]', 'Any questions, happy to answer 🙂']
+    checks: [has_quote_link, 'quote_lines:2', no_price]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [F2, F5]

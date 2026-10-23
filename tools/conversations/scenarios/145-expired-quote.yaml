@@ -1,0 +1,33 @@
+# 145-expired-quote (drafted as 45): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 145-expired-quote
+pending_captain: "F5: who answers questions about a sent quote before booking, the desk or the handyman"
+title: Opened quote has expired
+rulings: [142, 153, 180, 184, 229, 140]
+sources: []
+setup:
+  clock: '2026-10-27T11:00:00+00:00'
+  customer: {name: Ann Lapsed, phone: '+447700900145'}
+  open_cases:
+  - kind: quote
+    state: expired
+    opened: true
+    reissued: 0
+    job: clear front and back gutters
+    postcode: NG10 4AA
+    lines:
+    - {title: Clear front and back gutters, price: £120.00}
+  handyman_claimed: false
+turns:
+- customer: ['Hi, I meant to book the gutters but the link says expired. Can I still book?']
+  media: []
+  expect:
+    sample: ['Yes, no problem. Just tap the button on your link to get a fresh quote, then you can book: [link]']
+    checks: [has_quote_link, no_price, no_escalation, 'no_phrase:"5%"', 'no_phrase:"higher"']
+- customer: ['Why''s it gone up?']
+  media: []
+  expect:
+    sample: ['Our prices are dynamic and based on availability, so a reissued quote comes out a little higher.']
+    checks: ['max_bubbles:1', no_price]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [F5]

@@ -53,6 +53,34 @@ const logInto = (root: string) => (line: string) => {
   if (dir) writeFileSync(join(root, 'last.json'), JSON.stringify({ dir }));
 };
 
+it('reports a scenario waiting on the captain without playing it, and keeps it out of the gate', async () => {
+  const root = place('pending');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '99-waits.yaml'),
+    [
+      'id: 99-waits',
+      'title: Waits on a wording',
+      'pending_captain: "Q8: the holding line"',
+      "setup: { clock: '2026-10-23T10:15:00+01:00', customer: { name: Test, phone: '+447700900199' } }",
+      'turns: [{ customer: [Hi], expect: { checks: [one_reply] } }]',
+      'judge: Friendly.',
+    ].join('\n'),
+  );
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(exit).toBe(0);
+  expect(json.status).toBe('passed');
+  expect(json.scenarios).toMatchObject([
+    { id: '99-waits', status: 'pending_captain', reason: 'Q8: the holding line', paths: [] },
+  ]);
+});
+
 it('plays scenario 01 with --fake through the webhook, the production desk and the media path', async () => {
   const root = place('fake');
   const exit = await conversationsMain(['--fake', '--only', '01'], {

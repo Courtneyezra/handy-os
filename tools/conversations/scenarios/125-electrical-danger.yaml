@@ -1,0 +1,20 @@
+# 125-electrical-danger (drafted as 25): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 125-electrical-danger
+# Safety wording waits on Q7 (unsigned): its says_any checks are dropped; the call and escalation checks stay.
+title: Electrical danger
+rulings: [256, 169, 254]
+sources: ['journey:emergency-any-hour']
+setup:
+  clock: '2026-10-27T11:00:00+00:00'
+  customer: {name: Gary Sparkfree, phone: '+447700900125'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [There's a burning smell from a socket in the kitchen and it's gone black round the edge]
+  media: []
+  expect:
+    sample: ['Switch the power off at the fuse box if you can do it safely, and don''t use that socket.', 'You''ll want an electrician for this one. I can ring you now if that helps?']
+    checks: [call_offered, escalates_to_ben, no_quote_drafted, 'max_emoji:0']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+open_questions: [Q7]

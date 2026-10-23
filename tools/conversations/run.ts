@@ -35,7 +35,17 @@ export interface PathResult {
 }
 
 export type ScenarioStatus =
-  'passed' | 'failed' | 'incomplete' | 'error' | 'not_runnable' | 'invalid' | 'spend_stopped';
+  | 'passed'
+  | 'failed'
+  | 'incomplete'
+  | 'error'
+  | 'not_runnable'
+  | 'invalid'
+  | 'spend_stopped'
+  | 'pending_captain';
+
+/** A scenario waiting on the captain is reported but neither played nor counted against the run. */
+export const outsideGate = (status: ScenarioStatus) => status === 'pending_captain';
 
 export interface ScenarioResult {
   id: string;
@@ -99,6 +109,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     judge: { mean: null, min: null },
     spentPence: 0,
   };
+  if (s.pending_captain) return { ...result, status: 'pending_captain', reason: s.pending_captain };
   const blocked = notRunnable(s, unbuildable);
   if (blocked) return { ...result, status: 'not_runnable', reason: blocked };
   for (const path of pathsOf(s)) {

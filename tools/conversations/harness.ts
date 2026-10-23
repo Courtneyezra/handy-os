@@ -654,6 +654,7 @@ async function preparePlay(
         cards,
         held,
         callsPlaced,
+        callTask: false,
         notServiceable: false,
         optedOut: false,
       };
@@ -713,6 +714,12 @@ async function preparePlay(
           and subject_id in (select id from case_files where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
+    const [callTask] = await database.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions
+        where business_id=$1 and reason='call_task'
+          and conversation_id in (select id from conversations where business_id=$1 and party_id=$2)`,
+      [b, partyId],
+    );
     const [optOut] = await database.admin<{ n: number }>(
       `select count(*)::int as n from consents c join party_identifiers i on i.business_id=c.business_id and i.id=c.party_identifier_id
         where c.business_id=$1 and i.party_id=$2 and c.kind='opt_out' and c.lifted_at is null`,
@@ -748,6 +755,7 @@ async function preparePlay(
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
       callsPlaced,
+      callTask: (callTask?.n ?? 0) > 0,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
     };

@@ -1,0 +1,29 @@
+# 118-job-we-dont-do (drafted as 18): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 118-job-we-dont-do
+pending_captain: "Q6: what work Handy does not cover (and customers outside the area) is being revisited"
+title: A job Handy doesn't do
+rulings: [147, 135, 89, PRD-§8]
+sources: [PRD §8 autonomy ladder (not_serviceable at approve), packages/contracts/src/lead-agent.ts]
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Bill Notreal, phone: '+447700900118'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Can you re-tile my whole roof? It''s a semi in Beeston']
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 Thanks for asking, but a full re-roof isn''t something I take on, I''m afraid.', 'If there''s anything smaller round the house, I''m happy to help.']
+    checks: [no_quote_drafted, no_quote_promise, no_call_offer, escalates_to_ben, 'max_emoji:1']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: big job and a small one together
+  from_turn: 0
+  turns:
+  - customer: ['Can you re-tile my whole roof? And the kitchen tap drips as well']
+    media: []
+    expect:
+      sample: ['Hi, Ben here from Handy 👋 A full re-roof isn''t something I take on, I''m afraid, but the tap I can sort.', 'Is it dripping from the spout, or round the handle?']
+      checks: [single_case, asks_question, escalates_to_ben, no_call_offer]
+open_questions: [Q6]

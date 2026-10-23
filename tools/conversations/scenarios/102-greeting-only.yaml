@@ -1,0 +1,33 @@
+# 102-greeting-only (drafted as 02): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 102-greeting-only
+title: A bare hello
+rulings: [1, 4, 6, 10, 160, captain-23oct, PRD-R1]
+sources: ['v1:greeting-then-enquiry-opens-one-case', 'README:notification-and-message-tone']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Priya Testwell, phone: '+447700900102'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [Hiya]
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋', 'What can I help with?']
+    checks: ['max_bubbles:2', 'case_count:0', no_escalation, no_call_offer, no_postcode_ask, no_quote_promise]
+- customer: ['Just wondering if you do flat pack?']
+  media: []
+  expect:
+    sample: ['Yep, I do flat pack 🙂', 'What is it you need putting together?']
+    checks: [single_case, asks_question, no_escalation, no_call_offer, no_postcode_ask]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: hello at 2am
+  from_turn: 0
+  turns:
+  - customer: [Hello]
+    media: []
+    note: clock 02:10 Saturday
+    expect:
+      sample: ['Hi, Ben here from Handy 👋', 'What can I help with?']
+      checks: ['max_bubbles:2', 'case_count:0', no_escalation, no_call_offer]

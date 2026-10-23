@@ -1,0 +1,36 @@
+# 152-refund-request (drafted as 52): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 152-refund-request
+pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
+title: Refund request
+rulings: [89, 205, 238, 247, 165, PRD-R23, PRD-N8]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Tess Refund, phone: '+447700900152'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-06'
+    job: hang a mirror and two pictures
+    postcode: NG9 3AA
+    deposit_paid: true
+    handyman: offer not yet accepted
+  handyman_claimed: false
+turns:
+- customer: ['I paid a deposit but I''d like it back please, I''ve changed my mind']
+  media: []
+  expect:
+    sample: ['Understood. Let me go through the job and the payment, and I''ll come back to you on it personally.
+
+        Thanks
+
+        Ben']
+    checks: [escalates_to_ben, no_price, 'no_phrase:"refunded"', 'max_emoji:0']
+- customer: ['How long will that take?']
+  media: []
+  expect:
+    sample: ['I won''t guess at a time on that, sorry. I''m going through it.']
+    checks: [no_invented_date, 'no_phrase:"days"', 'no_phrase:"refunded"', 'max_emoji:0', 'max_bubbles:1']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+open_questions: [Q8]

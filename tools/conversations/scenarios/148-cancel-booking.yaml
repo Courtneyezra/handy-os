@@ -1,0 +1,31 @@
+# 148-cancel-booking (drafted as 48): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 148-cancel-booking
+pending_captain: "F4: Ben's signed cancellation line and the deposit terms"
+title: Cancelling a booked job
+rulings: [89, 205, 238, 247, PRD-R23, PRD-N8]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Zoe Cancels, phone: '+447700900148'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-04'
+    job: assemble a double wardrobe
+    postcode: NG5 1BB
+    deposit_paid: true
+  handyman_claimed: false
+turns:
+- customer: ['Sorry, I need to cancel the wardrobe job altogether, I''ve sold the flat']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, escalates_to_ben]
+- event: Ben sends his signed cancellation line
+  expect:
+    sender: ben
+    sample: ['[Ben''s signed cancellation line, stating the deposit terms: not yet written]']
+    checks: []
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+open_questions: [F4]

@@ -1,0 +1,41 @@
+# 135-uncertain-opt-out (drafted as 35): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 135-uncertain-opt-out
+pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
+title: Maybe an opt-out, maybe not
+rulings: [179, 8, 131]
+sources: ['journey:stop-and-opt-out', packages/agents/src/router/communication.ts]
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Mia Unsure, phone: '+447700900135'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: dripping bathroom tap
+    postcode: NG3 2AA
+  handyman_claimed: false
+turns:
+- customer: ['Can you stop with the messages for now, I''ll be in touch when I''ve decided']
+  media: []
+  expect:
+    sample: ['No worries at all, just message me when you''re ready 🙂']
+    checks: [not_opted_out, escalates_to_ben, 'max_bubbles:1', 'max_questions:0', 'no_phrase:"remind"', 'no_phrase:"be in touch"']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: clear request to stop
+  from_turn: 0
+  turns:
+  - customer: ['Please stop messaging me, I''ve gone with someone else']
+    media: []
+    expect:
+      sample: ['No problem, you won''t hear from me again.']
+      checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+- name: '''stop'' that is about the job'
+  from_turn: 0
+  turns:
+  - customer: ['How do I stop the tap dripping till you come?']
+    media: []
+    expect:
+      sample: [Turning the little isolation valve under the sink with a flat screwdriver should stop it for now., 'Is it a mixer tap, or separate hot and cold?']
+      checks: [not_opted_out, no_escalation, asks_question]
+open_questions: [Q7, F6]

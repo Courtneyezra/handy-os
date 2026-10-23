@@ -22,7 +22,7 @@ import { scriptedClient } from './fake';
 import { unbuildable } from './history';
 import type { Play } from './harness';
 import { markdown, summaryTable, type RunReport } from './report';
-import { runScenario, pathsOf } from './run';
+import { outsideGate, runScenario, pathsOf } from './run';
 import { loadScenarios, notRunnable, SCENARIOS_DIR, type Scenario, type Turn } from './scenario';
 import {
   CONVERSATIONS_KIND,
@@ -34,8 +34,11 @@ import {
 
 /** The default hard cap on one run, in pounds. */
 export const DEFAULT_RUN_CAP_GBP = 1.5;
-/** The estimate a live run is refused on before it starts: one play of a scenario's path. */
-export const PROJECTED_PENCE_PER_PLAY = 20;
+/**
+ * The estimate a live run is refused on before it starts, per turn played (a branch's replayed turns
+ * included): scenario 01's live runs measured under 2p a turn, the judge's call with it.
+ */
+export const PROJECTED_PENCE_PER_TURN = 3;
 const CREDENTIAL_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY'];
 
 /** Load only the model keys from a 0600 env file; nothing else in it enters the process. */
@@ -145,13 +148,14 @@ export async function conversationsMain(
   };
   const beforeLock = budgetRefusal();
   if (beforeLock) return refuse(beforeLock, EXIT_SPEND);
-  const plays = scenarios
-    .filter((s) => !notRunnable(s, unbuildable))
-    .reduce((n, s) => n + pathsOf(s).length, 0);
+  const turns = scenarios
+    .filter((s) => !s.pending_captain && !notRunnable(s, unbuildable))
+    .flatMap(pathsOf)
+    .reduce((n, path) => n + path.turns.length, 0);
   const guard = beginGuard({
     runId,
     kind: CONVERSATIONS_KIND,
-    projectedPence: fake ? 0 : plays * PROJECTED_PENCE_PER_PLAY,
+    projectedPence: fake ? 0 : turns * PROJECTED_PENCE_PER_TURN,
     flags,
     dir: runtime.guardDir ?? privateDir ?? undefined,
     log,
@@ -212,7 +216,7 @@ export async function conversationsMain(
     }
     report.status = client.stopped()
       ? 'spend_stopped'
-      : report.scenarios.every((s) => s.status === 'passed')
+      : report.scenarios.every((s) => s.status === 'passed' || outsideGate(s.status))
         ? 'passed'
         : 'failed';
   } catch (error) {
