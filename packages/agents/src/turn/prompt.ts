@@ -73,6 +73,23 @@ function listedJobsBlock(c: LeadCase): string[] {
   ];
 }
 
+/**
+ * Call first (rulings 258, 266): the job is on the brief and the desk has already answered once, so
+ * the customer has said what they want and this is not the first reply. The scoping state only, for
+ * a customer the call may be offered to.
+ */
+function callDue(c: LeadCase): boolean {
+  return (
+    !!c.callFirst &&
+    c.state === 'chat_scoping' &&
+    !c.callOffered &&
+    !c.prefersText &&
+    !c.spokeToPerson &&
+    !!c.brief.fields.job_type &&
+    c.thread.some((m) => m.from === 'agent')
+  );
+}
+
 /** The case as the turn's first message: what the agent knows, then the thread, numbered. */
 export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): string {
   const c = leadCase;
@@ -89,7 +106,7 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
     `window: ${c.window.open ? 'open' : `shut; only these approved templates may be sent: ${LEAD_TEMPLATES.join(', ')}`}`,
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
-    `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
+    `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : callDue(c) ? "not offered yet, and due on this turn: the job is described and you have replied once, so offer it now with offer_call as the reply's last bubble, with no question about the job beside it. A question still unanswered waits for the call or your next turn; it is never a reason to hold the offer back" : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
     `questions asked on this case: ${c.questionsAsked} of ${caseQuestionBudget(c, config)}`,
     `questions the customer has not answered yet: ${
       unansweredQuestions(c)

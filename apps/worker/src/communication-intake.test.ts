@@ -400,7 +400,7 @@ it('classifies an attachment before media review can divert it', async () => {
     { now },
   );
   if (source.outcome !== 'recorded') throw new Error(source.outcome);
-  const client = clientFor('none', 0.4);
+  const client = clientFor('call_only', 0.4);
   await run(client, { holdingReply: true, caseRouter: true });
   expect(client.calls).toHaveLength(1);
   expect(await consents(source.partyId)).toEqual([]);

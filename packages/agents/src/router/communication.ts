@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ROUTER_MODEL, type ModelClient } from '../models/clients';
 import { rethrowObsoleteWork } from '../currentness';
-import { communicationSchema } from './schema';
+import { communicationSchema, type CommunicationVerdict } from './schema';
 
 /** The opt-out and channel-preference classifier's instructions (decision 061). */
 export const COMMUNICATION_SYSTEM = `Classify the current source's communication request and independently report scopeAmendment true when it changes or withdraws previously described work, quantities, materials or surfaces. Conversation history helps resolve references; it is not a new request. An established preference or withdrawal in history must never be classified again on a later unrelated source such as "Thank you." (none).
@@ -36,6 +36,36 @@ export async function classifyCommunication(client: ModelClient, source: string,
     rethrowObsoleteWork(error);
     return { verdict: null, call: null };
   }
+}
+
+/**
+ * Words that could withdraw contact or set a channel preference: stopping, unsubscribing, opting
+ * out, leaving alone, deleting a number, or not calling, texting or messaging. A source with none of
+ * them cannot be an uncertain withdrawal, so an unsure `none` on it is no reason to hold the
+ * conversation for a person (golden conversations 107 and 108: "How much would the fan be?" and
+ * "Do I have to? Not great with my phone" silenced the desk).
+ */
+const RE_MAY_WITHDRAW =
+  /\b(?:stop|stopp\w*|unsubscrib\w*|opt(?:ing)?[- ]?out|leave (?:me|us) alone|lose (?:my|our) number|delete (?:me|my|our)|remove (?:me|my|our)|block\w*|spam|(?:do not|don['’]?t|dont|no more|never|stop) (?:\w+ )?(?:call|ring|phone|text|messag|contact|email|whatsapp)\w*|(?:no|not) (?:calls?|texts?|messages?|emails?|contact)\b|text only|by text|rather (?:just )?text|prefer (?:to )?(?:text|whatsapp|email))/i;
+
+export function mayWithdrawContact(text: string): boolean {
+  return RE_MAY_WITHDRAW.test(text);
+}
+
+/**
+ * Whether a classification holds the conversation for a person: no reading, a withdrawal of all
+ * contact, or an unsure reading, unless it is an unsure `none` of words that could not withdraw
+ * anything. An uncertain withdrawal is still never assumed to be none.
+ */
+export function communicationBlocks(
+  verdict: CommunicationVerdict | null,
+  threshold: number,
+  source: string,
+): boolean {
+  if (!verdict || !Number.isFinite(verdict.confidence)) return true;
+  if (verdict.kind === 'all_contact') return true;
+  if (verdict.confidence >= threshold) return false;
+  return !(verdict.kind === 'none' && !mayWithdrawContact(source));
 }
 
 export function communicationThreshold(value = 0.9): number {

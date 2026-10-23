@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "The business facts file the lead agent answers business questions from (business_facts). The approved wording is an open question (PRD.md section 11): every answer here is an invented placeholder with approved false, so the agent tells the customer Ben will confirm and flags it. Ben approves an answer by setting approved true in a reviewed pull request; the eval set beside this file runs on every change.",
+  "note": "The business facts file the lead agent answers business questions from (business_facts). The approved wording is an open question (PRD.md section 11): every answer here is an invented placeholder with approved false, so the agent tells the customer Ben will confirm and flags it, except materials, which ruling 140 settles (parts: \"We supply, they can request\"; an ordinary row any admin signs off). Ben approves an answer by setting approved true in a reviewed pull request; the eval set beside this file runs on every change.",
   "facts": [
     {
       "key": "insurance",
@@ -42,7 +42,7 @@
       "key": "materials",
       "topic": "materials",
       "answer": "The handyman can bring the materials, priced on the quote, or use ones you have already bought.",
-      "approved": false
+      "approved": true
     },
     {
       "key": "gas_and_electrics",
