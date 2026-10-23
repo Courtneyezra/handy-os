@@ -43,6 +43,7 @@ describe('the questions still open', () => {
     'Have you got anything else on the list?',
     'Are there any other jobs?',
     'Have you got any more bits?',
+    'Just checking again, is there anything else on the list?',
   ])('never keeps the legacy list-completion question open: %s', (question) => {
     expect(
       open({
@@ -71,6 +72,9 @@ describe('the questions still open', () => {
     for (const question of [
       'Will you be supplying the toilet seat?',
       'Have you got the new seat, and is that everything?',
+      'Internal or external doors, and is that everything?',
+      'Door type: internal or external, is there anything else on the list?',
+      'Internal doors, is that everything?',
       'Have you got the new seat, and is there anything else on the list besides the doors?',
       'Is there anything else on the list besides the doors, and have you got the new seat?',
       'Have you got anything else on the list, and will you supply the toilet seat?',

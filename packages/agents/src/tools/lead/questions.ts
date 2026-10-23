@@ -79,7 +79,7 @@ function onlyJobListAsk(question: string): boolean {
   const last = asks.at(-1);
   return (
     !!last &&
-    !/\b(?:will|would|is|are|do|does|have|has|can|could|what|when|where|who|how)\b/i.test(
+    /^\s*(?:just\s+(?:checking|to\s+check)(?:\s+again)?\s*,?\s*)?(?:(?:is|are)\s+there|have\s+you\s+got)?\s*$/i.test(
       question.slice(0, last.index),
     ) &&
     !RE_COMPOUND_ASK.test(question.slice(last.index + last[0].length))
