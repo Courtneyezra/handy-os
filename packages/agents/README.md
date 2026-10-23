@@ -352,6 +352,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`case-router.test.ts`](src/router/case/case-router.test.ts) and the GA contract check in
   [`structured-output.test.ts`](src/models/structured-output.test.ts). Its prompt is pre-warmed with
   the others ([`prewarm.test.ts`](src/models/prewarm.test.ts)).
+  The output budget allows for adaptive thinking as well as the JSON answer
+  ([`reading.ts`](src/router/case/reading.ts)). A truncated or otherwise unusable output is retried
+  once with the same input; refusals and provider failures are not retried. If the retry also fails,
+  the reading still counts as no confidence under the escalation rule below. The scripted
+  "a reading cut off mid-answer" regressions in
+  [`case-router.test.ts`](src/router/case/case-router.test.ts) cover recovery onto the open case,
+  repeated unusable output, refusals and provider failures.
   The reading treats ordinary fallen or damaged fence panels as non-urgent only without ongoing
   danger; a structure about to fall remains an emergency. A go-ahead for the only open case is a
   confident `quote_followup` regardless of its listed stage; asking when the handyman is coming
