@@ -488,6 +488,22 @@ describe('who is offered, and when', () => {
 
 describe('what an answer says', () => {
   const offer = { slots: slots(TUESDAY), nowOffered: true };
+
+  it.each([
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. In an hour with whatever qualifier I add.', false],
+    ['Yes please. Tomorrow once I am free.', false],
+    ['Yes please. The leak started this afternoon.', true],
+    ['Yes please. It began an hour ago.', true],
+    ['Yes please. Since this morning.', true],
+  ])('reads timing and job history across the full answer: %s', (text, ring) => {
+    const answer = readOfferAnswer(text, offer, { now: TUESDAY });
+    expect(answer).not.toBeNull();
+    expect(answer?.kind === 'yes' || answer?.kind === 'now').toBe(ring);
+  });
+
   it('hands unseen ordinal choices to Ben, but can book a customer-nominated free time', () => {
     const softOffer = { ...offer, slotMenuShown: false };
     for (const body of ['second', 'the first one', 'third please'])

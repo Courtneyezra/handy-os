@@ -4299,18 +4299,14 @@ export class Desk implements DeskLike {
     // Offer then ring (the captain, 23 Oct 2026; the signed emergency-any-hour journey): the safety
     // advice and the offer at once, at any hour, and Ben is rung on their yes.
     const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
-    const answers = standing
-      ? turn.body.split(/(?<=[.!?])\s+|\n+/).map((text) =>
-          readOfferAnswer(text, standing, {
-            callRead: asksForCall(text),
-            media: turn.media.length > 0,
-            now: this.now(),
-          }),
-        )
-      : [];
-    const accepted =
-      answers.some((a) => a?.kind === 'yes' || a?.kind === 'now') &&
-      !answers.some((a) => a && ['declined', 'later', 'another_time', 'slot'].includes(a.kind));
+    const answer = standing
+      ? readOfferAnswer(turn.body, standing, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        })
+      : null;
+    const accepted = answer?.kind === 'yes' || answer?.kind === 'now';
     const safety = safetyEmergencyIn(turn.body);
     if (!accepted && !safety && !emergencyCallNeeded(turn.body)) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;

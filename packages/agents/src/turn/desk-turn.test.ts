@@ -128,7 +128,36 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', true],
+    ['Yes please. It began an hour ago.', true],
+  ])('uses the shared reader on the lead ordinary-call path: %s', async (text, ring) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'ordinary-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    recordOffer(first.file, {
+      at: new Date('2026-10-20T10:00:00Z'),
+      turnId: null,
+      nowOffered: true,
+      slots: [],
+    });
+    door.store.put(first.file);
+    await door.message({ from: DRAMA_PHONE, text });
+    expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+  });
+
+  it.each([
     'The leak started this afternoon.',
+    'It began an hour ago.',
+    'Since this morning.',
     'This afternoon the leak started.',
     'After work the door broke.',
     'The leak started five minutes ago.',
@@ -174,6 +203,9 @@ describe('the lead agent on the desk', () => {
     'In an hour, when I get home.',
     'In five minutes.',
     'In five minutes if possible.',
+    'In five minutes would be ideal.',
+    'At 3pm if possible.',
+    'In an hour with whatever qualifier I add.',
     'In five minutes if you can.',
     'In five minutes if that works for you.',
     'In five minutes or so.',

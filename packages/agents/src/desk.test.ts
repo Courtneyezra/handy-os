@@ -990,6 +990,27 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.file.callOffer ?? null).toBeNull();
   });
 
+  it.each([
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', true],
+    ['Yes please. It began an hour ago.', true],
+  ])('uses the shared timing decision for ordinary offers: %s', async (text, ring) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'timing-bridge' }));
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst({ ringNow }),
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    expect(offered.file.callOffer?.state).toBe('offered');
+    await door.message({ from: DRAMA_PHONE, text });
+    expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+  });
+
   it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'gas-bridge' }));
     const door = offerDoor({ callOffer: callFirst({ ringNow }) });

@@ -460,8 +460,11 @@ const POLITE_WORDS = new Set([
 /** A short answer to the offer that puts the call off. */
 const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
-const RE_RELATIVE_DEFERRAL =
-  /(?:^|[.!?]\s*|\b(?:call|ring|phone) (?:me|us)\s+)(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:please )?(?:(?:can|could) we do )?(?:later|in (?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+|a few|a couple of|half an?)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))? (?:hours?|minutes?|mins?)|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|after work|tonight|this (?:afternoon|evening))\b(?:[, ]+(?:when (?:i|we) (?:get|arrive) home|after work|if [^.!?]+|or so|from now|please|thanks|(?:would be|is) (?:good|great|fine|better|best)|works(?: for me)?))*[.!?\s]*$/i;
+const RE_CALL_DELAY =
+  /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
+const RE_PAST_HISTORY = /\b(?:was|were|started|began|broke|happened|ago|since|been)\b/i;
+const RE_TIMING_START =
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -622,9 +625,38 @@ export function readOfferAnswer(
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
   opts: { callRead?: boolean; media?: boolean; now?: Date } = {},
 ): OfferAnswer | null {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
+  const besideYes = sentences.some((sentence) => ringsNow(sentence, false));
+  const answers = sentences.map((sentence) =>
+    readOfferSentence(
+      sentence,
+      offer,
+      {
+        ...opts,
+        callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
+      },
+      besideYes,
+    ),
+  );
+  return (
+    answers.find((answer) => answer?.kind === 'declined') ??
+    answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
+    answers.find((answer) => answer?.kind === 'slot') ??
+    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
+    null
+  );
+}
+
+function readOfferSentence(
+  text: string,
+  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
+  opts: { callRead?: boolean; media?: boolean; now?: Date },
+  besideYes: boolean,
+): OfferAnswer | null {
   const body = text.trim();
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
   const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
+  if (!namesTheCall && RE_PAST_HISTORY.test(body) && !opts.media) return null;
   const pickOnly = slotPickOnly(body);
   const namesTime = timesIn(body).length > 0;
   const now = opts.now ?? new Date();
@@ -635,7 +667,11 @@ export function readOfferAnswer(
   if (slot) return { kind: 'slot', slot };
   if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  if (RE_RELATIVE_DEFERRAL.test(body)) return { kind: RE_DAY.test(body) ? 'another_time' : 'later' };
+  if (
+    (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
+    (besideYes || namesTheCall || RE_TIMING_START.test(body))
+  )
+    return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);
