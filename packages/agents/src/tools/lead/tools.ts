@@ -86,6 +86,8 @@ const atNever = (action: LadderAction, instead: string) =>
 
 /** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
 export const MAX_QUESTIONS_PER_REPLY = 2;
+/** A bubble a later send_message adds with this many words or fewer, asking nothing, is a sign-off. */
+export const MAX_FILLER_WORDS = 5;
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
 /** Replies a day to one customer, nudges included, before a person is asked to look. */
@@ -746,6 +748,18 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       !staged || said === staged.text || said.startsWith(`${staged.text}\n\n`)
         ? said
         : `${staged.text}\n\n${said}`;
+    // The bench's live run, 23 Oct 2026: a later call added "Cheers." after the reply's question.
+    const filler =
+      staged && text !== said
+        ? bubblesOf(said).find(
+            (bubble) =>
+              !isQuestion(bubble) && (bubble.match(/[\p{L}\p{N}']+/gu) ?? []).length <= MAX_FILLER_WORDS,
+          )
+        : undefined;
+    if (filler !== undefined)
+      return refuse(
+        `"${filler}" only signs off, and the staged reply already says what it needs to: stop calling tools and give your closing answer`,
+      );
     if (staged && bubblesOf(text).length > BUBBLE_CEILING)
       return refuse(
         `one reply is at most ${BUBBLE_CEILING} bubbles and yours already has ${bubblesOf(staged.text).length}: stop calling tools and give your closing answer`,

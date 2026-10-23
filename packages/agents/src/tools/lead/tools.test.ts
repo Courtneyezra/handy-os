@@ -895,8 +895,13 @@ describe('the guards', () => {
     // The whole reply again replaces it rather than doubling its first bubble.
     expect((await send(ctx.state.reply!.text)).refused).toBeUndefined();
     expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(2);
-    expect((await send('Cheers.')).refused).toBeUndefined();
-    const fourth = await send('Lovely.');
+    // A short sign-off added after the reply is filler (the live run, 23 Oct 2026: "Cheers.").
+    for (const filler of ['Cheers.', 'Cheers for the photos.'])
+      expect((await send(filler)).refused).toMatch(/only signs off.*give your closing answer/);
+    expect(
+      (await send("If you can send a quick video of the room, that's best for pricing it.")).refused,
+    ).toBeUndefined();
+    const fourth = await send('Is the wall above the windows plasterboard or brick?');
     expect(fourth.refused).toMatch(/at most 3 bubbles and yours already has 3: stop calling tools/);
     expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(3);
     // A joined bubble meets every guard the whole reply does.

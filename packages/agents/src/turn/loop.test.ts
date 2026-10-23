@@ -54,7 +54,11 @@ describe('the lead turn loop', () => {
           },
         ],
       },
-      { tools: [{ name: 'send_message', input: { text: 'And another thing.', template: null } }] },
+      {
+        tools: [
+          { name: 'send_message', input: { text: 'Can you get under the sink easily?', template: null } },
+        ],
+      },
       {
         final: { rationale: 'Asked the tap type, the one open field.', outcome: 'replied', declined: false },
       },
@@ -63,7 +67,7 @@ describe('the lead turn loop', () => {
     expect(result.exit).toBe('answered');
     // A second send_message is the reply's next bubble: one reply, sent as two bubbles in order.
     expect(result.reply).toEqual({
-      text: 'Thanks. Is it a mixer tap with one lever?\n\nAnd another thing.',
+      text: 'Thanks. Is it a mixer tap with one lever?\n\nCan you get under the sink easily?',
       template: null,
     });
     expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
