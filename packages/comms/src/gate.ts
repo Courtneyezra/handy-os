@@ -1922,7 +1922,7 @@ async function noteReport(
   // A late delivery receipt is evidence even after an earlier failure. Retain it for the original
   // attempt without settling the SMS that replaced it; the earlier failure remains on the event record.
   const correctedFailure = prior?.status === 'failed' && report.status === 'delivered';
-  if (correctedFailure && prior.channel !== turn.channel) {
+  if (correctedFailure && prior && prior.channel !== turn.channel) {
     await scope.tx
       .update(turns)
       .set({
