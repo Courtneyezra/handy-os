@@ -143,7 +143,17 @@ function client(page: View, asked: Asked, refuse = false): QuoteClient {
   };
 }
 
-function Page({ page, asked, refuse = false }: { page: View; asked: Asked; refuse?: boolean }) {
+function Page({
+  page,
+  asked,
+  refuse = false,
+  api,
+}: {
+  page: View;
+  asked: Asked;
+  refuse?: boolean;
+  api?: QuoteClient;
+}) {
   const [queries] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }),
   );
@@ -152,7 +162,7 @@ function Page({ page, asked, refuse = false }: { page: View; asked: Asked; refus
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
         <QuotePage
-          client={client(page, asked, refuse)}
+          client={api ?? client(page, asked, refuse)}
           onPay={() => undefined}
           gift={gift}
           onGiftChange={setGift}
@@ -214,6 +224,83 @@ describe('the service options on the quote', () => {
     await waitFor(() =>
       expect(within(extras).getByRole('checkbox', { name: /Photo report/ })).not.toBeChecked(),
     );
+  });
+
+  it('keeps recorded options when cancelling payment and then picking a welcome gift', async () => {
+    const user = userEvent.setup();
+    const asked = fresh();
+    const gift = '0b9e4a52-6c3d-4e1f-8a2b-3c4d5e6f7a81';
+    const answered = QuotePageView.parse({
+      ...OPEN,
+      welcomeGift: {
+        minQuotePence: 20_000,
+        options: [
+          {
+            id: gift,
+            label: 'Reseal the bath',
+            category: 'silicone_sealant',
+            listPricePence: 5900,
+            minutes: 40,
+          },
+        ],
+      },
+      quote: {
+        ...OPEN.quote,
+        answerable: false,
+        totalPence: 25_500,
+        deposit: { duePence: 7_650, balancePence: 17_850 },
+        lines: [
+          ...LINES.map((line) => ({ ...line, answer: 'accepted' })),
+          {
+            key: 'service_option:photo_report',
+            answer: 'accepted',
+            description: 'Photo report',
+            pricePence: 1_500,
+            includesMaterials: false,
+            notIncluded: [],
+            category: 'other',
+            serviceOption: 'photo_report',
+          },
+        ],
+      },
+    });
+    const held = QuotePageView.parse({
+      ...answered,
+      dates: [],
+      checkout: {
+        day: '2026-10-09',
+        slot: 'pm',
+        paymentOption: 'deposit_then_balance',
+        amountPence: 7_650,
+        payUrl: 'https://pay.example.invalid/x',
+        holdExpiresAt: '2026-10-06T10:20:00.000Z',
+      },
+    });
+    const api = client(answered, asked);
+    api.open = async () => held;
+    api.price = async (request) => {
+      asked.prices.push(request);
+      if (request.options?.join(',') !== 'photo_report') throw new QuoteFailure(409, 'lines_fixed');
+      return {
+        totalPence: 25_500,
+        discountPence: 0,
+        vatPence: 0,
+        deposit: { duePence: 7_650, balancePence: 17_850 },
+        dates: [{ day: '2026-10-09', slots: ['pm'] }],
+        dateTiers: [],
+      };
+    };
+    render(<Page page={held} asked={asked} api={api} />);
+    await user.click(await screen.findByRole('button', { name: 'Cancel this payment and choose again' }));
+    await user.click(await screen.findByRole('button', { name: /Your welcome gift is still yours/ }));
+    await user.click(await screen.findByRole('button', { name: /Reseal the bath/ }));
+    await waitFor(() =>
+      expect(asked.prices.at(-1)).toEqual({ declined: [], gift, options: ['photo_report'] }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
+    await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
+    expect(asked.checkouts[0]).toMatchObject({ gift, options: ['photo_report'] });
   });
 
   it('shows options already chosen as lines of the quote, and books them as they stand', async () => {

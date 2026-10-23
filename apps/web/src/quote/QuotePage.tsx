@@ -485,14 +485,14 @@ function BookAndPay({
       tierId,
       [...declined].sort().join(','),
       activeGift,
-      adding.join(','),
+      options.join(','),
     ],
     queryFn: () =>
       client.price!({
         declined,
         ...(tierId ? { tier: tierId } : {}),
         ...(activeGift ? { gift: activeGift } : {}),
-        ...(adding.length ? { options: adding } : {}),
+        ...(options.length ? { options } : {}),
       }),
     enabled: Boolean(client.price) && repriced,
     retry: false,
