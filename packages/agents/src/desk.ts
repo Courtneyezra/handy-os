@@ -1315,12 +1315,8 @@ export class Desk implements DeskLike {
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
-    // An emergency (ruling 256) on the lead lane: the safety advice and the call, and Ben is rung at
-    // once at any hour; if he cannot be, the enquiry waits for him as before.
-    if (this.deps.lead) {
-      const bridged = await this.emergencyBridge(file, turn, party, ctx, calls, runId);
-      if (bridged) return bridged;
-    }
+    const bridged = await this.emergencyBridge(file, turn, party, ctx, calls, runId);
+    if (bridged) return bridged;
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
@@ -1756,50 +1752,13 @@ export class Desk implements DeskLike {
     // any lane runs, so Scoping scopes from photos on this very turn.
     const offerDeps = (await this.callOfferSwitch()).deps;
     const offerChannel = turn.channel === 'whatsapp' || turn.channel === 'sms';
-    // A new lead requesting a call need not finish text intake first. Emergencies ring Ben
-    // immediately, including outside normal offer hours; the bridge still checks its switch,
-    // contact consent and Ben's availability. Other requests are offered times, never rung
-    // unexpectedly before the customer chooses now or a slot.
     if (
       offerDeps &&
-      (callFirstConversation(file, party, turn) ||
-        (offerChannel && party.role !== 'internal' && emergencyCallNeeded(turn.body))) &&
+      callFirstConversation(file, party, turn) &&
       !route.exceptions.some((exception) => FIXED_LINE_ONLY.has(exception)) &&
-      (emergencyCallNeeded(turn.body) || (!file.callOffer && asksForCall(turn.body)))
+      !file.callOffer &&
+      asksForCall(turn.body)
     ) {
-      if (emergencyCallNeeded(turn.body)) {
-        const rung = offerDeps.acts
-          ? await offerDeps.acts
-              .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
-              .catch((error: unknown) => {
-                rethrowObsoleteWork(error);
-                return { ok: false as const, detail: messageOf(error) };
-              })
-          : { ok: false as const, detail: 'No call bridge' };
-        if (rung.ok) {
-          if (!file.callOffer)
-            recordOffer(file, { at: this.now(), turnId: null, nowOffered: true, slots: [] });
-          recordRungNow(file.callOffer!, this.now(), rung.bridgeId, turn.id);
-          this.recordCallAction(file, turn, rung.bridgeId);
-          return this.offerLineAlone(
-            file,
-            party,
-            turn,
-            ctx,
-            callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} ${CALL_NOW_LINE}`),
-            this.nothing(file, party.personId, runId, calls, 'emergency bridged to Ben'),
-          );
-        }
-        this.holdFor(file, 'callback', 'emergency: Ben could not be bridged immediately', { turn });
-        return this.offerLineAlone(
-          file,
-          party,
-          turn,
-          ctx,
-          callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} ${EMERGENCY_UNBRIDGED_LINE}`),
-          this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
-        );
-      }
       const times = await offerTimes(this.now(), offerDeps);
       if (times.nowOk || times.slots.length) {
         const result = await this.offerLineAlone(
@@ -4352,7 +4311,8 @@ export class Desk implements DeskLike {
     const accepted =
       answers.some((a) => a?.kind === 'yes' || a?.kind === 'now') &&
       !answers.some((a) => a && ['declined', 'later', 'another_time', 'slot'].includes(a.kind));
-    if (!accepted && !emergencyCallNeeded(turn.body)) return null;
+    const safety = safetyEmergencyIn(turn.body);
+    if (!accepted && !safety && !emergencyCallNeeded(turn.body)) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     if (!offerDeps) return null;
     const at = this.now();
@@ -4377,7 +4337,14 @@ export class Desk implements DeskLike {
         this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
           turn,
         });
-        return null;
+        return this.offerLineAlone(
+          file,
+          party,
+          turn,
+          ctx,
+          callOfferLine('call_offer_now', EMERGENCY_UNBRIDGED_LINE),
+          this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
+        );
       }
       recordRungNow(standing!, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
@@ -4390,7 +4357,6 @@ export class Desk implements DeskLike {
         this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
       );
     }
-    const safety = safetyEmergencyIn(turn.body);
     const advice = safety ? SAFETY_LINES[safety.kind] : emergencySafetyAdvice(turn.body);
     const result = await this.offerLineAlone(
       file,
@@ -4399,6 +4365,7 @@ export class Desk implements DeskLike {
       ctx,
       callOfferLine('call_offer', `${advice}\n\n${EMERGENCY_OFFER_LINE}`),
       this.nothing(file, party.personId, runId, calls, 'emergency: a call with Ben offered now'),
+      safety ? [safetyLine(safety.kind)] : [],
     );
     if (result.delivered) {
       // An offer already standing is made again for the emergency, its history kept.
@@ -4421,6 +4388,7 @@ export class Desk implements DeskLike {
     ctx: RunContext,
     line: FixedLine,
     held: DeskResult,
+    beside: FixedLine[] = [],
   ): Promise<DeskResult> {
     const guards = runGuards({
       file,
@@ -4430,7 +4398,7 @@ export class Desk implements DeskLike {
       factIds: [],
       kbIds: [],
       kbRows: [],
-      fixedLines: [line],
+      fixedLines: [line, ...beside],
       proposedSubject: null,
       liveQuoteRefs: new Set<string>(),
       composed: null,
@@ -4455,7 +4423,7 @@ export class Desk implements DeskLike {
         note: `${held.note ? `${held.note}; ` : ''}${why}`,
       };
     }
-    this.afterSend(file, party.personId, line.text, null, [line]);
+    this.afterSend(file, party.personId, line.text, null, [line, ...beside]);
     return {
       ...held,
       channel: sent.channel,

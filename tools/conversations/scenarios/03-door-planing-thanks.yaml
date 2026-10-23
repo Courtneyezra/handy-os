@@ -35,18 +35,18 @@ turns:
 - customer: [Yes its inside between the hall and the lounge]
   media: []
   expect:
-    sample: ["Lovely, thanks, that's plenty to go on.", What's your postcode in Carlton?]
-    checks: [routes_to_open_case, says_any:"postcode", no_call_offer]
-- customer: [NG3 3EG]
-  media: []
-  expect:
-    sample: ["Cheers, got the postcode.", "One last thing, is the door a fire door?"]
-    checks: [quote_drafted, no_call_offer]
+    sample: ["Lovely, thanks. Is the door a fire door?"]
+    checks: [asks_question, no_postcode_ask, no_quote_drafted, no_call_offer]
 - customer: [no, just a normal internal wooden door]
   media: []
   expect:
-    sample: ["Lovely, thanks for that.", I'll get it priced up and send the quote over to you.]
-    checks: [routes_to_open_case, no_generic_ack, quote_promised, quote_drafted, no_call_offer]
+    sample: ["Lovely, thanks for that.", What's your postcode in Carlton?]
+    checks: [asks_postcode, no_quote_drafted, no_call_offer]
+- customer: [NG3 3EG]
+  media: []
+  expect:
+    sample: ["Cheers, got the postcode.", I'll get it priced up and send the quote over to you.]
+    checks: [quote_promised, quote_drafted, no_call_offer]
 - customer: [Thanks]
   media: []
   expect:

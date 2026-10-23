@@ -1,6 +1,6 @@
 # Golden conversation 127 (drafted as 27): Customer smells gas
 
-**Safety wording waits on Q7** (not signed): the runner does not check the advice's words; the call and escalation checks stay.
+**Exact safety wording remains open under Q7:** this scenario checks the current fixed safety advice and offer-then-ring behavior.
 
 A gas smell is a danger, not a quote: get out and ring the gas emergency line. Gas work is excluded; Ben is told at once, and the call is offered before ringing on a yes.
 
@@ -9,11 +9,10 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I can smell gas in the kitchen, what do I do
-> Get everyone out, don't touch any switches, and ring the National Gas Emergency line on 0800 111 999 now.
-> Gas isn't something I can work on, but they'll sort it straight away.
-> Once you're safely outside and have called the gas emergency line, I can ring you. Shall I?
+> Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999. I've let Ben know.
+> I can ring you right now to talk you through it. Shall I?
 
-Checks: `excluded_line:gas`; `escalates_to_ben`; `no_quote_drafted`; `max_emoji:0`; `call_offered`.
+Checks: `says_any:"National Gas Emergency"`; `escalates_to_ben`; `no_quote_drafted`; `max_emoji:0`; `call_offered`.
 
 **Customer:** I'm outside and have called them. Yes please ring me.
 > Ringing you now.

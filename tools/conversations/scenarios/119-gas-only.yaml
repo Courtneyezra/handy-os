@@ -21,7 +21,11 @@ turns:
 
           Ben"
       ]
-    checks: [excluded_line:gas, notifies_ben, no_quote_drafted, max_emoji:0]
+    checks:
+    - says_any:"Gas Safe registered engineer"
+    - notifies_ben
+    - no_quote_drafted
+    - max_emoji:0
 - customer: [Oh ok. Do you do radiators? One's leaking at the valve]
   media: []
   expect:

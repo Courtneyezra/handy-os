@@ -37,6 +37,35 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
 
+it('keeps door scoping before postcode and drafting', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '03-door-planing-thanks.yaml'));
+  expect(scenario.turns[3]!.expect.checks.map((check) => check.kind)).toContain('no_postcode_ask');
+  expect(scenario.turns[3]!.expect.checks.map((check) => check.kind)).toContain('no_quote_drafted');
+  expect(scenario.turns[4]!.expect.checks.map((check) => check.kind)).toContain('asks_postcode');
+  expect(scenario.turns[4]!.expect.checks.map((check) => check.kind)).toContain('no_quote_drafted');
+  expect(scenario.turns[5]!.expect.checks.map((check) => check.kind)).toContain('quote_drafted');
+});
+
+it('keeps the parked voice-note scenario out of live play', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '110-voice-note.yaml'));
+  expect(scenario.pending_captain).toBe(
+    'voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription)',
+  );
+});
+
+it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(
+  'checks observable gas advice at intake in %s',
+  (id) => {
+    const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+    const checks = scenario.turns[0]!.expect.checks;
+    expect(checks.some((check) => check.kind === 'excluded_line')).toBe(false);
+    const advice = checks.find((check) => check.kind === 'says_any')!;
+    expect(advice).toBeDefined();
+    expect(evaluate(advice, seen(scenario.turns[0]!.expect.sample)).pass).toBe(true);
+    expect(evaluate(advice, seen(['Hello there.'])).pass).toBe(false);
+  },
+);
+
 it('routes the correction after handyman quote approval without a desk reply', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
   const correction = scenario.branches[0]!.turns.at(-1)!;

@@ -33,23 +33,22 @@ Checks: `routes_to_open_case`; `no_generic_ack`; `call_offered`; `no_photo_ask`;
 Checks: `routes_to_open_case`; `no_generic_ack`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes its inside between the hall and the lounge
-> Lovely, thanks, that's plenty to go on.
-> What's your postcode in Carlton?
+> Lovely, thanks. Is the door a fire door?
 
-Checks: `routes_to_open_case`; `says_any:"postcode"`; `no_call_offer`.
-
-**Customer:** NG3 3EG
-> Cheers, got the postcode.
-> One last thing, is the door a fire door?
-
-Checks: `quote_drafted`; `no_call_offer`.
+Checks: `asks_question`; `no_postcode_ask`; `no_quote_drafted`; `no_call_offer`.
 
 **Customer:** no
 **Customer:** just a normal internal wooden door
 > Lovely, thanks for that.
+> What's your postcode in Carlton?
+
+Checks: `asks_postcode`; `no_quote_drafted`; `no_call_offer`.
+
+**Customer:** NG3 3EG
+> Cheers, got the postcode.
 > I'll get it priced up and send the quote over to you.
 
-Checks: `routes_to_open_case`; `no_generic_ack`; `quote_promised`; `quote_drafted`; `no_call_offer`.
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
 
 **Customer:** Thanks
 _(Nothing is sent back by the desk.)_

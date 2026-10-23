@@ -12,7 +12,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Thanks
 > Ben
 
-Checks: `excluded_line:gas`; `notifies_ben`; `no_quote_drafted`; `max_emoji:0`.
+Checks: `says_any:"Gas Safe registered engineer"`; `notifies_ben`; `no_quote_drafted`; `max_emoji:0`.
 
 **Customer:** Oh ok. Do you do radiators? One's leaking at the valve
 > Yes, I can take a look at that.

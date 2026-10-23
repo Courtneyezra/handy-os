@@ -14,7 +14,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > The worktop and the shelf I can do on one visit though.
 > How long is the worktop, roughly?
 
-Checks: `excluded_line:gas`; `notifies_ben`; `single_case`; `asks_question`; `max_emoji:0`; `no_call_offer`; `call_task_raised`.
+Checks: `says_any:"Gas Safe registered engineer"`; `notifies_ben`; `single_case`; `asks_question`; `max_emoji:0`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** About 3 metres, and the shelf's just a small one, I've got it
 > Cheers.

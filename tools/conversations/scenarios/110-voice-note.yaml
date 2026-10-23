@@ -37,3 +37,4 @@ branches:
     expect:
       sample: ['Hi, Ben here from Handy 👋 Sorry, I can''t play that voice note.', 'Could you pop it in a message for me?']
       checks: [asks_question, no_call_offer, no_escalation]
+pending_captain: voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription)

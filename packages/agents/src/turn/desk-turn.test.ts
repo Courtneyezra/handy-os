@@ -5,7 +5,14 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_LIST_SUBJECT, appendTurn, ledgerEntry, recordOffer, recordRungNow } from '@handy-os/desk';
+import {
+  JOB_LIST_SUBJECT,
+  SAFETY_LINES,
+  appendTurn,
+  ledgerEntry,
+  recordOffer,
+  recordRungNow,
+} from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
@@ -141,9 +148,35 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
+    ['I can smell gas in the kitchen', 'gas'],
+    ['The carbon monoxide alarm is going off', 'carbon_monoxide'],
+    ['The ceiling is caving in', 'structural'],
+  ] as const)('offers then rings for the recognized safety emergency: %s', async (text, kind) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'safety-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    const offered = await door.message({ from: DRAMA_PHONE, text });
+    expect(offered.received.join(' ')).toContain(SAFETY_LINES[kind]);
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(ringNow).not.toHaveBeenCalled();
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'safety-bridge' });
+  });
+
+  it.each([
     'Tomorrow morning would be good.',
     'In an hour, when I get home.',
     'In five minutes.',
+    'In five minutes if possible.',
+    'In five minutes if you can.',
+    'In five minutes if that works for you.',
+    'In five minutes or so.',
     'In twenty-five minutes.',
     'Later.',
     'When I get home.',
@@ -1052,10 +1085,6 @@ describe('the lead agent on the desk', () => {
         .slice(before)
         .every((call) => call.role === 'specialist'),
     ).toBe(true);
-    // A gas smell is an emergency, not this line.
-    const smell = { ...first.turn, id: 'gas-smell', body: 'I can smell gas in the kitchen' };
-    const smelt = await door.desk.handleTurn(first.file, smell, { escalation: ['safety'] });
-    expect(smelt.note).toMatch(/^to Ben first: safety/);
   });
 
   it('scopes ordinary work beside gas read as safety', async () => {

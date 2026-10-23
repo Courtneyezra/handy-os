@@ -1,5 +1,7 @@
 # Golden conversation 110 (drafted as 10): Voice note
 
+**Waiting on the captain:** voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription). Reported by the runner, not played, and outside the gate.
+
 A voice note is transcribed and answered like a typed message; if it cannot be played, Ben asks for it typed.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.

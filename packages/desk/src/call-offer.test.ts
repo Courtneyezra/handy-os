@@ -688,6 +688,11 @@ describe('what an answer says', () => {
     for (const deferral of [
       'in an hour',
       'in five minutes',
+      'in five minutes if possible',
+      'in five minutes if you can',
+      'in five minutes if that works for you',
+      'in five minutes or so',
+      'in five minutes from now',
       'could we do later',
       'in twenty-five minutes',
       'in forty minutes',
