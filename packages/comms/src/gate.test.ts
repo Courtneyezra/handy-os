@@ -394,6 +394,7 @@ describe('outbound punctuation at the one gate', () => {
         providers.messaging.pace = pace;
       });
       expect(wires(customer.phone)).toEqual(['whatsapp']);
+      expect(result.outcome).toBe('failed');
       if (!('turnId' in result)) throw new Error('missing turn');
       expect(await t.admin('select status from turns where id = $1', [result.turnId])).toEqual([
         { status: 'failed' },
@@ -441,6 +442,54 @@ describe('outbound punctuation at the one gate', () => {
     },
   );
 
+  it('returns failure when a later bubble fails asynchronously before settlement', async () => {
+    const customer = await whatsappCustomer();
+    let reported = false;
+    const db = new Proxy(t.db, {
+      get(database, key) {
+        if (key !== 'transaction') {
+          const value: unknown = Reflect.get(database, key);
+          return typeof value === 'function' ? value.bind(database) : value;
+        }
+        return async (work: Parameters<Database['transaction']>[0]) => {
+          const result = await database.transaction(work);
+          const sent = providers.messaging.sent.filter((message) => message.to === customer.phone);
+          if (!reported && sent.length === 2) {
+            reported = true;
+            await deliveryReported(
+              t.db,
+              seeded.first,
+              {
+                deliveryId: sent[1]!.id,
+                status: 'failed',
+                code: 63024,
+              },
+              { providers, now: () => NOW },
+            );
+          }
+          return result;
+        };
+      },
+    });
+    const message = await reply(customer.partyId, {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      runId: 'bubble-early-failure',
+      body: 'Lovely.\n---\nWhat is the postcode?',
+    });
+    const result = await sendMessage(db, seeded.first, message, { providers, now: () => NOW });
+    expect(result.outcome).toBe('failed');
+    if (result.outcome !== 'failed') throw new Error('expected an incomplete reply');
+    expect(result.attempts.map((attempt) => attempt.ok)).toEqual([true, true]);
+    expect(await t.admin('select status from turns where id = $1', [result.turnId])).toEqual([
+      { status: 'failed' },
+    ]);
+    expect(await send(message)).toMatchObject({ outcome: 'failed', turnId: result.turnId, duplicate: true });
+    expect(
+      await t.admin('select id from exceptions where public_key = $1', [`message_unsent:${result.turnId}`]),
+    ).toHaveLength(1);
+  });
+
   it('sends one bubble as one WhatsApp with no wait', async () => {
     const customer = await whatsappCustomer();
     const paced = providers.messaging.paced.length;
@@ -472,9 +521,8 @@ describe('outbound punctuation at the one gate', () => {
     ).finally(() => {
       providers.messaging.pace = pace;
     });
-    // The first bubble went, so the turn is sent; the reply is not whole, so a person finishes it.
-    expect(result.outcome).toBe('sent');
-    if (result.outcome !== 'sent') return;
+    expect(result.outcome).toBe('failed');
+    if (result.outcome !== 'failed') throw new Error('expected an incomplete reply');
     expect(providers.messaging.sent.filter((m) => m.to === customer.phone).map((m) => m.body)).toEqual([
       'Lovely, thanks.',
     ]);

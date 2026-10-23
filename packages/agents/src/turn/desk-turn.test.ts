@@ -1161,6 +1161,33 @@ describe('the lead agent on the desk', () => {
     },
   );
 
+  it('leaves the call offer unrecorded when its bubble did not go', async () => {
+    const { door } = leadDoor([
+      {
+        tools: [
+          { name: 'offer_call', input: { when: 'now' } },
+          { name: 'send_message', input: { text: 'No worries.\n\nFancy a quick call?', template: null } },
+        ],
+      },
+      final(),
+    ]);
+    const delivered: string[] = [];
+    const send = vi.spyOn(door.gate, 'send').mockImplementation(async (message) => {
+      const bubbles = message.body.split('\n---\n');
+      expect(bubbles).toEqual(['No worries.', 'Fancy a quick call?']);
+      delivered.push(bubbles[0]!);
+      return { outcome: 'failed', turnId: 'turn_partial_call_offer' };
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips. Can you give me a ring?' });
+    expect(send).toHaveBeenCalledOnce();
+    expect(delivered).toEqual(['No worries.']);
+    expect(file.callOffer ?? null).toBeNull();
+    expect(file.parties.every((party) => !party.callOffered)).toBe(true);
+    expect(file.sends).toHaveLength(0);
+    expect(file.turns.filter((turn) => turn.direction === 'outbound')).toHaveLength(0);
+    expect(file.held.some((item) => item.reason.includes('reply was not sent'))).toBe(true);
+  });
+
   it('records the offered call and rings through the existing acceptance handler', async () => {
     let running = false;
     const replied = vi.fn(async () => {

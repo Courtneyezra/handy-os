@@ -1693,17 +1693,17 @@ async function settle(
     });
   const fellBack = delivery.attempts.some((a) => a.channel === 'sms') && plan.channel === 'whatsapp';
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
+  const incomplete =
+    delivery.burstFailed ||
+    (channel === 'whatsapp' && deliveryReceipts.some((r) => r.bubble !== undefined && r.status === 'failed'));
   await scope.tx
     .update(turns)
     .set({
-      status:
-        delivery.burstFailed ||
-        (channel === 'whatsapp' &&
-          deliveryReceipts.some((r) => r.bubble !== undefined && r.status === 'failed'))
-          ? 'failed'
-          : deliveryReceipts.filter((r) => r.channel === channel).every((r) => r.status === 'delivered')
-            ? 'delivered'
-            : 'sent',
+      status: incomplete
+        ? 'failed'
+        : deliveryReceipts.filter((r) => r.channel === channel).every((r) => r.status === 'delivered')
+          ? 'delivered'
+          : 'sent',
       sendPendingAt: null,
       channel,
       deliveryId,
@@ -1728,6 +1728,7 @@ async function settle(
     channel,
     ...about,
   });
+  if (incomplete) return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
   return {
     outcome: 'sent',
     turnId: plan.turnId,
