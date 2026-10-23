@@ -1,5 +1,14 @@
 /** The runner end to end on a private real PostgreSQL, with scripted models only: no live call. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
@@ -10,6 +19,8 @@ import {
   resetSpendMeterForTests,
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { beginGuard, EXIT_SPEND, noSpendFlags, readLedger } from '@handy-os/evals';
+import { MESSAGING_BUDGET } from './spend';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { conversationsMain } from './cli';
@@ -88,7 +99,9 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(
     main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
   ).toBe(true);
-  expect(md).toContain('| 01-two-jobs-has-parts | failed |');
+  expect(scenario!.status).toBe('error');
+  expect(scenario!.reason).toMatch(/main: turn 7: .*no open offer/);
+  expect(md).toContain('| 01-two-jobs-has-parts | error |');
   expect(md).toContain('> Hi, how can I help?');
 }, 300_000);
 
@@ -321,3 +334,57 @@ judge: Friendly.
   expect(exit).toBe(0);
   expect(md).toContain('On record before the first turn:');
 }, 300_000);
+
+it('rejects the parallel-run option', async () => {
+  await expect(conversationsMain(['--allow-parallel'])).rejects.toThrow('Unknown argument --allow-parallel');
+});
+
+it('rechecks the messaging balance under the lock and closes a refused guard', async () => {
+  const root = place('budget');
+  const guardDir = join(root, 'guard');
+  const ledgerDir = join(root, 'ledger');
+  mkdirSync(ledgerDir);
+  const ledger = join(ledgerDir, 'spend.jsonl');
+  writeFileSync(
+    ledger,
+    JSON.stringify({
+      t: 'start',
+      runId: 'earlier',
+      kind: 'golden-conversations',
+      at: MESSAGING_BUDGET.since,
+    }) + '\n',
+  );
+  const client = new FakeModelClient({});
+  const exit = await conversationsMain(['--only', '01'], {
+    client,
+    guardDir,
+    ledgerDir,
+    outputRoot: root,
+    log: (line) => {
+      if (line.startsWith('spend: projected'))
+        appendFileSync(
+          ledger,
+          JSON.stringify({ t: 'spend', runId: 'earlier', at: MESSAGING_BUDGET.since, pence: 2400 }) + '\n',
+        );
+    },
+  });
+  expect(exit).toBe(EXIT_SPEND);
+  const out = readdirSync(root).find((name) => name.startsWith('conversations-'))!;
+  const report = JSON.parse(readFileSync(join(root, out, 'report.json'), 'utf8')) as RunReport;
+  expect(report.status).toBe('refused');
+  expect(report.scenarios).toEqual([]);
+  expect(report.error).toContain('less than this run');
+  expect(readLedger(guardDir)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ t: 'end', outcome: 'refused' })]),
+  );
+  const next = beginGuard({
+    runId: 'next',
+    kind: 'test',
+    projectedPence: 0,
+    flags: noSpendFlags(),
+    dir: guardDir,
+    log: () => {},
+  });
+  expect(next).not.toBeNull();
+  next?.finish('finished');
+});

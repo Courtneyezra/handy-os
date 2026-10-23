@@ -55,7 +55,7 @@ export interface ConversationsRuntime {
   log?: (line: string) => void;
 }
 
-export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--allow-parallel] [--credentials <0600 env file>]`;
+export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--credentials <0600 env file>]`;
 
 export async function conversationsMain(
   args = process.argv.slice(2),
@@ -74,7 +74,7 @@ export async function conversationsMain(
       if (v === undefined) throw new Error(`${k} needs a value. ${USAGE}`);
       return v;
     };
-    if (takeSpendFlag(k, value, flags)) continue;
+    if ((k === '--max-run-gbp' || k === '--max-day-gbp') && takeSpendFlag(k, value, flags)) continue;
     if (k === '--only')
       only = value()
         .split(',')
@@ -133,17 +133,18 @@ export async function conversationsMain(
       return refuse(`no model credential configured (${modelKeyEnv(process.env)}); no model was called`, 1);
     inner = modelLayer();
   }
-  if (!fake) {
+  const budgetRefusal = () => {
+    if (fake) return null;
     const spent = messagingSpentPence(runtime.ledgerDir ?? spendDir());
     if (spent + capPence > MESSAGING_BUDGET.pence)
-      return refuse(
-        `the messaging budget has ${gbp(MESSAGING_BUDGET.pence - spent)} left of ${gbp(MESSAGING_BUDGET.pence)} (since ${MESSAGING_BUDGET.since}), less than this run's ${gbp(capPence)} cap; lower --max-run-gbp or ask for more budget. Nothing was driven.`,
-        EXIT_SPEND,
-      );
+      return `the messaging budget has ${gbp(MESSAGING_BUDGET.pence - spent)} left of ${gbp(MESSAGING_BUDGET.pence)} (since ${MESSAGING_BUDGET.since}), less than this run's ${gbp(capPence)} cap; lower --max-run-gbp or ask for more budget. Nothing was driven.`;
     log(
       `messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`,
     );
-  }
+    return null;
+  };
+  const beforeLock = budgetRefusal();
+  if (beforeLock) return refuse(beforeLock, EXIT_SPEND);
   const plays = scenarios
     .filter((s) => !notRunnable(s, unbuildable))
     .reduce((n, s) => n + pathsOf(s).length, 0);
@@ -156,6 +157,12 @@ export async function conversationsMain(
     log,
   });
   if (!guard) return refuse('the spend guard refused the run (see above)', EXIT_SPEND);
+
+  const afterLock = budgetRefusal();
+  if (afterLock) {
+    guard.finish('refused');
+    return refuse(afterLock, EXIT_SPEND);
+  }
 
   enableSpendMeter();
   let scenario: string | null = null;

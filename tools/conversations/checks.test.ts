@@ -258,7 +258,6 @@ describe('the scenarios', () => {
         return () => readScenario(path);
       };
       expect(write('+447700900123', 'one_reply')).not.toThrow();
-      expect(write('+447700900123', 'one_reply').toString()).toBeTruthy();
       expect(write('+447911123456', 'one_reply')).toThrow(/drama/);
       expect(write('+447700900123', 'two_replies')).toThrow(/vocabulary/);
     } finally {

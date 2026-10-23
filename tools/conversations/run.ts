@@ -185,13 +185,18 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
   };
   result.spentPence = hooks.spentPence() - startPence;
   const stop = hooks.client.stopped();
-  const broken = result.paths.find((p) => p.error);
+  const broken = result.paths
+    .map((p) => {
+      const turn = p.turns.find((t) => t.error);
+      return p.error ? `${p.name}: ${p.error}` : turn ? `${p.name}: turn ${turn.n}: ${turn.error}` : null;
+    })
+    .find((error) => error !== null);
   if (stop) {
     result.status = 'spend_stopped';
     result.reason = stop;
   } else if (broken) {
     result.status = 'error';
-    result.reason = `${broken.name}: ${broken.error}`;
+    result.reason = broken;
   } else {
     const unplayable = result.paths.filter((p) => p.unplayable).map((p) => `${p.name}: ${p.unplayable}`);
     if (result.checks.passed < result.checks.total) result.status = 'failed';
