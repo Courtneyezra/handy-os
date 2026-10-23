@@ -846,6 +846,7 @@ export const turns = pgTable(
           channel: 'whatsapp' | 'sms' | 'email';
           deliveryId: string;
           status: 'accepted' | 'delivered' | 'failed';
+          bubble?: number;
         }>
       >()
       .notNull()

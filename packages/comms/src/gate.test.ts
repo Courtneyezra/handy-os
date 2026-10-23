@@ -334,9 +334,8 @@ describe('outbound punctuation at the one gate', () => {
     ]);
     expect(sent.map((m) => m.channel)).toEqual(['whatsapp', 'whatsapp', 'whatsapp']);
     expect(sent.map((m) => m.body).join(' ')).not.toMatch(/--|—|–|\n/);
-    // The first carries the turn and its receipts; the gap before each later one is short.
     if (first.outcome !== 'sent') return;
-    expect(sent.map((m) => m.turnId)).toEqual([first.turnId, undefined, undefined]);
+    expect(sent.map((m) => m.turnId)).toEqual([first.turnId, first.turnId, first.turnId]);
     expect(first.deliveryId).toBe(sent[0]!.id);
     expect(providers.messaging.paced).toHaveLength(paced + 2);
     for (const gap of providers.messaging.paced.slice(paced)) {
@@ -351,6 +350,96 @@ describe('outbound punctuation at the one gate', () => {
     });
     expect(wires(customer.phone)).toEqual(['whatsapp', 'whatsapp', 'whatsapp']);
   });
+
+  it.each(['takeover', 'new inbound'] as const)(
+    'stops later bubbles after %s during the typing gap',
+    async (change) => {
+      const customer = await whatsappCustomer();
+      const conversation = await withBusiness(t.db, seeded.first, (scope) =>
+        conversationOf(scope, customer.partyId),
+      );
+      const pace = providers.messaging.pace;
+      providers.messaging.pace = async () => {
+        if (change === 'takeover') {
+          await withBusiness(t.db, seeded.first, (scope) =>
+            takeThread(scope, {
+              conversationId: conversation!.conversationId,
+              by: operator,
+              idempotencyKey: randomUUID(),
+            }),
+          );
+        } else {
+          await receiveMessage(
+            t.db,
+            seeded.first,
+            {
+              channel: 'whatsapp',
+              from: `whatsapp:${customer.phone}`,
+              to: `whatsapp:${seeded.first.businessPhone}`,
+              body: 'One more thing',
+              providerMessageId: randomUUID(),
+            },
+            { now: () => NOW },
+          );
+        }
+      };
+      const result = await send(
+        await reply(customer.partyId, {
+          sender: 'agent.desk',
+          approver: agentActor('desk'),
+          runId: 'bubble-currentness',
+          body: 'Lovely.\n---\nWhat is the postcode?',
+        }),
+      ).finally(() => {
+        providers.messaging.pace = pace;
+      });
+      expect(wires(customer.phone)).toEqual(['whatsapp']);
+      if (!('turnId' in result)) throw new Error('missing turn');
+      expect(await t.admin('select status from turns where id = $1', [result.turnId])).toEqual([
+        { status: 'failed' },
+      ]);
+      expect(
+        await t.admin('select id from exceptions where public_key = $1', [`message_unsent:${result.turnId}`]),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each(['failed', 'delivered'] as const)(
+    'tracks the second bubble when its callback is %s',
+    async (status) => {
+      const customer = await whatsappCustomer();
+      const result = await send(
+        await reply(customer.partyId, {
+          sender: 'agent.desk',
+          approver: agentActor('desk'),
+          runId: 'bubble-receipts',
+          body: 'Lovely.\n---\nWhat is the postcode?',
+        }),
+      );
+      if (result.outcome !== 'sent') throw new Error('missing send');
+      const sent = providers.messaging.sent.filter((m) => m.to === customer.phone);
+      await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: sent[0]!.id, status: 'delivered' },
+        { providers, now: () => NOW },
+      );
+      expect(await t.admin('select status from turns where id = $1', [result.turnId])).toEqual([
+        { status: 'sent' },
+      ]);
+      await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: sent[1]!.id, status, code: 63024 },
+        { providers, now: () => NOW },
+      );
+      expect(await t.admin('select status from turns where id = $1', [result.turnId])).toEqual([{ status }]);
+      expect(
+        await t.admin('select id from exceptions where public_key = $1', [`message_unsent:${result.turnId}`]),
+      ).toHaveLength(status === 'failed' ? 1 : 0);
+      expect(wires(customer.phone)).toEqual(['whatsapp', 'whatsapp']);
+    },
+  );
 
   it('sends one bubble as one WhatsApp with no wait', async () => {
     const customer = await whatsappCustomer();
