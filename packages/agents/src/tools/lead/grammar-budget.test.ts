@@ -78,12 +78,7 @@ describe("the lead agent's requests as the provider compiles them", () => {
           'key',
           'value',
         ]);
-        expect([...item.required].sort()).toEqual([
-          'confidence',
-          'evidence_message',
-          'key',
-          'value',
-        ]);
+        expect([...item.required].sort()).toEqual(['confidence', 'evidence_message', 'key', 'value']);
         expect(item.additionalProperties).toBe(false);
       }
     }
@@ -93,9 +88,8 @@ describe("the lead agent's requests as the provider compiles them", () => {
   it('keeps extraction within the same budget regardless of the listed jobs', () => {
     const baseline = grammarLoad(
       [],
-      zodOutputFormat(
-        extractionSchema('odd_jobs') as unknown as Parameters<typeof zodOutputFormat>[0],
-      ).schema,
+      zodOutputFormat(extractionSchema('odd_jobs') as unknown as Parameters<typeof zodOutputFormat>[0])
+        .schema,
     );
     for (const category of GATE_TAXONOMY.categories.map((c) => c.id)) {
       for (const jobs of [null, 'fit door; fit curtain pole; paint room; mount tv; hang picture']) {

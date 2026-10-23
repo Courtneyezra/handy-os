@@ -408,10 +408,7 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
     if (!picked.output.category) return { args: null, calls, gaps: [], error: null };
     category = picked.output.category;
   }
-  const schema = extractionSchema(
-    category,
-    input.leadCase.brief.fields.job_type?.value,
-  );
+  const schema = extractionSchema(category, input.leadCase.brief.fields.job_type?.value);
   const user = renderExtraction(input.leadCase, category, descriptions);
   let out: BriefExtraction | null = null;
   let missing: z.infer<typeof Statement>[] = [];
