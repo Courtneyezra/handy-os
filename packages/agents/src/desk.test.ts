@@ -40,6 +40,27 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
   });
 }
 
+describe('communication at the desk boundary', () => {
+  it.each([false, true])('answers an unsure ordinary message with intake=%s', async (intake) => {
+    const verdict = { kind: 'none' as const, confidence: 0.6 };
+    const door = tapDoor(["Thanks. What's the postcode for the job?"], {
+      ...(intake
+        ? {
+            readCommunication: async (_file, turn) => ({
+              verdict,
+              threshold: 0.9,
+              sourceTurnIds: [turn.id],
+            }),
+          }
+        : {}),
+      models: { router: () => routerReading({ communication: verdict }) },
+    });
+    const { result, file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking' });
+    expect(result.delivered, JSON.stringify(result)).toBe(true);
+    expect(file.held.some((item) => item.reason.includes('confirm_opt_out'))).toBe(false);
+  });
+});
+
 describe('a conversational opening before quote intake', () => {
   it.each(['hi', 'hello', 'Hi!', 'Hello there 👋', 'Good morning', 'hey Ben'])(
     'answers %s neutrally without scoping or a call offer',

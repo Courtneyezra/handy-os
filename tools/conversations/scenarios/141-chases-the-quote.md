@@ -3,7 +3,7 @@
 The quote is with the handyman who accepted the job: the conversation is his, so the desk says nothing and the message goes to him.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
-Already on record: quote awaiting handyman approval (replace two fence panels).
+Already on record: the handyman accepted the job; quote awaiting handyman approval (replace two fence panels).
 
 Each line of a Ben block is one WhatsApp bubble.
 

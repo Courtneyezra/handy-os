@@ -5,9 +5,9 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_LIST_SUBJECT, ledgerEntry, recordOffer, recordRungNow } from '@handy-os/desk';
+import { JOB_LIST_SUBJECT, appendTurn, ledgerEntry, recordOffer, recordRungNow } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
-import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
+import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
@@ -118,6 +118,20 @@ describe('the lead agent on the desk', () => {
     });
     expect(again.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
     expect(rings).toHaveLength(1);
+  });
+
+  it('does not ring now when a yes is followed by a deferred time', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    await door.message({ from: DRAMA_PHONE, text: 'Yes please. Tomorrow morning would be good.' });
+    expect(ringNow).not.toHaveBeenCalled();
   });
 
   it('rings for a new emergency ten minutes after an ordinary call has finished', async () => {
@@ -528,7 +542,11 @@ describe('the lead agent on the desk', () => {
       expect(file.held, text).toEqual([]);
       expect(decisions.flat().map((d) => d.action)).toEqual(['turn.acknowledgement']);
     }
-    expect(agentCalls(door)).toHaveLength(before);
+    expect(
+      agentCalls(door)
+        .slice(before)
+        .every((call) => call.role === 'specialist'),
+    ).toBe(true);
     expect(door.gate.sent).toHaveLength(sentBefore);
   });
 
@@ -990,7 +1008,7 @@ describe('the lead agent on the desk', () => {
   // Golden conversation 119 (rulings 240, 254): a boiler service read as safety got nothing or the
   // generic acknowledgement and a hold; gas is answered with Ben's line, and he is told, not held.
   it('answers gas with the fixed gas line, tells Ben and holds nothing', async () => {
-    const { door } = leadDoor([]);
+    const { door } = leadDoor([], {}, () => false, { models: { specialist: () => scopingReading() } });
     const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
     const before = agentCalls(door).length;
     const incoming = { ...first.turn, id: 'gas-inbound', body: 'Hi, can you service my boiler?' };
@@ -999,11 +1017,51 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent.at(-1)?.body).toMatch(/Gas Safe registered engineer/);
     expect(door.notices.map((n) => n.kind)).toEqual(['regulated_work']);
     expect(first.file.held.filter((item) => item.reason.startsWith('router_escalation'))).toEqual([]);
-    expect(agentCalls(door)).toHaveLength(before);
+    expect(
+      agentCalls(door)
+        .slice(before)
+        .every((call) => call.role === 'specialist'),
+    ).toBe(true);
     // A gas smell is an emergency, not this line.
     const smell = { ...first.turn, id: 'gas-smell', body: 'I can smell gas in the kitchen' };
     const smelt = await door.desk.handleTurn(first.file, smell, { escalation: ['safety'] });
     expect(smelt.note).toMatch(/^to Ben first: safety/);
+  });
+
+  it('scopes ordinary work beside gas read as safety', async () => {
+    const { door } = leadDoor([], {}, () => false, {
+      models: {
+        router: ({ user }) =>
+          !user.includes('gas hob')
+            ? routerReading({ intent: null, asks: [], proposedStage: 'first_contact', turnKind: 'other' })
+            : routerReading({
+                intent: 'regulated_work',
+                exception: 'regulated',
+                asks: [
+                  { intent: 'regulated_work', words: 'gas hob disconnecting' },
+                  { intent: 'quote_request', words: 'kitchen worktop replacing and a shelf putting up' },
+                ],
+              }),
+        specialist: () =>
+          scopingReading({
+            facts: [{ key: 'job_type', value: 'replace kitchen worktop and put up shelf' }],
+            answeredSubjects: ['job'],
+          }),
+        composer: () => composerWrites('What is the postcode for the worktop and shelf job?'),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'mixed-gas',
+      body: 'Need my gas hob disconnecting, the kitchen worktop replacing and a shelf putting up',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(first.file.job.type).toContain('worktop');
+    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toMatch(/Gas Safe registered engineer/);
+    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toContain('postcode for the worktop');
   });
 
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {

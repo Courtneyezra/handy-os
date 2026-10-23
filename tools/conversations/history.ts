@@ -527,11 +527,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   const linesNote = lines
     .map((l) => `${l.title}${l.pricePence ? ` £${(l.pricePence / 100).toFixed(2)}` : ''}`)
     .join('; ');
-  if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
-    kit.note(`a quote drafted and waiting for the handyman to approve it: ${linesNote}`);
-    kit.moveTo(at);
-    return;
-  }
 
   // ---- the handyman takes the job and approves the quote: the link goes to the customer ---------
   const [offer] = await kit.admin<{ id: string; contractor_party_id: string }>(
@@ -543,6 +538,11 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     throw new Error('seeding: the offer went to a handyman the runner has no login for');
   await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
   await kit.settle();
+  if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
+    kit.note(`the handyman accepted the job; quote awaiting approval: ${linesNote}`);
+    kit.moveTo(at);
+    return;
+  }
   await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
   await kit.settle();
   const [link] = await kit.admin<{ body: string }>(

@@ -2,7 +2,7 @@ import { DAILY_REPLY_CAP, scopingQuestionsIn } from './tools/lead';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
-import { communicationThreshold } from './router/communication';
+import { communicationBlocks, communicationThreshold } from './router/communication';
 import { detectOptOut } from '@handy-os/comms';
 /**
  * The desk: one pipeline per customer turn, with one exit.
@@ -1178,7 +1178,7 @@ export class Desk implements DeskLike {
         );
         if (current === false) preferenceCurrent = false;
       }
-      if (!confident) {
+      if (!verdict || (!confident && communicationBlocks(verdict, threshold, turn.body))) {
         const evidence = await sourceScopeEvidence();
         const quoteRef =
           evidence || classifiedRoute?.scopeAmendment || priorCommunication?.scopeAmendment
@@ -1324,23 +1324,13 @@ export class Desk implements DeskLike {
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
-    const gasOnly =
+    const gasSafety =
       ctx.escalation.length > 0 &&
       ctx.escalation.every((e) => e === 'safety') &&
       !safetyEmergencyIn(turn.body) &&
       regulatedLineFor(turn.body) === 'gas' &&
       !regulatedWithoutLine('regulated', turn.body);
-    if (gasOnly) {
-      await this.tellOfRegulatedWork(file, turn, regulatedMatch(turn.body) ?? 'gas', true);
-      return this.offerLineAlone(
-        file,
-        party,
-        turn,
-        ctx,
-        await this.line('gas'),
-        this.nothing(file, party.personId, runId, calls, 'gas: the gas line, Ben told, nothing held'),
-      );
-    }
+    if (gasSafety) ctx.escalation = [];
 
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
@@ -1409,7 +1399,7 @@ export class Desk implements DeskLike {
       );
 
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
-    if (this.deps.lead) {
+    if (this.deps.lead && !gasSafety) {
       if (dateChangeMatch(turn.body)) {
         await this.recordLeadDecisions(
           ctx,
@@ -2094,6 +2084,7 @@ export class Desk implements DeskLike {
     }
     // Scoping also reads the first reply to its optional timeframe question, even if the job is already ready.
     const scopingRan =
+      gasSafety ||
       route.subjects.includes('scoping') ||
       (!!this.deps.quoting &&
         (!!file.job.type ||
@@ -2112,7 +2103,8 @@ export class Desk implements DeskLike {
         // No Service lane answers a question about the business yet, so Scoping reads the reviewed rows.
         {
           knowledgeBase: true,
-          neutralOpening: !route.fallback && !file.intent && !file.job.type && !turn.media.length,
+          neutralOpening:
+            !gasSafety && !route.fallback && !file.intent && !file.job.type && !turn.media.length,
         },
       );
       calls.push(...s.calls);
@@ -2148,14 +2140,16 @@ export class Desk implements DeskLike {
     // Gas beside work we do does not stop that work (ruling 254, "Fixed line, carry on"): Scoping
     // reads the turn first, and the work it finds is scoped with the gas line after the reply.
     const gasNothingGraver =
-      fixedOnlyException === 'regulated' &&
+      (gasSafety || fixedOnlyException === 'regulated') &&
       !regulatedWithoutLine('regulated', turn.body, true) &&
       exceptions.every((e) => e === 'regulated' || !FIXED_LINE_ONLY.has(e));
     if (gasNothingGraver && scopingRan) scoping = await runScoping();
     const standingBeside =
       gasNothingGraver &&
-      !scopingRan &&
-      !!workBesideRegulated(matchFor(route, 'regulated', turn.body), file.job.type);
+      !!workBesideRegulated(
+        regulatedMatch(turn.body) ?? matchFor(route, 'regulated', turn.body),
+        file.job.type,
+      );
     const askedForCall = asksForCall(turn.body);
     const otherRaised = [
       ...exceptions.filter((e) => e !== 'regulated'),
@@ -4346,9 +4340,8 @@ export class Desk implements DeskLike {
     // Offer then ring (the captain, 23 Oct 2026; the signed emergency-any-hour journey): the safety
     // advice and the offer at once, at any hour, and Ben is rung on their yes.
     const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
-    // Read whole and sentence by sentence: "Yes please ring me. Found the stopcock, it's off" is a yes.
     const answers = standing
-      ? [turn.body, ...turn.body.split(/(?<=[.!?])\s+|\n+/)].map((text) =>
+      ? turn.body.split(/(?<=[.!?])\s+|\n+/).map((text) =>
           readOfferAnswer(text, standing, {
             callRead: asksForCall(text),
             media: turn.media.length > 0,
@@ -4358,7 +4351,7 @@ export class Desk implements DeskLike {
       : [];
     const accepted =
       answers.some((a) => a?.kind === 'yes' || a?.kind === 'now') &&
-      !answers.some((a) => a?.kind === 'declined');
+      !answers.some((a) => a && ['declined', 'later', 'another_time', 'slot'].includes(a.kind));
     if (!accepted && !emergencyCallNeeded(turn.body)) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     if (!offerDeps) return null;
