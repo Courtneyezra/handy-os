@@ -133,7 +133,7 @@ const sliceOf = (row: MaterialImportRow, againInMs: number | null): ScrewfixImpo
  *
  * A step whose actor run cannot be started, or stops short, is recorded and passed over; the crawl
  * fails only if no step succeeded. An actor started just before a slice died is not known to the
- * run, and the next slice starts that step again: one step paid twice at most.
+ * run, and the next slice starts that step again; repeated interruptions here can repeat the charge.
  */
 export async function runScrewfixImport(
   db: Database,
@@ -294,8 +294,9 @@ export async function runScrewfixImport(
 
 /**
  * Whether a run beginning now crawls the categories: when no run in the last
- * `categoryCrawlIntervalDays` did and did not fail (a day short, so a run on the weekly grid is
- * never a day late). A crawl that failed or was cut off is tried again at the next run.
+ * `categoryCrawlIntervalDays` read every category step to the end with status SUCCEEDED and no
+ * stoppedBy marker (a day short, so a run on the weekly grid is never a day late). Incomplete
+ * category sweeps stay due even when the crawl itself completed.
  * The categories are the expensive part; the runs between are the cheap keyword top-up.
  */
 async function categoriesDue(scope: BusinessScope, now: Date, intervalDays: number): Promise<boolean> {

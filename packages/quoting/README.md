@@ -413,7 +413,8 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   its path after `/c/` on screwfix.com, its material group and its job category. Tools, workwear,
   storage, garden equipment, heating appliances and what Handy does not fit are left out. The file
   also records the categories flagged for the captain (tool accessories consumed on the job, and a
-  few Handy may not fit, plus interior and exterior paints because bulk paint comes from the merchant) and the departments excluded, with rough product counts. It is a draft for
+  few Handy may not fit, plus interior and exterior paints because bulk paint comes from the
+  merchant) and the departments excluded, with rough product counts. It is a draft for
   the captain's review. A business replaces the list through the setting, so Ben can add or drop a
   category without code.
 - **The keyword top-up** (`materials-seed.json`, `materials.seed_keywords`). These are the earlier
@@ -458,8 +459,11 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   therefore skips past grid days. Startup does not scrape immediately. The run days sit on a fixed
   grid, so a redeploy never starts a second chain.
 - **Cadence.** Every run tops up by keyword. A run also crawls the categories when no run in the last
-  `materials.category_crawl_interval_days` (28, so monthly on the weekly grid) crawled them without
-  failing. The captain chooses the cadence through these two settings.
+  `materials.category_crawl_interval_days` (28, so monthly on the weekly grid) read every category
+  step in its frozen plan to the end with status `SUCCEEDED`, without `detail.stoppedBy`. A capped
+  crawl or a failed, stopped or unstarted category step leaves categories due at the next run,
+  even when the crawl itself ends `completed`. The captain chooses the cadence through these two
+  settings.
 - **Slices** (`src/materials/imports.ts`, `runScrewfixImport`). A crawl is read in slices of about
   three minutes, inside the queue's five-minute lease. Each slice starts the step's actor run if it
   has none, reads its dataset 500 items a page, and moves to the next step once the actor run has
@@ -468,7 +472,7 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   new yet. A killed slice loses at most the page in hand, and the next slice carries on from the
   row. A crawl still running when the next day's run begins was cut off; it is closed as failed.
   An actor run started just before its slice died is unknown to the row and is started again, so
-  one step can be paid twice at most.
+  repeated interruptions at that point can pay for the same step again.
 - **Spend cap** (`materials.apify_max_charge_usd`, $25). Before each actor run starts, what the run
   has cost so far is taken from the cap: each start and each item read, at the actor's published
   price. The actor run is limited to what is left, through its `maxResults` and Apify's own

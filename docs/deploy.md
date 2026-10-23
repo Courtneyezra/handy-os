@@ -274,11 +274,10 @@ the captain has approved the allow list, set the cap to about $100 for the first
 then to the real cost plus a margin. Apify enforces the cap on each actor run itself
 (`maxTotalChargeUsd`), as well as the import stopping at it.
 
-**Cadence.** `materials.reprice_interval_days` (7) is how often a run goes, with its keyword top-up.
-`materials.category_crawl_interval_days` (28) is how long after a category crawl the categories are
-crawled again. A failed or cut-off category crawl is tried again at the next weekly run. The captain
-chooses both. Imported prices are hidden from the quote agent after `materials.stale_after_days`
-(30), so a category crawl interval longer than about 28 days hides the category items between crawls.
+**Cadence and freshness.** See [the materials database](../packages/quoting/README.md#the-materials-database)
+for the scheduling settings, the completion rule that makes categories due again, and when imported
+prices become stale. Keep the category crawl interval below the price freshness window so category
+items remain available between successful crawls.
 
 ## Weekly handyman payouts
 

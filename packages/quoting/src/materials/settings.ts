@@ -140,7 +140,7 @@ export const DEFAULT_MATERIALS_SETTINGS: MaterialsSettings = {
   seedKeywords: DEFAULT_SEED_KEYWORDS,
   maxResultsPerKeyword: 12,
   // About 5,000 products at the actor's paid rate: a first run that cannot run away. One crawl of
-  // the allow list is estimated at about $90 (docs/deploy.md, "Materials import").
+  // the allow list may exceed this cap; see docs/deploy.md, "Materials import", for cost estimates.
   apifyMaxChargeUsd: 25,
   catalogueLimit: 40,
 };
