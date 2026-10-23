@@ -340,6 +340,8 @@ export function briefArgs(
       continue;
     }
     if (typedNotes.some((n) => n.fact === fact) || !evidence(fact, note.message, note.basis)) continue;
+    if (typeof note.value !== 'string' && typeof note.value !== 'number' && typeof note.value !== 'boolean')
+      continue;
     const value = tidy(fact, note.value);
     if (value === null) continue;
     typedNotes.push({
