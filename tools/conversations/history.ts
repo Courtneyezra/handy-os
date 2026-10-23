@@ -155,7 +155,19 @@ export function seedClient(step: () => SeedStep): ModelClient {
   const said = (value: unknown) => ({ value, basis: 'said', message: 1 });
   const fake = new FakeModelClient({
     router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
-    lead: leadScript(() => step().lead),
+    lead: leadScript((opening) => {
+      const tools = step().lead;
+      // Moving to ready, the questions the customer has now answered are marked settled first (the
+      // lead's own rule): their ids are the ones the case lists as not answered yet.
+      const open = [
+        ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
+          /\b(q\d+\.\d+) \(/g,
+        ),
+      ].map((m) => m[1]!);
+      return tools.some((t) => t.name === 'transition') && open.length
+        ? [{ name: 'update_brief', input: { category: null, fields: [], settled_questions: open } }, ...tools]
+        : tools;
+    }),
     composer: () => composerWrites('Thanks.'),
     specialist: (call) => {
       const s = step();
