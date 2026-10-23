@@ -77,7 +77,13 @@ const RE_COMPOUND_ASK =
 function onlyJobListAsk(question: string): boolean {
   const asks = [...question.matchAll(new RegExp(RE_JOB_LIST_QUESTION.source, 'gi'))];
   const last = asks.at(-1);
-  return !!last && !RE_COMPOUND_ASK.test(question.slice(last.index + last[0].length));
+  return (
+    !!last &&
+    !/\b(?:will|would|is|are|do|does|have|has|can|could|what|when|where|who|how)\b/i.test(
+      question.slice(0, last.index),
+    ) &&
+    !RE_COMPOUND_ASK.test(question.slice(last.index + last[0].length))
+  );
 }
 
 /**

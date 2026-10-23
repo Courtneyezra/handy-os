@@ -6,7 +6,7 @@
  * with each fail here.
  */
 import { GATE_TAXONOMY, gateCategoryIds } from '@handy-os/contracts';
-import { gate, type GateRules } from '@handy-os/domain';
+import { gate, requiredFields, type GateRules } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import { loadFixtures, type GateFixture } from './fixtures';
 
@@ -40,6 +40,7 @@ describe('the gate taxonomy', () => {
       const kinds = category!.scopeEachJob ? GATE_TAXONOMY.categories : [category!];
       const known = new Set([
         ...kinds.flatMap((c) => c.fields.map((x) => x.key)),
+        ...requiredFields(rules, f.brief).map((x) => x.key),
         ...(f.brief.reopened?.fields.map((x) => x.key) ?? []),
         // A brief may carry the location the desk's readiness checks; the gate does not read it.
         'postcode',

@@ -142,6 +142,13 @@ export function listedJobs(
     }));
 }
 
+export function jobFieldKey(key: string, job: string): string {
+  let id = 14695981039346656037n;
+  for (const c of job.trim().toLowerCase())
+    id = BigInt.asUintN(64, (id ^ BigInt(c.codePointAt(0)!)) * 1099511628211n);
+  return `${key}__${id.toString(16)}`;
+}
+
 /**
  * The fields a brief's category requires: its own, and on a list category each listed job's
  * `listFields` from its own kind of work, once each, in the order the jobs were listed. A list's
@@ -157,13 +164,14 @@ export function requiredFields(
   if (!category) return [];
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
   const other = new Set(category.otherJobFields ?? []);
-  const unmatched = !jobs.length || jobs.some((j) => !j.category?.listFields);
-  const required = category.fields.filter((f) => unmatched || !other.has(f.key));
-  for (const { category: kind } of jobs)
-    for (const key of kind?.listFields ?? []) {
-      const rule = kind!.fields.find((f) => f.key === key);
-      if (rule && !required.some((r) => r.key === key)) required.push(rule);
+  const required = category.fields.filter((f) => !jobs.length || !other.has(f.key));
+  for (const { job, category: kind } of jobs) {
+    const source = kind?.listFields ? kind.fields : category.fields;
+    for (const key of kind?.listFields ?? category.otherJobFields ?? []) {
+      const rule = source.find((f) => f.key === key);
+      if (rule) required.push({ ...rule, key: jobFieldKey(key, job), label: `${job}: ${rule.label}` });
     }
+  }
   return required;
 }
 

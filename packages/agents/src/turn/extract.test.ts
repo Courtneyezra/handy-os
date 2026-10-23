@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The brief's extraction pass, with scripted models: no key, no spend. The live scoping suite
  * measures what a real model extracts; these prove what the code holds whatever the model says.
@@ -42,13 +43,15 @@ describe('the extraction schema', () => {
     expect(extractionFields('odd_jobs', 'fit door; fit curtain pole; paint room').map((f) => f.key)).toEqual([
       'job_type',
       'customer_supplies_materials',
-      'door_type',
-      'existing_frames',
-      'wall_type',
-      'paint_surfaces',
-      'room_size',
+      jobFieldKey('door_type', 'fit door'),
+      jobFieldKey('existing_frames', 'fit door'),
+      jobFieldKey('wall_type', 'fit curtain pole'),
+      jobFieldKey('paint_surfaces', 'paint room'),
+      jobFieldKey('room_size', 'paint room'),
     ]);
-    expect(Object.keys(extractionSchema('odd_jobs', 'fit door').shape.fields.shape)).toContain('door_type');
+    expect(Object.keys(extractionSchema('odd_jobs', 'fit door').shape.fields.shape)).toContain(
+      jobFieldKey('door_type', 'fit door'),
+    );
     // A list that names no job of a kind of its own needs its jobs' details.
     expect(Object.keys(extractionSchema('odd_jobs').shape.fields.shape)).toEqual([
       'postcode',

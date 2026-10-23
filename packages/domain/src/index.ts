@@ -142,6 +142,7 @@ export {
   questionBudgetOf,
   reopenGate,
   requiredFields,
+  jobFieldKey,
   type GateBriefField,
   type GateBriefInput,
   type GateCategoryRule,

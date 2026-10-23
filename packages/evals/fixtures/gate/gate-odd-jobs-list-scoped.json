@@ -21,23 +21,23 @@
         "value": "NG7 4DU",
         "confidence": 0.95
       },
-      "door_type": {
+      "door_type__67090f69d89bafcc": {
         "value": "internal",
         "confidence": 0.9
       },
-      "existing_frames": {
+      "existing_frames__67090f69d89bafcc": {
         "value": true,
         "confidence": 0.9
       },
-      "wall_type": {
+      "wall_type__e3620c6c812b3218": {
         "value": "brick",
         "confidence": 0.8
       },
-      "paint_surfaces": {
+      "paint_surfaces__7068308de56d1b76": {
         "value": "walls and ceiling",
         "confidence": 0.9
       },
-      "room_size": {
+      "room_size__7068308de56d1b76": {
         "value": "about 4m by 3m",
         "confidence": 0.8
       }

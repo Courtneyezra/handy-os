@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The lead agent's tools: each guard refuses in code with a reason the agent receives, and a
  * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
@@ -895,9 +896,6 @@ describe('the guards', () => {
     // The whole reply again replaces it rather than doubling its first bubble.
     expect((await send(ctx.state.reply!.text)).refused).toBeUndefined();
     expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(2);
-    // A short sign-off added after the reply is filler (the live run, 23 Oct 2026: "Cheers.").
-    for (const filler of ['Cheers.', 'Cheers for the photos.'])
-      expect((await send(filler)).refused).toMatch(/only signs off.*give your closing answer/);
     expect(
       (await send("If you can send a quick video of the room, that's best for pricing it.")).refused,
     ).toBeUndefined();
@@ -1011,13 +1009,19 @@ describe('the guards', () => {
     const ask = async (text: string) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
     expect(await ask("Lovely, that makes it simpler. What's the full postcode?")).toMatch(
-      /the postcode is asked last, once every job is scoped, and the brief still needs door_type .*existing_frames .*wall_type .*paint_surfaces .*room_size/,
+      /the postcode is asked last, once every job is scoped, and the brief still needs door_type__.*existing_frames__.*wall_type__.*paint_surfaces__.*room_size__/,
     );
     expect(await ask('Lovely. Are the doors internal ones, going into the existing frames?')).toBeUndefined();
     // The list's brief takes each kind of work's fields, and only the values the taxonomy lists.
     const ctx = toolContext(c);
     const fact = (key: string, value: string | boolean) => ({
       key,
+      job:
+        key === 'door_type' || key === 'existing_frames'
+          ? 'fit door'
+          : key === 'wall_type'
+            ? 'fit curtain pole'
+            : 'paint room',
       value,
       confidence: 0.9,
       evidence_message: 3,
@@ -1038,14 +1042,23 @@ describe('the guards', () => {
       ctx,
     );
     expect(recorded.result).toMatchObject({
-      dropped: ['wall_type'],
-      recorded: ['door_type', 'existing_frames', 'paint_surfaces', 'room_size'],
+      dropped: [jobFieldKey('wall_type', 'fit curtain pole')],
+      recorded: [
+        jobFieldKey('door_type', 'fit door'),
+        jobFieldKey('existing_frames', 'fit door'),
+        jobFieldKey('paint_surfaces', 'paint room'),
+        jobFieldKey('room_size', 'paint room'),
+      ],
     });
-    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual(['wall_type']);
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('wall_type', 'fit curtain pole')]);
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(
       /- fit curtain pole \(curtain_poles\): wall_type: Plasterboard, brick or block above the window[\s\S]*Scoping still needs, before the postcode .*: wall_type/,
     );
-    c.brief.fields.wall_type = { value: 'brick', confidence: 0.9, evidence: 3 };
+    c.brief.fields[jobFieldKey('wall_type', 'fit curtain pole')] = {
+      value: 'brick',
+      confidence: 0.9,
+      evidence: 3,
+    };
     expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toBeUndefined();
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(/Scoping still needs: nothing/);
   });
@@ -1174,7 +1187,7 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
     }
     const provider = leadToolDefinitions(['update_brief'], category.id)[0]!;
     const fields = z.fromJSONSchema(provider.input_schema.properties.fields as never);
-    const fact = { key: 'postcode', value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
+    const fact = { key: 'postcode', job: null, value: 'NG9 2AB', confidence: 0.9, evidence_message: 1 };
     expect(fields.safeParse([fact]).success).toBe(true);
     expect(fields.safeParse([{ key: 'postcode', value: 'NG9 2AB', confidence: 0.9 }]).success).toBe(false);
     expect(fields.safeParse([{ ...fact, extra: true }]).success).toBe(false);
@@ -1426,7 +1439,7 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       service_address: null,
       customer_timeframe: null,
       settled_questions: [],
-      fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
+      fields: [{ key, job: null, value, confidence: 0.95, evidence_message: 1 }],
       typed_notes: [
         { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },
         { fact: 'extra_count', value: 2, confidence: 0.95, evidence_message: 1 },

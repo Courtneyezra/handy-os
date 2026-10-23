@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 import { expect, it } from 'vitest';
 import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -73,7 +74,7 @@ it('keeps structured address and timeframe contracts through a mixed brief updat
     ctx,
   );
   expect(result.refused).toBeUndefined();
-  expect(result.result).toMatchObject({ dropped_count: 1 });
+  expect(result.result).toMatchObject({ dropped_count: 0 });
   for (const effect of ctx.effects) {
     if (effect.kind === 'brief')
       expect(recordLeadBrief(file, effect, messages, () => turn.id, {})).toEqual([]);
@@ -184,7 +185,7 @@ it("reads a list's per-job fields back as fields, and a value the taxonomy does 
       category: 'odd_jobs',
       fields: {
         job_type: { value: 'fit door; paint room', confidence: 0.95, evidence: 1 },
-        door_type: { value: 'internal', confidence: 0.9, evidence: 1 },
+        [jobFieldKey('door_type', 'fit door')]: { value: 'internal', confidence: 0.9, evidence: 1 },
       },
       notes: { wall_type: { value: 'wallpaper', confidence: 0.9, evidence: 1 } },
     },
@@ -193,7 +194,7 @@ it("reads a list's per-job fields back as fields, and a value the taxonomy does 
     {},
   );
   const brief = leadBriefOf(file, byTurn);
-  expect(brief.fields.door_type).toMatchObject({ value: 'internal' });
+  expect(brief.fields[jobFieldKey('door_type', 'fit door')]).toMatchObject({ value: 'internal' });
   expect(brief.fields).not.toHaveProperty('wall_type');
   expect(brief.notes?.wall_type).toMatchObject({ value: 'wallpaper' });
 });

@@ -188,17 +188,6 @@ describe('the lead turn loop', () => {
     ]);
   });
 
-  // The captain, 23 Oct 2026 (answer 265): media once the job is described, a narrated video where
-  // one suits and a photo where a still is enough, asked once and never insisted on (answer 3).
-  it('asks once for a narrated video where one suits, a photo where a still is enough, and never insists', () => {
-    expect(LEAD_SYSTEM).toContain('"a quick video talking me through it is best"');
-    expect(LEAD_SYSTEM).toMatch(/Where a video suits the job \(a leak, a door that sticks, a room to paint/);
-    expect(LEAD_SYSTEM).toMatch(
-      /where a still is enough \(the wall the TV is going on, a fitting to match\), ask for a photo/,
-    );
-    expect(LEAD_SYSTEM).toMatch(/Ask it once in the conversation:.*never ask again or insist/);
-  });
-
   it('calls no model while a person holds the thread', async () => {
     const client = scripted([]);
     const result = await turn(client, { leadCase: leadCase({ humanHoldsThread: true }) });

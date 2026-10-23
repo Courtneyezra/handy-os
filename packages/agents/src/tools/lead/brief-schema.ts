@@ -1,5 +1,6 @@
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { z } from 'zod';
+import { requiredFields } from '@handy-os/domain';
 
 export const RE_BRIEF_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
 
@@ -18,6 +19,7 @@ export type BriefFieldKind = 'listed' | 'number' | 'boolean' | 'words';
 
 // The taxonomy supplies keys and enums; these non-enum properties have scalar values.
 export function briefFieldKind(key: string, values?: readonly string[]): BriefFieldKind {
+  key = key.split('__')[0]!;
   if (values) return 'listed';
   if (
     [
@@ -75,10 +77,15 @@ export interface BriefFieldRule {
  * fields of every other kind of work, because each job on its list is scoped against its own kind
  * (`requiredFields` in @handy-os/domain); a key two kinds share takes the values of both.
  */
-export function categoryFields(category: string | null): BriefFieldRule[] {
+export function categoryFields(category: string | null, jobType: unknown = null): BriefFieldRule[] {
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   if (!entry) return [];
   if (!entry.scopeEachJob) return entry.fields.map(({ key, label, values }) => ({ key, label, values }));
+  if (jobType)
+    return requiredFields(GATE_TAXONOMY, {
+      category,
+      fields: { job_type: { value: jobType, confidence: 1 } },
+    });
   const fields = new Map<string, BriefFieldRule>();
   for (const c of [entry, ...GATE_TAXONOMY.categories.filter((c) => c.id !== entry.id)])
     for (const { key, label, values } of c.fields) {
@@ -93,8 +100,12 @@ export function categoryFields(category: string | null): BriefFieldRule[] {
  * The field keys a brief in this category may hold: the postcode, the taxonomy's fields, and any the
  * quoter's questions put back on the gate.
  */
-export function briefFieldKeys(category: string | null, reopened: readonly string[] = []): Set<string> {
-  return new Set(['postcode', ...categoryFields(category).map((f) => f.key), ...reopened]);
+export function briefFieldKeys(
+  category: string | null,
+  reopened: readonly string[] = [],
+  jobType: unknown = null,
+): Set<string> {
+  return new Set(['postcode', ...categoryFields(category, jobType).map((f) => f.key), ...reopened]);
 }
 
 /** `reopened`: the keys the quoter's questions put back on the gate, answered in the customer's words or a yes or no. */
@@ -126,12 +137,25 @@ export function briefInputSchema(category: string | null, reopened: readonly str
  */
 export function briefProviderSchema(category: string | null, reopened: readonly string[] = []) {
   const schema = briefInputSchema(category, reopened);
+  const keys = [
+    ...new Set([
+      'postcode',
+      ...GATE_TAXONOMY.categories.flatMap((c) => c.fields.map((f) => f.key)),
+      ...reopened,
+    ]),
+  ];
   return schema.extend({
     notes: z.string(),
     settled_questions: z.array(z.string().regex(/^q\d+\.\d+$/)),
     fields: z.array(
       z.strictObject({
-        key: z.enum(Object.keys(schema.shape.fields.shape) as [string, ...string[]]),
+        key: z.enum(keys as [string, ...string[]]),
+        job: z
+          .string()
+          .nullable()
+          .describe(
+            'Exact job from the semicolon-separated job_type for per-job fields; null for shared fields',
+          ),
         value: z.union([z.string(), z.number(), z.boolean()]),
         confidence: z.number().min(0).max(1),
         evidence_message: z.number().int(),

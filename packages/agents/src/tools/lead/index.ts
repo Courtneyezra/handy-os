@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { providerToolDefinition, type ProviderToolDefinition } from '../../models/provider-tools';
 import type { ToolInputSchema } from '../servers';
 import { LEAD_TOOL_DEFS } from './tools';
-import { briefFieldKeys, briefProviderSchema } from './brief-schema';
+import { briefProviderSchema } from './brief-schema';
 export { briefInputSchema } from './brief-schema';
 import type { LeadToolContext, ToolRun } from './types';
 
@@ -75,26 +75,7 @@ export async function runLeadTool(
     precondition?: 'contact_identity';
     run: (args: unknown, ctx: LeadToolContext) => Promise<ToolRun> | ToolRun;
   };
-  const dropped: string[] = [];
-  let prepared = input;
-  if (name === 'update_brief') {
-    const allowed = briefFieldKeys(
-      (input.category as string | null | undefined) ?? ctx.leadCase.brief.category,
-      ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
-    );
-    const keep = (key: string) => {
-      if (allowed.has(key)) return true;
-      dropped.push(key);
-      return false;
-    };
-    const fields = Array.isArray(input.fields)
-      ? input.fields.filter((f) => f && typeof f === 'object' && keep(String(f.key)))
-      : input.fields && typeof input.fields === 'object'
-        ? Object.fromEntries(Object.entries(input.fields).filter(([key]) => keep(key)))
-        : input.fields;
-    prepared = { ...input, fields };
-  }
-  const parsed = def.input.safeParse(prepared);
+  const parsed = def.input.safeParse(input);
   if (!parsed.success)
     return refused(`the arguments do not fit ${name}: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
   if (def.precondition && !preconditions.includes(def.precondition))
@@ -110,11 +91,6 @@ export async function runLeadTool(
       ok: false,
       refused: `the tool failed: ${error instanceof Error ? error.message : String(error)}`,
     };
-  }
-  if (run.ok && name === 'update_brief' && dropped.length) {
-    const result = run.result as { dropped: string[]; dropped_count: number };
-    result.dropped.push(...dropped);
-    result.dropped_count = result.dropped.length;
   }
   return run.ok
     ? { name, args: input, preconditions, result: run.result }

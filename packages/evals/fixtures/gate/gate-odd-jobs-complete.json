@@ -21,8 +21,12 @@
         "value": "NG9 2AB",
         "confidence": 0.95
       },
-      "job_details": {
-        "value": "a standard toilet seat swap; one small framed picture in the hallway",
+      "job_details__9d6ee95689bbb1dd": {
+        "value": "a standard toilet seat swap",
+        "confidence": 0.9
+      },
+      "job_details__9ecffc4b24bc54d3": {
+        "value": "one small framed picture in the hallway",
         "confidence": 0.9
       }
     },

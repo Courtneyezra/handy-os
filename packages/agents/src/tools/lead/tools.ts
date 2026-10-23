@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -86,8 +87,7 @@ const atNever = (action: LadderAction, instead: string) =>
 
 /** The most questions one reply may put to a customer: one useful question, and at most one more beside it. */
 export const MAX_QUESTIONS_PER_REPLY = 2;
-/** A bubble a later send_message adds with this many words or fewer, asking nothing, is a sign-off. */
-export const MAX_FILLER_WORDS = 5;
+
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
 /** Replies a day to one customer, nudges included, before a person is asked to look. */
@@ -422,7 +422,13 @@ function briefValue(value: BriefValue): BriefValue {
 
 const updateBrief: LeadToolDef<{
   category: string | null;
-  fields: { key: string; value: BriefValue; confidence: number; evidence_message: number }[];
+  fields: {
+    key: string;
+    job?: string | null;
+    value: BriefValue;
+    confidence: number;
+    evidence_message: number;
+  }[];
   notes?:
     { key: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
   typed_notes?:
@@ -433,7 +439,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category first, then record its fields with the refreshed schema. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts with job set to that exact job_type entry; use null for shared fields. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -460,6 +466,7 @@ const updateBrief: LeadToolDef<{
       fields: z.array(
         z.strictObject({
           key: z.string(),
+          job: z.string().nullable().optional(),
           value: z.union([z.string(), z.number(), z.boolean()]),
           confidence: z.number(),
           evidence_message: z.number().int(),
@@ -504,7 +511,10 @@ const updateBrief: LeadToolDef<{
     const category = args.category ?? ctx.leadCase.brief.category;
     const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
     if (category && !taxonomy) return refuse('choose a category from the supplied taxonomy');
-    const rules = categoryFields(category);
+    const jobType =
+      args.fields.find((f) => f.key === 'job_type')?.value ?? ctx.leadCase.brief.fields.job_type?.value;
+    const rules = categoryFields(category, jobType);
+    args.fields = args.fields.map((f) => (f.job ? { ...f, key: jobFieldKey(f.key, f.job) } : f));
     // A value outside the ones the taxonomy lists for a field is not that field.
     const unlisted = (key: string, value: BriefValue) =>
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
@@ -512,6 +522,7 @@ const updateBrief: LeadToolDef<{
     const allowed = briefFieldKeys(
       category,
       ctx.leadCase.brief.reopened?.fields.map((f) => f.key),
+      jobType,
     );
     // Only an open question is settled; an id that names none is left out, and the result says so.
     const open = unansweredQuestions(ctx.leadCase);
@@ -544,7 +555,8 @@ const updateBrief: LeadToolDef<{
           dropped.push(f.key);
           continue;
         }
-        if (!RE_KEY.test(f.key)) return refuse(`${f.key} is not a field name: use a lower-case slug`);
+        if (!RE_KEY.test(f.key.split('__')[0]!))
+          return refuse(`${f.key} is not a field name: use a lower-case slug`);
         if (!(f.confidence >= 0 && f.confidence <= 1)) return refuse(`${f.key}: confidence is 0 to 1`);
         if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
           return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
@@ -748,18 +760,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       !staged || said === staged.text || said.startsWith(`${staged.text}\n\n`)
         ? said
         : `${staged.text}\n\n${said}`;
-    // The bench's live run, 23 Oct 2026: a later call added "Cheers." after the reply's question.
-    const filler =
-      staged && text !== said
-        ? bubblesOf(said).find(
-            (bubble) =>
-              !isQuestion(bubble) && (bubble.match(/[\p{L}\p{N}']+/gu) ?? []).length <= MAX_FILLER_WORDS,
-          )
-        : undefined;
-    if (filler !== undefined)
-      return refuse(
-        `"${filler}" only signs off, and the staged reply already says what it needs to: stop calling tools and give your closing answer`,
-      );
     if (staged && bubblesOf(text).length > BUBBLE_CEILING)
       return refuse(
         `one reply is at most ${BUBBLE_CEILING} bubbles and yours already has ${bubblesOf(staged.text).length}: stop calling tools and give your closing answer`,

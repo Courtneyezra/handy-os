@@ -4,7 +4,7 @@
  * and `update_brief`.
  */
 import { GATE_TAXONOMY } from '@handy-os/contracts';
-import { gate } from '@handy-os/domain';
+import { gate, jobFieldKey } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import { runLeadTool, unansweredQuestions } from '.';
 import { sameAsk } from './questions';
@@ -56,6 +56,7 @@ describe('the questions still open', () => {
   it('keeps unrelated declarations and partial compound answers open', () => {
     for (const question of [
       'Will you be supplying the toilet seat?',
+      'Have you got the new seat, and is that everything?',
       'Is that everything, and will you be supplying the new toilet seat?',
       'Is that everything; will you be supplying the new toilet seat?',
       'Will you supply the toilet seat and what is the postcode?',
@@ -443,7 +444,16 @@ describe('the guards over open questions', () => {
           job_type: { value: 'replace toilet seat; hang picture', confidence: 0.95, evidence: 3 },
           postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
           customer_supplies_materials: { value: true, confidence: 0.95, evidence: 3 },
-          job_details: { value: 'a standard seat; a small framed picture', confidence: 0.9, evidence: 3 },
+          [jobFieldKey('job_details', 'replace toilet seat')]: {
+            value: 'a standard seat',
+            confidence: 0.9,
+            evidence: 3,
+          },
+          [jobFieldKey('job_details', 'hang picture')]: {
+            value: 'a small framed picture',
+            confidence: 0.9,
+            evidence: 3,
+          },
         },
         questions: [],
       },
