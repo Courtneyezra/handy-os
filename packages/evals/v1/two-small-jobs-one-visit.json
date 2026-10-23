@@ -55,7 +55,7 @@
               "forBen": false,
               "noPrice": true,
               "says": ["both on one visit", "is that everything\\?"],
-              "neverSays": ["separate job", "opened", "Ben will confirm", "whether we can"]
+              "neverSays": ["separate job", "opened", "Ben will confirm", "whether we can", "call"]
             }
           ]
         },
@@ -65,7 +65,7 @@
           "checkpoints": [
             {
               "id": "together",
-              "title": "Still one case and nothing for Ben, and the call is not offered again",
+              "title": "Still one case and nothing for Ben, and no call is offered unasked",
               "replied": true,
               "sameCase": true,
               "openCases": 1,

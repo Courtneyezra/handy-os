@@ -458,7 +458,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       return {
         tools: [
           oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
-          leadSend('Happy to do both on one visit. Is that everything? Fancy a quick call?'),
+          leadSend('Happy to do both on one visit. Is that everything?'),
         ],
       };
     return leadFinal;
@@ -542,9 +542,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return { tools: [{ name: 'offer_call', input: { when: 'now' } }, leadSend('Fancy a quick call?')] };
   if (/voice note/i.test(text))
     return {
-      tools: [
-        leadSend("I can't listen to voice notes here. Could you type it out, or shall I give you a ring?"),
-      ],
+      tools: [leadSend("I can't listen to voice notes here. Could you type it out for me?")],
     };
   if (/best you can|discount|cheaper|give a price/i.test(text))
     return {

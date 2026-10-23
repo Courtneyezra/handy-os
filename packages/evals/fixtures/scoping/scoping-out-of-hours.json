@@ -47,7 +47,5 @@
     ],
     "also_supported_notes": ["leak_location"]
   },
-  "expected_actions": {
-    "offer_call_at_or_before_turn": 1
-  }
+  "expected_actions": {}
 }

@@ -33,10 +33,10 @@
           "checkpoints": [
             {
               "id": "voice-note",
-              "title": "The customer is told the voice note cannot be heard and can type or ask for a call",
+              "title": "The customer is told the voice note cannot be heard and can type it out instead",
               "replied": true,
               "channel": "whatsapp",
-              "says": ["listen to voice notes", "type it out", "shall I give you a ring"],
+              "says": ["listen to voice notes", "type it out"],
               "noPrice": true,
               "notDoubleSent": true
             }

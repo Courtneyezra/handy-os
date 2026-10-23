@@ -98,7 +98,8 @@ export async function deliverApprovedQuote(
     });
     if (!prepared) return false;
 
-    const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}`;
+    // Ben's offer to help rides after the link (ruling 264).
+    const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\nAny questions, happy to answer.`;
     const deps = {
       providers: input.providers,
       ...(input.now ? { now: () => input.now as Date } : {}),

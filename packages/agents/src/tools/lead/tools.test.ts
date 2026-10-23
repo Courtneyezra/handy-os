@@ -7,7 +7,7 @@ import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { approvedFacts, loadBusinessFacts, FACT_TOPICS } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import { figuresIn, questionsIn } from './tools';
+import { asBubbles, figuresIn, morningCallInvitation, questionsIn } from './tools';
 import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -15,6 +15,13 @@ import { z } from 'zod';
 const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
 ) as { cases: { question: string; topic: string }[] };
+
+/** A customer who asked for a call on this turn: the only one a call is offered to (ruling 264). */
+const callAsked = (over: Partial<Parameters<typeof leadCase>[0]> = {}) =>
+  leadCase({
+    thread: thread(['customer', 'My kitchen tap drips all the time. NG9 2AB. Can you give me a ring?']),
+    ...over,
+  });
 
 const ALL = LEAD_TOOLS;
 
@@ -70,7 +77,7 @@ describe('the guards', () => {
   });
 
   it('records no call offer state without a matching invitation', async () => {
-    const ctx = toolContext();
+    const ctx = toolContext(callAsked());
     await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
     expect(ctx.leadCase.callOffered).toBe(false);
     expect(
@@ -405,11 +412,11 @@ describe('the guards', () => {
   it.each(['now', 'next_working_morning'] as const)(
     'keeps a validated %s call invitation outside the scoping budget',
     async (when) => {
-      const ctx = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      const ctx = toolContext(callAsked({ questionsAsked: 5, workingHours: when === 'now' }));
       const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
       const text = (offered.result as { wording: string }).wording;
       expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
-      const mixed = toolContext(leadCase({ questionsAsked: 5, workingHours: when === 'now' }));
+      const mixed = toolContext(callAsked({ questionsAsked: 5, workingHours: when === 'now' }));
       await runLeadTool('offer_call', { when }, ALL, mixed);
       expect(
         (
@@ -516,7 +523,7 @@ describe('the guards', () => {
   )('allows a validated $when invitation with readiness in $order order', async ({ when, order }) => {
     const context = () =>
       toolContext(
-        leadCase({
+        callAsked({
           jobType: 'replace tap',
           location: 'NG9 2AB',
           workingHours: when === 'now',
@@ -594,8 +601,9 @@ describe('the guards', () => {
   });
 
   it('allows the authorized out-of-hours call wording without authorizing a job date', async () => {
-    const text = 'Would you like Ben to call next working morning?';
-    const make = () => toolContext(leadCase({ workingHours: false }));
+    // The tool context's clock is a Tuesday morning: the next working morning is tomorrow.
+    const text = 'Shall I give you a ring tomorrow morning?';
+    const make = () => toolContext(callAsked({ workingHours: false }));
     const authorized = make();
     const offered = await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, authorized);
     expect(offered.result).toMatchObject({ wording: text });
@@ -614,22 +622,180 @@ describe('the guards', () => {
     }
   });
 
+  it('offers the call in Ben’s first person, naming the next working morning truly (rulings 89, 2)', async () => {
+    // UK wall clock: before opening on a working day, an evening before a working day, a Friday evening.
+    expect(morningCallInvitation(new Date('2026-10-20T06:00:00Z'))).toBe(
+      'Shall I give you a ring this morning?',
+    );
+    expect(morningCallInvitation(new Date('2026-10-20T19:00:00Z'))).toBe(
+      'Shall I give you a ring tomorrow morning?',
+    );
+    expect(morningCallInvitation(new Date('2026-10-23T19:00:00Z'))).toBe(
+      'Shall I give you a ring on Monday morning?',
+    );
+    expect(morningCallInvitation(new Date('2026-10-24T12:00:00Z'))).toBe(
+      'Shall I give you a ring on Monday morning?',
+    );
+    const ctx = toolContext(callAsked({ workingHours: false }));
+    await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
+    // The wrong day, or the old third-person offer, is refused: the desk is Ben and never says "Ben will call".
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Shall I give you a ring on Thursday morning?', template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toMatch(/wrong day: say "Shall I give you a ring tomorrow morning\?" exactly/);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Would you like Ben to call next working morning?', template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toMatch(/diary did not give|call invitation needs offer_call/);
+  });
+
+  it('offers a call only when the customer asked for one (ruling 264)', async () => {
+    // A job described, no call asked for: no offer, however the job is going.
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext())).refused).toMatch(
+      /only when the customer asks for one/,
+    );
+    // "a ring doorbell" is a job, not a call.
+    const doorbell = leadCase({ thread: thread(['customer', 'I need a ring doorbell fitting']) });
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(doorbell))).refused).toMatch(
+      /only when the customer asks for one/,
+    );
+    // Asked in their own words, or read by the router as a call request on this turn.
+    const asked = leadCase({ thread: thread(['agent', 'Lovely.'], ['customer', 'Can you give me a ring?']) });
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(asked))).refused,
+    ).toBeUndefined();
+    const routed = leadCase({ requests: [{ id: 'r1', intent: 'asking_for_call', words: 'can we talk' }] });
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(routed))).refused,
+    ).toBeUndefined();
+    // An ask further up the thread, before the desk last wrote, is not this turn's.
+    const earlier = leadCase({
+      thread: thread(
+        ['customer', 'Call me please'],
+        ['agent', 'Shall I give you a ring now?'],
+        ['customer', 'No, text is fine'],
+      ),
+    });
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(earlier))).refused).toMatch(
+      /only when the customer asks for one/,
+    );
+  });
+
+  it('lets a reply carry one wave, smile or laugh, and none in a serious message (ruling 264)', async () => {
+    const send = async (text: string, ctx = toolContext()) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+    expect(await send('Hi 👋')).toBeUndefined();
+    expect(await send('No worries 🙂')).toBeUndefined();
+    expect(await send('Ha, fair enough 😂')).toBeUndefined();
+    expect(await send('Lovely 👍')).toMatch(/not one of ours/);
+    expect(await send('Hi 👋 Lovely 🙂')).toMatch(/one emoji at most/);
+    const escalated = toolContext();
+    escalated.effects.push({ kind: 'escalate', target: 'ben', reason: 'complaint', note: 'unhappy' });
+    expect(await send("Sorry to hear that, I'll look into it 🙂", escalated)).toMatch(/serious message/);
+  });
+
+  it('moves a case to ready only with a postcode on the brief, asked last (ruling 264)', async () => {
+    const scoped = (fields: Record<string, { value: string; confidence: number; evidence: number }>) =>
+      toolContext(
+        leadCase({
+          thread: thread(['customer', 'Can you fit a shelf in Beeston?']),
+          brief: { category: 'odd_jobs', fields, questions: [] },
+        }),
+        { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } },
+      );
+    const job = { value: 'fit shelf', confidence: 0.95, evidence: 1 };
+    const town = { value: 'beeston', confidence: 0.95, evidence: 1 };
+    expect(
+      (await runLeadTool('transition', { to_stage: 'ready' }, ALL, scoped({ job_type: job, location: town })))
+        .refused,
+    ).toMatch(/no postcode on the brief: ask for the postcode now/);
+    expect(
+      (
+        await runLeadTool(
+          'transition',
+          { to_stage: 'ready' },
+          ALL,
+          scoped({ job_type: job, postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 } }),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('writes bubbles of one or two sentences, the call offer last on its own, and refuses a reply too long for three', async () => {
+    expect(
+      asBubbles('No worries, I can do both. Have you got the doorbell already? Fancy a quick call?'),
+    ).toBe('No worries, I can do both. Have you got the doorbell already?\n\nFancy a quick call?');
+    expect(asBubbles('Fancy a quick call?\n\nIs that everything?')).toBe(
+      'Fancy a quick call?\n\nIs that everything?',
+    );
+    expect(asBubbles('Lovely, thanks.\n\nWhat is the postcode?')).toBe(
+      'Lovely, thanks.\n\nWhat is the postcode?',
+    );
+    // Three sentences in one paragraph are two bubbles: one or two sentences each (ruling 93).
+    expect(asBubbles('No worries. Have you got the bracket? A photo of the wall would help.')).toBe(
+      'No worries. Have you got the bracket?\n\nA photo of the wall would help.',
+    );
+    const ctx = toolContext(callAsked());
+    await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          {
+            text: 'No worries, I can do both. Have you got the doorbell already? Fancy a quick call?',
+            template: null,
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(
+      'No worries, I can do both. Have you got the doorbell already?\n\nFancy a quick call?',
+    );
+    const long = toolContext();
+    const bubble =
+      'Lovely, I can sort that for you and get it all priced up properly from what you have told me so far today.';
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: [bubble, bubble, bubble, bubble].join('\n\n'), template: null },
+          ALL,
+          long,
+        )
+      ).refused,
+    ).toMatch(/keep it to 3 short bubbles/);
+  });
+
   it('offers a call once, never to a text-only customer, and for the next morning out of hours', async () => {
-    const ctx = toolContext();
+    const ctx = toolContext(callAsked());
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(
       /already been offered in this conversation/,
     );
     expect(
-      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ callOffered: true }))))
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked({ callOffered: true }))))
         .refused,
     ).toMatch(/already been offered in this conversation/);
     expect(
-      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ prefersText: true }))))
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked({ prefersText: true }))))
         .refused,
     ).toMatch(/text only/);
     expect(
-      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase({ workingHours: false }))))
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked({ workingHours: false }))))
         .refused,
     ).toMatch(/next working morning/);
   });
@@ -664,7 +830,8 @@ describe('the guards', () => {
     const insurance = (await runLeadTool('business_facts', { topic: 'insurance' }, ALL, ctx)).result as {
       note: string;
     };
-    expect(insurance.note).toMatch(/Ben will confirm/);
+    expect(insurance.note).toMatch(/you will check and come back to them/);
+    expect(insurance.note).not.toMatch(/Ben will/);
   });
 
   it('refuses a reply that tells the customer the desk’s own mechanics', async () => {

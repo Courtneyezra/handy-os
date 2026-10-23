@@ -133,6 +133,14 @@ async function setting(key: string, value: unknown) {
 }
 
 const sentTo = (to: string) => providers.messaging.sent.filter((m) => m.to === to);
+/** The words of several WhatsApp messages read as one reply. */
+const words = (sent: { body: string }[]) =>
+  sent
+    .map((m) => m.body)
+    .join(' ')
+    .replace(/\s+/g, ' ');
+/** A fixed line's bubbles: each paragraph goes as its own WhatsApp. */
+const bubblesOf = (line: string) => line.split(/\n\s*\n/);
 /** Every model call but the intake's opt-out and channel-preference reading, which reads every inbound turn. */
 const routedCalls = (client: FakeModelClient) =>
   client.calls.filter((c) => c.system !== COMMUNICATION_SYSTEM);
@@ -304,9 +312,9 @@ describe('routing a message to a case', () => {
     const client = models();
     const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
     await workDeskQueue(t.db, business, worker(client));
-    // The renderer may break the line into bubbles; the words are the fixed line's.
-    expect(sentTo(phone).map((m) => m.body.replace(/\s+/g, ' '))).toEqual([SAFETY_LINES.gas]);
-    expect(sentTo(phone)[0]!.body).toContain('0800 111 999');
+    // The renderer may break the line into bubbles, each its own WhatsApp; the words are the fixed line's.
+    expect(words(sentTo(phone))).toBe(SAFETY_LINES.gas);
+    expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: safety, urgent']);
@@ -395,10 +403,8 @@ describe('routing a message to a case', () => {
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body.replace(/\s+/g, ' '))).toEqual([
-      DEFAULT_FIXED_LINES.escalation_ack,
-      SAFETY_LINES.gas,
-    ]);
+    expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(words(sentTo(phone).slice(1))).toBe(SAFETY_LINES.gas);
   });
 
   // The local messaging bench (22 Oct 2026): every follow-up to the case still being scoped was read
@@ -682,8 +688,10 @@ describe('case attachment controls intake', () => {
     const client = models(() => reading({ intent: 'complaint' }));
     await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
     await workDeskQueue(t.db, business, worker(client));
+    // Ben's sign-off is a bubble of its own, as his fixed line is written (answer 89).
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
+      "Sorry to hear that. I'll go through what's happened and come back to you myself.",
+      'Thanks\nBen',
     ]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   });
@@ -743,7 +751,7 @@ it.each([
     sentTo(phone)
       .slice(count)
       .map((m) => m.body),
-  ).toEqual([DEFAULT_FIXED_LINES.complaint]);
+  ).toEqual(bubblesOf(DEFAULT_FIXED_LINES.complaint));
   expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
@@ -850,7 +858,7 @@ it('reuses the recorded classification and rationale when a prepared burst is re
   await workDeskQueue(t.db, business, worker(client));
   expect(client.calls.filter((c) => c.system === CASE_ROUTER_SYSTEM)).toHaveLength(1);
   expect(await routingOf(turn.turnId)).toHaveLength(1);
-  expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.complaint]);
+  expect(sentTo(phone).map((m) => m.body)).toEqual(bubblesOf(DEFAULT_FIXED_LINES.complaint));
 });
 
 it('lands the original held message and photo on the case selected by the clarification', async () => {

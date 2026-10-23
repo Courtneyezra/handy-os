@@ -12,7 +12,7 @@ Read with:
 
 - [docs/personas.md](docs/personas.md) — who each person is, what they need, and what V1 must never make them do.
 - [docs/rulings.md](docs/rulings.md) — the numbered rules. A ruling number in this document is the constraint
-  on that screen. The copy in this repo runs through ruling 263.
+  on that screen. The copy in this repo runs through ruling 264.
 - [packages/evals/journeys/](packages/evals/journeys/) — the signed journeys. A journey id is the
   behaviour a milestone has to prove.
 
@@ -284,7 +284,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
-  Questions stay within the state's configured budget; when it is exhausted the desk offers a call.
+  Questions stay within the state's configured budget; when it is exhausted the desk asks Ben.
+  The postcode is asked last, once the job is otherwise scoped and only when the conversation does not
+  already hold it; no quote is drafted without it (ruling 264).
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
   An unanswered question may be repeated only as an explicit reminder. The desk does not say the
@@ -933,7 +935,9 @@ The handyman's primary action is a full-width button. Decline is always availabl
 
 ### Notification and message tone
 
-Customer messages sound like a friendly UK handyman: warm, brief, and specific to what she just said.
+Customer messages sound like a friendly local Nottingham handyman: warm, brief, and specific to what she
+just said. The desk writes as Ben, in his own first person ("I'll give you a ring"), never about Ben in
+the third person and never as a faceless business (ruling 89).
 Use UK English, contractions and the customer's words for the work. Ask “What's the postcode?”
 or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
 corporate reassurance or repeated “Perfect” and “Great” openings. Avoid forced slang, pet names,
@@ -941,7 +945,10 @@ sales patter and claims that a job is easy. Introductions, exception replies and
 confirmations use the same plain voice; safety referrals and promises stay within their existing limits.
 Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
 spaced or unspaced repeated hyphens and WhatsApp delivery fallback to SMS. HTTP and HTTPS links
-retain their exact text. Internal bubble markers become paragraph breaks before delivery.
+retain their exact text. On WhatsApp each bubble of a desk or call-bridge reply goes as its own
+message, in order, each later one after roughly its typing time (rulings 2 and 91). On SMS the
+bubbles are joined into one message with paragraph breaks. The [comms guide](packages/comms/README.md#split-whatsapp-replies)
+owns authorization, receipts and fallback for split replies.
 Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
 including its variables, retain their punctuation.
 
@@ -950,6 +957,10 @@ including its variables, retain their punctuation.
   photos, or a call offer. Quote intake starts when the customer describes work or asks for a
   quote; a general question stays conversational.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
+  A call offer is a bubble of its own. At most one emoji, only a wave, a smile or a laugh where it is
+  natural, and none in a serious message (ruling 264).
+- Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
+  video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
@@ -959,6 +970,7 @@ including its variables, retain their punctuation.
   from the diary and is offered without promising a booking; the customer books on the quote page.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
+- The quote link message ends "Any questions, happy to answer." (ruling 264).
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
@@ -980,15 +992,18 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A new lead also puts a callback task on Ben's desk, with its deadline, opening messages,
+- A new lead also puts a callback task on Ben's desk (out of hours, only when the customer asked for a
+  call, ruling 264), with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- The lead agent offers a short, optional call once the customer has described the job, and
-  offers a call when the scoping question budget is spent. Text-only preference or an offer already
-  made in the conversation, on any of its cases, suppresses another offer. Inside working hours the offer is for now; outside
-  them it is for the next working morning. Offer a call without a clock-slot menu. A ready quote
-  proceeds without waiting for a call.
+- The lead agent offers a call only when the customer asks for one (ruling 264): never on the first
+  reply to an enquiry, with the quote, or anywhere else unprompted. Text-only preference or an offer
+  already made in the conversation, on any of its cases, suppresses another offer. Inside working
+  hours the offer is for now; outside them it names the next working morning truly, in Ben's first
+  person ("Shall I give you a ring tomorrow morning?"). Offer a call without a clock-slot menu. A ready
+  quote proceeds without waiting for a call. The voice-note and unreadable-attachment lines ask the
+  customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
   callback queue. A time without a day can match only today; a future callback needs a customer-selected day.

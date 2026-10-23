@@ -3,8 +3,8 @@
   "entries": [
     {
       "state": "chat_scoping",
-      "version": 3,
-      "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next, offer a call once they have described the job, and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote.",
+      "version": 4,
+      "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next, ask for the postcode last if it has not been given, offer a call only when they ask for one, and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote.",
       "tools": [
         "update_brief",
         "analyse_media",

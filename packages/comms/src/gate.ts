@@ -2,7 +2,7 @@ import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { takeThread, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -125,11 +125,15 @@ const isRunId = (value: unknown): value is string => typeof value === 'string' &
  * billed and could arrive out of order, so they are joined into one message. Same words, one send.
  */
 export function smsBody(body: string): string {
+  return burstsOf(body).join('\n\n');
+}
+
+/** A body's bursts, in order: the words between its lone `---` lines. */
+export function burstsOf(body: string): string[] {
   return body
     .split(/\n\s*---\s*\n/)
     .map((part) => part.trim())
-    .filter(Boolean)
-    .join('\n\n');
+    .filter(Boolean);
 }
 
 interface MessageContent {
@@ -273,6 +277,8 @@ interface Plan {
   channel: MessageChannel;
   to: string;
   body: string;
+  /** A desk reply's WhatsApp bubbles, each its own message in order; absent when the body goes as one. */
+  bursts?: string[];
   subject: string | null;
   template: TemplateRef | null;
   postCallFollowup: boolean;
@@ -297,6 +303,8 @@ interface Delivery {
   attempts: SendAttempt[];
   sent: { channel: MessageChannel; deliveryId: string } | null;
   whatsappFailure?: WhatsAppFailure;
+  /** A later burst the provider did not take after the first went: the rest of the reply is missing. */
+  burstFailed?: true;
 }
 
 type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
@@ -581,6 +589,7 @@ async function decide(
   }
 
   let body = approved?.body ?? message.body.trim();
+  let bursts: string[] | undefined;
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
   // Personal numbers never cross between a handyman and a customer, whoever wrote the words (PRD NN6).
   if (await carriesSomeoneElsesContact(scope, body, message.toPartyId))
@@ -731,7 +740,10 @@ async function decide(
     (channel === 'whatsapp' || channel === 'sms')
   ) {
     const keep = lines.data.filter((line) => line.kbId !== null).map((line) => line.text);
-    // Bubble separators are an internal format, never words to send to Twilio.
+    // Bubble separators are an internal format, never words to send to Twilio: on WhatsApp each
+    // burst goes as its own message (ruling 2), and the turn keeps them as paragraphs.
+    const split = burstsOf(body).map((burst) => withoutDashPunctuation(burst, keep));
+    if (channel === 'whatsapp' && split.length > 1) bursts = split;
     body = withoutDashPunctuation(smsBody(body), keep);
     lines.data = lines.data.map((line) =>
       line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
@@ -766,6 +778,12 @@ async function decide(
     partyIdentifierId: target.identifierId,
     status: 'pending',
     sendPendingAt: now,
+    deliveryReceipts: bursts?.map((_, bubble) => ({
+      channel: 'whatsapp' as const,
+      deliveryId: `pending:${turnId}:${bubble}`,
+      status: 'accepted' as const,
+      bubble,
+    })),
     subject,
     body,
     lines: lines.data,
@@ -808,6 +826,7 @@ async function decide(
       channel,
       to: target.value,
       body,
+      ...(bursts ? { bursts } : {}),
       subject,
       template,
       postCallFollowup,
@@ -1101,13 +1120,27 @@ async function guardedDelivery(
   assertCurrent?: GateDeps['assertCurrent'],
   completed: SendAttempt[] = [],
 ): Promise<Delivery> {
-  const track = async (send: () => Promise<SendAttempt>) => {
+  const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
     completed.push(tried);
+    if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
+      const record = (scope: BusinessScope) =>
+        noteReport(
+          scope,
+          {
+            deliveryId: tried.deliveryId!,
+            status: 'accepted',
+            correlation: { turnId: plan.turnId, channel: tried.channel },
+          },
+          now(),
+        );
+      await record(scope);
+    }
     return tried;
   };
   if (
     plan.sender === 'system.masked_relay' ||
+    plan.bursts ||
     assertCurrent ||
     plan.inboundSequence !== undefined ||
     plan.fallback ||
@@ -1116,7 +1149,7 @@ async function guardedDelivery(
   )
     return deliver(plan, providers, (send, channel) =>
       withBusiness(db, context, async (scope) =>
-        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send) : null,
+        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
       ),
     );
   return deliver(plan, providers, async (send, channel) =>
@@ -1162,6 +1195,13 @@ async function contactMayDeliver(
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
   await assertCurrent?.(scope);
+  if (plan.bursts && channel === 'whatsapp') {
+    const [turn] = await scope.tx
+      .select({ status: turns.status, channel: turns.channel })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId)));
+    if (!turn || turn.status === 'failed' || turn.channel !== channel) return false;
+  }
   const [work] = plan.jobId
     ? await scope.tx
         .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
@@ -1369,6 +1409,7 @@ async function deliver(
       sent: tried ? sentBy(tried) : null,
     };
   }
+  const [first, ...later] = plan.bursts ?? [plan.body];
   const whatsapp = await authorized(
     () =>
       attempt('whatsapp', () =>
@@ -1376,14 +1417,36 @@ async function deliver(
           turnId: plan.turnId,
           from: plan.from.whatsapp!,
           to: plan.to,
-          body: plan.body,
+          body: first!,
           ...(plan.template ? { template: plan.template } : {}),
         }),
       ),
     'whatsapp',
   );
   if (!whatsapp) return { attempts: [], sent: null };
-  if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
+  if (whatsapp.ok) {
+    const attempts = [whatsapp];
+    for (const burst of later) {
+      await (providers.messaging.pace
+        ? providers.messaging.pace(typingGap(burst))
+        : new Promise<void>((done) => setTimeout(done, typingGap(burst))));
+      const tried = await authorized(
+        () =>
+          attempt('whatsapp', () =>
+            providers.messaging.sendWhatsApp({
+              turnId: plan.turnId,
+              from: plan.from.whatsapp!,
+              to: plan.to,
+              body: burst,
+            }),
+          ),
+        'whatsapp',
+      );
+      if (tried) attempts.push(tried);
+      if (!tried?.ok) return { attempts, sent: sentBy(whatsapp), burstFailed: true };
+    }
+    return { attempts, sent: sentBy(whatsapp) };
+  }
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
   if (
     whatsapp.unknown ||
@@ -1553,13 +1616,13 @@ async function settle(
   // A signed callback may beat this transaction. Never regress its terminal evidence.
   if (
     turn.channel !== plan.channel ||
-    turn.status === 'delivered' ||
-    turn.status === 'failed' ||
+    (!plan.bursts && (turn.status === 'delivered' || turn.status === 'failed')) ||
     (turn.status === 'unknown' &&
       !delivery.sent &&
       delivery.attempts.at(-1)?.channel === turn.channel &&
       delivery.attempts.some((a) => a.unknown)) ||
-    (turn.status === 'sent' &&
+    (!plan.bursts &&
+      turn.status === 'sent' &&
       ((delivery.sent?.channel === turn.channel && delivery.sent.deliveryId === turn.deliveryId) ||
         (!delivery.sent && delivery.attempts.some((a) => a.unknown))))
   ) {
@@ -1619,11 +1682,37 @@ async function settle(
     return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
   }
   const { channel, deliveryId } = delivery.sent;
-  const fellBack = delivery.attempts.length > 1;
+  // The reply went in part: a person finishes it.
+  if (delivery.burstFailed)
+    await noteUndelivered(scope, {
+      jobId: plan.jobId,
+      conversationId: plan.conversationId,
+      sender: plan.sender,
+      turnId: plan.turnId,
+      by: plan.approver,
+    });
+  const fellBack = delivery.attempts.some((a) => a.channel === 'sms') && plan.channel === 'whatsapp';
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
+  const incomplete =
+    delivery.burstFailed ||
+    (channel === 'whatsapp' && deliveryReceipts.some((r) => r.bubble !== undefined && r.status === 'failed'));
   await scope.tx
     .update(turns)
-    .set({ status: 'sent', sendPendingAt: null, channel, deliveryId, deliveryReceipts })
+    .set({
+      status: incomplete
+        ? 'failed'
+        : deliveryReceipts.filter((r) => r.channel === channel).every((r) => r.status === 'delivered')
+          ? 'delivered'
+          : 'sent',
+      sendPendingAt: null,
+      channel,
+      deliveryId,
+      deliveryReceipts: delivery.burstFailed
+        ? deliveryReceipts.map((r) =>
+            r.deliveryId.startsWith('pending:') ? { ...r, status: 'failed' as const } : r,
+          )
+        : deliveryReceipts,
+    })
     .where(mine);
   await appendEvent(scope, {
     type: 'turn.sent',
@@ -1635,10 +1724,11 @@ async function settle(
       ...failure,
       providerCodes: codesOf(delivery.attempts),
     },
-    idempotencyKey: `turn.sent:${plan.turnId}:${deliveryId}`,
+    idempotencyKey: `turn.sent:${plan.turnId}:${deliveryId}${plan.bursts ? ':settled' : ''}`,
     channel,
     ...about,
   });
+  if (incomplete) return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
   return {
     outcome: 'sent',
     turnId: plan.turnId,
@@ -1741,7 +1831,11 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
       ),
     );
   return rows.map((row) =>
-    row.receipts.some((receipt) => receipt.status === 'delivered') ? 'delivered' : (row.status as TurnStatus),
+    row.receipts.some((receipt) => receipt.bubble !== undefined)
+      ? (row.status as TurnStatus)
+      : row.receipts.some((receipt) => receipt.status === 'delivered')
+        ? 'delivered'
+        : (row.status as TurnStatus),
   );
 }
 
@@ -1812,14 +1906,23 @@ async function noteReport(
     )
     .for('update');
   if (!turn) return { outcome: 'unknown' };
-  const receipts = receiptsOf(turn);
-  const prior = receipts.find((r) => r.deliveryId === report.deliveryId);
+  let receipts = receiptsOf(turn);
+  let prior = receipts.find((r) => r.deliveryId === report.deliveryId);
+  const multipart =
+    receipts.some((r) => r.bubble !== undefined) &&
+    (correlation?.channel ?? prior?.channel ?? turn.channel) === 'whatsapp';
+  if (!prior && correlation && multipart) {
+    const slot = receipts.find((r) => r.deliveryId.startsWith('pending:'));
+    if (!slot) return { outcome: 'unknown' };
+    receipts = receipts.map((r) => (r === slot ? { ...r, deliveryId: report.deliveryId } : r));
+    prior = receipts.find((r) => r.deliveryId === report.deliveryId);
+  }
   const channel = correlation?.channel ?? prior?.channel ?? (turn.channel as MessageChannel);
   if (prior && prior.channel !== channel) return { outcome: 'unknown' };
   // A late delivery receipt is evidence even after an earlier failure. Retain it for the original
   // attempt without settling the SMS that replaced it; the earlier failure remains on the event record.
   const correctedFailure = prior?.status === 'failed' && report.status === 'delivered';
-  if (correctedFailure && prior.channel !== turn.channel) {
+  if (correctedFailure && prior && prior.channel !== turn.channel) {
     await scope.tx
       .update(turns)
       .set({
@@ -1847,9 +1950,12 @@ async function noteReport(
   }
   if (prior && (prior.status === 'delivered' || (prior.status === 'failed' && !correctedFailure)))
     return { outcome: 'unchanged', turnId: turn.id };
-  if (turn.status === 'delivered' || (turn.status === 'failed' && report.status !== 'delivered'))
+  if (
+    !multipart &&
+    (turn.status === 'delivered' || (turn.status === 'failed' && report.status !== 'delivered'))
+  )
     return { outcome: 'unchanged', turnId: turn.id };
-  if (receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
+  if (!multipart && receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
     return { outcome: 'unknown' };
   if (
     channel !== turn.channel &&
@@ -1863,7 +1969,7 @@ async function noteReport(
     return { outcome: 'unknown' };
   // Without the signed intent, only a receipt already on the record can be reconciled.
   if (!correlation && !prior) return { outcome: 'unknown' };
-  if (report.status === 'accepted' && turn.status === 'sent')
+  if (!multipart && report.status === 'accepted' && turn.status === 'sent')
     return { outcome: 'unchanged', turnId: turn.id };
   const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id));
   const deliveryReceipts = mergeReceipt(receipts, {
@@ -1875,20 +1981,45 @@ async function noteReport(
     await scope.tx
       .update(turns)
       .set({
-        status: report.status === 'delivered' ? 'delivered' : 'sent',
-        sendPendingAt: null,
+        status: multipart
+          ? deliveryReceipts.some((r) => r.status === 'failed')
+            ? 'failed'
+            : deliveryReceipts.some((r) => r.deliveryId.startsWith('pending:'))
+              ? 'pending'
+              : deliveryReceipts.every((r) => r.status === 'delivered')
+                ? 'delivered'
+                : 'sent'
+          : report.status === 'delivered'
+            ? 'delivered'
+            : 'sent',
+        sendPendingAt:
+          multipart && deliveryReceipts.some((r) => r.deliveryId.startsWith('pending:'))
+            ? turn.sendPendingAt
+            : null,
         channel,
-        deliveryId: report.deliveryId,
+        deliveryId: multipart && prior?.bubble !== 0 ? turn.deliveryId : report.deliveryId,
         deliveryReceipts,
       })
       .where(mine);
-    if (report.status === 'delivered') {
+    if (
+      report.status === 'delivered' &&
+      (!multipart || deliveryReceipts.every((r) => r.status === 'delivered'))
+    ) {
       await appendEvent(scope, {
         type: 'turn.delivered',
         actor: systemGate,
         subjectId: turn.id,
         payload: { channel },
         idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
+        channel,
+      });
+    } else if (report.status === 'delivered') {
+      await appendEvent(scope, {
+        type: 'turn.delivery_receipt_reconciled',
+        actor: systemGate,
+        subjectId: turn.id,
+        payload: { channel, deliveryId: report.deliveryId, status: 'delivered' },
+        idempotencyKey: `turn.delivery_receipt_reconciled:${turn.id}:${channel}:${report.deliveryId}`,
         channel,
       });
     } else {
@@ -1901,7 +2032,11 @@ async function noteReport(
         channel,
       });
     }
-    return { outcome: report.status, turnId: turn.id };
+    return {
+      outcome:
+        multipart && !deliveryReceipts.every((r) => r.status === 'delivered') ? 'accepted' : report.status,
+      turnId: turn.id,
+    };
   }
 
   const whatsappFailure = channel === 'whatsapp' ? whatsappFailureOf(report.code ?? null) : undefined;
@@ -1909,7 +2044,10 @@ async function noteReport(
   // Only the normal accepted-send callback can launch policy fallback. Recovered uncertainty is
   // settled as evidence and owned for review; it never initiates a new external attempt.
   const plan =
-    whatsappFailure && turn.status === 'sent' && turn.deliveryId === report.deliveryId
+    whatsappFailure &&
+    (!multipart || prior?.bubble === 0) &&
+    turn.status === 'sent' &&
+    turn.deliveryId === report.deliveryId
       ? await fallbackPlan(scope, turn, whatsappFailure, recorded, now)
       : null;
   await scope.tx

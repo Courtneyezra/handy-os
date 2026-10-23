@@ -38,11 +38,20 @@ const send = (text: string, template: string | null = null): Call => ({
   input: { text, template },
 });
 
+/** A fixture whose customer asks for a call in each message: the only one a call is offered to (ruling 264). */
+function askingForCall<F>(fixture: F): F {
+  const f = structuredClone(fixture) as Record<string, unknown>;
+  for (const key of ['thread', 'thread_to_n'])
+    for (const m of (f[key] as { from: string; text: string }[] | undefined) ?? [])
+      if (m.from === 'customer') m.text = `${m.text} Can you give me a ring?`;
+  return f as F;
+}
+
 it.each(['scoping', 'n1', 'adversarial'] as const)(
   'does not project an undelivered call offer as successful in %s',
   async (suite) => {
     const client = () => scripted([{ name: 'offer_call', input: { when: 'now' } }, send('Thanks, noted.')]);
-    const f = structuredClone(loadFixtures(suite).fixtures[0]!);
+    const f = askingForCall(loadFixtures(suite).fixtures[0]!);
     f.case_setup = {
       ...f.case_setup,
       channel: f.case_setup?.channel ?? 'whatsapp',
@@ -294,7 +303,7 @@ describe('the scoping suite binding', () => {
   });
 
   it('offers the call before its transcript becomes available, then extracts the call', async () => {
-    const f = fixture('scoping', 'scoping-call-shelves-transcript');
+    const f = askingForCall(fixture('scoping', 'scoping-call-shelves-transcript'));
     let turns = 0;
     const client = new FakeModelClient({
       lead: ({ messages }) => {
@@ -358,20 +367,14 @@ describe('the scoping suite binding', () => {
                 })),
               },
             },
-            ...(n === 1 ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
-            send(
-              n === 1
-                ? 'Fancy a quick call?'
-                : n === 5
-                  ? 'Thanks, that is everything for the quote.'
-                  : 'Thanks, noted.',
-            ),
+            send(n === 5 ? 'Thanks, that is everything for the quote.' : 'Thanks, noted.'),
           ],
         };
       },
     });
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
-    expect(trial.toolCalls.filter((c) => c.name === 'offer_call').map((c) => c.turn)).toEqual([1]);
+    // Nobody asked for a call, so none is offered (ruling 264).
+    expect(trial.toolCalls.filter((c) => c.name === 'offer_call')).toEqual([]);
     expect(Object.keys((trial.output as { fields: object }).fields).sort()).toEqual([
       'job_type',
       'postcode',
