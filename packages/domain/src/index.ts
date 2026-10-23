@@ -138,7 +138,10 @@ export {
   categoryRule,
   gate,
   gateFieldSlug,
+  listedJobs,
+  questionBudgetOf,
   reopenGate,
+  requiredFields,
   type GateBriefField,
   type GateBriefInput,
   type GateCategoryRule,
@@ -151,6 +154,7 @@ export {
   type GateReopenResult,
   type GateResult,
   type GateRules,
+  type ListedJob,
   type QuoterOpenQuestion,
 } from './gate';
 export {

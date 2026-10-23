@@ -20,7 +20,16 @@ export type BriefFieldKind = 'listed' | 'number' | 'boolean' | 'words';
 export function briefFieldKind(key: string, values?: readonly string[]): BriefFieldKind {
   if (values) return 'listed';
   if (
-    ['shelf_count', 'panel_count', 'panel_height_ft', 'board_count', 'tv_size_in', 'item_count'].includes(key)
+    [
+      'shelf_count',
+      'panel_count',
+      'panel_height_ft',
+      'board_count',
+      'tv_size_in',
+      'item_count',
+      'pole_count',
+      'door_count',
+    ].includes(key)
   )
     return 'number';
   if (
@@ -35,6 +44,10 @@ export function briefFieldKind(key: string, values?: readonly string[]): BriefFi
       'bracket_supplied',
       'cable_concealment',
       'wall_fixing',
+      'customer_supplies_paint',
+      'customer_supplies_poles',
+      'customer_supplies_doors',
+      'existing_frames',
     ].includes(key)
   )
     return 'boolean';
@@ -50,22 +63,46 @@ export function fieldValue(key: string, values?: readonly string[]): z.ZodType {
   return z.string();
 }
 
+/** One field a brief in a category may hold, with every value the taxonomy lists for it. */
+export interface BriefFieldRule {
+  key: string;
+  label: string;
+  values?: string[];
+}
+
+/**
+ * The fields a brief in this category may hold. A list category (odd_jobs) holds its own and the
+ * fields of every other kind of work, because each job on its list is scoped against its own kind
+ * (`requiredFields` in @handy-os/domain); a key two kinds share takes the values of both.
+ */
+export function categoryFields(category: string | null): BriefFieldRule[] {
+  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
+  if (!entry) return [];
+  if (!entry.scopeEachJob) return entry.fields.map(({ key, label, values }) => ({ key, label, values }));
+  const fields = new Map<string, BriefFieldRule>();
+  for (const c of [entry, ...GATE_TAXONOMY.categories.filter((c) => c.id !== entry.id)])
+    for (const { key, label, values } of c.fields) {
+      const seen = fields.get(key);
+      if (!seen) fields.set(key, { key, label, values });
+      else if (seen.values) seen.values = values ? [...new Set([...seen.values, ...values])] : undefined;
+    }
+  return [...fields.values()];
+}
+
 /**
  * The field keys a brief in this category may hold: the postcode, the taxonomy's fields, and any the
  * quoter's questions put back on the gate.
  */
 export function briefFieldKeys(category: string | null, reopened: readonly string[] = []): Set<string> {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
-  return new Set(['postcode', ...(entry?.fields.map((f) => f.key) ?? []), ...reopened]);
+  return new Set(['postcode', ...categoryFields(category).map((f) => f.key), ...reopened]);
 }
 
 /** `reopened`: the keys the quoter's questions put back on the gate, answered in the customer's words or a yes or no. */
 export function briefInputSchema(category: string | null, reopened: readonly string[] = []) {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const fact = (value: z.ZodType) =>
     z.strictObject({ value, confidence: z.number().min(0).max(1), evidence_message: z.number().int() });
   const fields: Record<string, z.ZodType> = { postcode: fact(fieldValue('postcode')).nullable().optional() };
-  for (const field of entry?.fields ?? [])
+  for (const field of categoryFields(category))
     fields[field.key] = fact(fieldValue(field.key, field.values)).nullable().optional();
   for (const key of reopened)
     fields[key] ??= fact(z.union([z.string(), z.boolean(), z.number()]))

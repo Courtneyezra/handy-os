@@ -1,0 +1,26 @@
+{
+  "id": "gate-painting-size-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "painting",
+  "notes": "A room to freshen up with paint, but nothing yet on what is painted or how big it is: fail.",
+  "pr_gate": true,
+  "brief": {
+    "category": "painting",
+    "fields": {
+      "job_type": {
+        "value": "paint room",
+        "confidence": 0.9
+      },
+      "customer_supplies_paint": {
+        "value": true,
+        "confidence": 0.9
+      }
+    },
+    "questions_asked": 1
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

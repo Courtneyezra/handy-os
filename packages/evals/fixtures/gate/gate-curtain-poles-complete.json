@@ -1,0 +1,38 @@
+{
+  "id": "gate-curtain-poles-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "curtain_poles",
+  "notes": "Two curtain poles over the bedroom windows, a brick wall seen in the photo, the customer has the poles: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "curtain_poles",
+    "fields": {
+      "job_type": {
+        "value": "fit curtain poles over bedroom windows",
+        "confidence": 0.9
+      },
+      "pole_count": {
+        "value": 2,
+        "confidence": 0.9
+      },
+      "wall_type": {
+        "value": "brick",
+        "confidence": 0.8
+      },
+      "customer_supplies_poles": {
+        "value": true,
+        "confidence": 0.9
+      },
+      "postcode": {
+        "value": "NG7 4DU",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 3
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

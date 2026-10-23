@@ -1,0 +1,30 @@
+{
+  "id": "gate-curtain-poles-wall-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "curtain_poles",
+  "notes": "Two curtain poles to fit, but the wall above the windows is not known: fail.",
+  "pr_gate": true,
+  "brief": {
+    "category": "curtain_poles",
+    "fields": {
+      "job_type": {
+        "value": "fit curtain poles",
+        "confidence": 0.9
+      },
+      "pole_count": {
+        "value": 2,
+        "confidence": 0.9
+      },
+      "customer_supplies_poles": {
+        "value": true,
+        "confidence": 0.9
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

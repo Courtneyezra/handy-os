@@ -22,9 +22,10 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
-import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
+import { CustomerTimeframe, PostalAddress } from '@handy-os/contracts';
 import type { GateBriefInput } from '@handy-os/domain';
 import { scopingQuestionsIn } from '../tools/lead/tools';
+import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
   LeadBrief,
@@ -84,7 +85,8 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
   const visible = customerVisibleFacts(file);
   const revisionOf = new Map(file.facts.map((fact, i) => [fact.id, i + 1]));
   const category = visible.findLast((fact) => fact.key === 'category')?.value ?? null;
-  const taxonomy = GATE_TAXONOMY.categories.find((c) => c.id === category);
+  // A list category's brief holds each listed job's fields from its own kind of work too.
+  const rules = categoryFields(category);
   const reopened = file.gateReopen
     ? {
         fields: file.gateReopen.fields.map((f) => ({ ...f })),
@@ -94,7 +96,7 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
     : null;
   const allowed = new Set<string>([
     'postcode',
-    ...(taxonomy?.fields.map((f) => f.key) ?? []),
+    ...rules.map((f) => f.key),
     ...(reopened?.fields.map((f) => f.key) ?? []),
   ]);
   for (const fact of visible) {
@@ -120,8 +122,7 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
         ? 'postcode'
         : fact.key;
     const target =
-      allowed.has(key) &&
-      taxonomy?.fields.find((field) => field.key === key)?.values?.includes(String(value)) !== false
+      allowed.has(key) && rules.find((field) => field.key === key)?.values?.includes(String(value)) !== false
         ? fields
         : notes;
     target[key] = {

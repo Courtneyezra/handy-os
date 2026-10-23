@@ -11,6 +11,7 @@ import {
   briefArgs,
   extractBrief,
   extractionDue,
+  extractionFields,
   extractionSchema,
   renderExtraction,
   unrecorded,
@@ -37,6 +38,24 @@ const tapCase = (over: Partial<LeadCase> = {}) =>
   });
 
 describe('the extraction schema', () => {
+  it("reads each listed job's own fields on a list, so they are recorded where the gate looks", () => {
+    expect(extractionFields('odd_jobs', 'fit door; fit curtain pole; paint room').map((f) => f.key)).toEqual([
+      'job_type',
+      'customer_supplies_materials',
+      'door_type',
+      'existing_frames',
+      'wall_type',
+      'paint_surfaces',
+      'room_size',
+    ]);
+    expect(Object.keys(extractionSchema('odd_jobs', 'fit door').shape.fields.shape)).toContain('door_type');
+    expect(Object.keys(extractionSchema('odd_jobs').shape.fields.shape)).toEqual([
+      'postcode',
+      'job_type',
+      'customer_supplies_materials',
+    ]);
+  });
+
   it("types each field by the category's taxonomy, so a yes/no field cannot come back as words", () => {
     const schema = extractionSchema('tap_replacement');
     const base = { statements: [], flags: [], counts: [], terms: [] };

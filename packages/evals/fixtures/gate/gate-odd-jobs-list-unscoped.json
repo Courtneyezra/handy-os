@@ -1,0 +1,30 @@
+{
+  "id": "gate-odd-jobs-list-unscoped",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "odd_jobs",
+  "notes": "The local bench, 23 Oct 2026: three doors, two curtain poles and a room to paint, the customer has the materials, and nothing yet asked about the jobs themselves: fail, so the postcode is not asked yet.",
+  "pr_gate": true,
+  "brief": {
+    "category": "odd_jobs",
+    "fields": {
+      "job_type": {
+        "value": "fit door; fit curtain pole; paint room",
+        "confidence": 0.95
+      },
+      "customer_supplies_materials": {
+        "value": true,
+        "confidence": 0.95
+      },
+      "postcode": {
+        "value": "NG7 4DU",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

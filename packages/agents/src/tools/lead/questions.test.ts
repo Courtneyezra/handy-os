@@ -29,9 +29,10 @@ const bench = thread(
 );
 
 describe('the questions still open', () => {
-  it('keeps both of the bench questions open when the reply answers neither', () => {
+  // The captain, 23 Oct 2026, superseding answer 187: "(b) Never ask it". One asked on an older
+  // thread waits on nothing, so it is never reminded and never holds the case out of ready.
+  it('keeps the bench supply question open when the reply answers it not, and never "is that everything?"', () => {
     expect(open({ thread: bench, brief: odd('replace toilet seat; hang picture') })).toEqual([
-      'Is that everything?',
       'Will you be supplying the new toilet seat?',
     ]);
   });
@@ -70,13 +71,13 @@ describe('the questions still open', () => {
     }
   });
 
-  it('keeps both bench questions open after a bare yes or a partial job-list answer', () => {
+  it('keeps the bench supply question open after a bare yes or a job-list answer', () => {
     for (const reply of ['Yes', "That's everything"]) {
       expect(
         open({
           thread: [...bench.slice(0, 4), { n: 5, from: 'customer', text: reply, at: null, media: [] }],
         }),
-      ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
+      ).toEqual(['Will you be supplying the new toilet seat?']);
     }
   });
 
@@ -143,7 +144,7 @@ describe('the questions still open', () => {
   });
 
   it.each(['Is that everything?', 'Anything else?', 'Any more jobs?'])(
-    'keeps one job-list identity through reminders and settlement: %s',
+    'holds nothing open on a job-list question, and never asks or reminds it: %s',
     async (question) => {
       const brief = odd('fit shelves; replace toilet seat');
       brief.fields.postcode = { value: 'NG9 2AB', evidence: 1, confidence: 0.95 };
@@ -151,34 +152,24 @@ describe('the questions still open', () => {
         brief,
         thread: thread(
           ['customer', 'Fit shelves and replace a toilet seat at NG9 2AB'],
-          ['agent', 'Is that everything?'],
+          ['agent', question],
           ['customer', 'I would like one visit'],
         ),
       });
-      expect(
-        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
-      ).toMatch(/was asked already/);
-      const reminder = `Just checking, ${question.charAt(0).toLowerCase()}${question.slice(1)}`;
-      expect(
-        (await runLeadTool('send_message', { text: reminder, template: null }, ALL, toolContext(c))).refused,
-      ).toBeUndefined();
-      c.thread.push({ n: 4, from: 'agent', text: reminder, at: null, media: [] });
-      expect(unansweredQuestions(c)).toEqual([
-        { id: 'q2.1', message: 2, text: 'Is that everything?', asked: 2 },
-      ]);
-      c.thread.push({ n: 5, from: 'customer', text: "That's everything", at: null, media: [] });
       expect(unansweredQuestions(c)).toEqual([]);
+      const reminder = `Just checking, ${question.charAt(0).toLowerCase()}${question.slice(1)}`;
+      for (const text of [question, reminder])
+        expect(
+          (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused,
+        ).toMatch(/never ask whether that is everything/);
       const ctx = toolContext(c, { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } });
       expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
       expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
-      expect(
-        (await runLeadTool('send_message', { text: question, template: null }, ALL, toolContext(c))).refused,
-      ).toMatch(/was asked already/);
     },
   );
 
   it.each(['Anything else?', 'Any more jobs?'])(
-    'settles the job-list identity first asked as %s',
+    'holds nothing open after a job-list question asked as %s',
     (question) => {
       expect(
         open({
@@ -196,10 +187,10 @@ describe('the questions still open', () => {
   it('keeps questions open after unrelated calls, and settles ones the agent marked', () => {
     expect(
       open({ thread: [...bench, { n: 6, from: 'call', text: 'We discussed parking', at: null, media: [] }] }),
-    ).toEqual(['Is that everything?', 'Will you be supplying the new toilet seat?']);
-    expect(
-      open({ thread: bench, brief: odd('replace toilet seat; hang picture'), settledQuestions: ['q4.1'] }),
     ).toEqual(['Will you be supplying the new toilet seat?']);
+    expect(
+      open({ thread: bench, brief: odd('replace toilet seat; hang picture'), settledQuestions: ['q4.2'] }),
+    ).toEqual([]);
   });
 
   it('reads a question asked again in new words as a reminder of the first, never as a question of its own', () => {
@@ -333,7 +324,6 @@ describe('the questions still open', () => {
     for (const [question, reply] of [
       ['Will you be supplying the shelves?', 'No rush, whenever suits'],
       ['What is the postcode?', "Okay, I'll check"],
-      ['Is that everything?', 'Also, please text rather than call'],
       ['How can we help?', 'Hi'],
     ])
       expect(
@@ -398,7 +388,7 @@ describe('the guards over open questions', () => {
   it('refuses to say the quote will follow while a question is open', async () => {
     expect(
       await send('Lovely, we will do them together on one visit. Your quote will follow shortly.'),
-    ).toMatch(/the quote cannot follow yet.*q4\.1 "Is that everything\?".*q4\.2/);
+    ).toMatch(/the quote cannot follow yet.*q4\.2 "Will you be supplying the new toilet seat\?"/);
     expect(await send('Great, both on one visit. We will send you the quote soon.')).toMatch(
       /the quote cannot follow yet/,
     );
@@ -467,7 +457,7 @@ describe('the guards over open questions', () => {
       },
     });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
-      /has not answered q4\.1 .* the case is not ready while a question is open/,
+      /has not answered q4\.2 .* the case is not ready while a question is open/,
     );
     const stale = await runLeadTool(
       'update_brief',
@@ -476,17 +466,17 @@ describe('the guards over open questions', () => {
       ctx,
     );
     expect(stale.result).toMatchObject({
-      not_open: expect.stringMatching(/^q9\.1: not open; the open ones are q4\.1/),
+      not_open: expect.stringMatching(/^q9\.1: not open; the open ones are q4\.2/),
     });
     expect(ctx.effects.at(-1)).not.toHaveProperty('settledQuestions');
     const settled = await runLeadTool(
       'update_brief',
-      { category: null, fields: [], settled_questions: ['q4.1', 'q4.2'] },
+      { category: null, fields: [], settled_questions: ['q4.2'] },
       ALL,
       ctx,
     );
     expect(settled.refused).toBeUndefined();
-    expect(ctx.effects.at(-1)).toMatchObject({ kind: 'brief', settledQuestions: ['q4.1', 'q4.2'] });
+    expect(ctx.effects.at(-1)).toMatchObject({ kind: 'brief', settledQuestions: ['q4.2'] });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });
 });

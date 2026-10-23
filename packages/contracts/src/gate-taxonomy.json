@@ -1,7 +1,7 @@
 {
-  "version": 3,
+  "version": 4,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs (version 3) holds several small jobs for one visit and everyday work no other category names, such as a toilet seat or a picture to hang. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs (version 3) holds several small jobs for one visit and everyday work no other category names, such as a toilet seat or a picture to hang. Version 4 scopes each job on an odd_jobs list against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -11,6 +11,8 @@
       "id": "tap_replacement",
       "label": "Replace a tap",
       "job_category": "plumbing_minor",
+      "job_match": "\\btaps?\\b",
+      "list_fields": ["tap_type"],
       "fields": [
         {
           "key": "job_type",
@@ -37,6 +39,8 @@
       "id": "shelving",
       "label": "Put up shelves",
       "job_category": "shelving",
+      "job_match": "\\bshel(?:f|ves)\\b",
+      "list_fields": ["shelf_count", "wall_type"],
       "fields": [
         {
           "key": "job_type",
@@ -69,6 +73,8 @@
       "id": "fence_repair",
       "label": "Repair or replace fence panels",
       "job_category": "fencing",
+      "job_match": "\\bfenc(?:e|es|ing)\\b",
+      "list_fields": ["panel_count", "panel_height_ft"],
       "fields": [
         {
           "key": "job_type",
@@ -112,6 +118,8 @@
       "id": "decking",
       "label": "Repair decking",
       "job_category": "carpentry",
+      "job_match": "\\bdeck(?:s|ing)?\\b",
+      "list_fields": ["board_count"],
       "fields": [
         {
           "key": "job_type",
@@ -143,6 +151,8 @@
       "id": "door_repair",
       "label": "Repair a door or its furniture",
       "job_category": "door_fitting",
+      "job_match": "\\b(?:fix|repair|mend|adjust|ease|plane)\\b.*\\bdoors?\\b|\\bdoors?\\b.*\\b(?:handles?|locks?|hinges?|latch|catch|sticks|sticking|stuck|broken|loose|drags?|dragging)\\b",
+      "list_fields": ["fault"],
       "fields": [
         {
           "key": "job_type",
@@ -169,6 +179,8 @@
       "id": "extractor_fan",
       "label": "Replace an extractor fan",
       "job_category": "electrical_minor",
+      "job_match": "\\b(?:extractor|fans?)\\b",
+      "list_fields": ["fan_mount"],
       "fields": [
         {
           "key": "job_type",
@@ -195,6 +207,8 @@
       "id": "plaster_repair",
       "label": "Patch plaster",
       "job_category": "plastering",
+      "job_match": "\\bplaster",
+      "list_fields": ["hole_size"],
       "fields": [
         {
           "key": "job_type",
@@ -227,6 +241,8 @@
       "id": "sealant",
       "label": "Reseal a bath, shower or sink",
       "job_category": "silicone_sealant",
+      "job_match": "\\b(?:re)?seal(?:ant|ing)?\\b|\\bsilicone\\b|\\bmastic\\b",
+      "list_fields": ["scope"],
       "fields": [
         {
           "key": "job_type",
@@ -252,6 +268,8 @@
       "id": "tv_mounting",
       "label": "Mount a TV",
       "job_category": "tv_mounting",
+      "job_match": "\\b(?:tvs?|telly|television)\\b",
+      "list_fields": ["tv_size_in", "wall_type"],
       "fields": [
         {
           "key": "job_type",
@@ -290,6 +308,8 @@
       "id": "flat_pack",
       "label": "Assemble flat-pack furniture",
       "job_category": "flat_pack",
+      "job_match": "\\bflat[- ]?pack\\b|\\bassembl",
+      "list_fields": ["item_type"],
       "fields": [
         {
           "key": "job_type",
@@ -318,9 +338,116 @@
       ]
     },
     {
+      "id": "painting",
+      "label": "Paint a room or a surface",
+      "job_category": "painting",
+      "job_match": "\\b(?:paint|painting|repaint|decorat\\w*)\\b",
+      "list_fields": ["paint_surfaces", "room_size"],
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Which room or surface is being painted",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "paint_surfaces",
+          "label": "Walls, ceiling, woodwork: what is being painted",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "room_size",
+          "label": "Roughly how big the room or area is",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_paint",
+          "label": "Whether the customer supplies the paint",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "curtain_poles",
+      "label": "Put up curtain poles, tracks or blinds",
+      "job_category": "curtain_blinds",
+      "job_match": "\\b(?:curtains?|poles?|blinds?|tracks?)\\b",
+      "list_fields": ["wall_type"],
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "What is being put up, and over which windows",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "pole_count",
+          "label": "How many poles, tracks or blinds",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "wall_type",
+          "label": "Plasterboard, brick or block above the window",
+          "evidence": "photo",
+          "min_confidence": 0.7,
+          "values": ["plasterboard", "brick", "block"]
+        },
+        {
+          "key": "customer_supplies_poles",
+          "label": "Whether the customer supplies the poles or blinds",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "door_fitting",
+      "label": "Fit or hang a door",
+      "job_category": "door_fitting",
+      "job_match": "\\bdoors?\\b",
+      "list_fields": ["door_type", "existing_frames"],
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "Which doors are being fitted",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "door_count",
+          "label": "How many doors",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "door_type",
+          "label": "Internal or external, and what they are made of",
+          "evidence": "photo",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "existing_frames",
+          "label": "Whether the doors hang in the existing frames",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_doors",
+          "label": "Whether the customer supplies the doors",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
       "id": "odd_jobs",
       "label": "Small jobs for one visit: a list of small tasks, or one no other category names",
       "job_category": "general_fixing",
+      "scope_each_job": true,
       "fields": [
         {
           "key": "job_type",

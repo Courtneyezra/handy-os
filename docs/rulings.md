@@ -651,7 +651,7 @@ different thing and are not affected. His framing: "the agent can send or not if
 quote once the conversation has confirmed the job and holds a full postcode (answers 167, 175), never straight
 from a call alone, and Ben sets the price and sends it.
 **187. Checking the job list.** "Only when unclear", 22 Sep 2026, settling C23: one "is that everything?" only when
-there is more than one job or the customer is still sending; a single clear job goes straight ahead.
+there is more than one job or the customer is still sending; a single clear job goes straight ahead. SUPERSEDED by the captain's answer of 23 Oct 2026 on the golden-conversation review (Q12, "'Is that everything?' with two jobs"): "(b) Never ask it". The desk never asks "is that everything?" or "anything else on the list?": the job list is what the customer has described, and a later message adding a job joins the same case. The original answer stays above.
 **188. A caller who said no to messages.** His choice, 22 Sep 2026: "A generic WhatsApp anyway", reaffirming his
 board comment "A generic wahtsapp so they keep us in memory". NOT BUILT, by firstmate's decision, stated to him:
 a message sent only to keep us in mind is marketing, and a person who has refused has an absolute right under

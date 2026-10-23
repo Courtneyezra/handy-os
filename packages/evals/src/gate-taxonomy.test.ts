@@ -16,9 +16,9 @@ const gateFixtures = fixtures as GateFixture[];
 const rules: GateRules = GATE_TAXONOMY;
 
 describe('the gate taxonomy', () => {
-  it('is the first ten categories and odd jobs, a draft until Ben confirms them (PRD.md section 11)', () => {
+  it('is the first ten categories, painting, curtain poles, door fitting and odd jobs, a draft until Ben confirms them (PRD.md section 11)', () => {
     expect(problems).toEqual([]);
-    expect(GATE_TAXONOMY.categories).toHaveLength(11);
+    expect(GATE_TAXONOMY.categories).toHaveLength(14);
     expect(GATE_TAXONOMY.status).toBe('draft');
     expect(GATE_TAXONOMY.questionBudget).toBe(5);
   });
@@ -36,8 +36,10 @@ describe('the gate taxonomy', () => {
     for (const f of gateFixtures) {
       const category = categories.get(f.category);
       expect(category, `${f.id}: ${f.category} is not in the taxonomy`).toBeDefined();
+      // A list category's brief holds each listed job's fields from its own kind of work.
+      const kinds = category!.scopeEachJob ? GATE_TAXONOMY.categories : [category!];
       const known = new Set([
-        ...category!.fields.map((x) => x.key),
+        ...kinds.flatMap((c) => c.fields.map((x) => x.key)),
         ...(f.brief.reopened?.fields.map((x) => x.key) ?? []),
         // A brief may carry the location the desk's readiness checks; the gate does not read it.
         'postcode',

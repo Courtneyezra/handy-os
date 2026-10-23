@@ -27,6 +27,7 @@
  */
 import { GATE_TAXONOMY, type LeadTool } from '@handy-os/contracts';
 import { RE_FIGURE, type ModelCallRecord } from '@handy-os/desk';
+import { requiredFields } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
 import type { CallContext, ModelClient } from '../models/shape';
@@ -146,9 +147,21 @@ const noteOf = (value: z.ZodType) =>
 const labelOf = (field: { key: string; label: string }) =>
   field.key === 'job_type' ? 'the job, written by the job_type rule' : field.label;
 
+type TaxonomyField = (typeof GATE_TAXONOMY.categories)[number]['fields'][number];
+
+/**
+ * The fields an extraction under a category reads: the category's own and, on a list (odd_jobs),
+ * the fields each listed job's own kind of work needs (`requiredFields` in @handy-os/domain).
+ */
+export function extractionFields(category: string, jobType: unknown = null): TaxonomyField[] {
+  return requiredFields(GATE_TAXONOMY, {
+    category,
+    fields: { job_type: { value: jobType, confidence: 1 } },
+  }) as TaxonomyField[];
+}
+
 /** The output for one category: its fields typed by the taxonomy, so the grammar holds each type. */
-export function extractionSchema(category: string) {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
+export function extractionSchema(category: string, jobType: unknown = null) {
   const fact = (value: z.ZodType, label: string) =>
     z
       .strictObject({ value, basis: z.enum(BASES), message: z.number().int() })
@@ -157,7 +170,7 @@ export function extractionSchema(category: string) {
   const fields: Record<string, z.ZodType> = {
     postcode: fact(fieldValue('postcode'), 'The full UK postcode of the job, as given'),
   };
-  for (const field of entry?.fields ?? [])
+  for (const field of extractionFields(category, jobType))
     fields[field.key] = fact(fieldValue(field.key, field.values), labelOf(field));
   return z.strictObject({
     statements: z.array(Statement),
@@ -196,7 +209,7 @@ export function renderExtraction(
   const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
   const fields = [
     '- postcode: the full UK postcode of the job; words',
-    ...(entry?.fields ?? []).map(
+    ...extractionFields(category, leadCase.brief.fields.job_type?.value).map(
       (f) =>
         `- ${f.key}: ${labelOf(f)}; ${KIND_WORDS[briefFieldKind(f.key, f.values)]}${f.values ? ` (${f.values.join(', ')})` : ''}; usually settled by ${f.evidence === 'answer' ? 'an answer' : `a ${f.evidence}`}`,
     ),
@@ -277,8 +290,10 @@ export function briefArgs(
   leadCase: LeadCase,
 ): { args: UpdateBriefArgs; left: string[] } {
   const left: string[] = [];
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
-  const fieldKeys = new Set(['postcode', ...(entry?.fields.map((f) => f.key) ?? [])]);
+  const fieldKeys = new Set([
+    'postcode',
+    ...extractionFields(category, leadCase.brief.fields.job_type?.value).map((f) => f.key),
+  ]);
   const evidence = (name: string, message: number, basis: Basis): boolean => {
     const source = leadCase.thread.find((m) => m.n === message);
     const ok =
@@ -387,7 +402,10 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
     if (!picked.output.category) return { args: null, calls, gaps: [], error: null };
     category = picked.output.category;
   }
-  const schema = extractionSchema(category) as unknown as z.ZodType<BriefExtraction>;
+  const schema = extractionSchema(
+    category,
+    input.leadCase.brief.fields.job_type?.value,
+  ) as unknown as z.ZodType<BriefExtraction>;
   const user = renderExtraction(input.leadCase, category, descriptions);
   let out: BriefExtraction | null = null;
   let missing: z.infer<typeof Statement>[] = [];

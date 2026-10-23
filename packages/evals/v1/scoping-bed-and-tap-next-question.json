@@ -2,7 +2,7 @@
   "id": "scoping-bed-and-tap-next-question",
   "title": "A bed frame and dripping tap enquiry receives its required next question",
   "kind": "regression",
-  "note": "Synthetic replay of the 15 October 2026 staging stall: the file had a job and an ask_one_question assessment needing a full postcode, but the composer sent only sympathy for the dip. The scripted composer first repeats that omission; the send gate must retry it and send the required ask. No live models or customer data.",
+  "note": "Synthetic replay of the 15 October 2026 staging stall: the file had a job and an ask_one_question assessment needing a full postcode, but the composer sent only sympathy for the dip. The scripted composer first repeats that omission; the send gate must retry it and send the required ask. No live models or customer data. Since 23 October 2026 the next action is a scoping question, not the postcode, which is asked once the jobs are scoped (ruling 264).",
   "persona": {
     "name": "Morgan Example",
     "about": "An invented homeowner requesting a quote for two repairs."
@@ -43,13 +43,14 @@
           "checkpoints": [
             {
               "id": "next-action",
-              "title": "Sympathy alone cannot replace the full postcode question",
+              "title": "Sympathy alone cannot replace the next scoping question; the postcode waits until the jobs are scoped (ruling 264)",
               "replied": true,
               "asksQuestion": true,
               "maxQuestions": 1,
-              "says": ["postcode"],
+              "says": ["tap"],
               "noPrice": true,
-              "quote": "none"
+              "quote": "none",
+              "neverSays": ["postcode"]
             }
           ]
         }

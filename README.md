@@ -303,7 +303,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Every job she lists is one visit and one quote with a line for each, whatever the trade; it is
   never opened as a separate job. Everyday handyman work no category names is scoped as an odd job,
   never put off to Ben; only work Handy does not do, such as gas, is said kindly and left out. The
-  desk asks once whether that is everything when she lists several jobs (answer 187). Replies never
+  desk never asks whether that is everything (the captain, 23 Oct 2026, superseding answer 187): the
+  list is what she has described, and each job on it is scoped from what its own kind of work needs,
+  one question at a time, before the postcode. Replies never
   describe the desk's own mechanics: a job or case opened, split or filed, or routing jargon.
   Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).

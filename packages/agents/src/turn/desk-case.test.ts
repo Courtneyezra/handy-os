@@ -172,3 +172,28 @@ it.each([
     matches ? [{ question: 'Please confirm the detail', answer: value }] : [],
   );
 });
+
+// The captain's bench, 23 Oct 2026: on a list each job is scoped from its own kind of work, so its
+// fields are read back as fields on the next turn, where the gate looks for them.
+it("reads a list's per-job fields back as fields, and a value the taxonomy does not list as a note", () => {
+  const { file, turn } = openConversation({ text: '3 internal doors to fit and a room to paint, NG7 4DU' });
+  const { messages, byTurn } = leadThreadOf(file);
+  recordLeadBrief(
+    file,
+    {
+      category: 'odd_jobs',
+      fields: {
+        job_type: { value: 'fit door; paint room', confidence: 0.95, evidence: 1 },
+        door_type: { value: 'internal', confidence: 0.9, evidence: 1 },
+      },
+      notes: { wall_type: { value: 'wallpaper', confidence: 0.9, evidence: 1 } },
+    },
+    messages,
+    () => turn.id,
+    {},
+  );
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.fields.door_type).toMatchObject({ value: 'internal' });
+  expect(brief.fields).not.toHaveProperty('wall_type');
+  expect(brief.notes?.wall_type).toMatchObject({ value: 'wallpaper' });
+});

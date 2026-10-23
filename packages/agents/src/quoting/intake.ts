@@ -19,7 +19,7 @@ import { rethrowObsoleteWork } from '../currentness';
  * read-only, and the price is written only by the quoting package.
  */
 import { z } from 'zod';
-import { jobListConfirmed, jobListState } from './job-list';
+import { jobListState } from './job-list';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
@@ -399,16 +399,9 @@ async function quoteThrough(
       note: 'quoting: the job is not ready to draft',
     });
   }
-  const jobList =
-    deps.gatePassed &&
-    jobListConfirmed(
-      file.turns.map((t) => ({
-        from: t.direction === 'inbound' ? 'customer' : 'agent',
-        text: t.body,
-      })),
-    )
-      ? 'answered'
-      : jobListState(file, now());
+  // On the lead agent's path the gate passed on the job list the customer described: that desk
+  // never asks whether that is everything (the captain, 23 Oct 2026, superseding answer 187).
+  const jobList = deps.gatePassed ? 'answered' : jobListState(file, now());
   const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
   if (jobList === 'waiting' && !priceRequested) {
     return base({

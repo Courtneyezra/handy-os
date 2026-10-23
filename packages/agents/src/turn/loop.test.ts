@@ -61,26 +61,127 @@ describe('the lead turn loop', () => {
     ]);
     const result = await turn(client);
     expect(result.exit).toBe('answered');
-    expect(result.reply).toEqual({ text: 'Thanks. Is it a mixer tap with one lever?', template: null });
+    // A second send_message is the reply's next bubble: one reply, sent as two bubbles in order.
+    expect(result.reply).toEqual({
+      text: 'Thanks. Is it a mixer tap with one lever?\n\nAnd another thing.',
+      template: null,
+    });
     expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
       ['update_brief', 'ran'],
       ['send_message', 'ran'],
-      ['send_message', 'one reply per turn: this turn has already staged its reply'],
+      ['send_message', 'ran'],
     ]);
     expect(result.effects.map((e) => e.kind)).toEqual(['brief', 'reply']);
     expect(result.decisions.map((d) => [d.action, d.autonomy])).toEqual([
       ['update_brief', 'auto'],
       ['send_message', 'auto'],
+      ['send_message', 'auto'],
       ['turn.replied', 'auto'],
     ]);
-    // Words never reach the decision log: the reply's length does.
-    expect(result.decisions[1]!.arguments).toEqual({ chars: result.reply!.text.length });
+    // Words never reach the decision log: each call's length does.
+    expect(result.decisions[1]!.arguments).toEqual({
+      chars: 'Thanks. Is it a mixer tap with one lever?'.length,
+    });
     // Three rounds of the loop, then the extraction pass (run beside them), which this script does not answer.
     expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
-    // The refusal went back to the model as the tool's result.
+    // The tool's result went back to the model.
     const third = client.calls.filter((c) => c.role === 'lead')[2]!;
-    expect(third.user).toMatch(/one reply per turn/);
+    expect(third.user).toMatch(/\\"bubbles\\":2/);
     expect(client.calls[0]!.system.startsWith(LEAD_SYSTEM)).toBe(true);
+  });
+
+  // The captain's bench, 23 Oct 2026, reply 2: the agent sent its two bubbles as two calls in one
+  // round, the second (its only question) was refused, and it then made the same update_brief four
+  // times; the category it chose mid-turn changed the tools and rewrote the prompt cache.
+  it('sends two bubbles from one round as one reply, keeps the tools fixed, and refuses repeated calls', async () => {
+    const brief = {
+      name: 'update_brief',
+      input: {
+        category: 'odd_jobs',
+        fields: [],
+        notes: 'Customer asked about door fitting plus a few other things, not yet listed.',
+        typed_notes: null,
+        service_address: null,
+        customer_timeframe: null,
+        settled_questions: [],
+      },
+    };
+    const empty = { ...brief, input: { ...brief.input, notes: '' } };
+    const client = scripted([
+      {
+        tools: [
+          {
+            name: 'send_message',
+            input: {
+              text: 'Hello, yes I can get a quote together for you. Door fitting is something I do.',
+              template: null,
+            },
+          },
+          {
+            name: 'send_message',
+            input: {
+              text: 'What are the few things you need doing? Tell me about the door first.',
+              template: null,
+            },
+          },
+        ],
+      },
+      { tools: [brief] },
+      { tools: [brief] },
+      { tools: [empty] },
+      { final: { rationale: 'asked what the jobs are', outcome: 'replied', declined: false } },
+    ]);
+    const result = await turn(client, {
+      leadCase: leadCase({
+        thread: thread(['customer', 'Can I get a quote for a few things? Do you do door fitting?']),
+      }),
+    });
+    expect(result.reply?.text).toBe(
+      'Hello, yes I can get a quote together for you. Door fitting is something I do.\n\nWhat are the few things you need doing? Tell me about the door first.',
+    );
+    expect(result.toolCalls.map((c) => c.refused ?? 'ran')).toEqual([
+      'ran',
+      'ran',
+      'ran',
+      'you made this exact update_brief call already on this turn and nothing has changed since: your reply is staged, so stop calling tools and give your closing answer',
+      'this update_brief records nothing new: your reply is staged, so stop calling tools and give your closing answer',
+    ]);
+    // Every round was offered the same tools, the ones for the category the turn began with.
+    const rounds = client.calls.filter((c) => c.role === 'lead');
+    expect(rounds).toHaveLength(5);
+    for (const round of rounds) expect(round.tools).toEqual(rounds[0]!.tools);
+    expect(result.effects.filter((e) => e.kind === 'brief')).toHaveLength(1);
+  });
+
+  it('runs a call again once the turn has moved on since it was refused', async () => {
+    const settle = {
+      name: 'update_brief',
+      input: { category: null, fields: [], settled_questions: ['q2.1'] },
+    };
+    const promise = {
+      name: 'send_message',
+      input: { text: 'Lovely, I will send the quote over.', template: null },
+    };
+    const client = scripted([
+      { tools: [promise] },
+      { tools: [settle] },
+      { tools: [promise] },
+      { final: { rationale: 'settled and promised', outcome: 'replied', declined: false } },
+    ]);
+    const result = await turn(client, {
+      leadCase: leadCase({
+        thread: thread(
+          ['customer', 'My kitchen tap drips. NG9 2AB'],
+          ['agent', 'Is it a mixer tap?'],
+          ['customer', 'Yes a mixer'],
+        ),
+      }),
+    });
+    expect(result.toolCalls.map((c) => (c.refused ? c.refused.slice(0, 30) : 'ran'))).toEqual([
+      'the quote cannot follow yet: t',
+      'ran',
+      'ran',
+    ]);
   });
 
   it('calls no model while a person holds the thread', async () => {
