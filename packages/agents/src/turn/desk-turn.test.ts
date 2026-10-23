@@ -99,8 +99,14 @@ describe('the lead agent on the desk', () => {
     expect(first.received.at(-1)).toBe('I can ring you right now to talk you through it. Shall I?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    // Out of call hours, a yes to the emergency's offer still rings Ben.
-    const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes please ring me' });
+    expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
+      true,
+    );
+    // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
+    const yes = await door.message({
+      from: DRAMA_PHONE,
+      text: "Yes please ring me. Found the stopcock, it's off",
+    });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
     expect(yes.received.at(-1)).toBe("OK, I'll give you a ring now.");
