@@ -146,6 +146,11 @@ export const OpsConfigSection = z.object({
           id: z.string(),
           label: z.string(),
           jobCategory: z.enum(JOB_CATEGORIES),
+          /** How a job on an odd_jobs list is read as this kind of work, and what it then needs. */
+          jobMatch: z.string().optional(),
+          listFields: z.array(z.string()).optional(),
+          scopeEachJob: z.boolean().optional(),
+          otherJobFields: z.array(z.string()).optional(),
           fields: z.array(
             z.object({
               key: z.string(),
