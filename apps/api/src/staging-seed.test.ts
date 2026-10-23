@@ -3,7 +3,11 @@ import { createTestDatabase, type TestDatabase } from '@handy-os/db/testing';
 import type { ProductionConfig } from '@handy-os/contracts';
 import { JOB_CATEGORIES, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { matchJob, setContractorProfile, startOfferChain } from '@handy-os/orchestration';
+import { jobNeeds, matchJob, setContractorProfile, startOfferChain } from '@handy-os/orchestration';
+import { openEnquiryJob, projectEnquiry, recordFact } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { draftQuoteFromIntake } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { dayCapacity, setStandingDay } from '@handy-os/scheduling';
 import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
@@ -92,6 +96,49 @@ it.each(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, '')))(
     });
   },
 );
+
+// The bench case end to end: a drafted quote of one `door_fitting` line on a job with no task types,
+// so the matcher reads the line's category as the skill needed, is offered to the demo handyman.
+it('offers a drafted door-planing quote to the demo handyman', async () => {
+  const by = systemActor('test-fixture');
+  const { jobId } = await withBusiness(test.db, config, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: customer, by }),
+  );
+  const { file, turn } = openConversation({
+    personId: customer,
+    text: 'I need a door planing after new carpets. NG3 3EG',
+  });
+  for (const [key, value] of [
+    ['job_type', 'ease door'],
+    ['location', 'NG3 3EG'],
+  ] as const)
+    recordFact(file, { key, value, source: { kind: 'thread', turnId: turn.id }, by: 'scoping' });
+  await withBusiness(test.db, config, (scope) =>
+    projectEnquiry(scope, { jobId, file, by, location: { latitude: 52.965, longitude: -1.13 } }),
+  );
+  await draftQuoteFromIntake(
+    test.db,
+    config,
+    {
+      jobId,
+      intakeLines: [{ lineId: 'door', title: 'Plane bottom of one door', category: 'door_fitting' }],
+    },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes: 45, confidence: 'high' } }] });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  await withBusiness(test.db, config, async (scope) => {
+    expect(await jobNeeds(scope, jobId)).toMatchObject({ skills: ['door_fitting'] });
+    expect(await startOfferChain(scope, { jobId, by }, now)).toMatchObject({
+      outcome: 'offered',
+      contractorPartyId: contractor,
+    });
+  });
+});
 
 it('gives a profile the first seed left untouched every category, keeping where he works', async () => {
   const first = {

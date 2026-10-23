@@ -400,6 +400,54 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(stored?.openQuestions).toEqual(first.openQuestions);
   });
 
+  // The golden conversation's live run (23 Oct 2026): each redraft asked one more high-impact question
+  // (a fire door, then solid or hollow), so the draft never reached a handyman. Once the case has had
+  // its reopen, the draft's questions are its assumptions and it goes to the offer.
+  it('writes a high-impact question as an assumption once the reopen is spent, and offers the draft', async () => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['mixed-repair'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+    );
+    const drafted = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        lines: [{ lineId: 'tap', title: 'Repair the tap', category: 'plumbing_minor' as const }],
+        gate: { redraftOf: null, answers: [], reopenSpent: true },
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: { client: new FakeModelClient({ specialist: () => FIRST }), now: () => NOW },
+      },
+    );
+    expect(drafted.awaitingAnswers).toBe(false);
+    expect(drafted.openQuestions).toEqual([
+      {
+        question: 'Is there a working isolation valve under the sink?',
+        impact: 'medium',
+        field: 'isolation_valve',
+      },
+    ]);
+    const stored = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    expect(stored!.lines[0]!.assumptions).toContain(
+      'Still to confirm: Is there a working isolation valve under the sink? The handyman checks this on arrival.',
+    );
+    expect(
+      await t.admin<{ type: string }>(
+        "select type from queue.jobs where business_id = $1 and type = 'offer.start' and payload->>'versionId' = $2",
+        [business.businessId, drafted.versionId],
+      ),
+    ).toEqual([{ type: 'offer.start' }]);
+  });
+
   it('keeps stored gate questions when a failed replay falls back to the engine', async () => {
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,

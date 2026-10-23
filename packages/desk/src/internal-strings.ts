@@ -183,6 +183,7 @@ export const CASE_FILE: Census<CaseFile> = {
     why: "the reopened gate's draft version id; its field keys are the facts' keys, and a label is the taxonomy's or the quoter's words, not read",
     read: (r) => [r.versionId],
   },
+  gateReopens: { kind: 'value', why: 'a count of reopens' },
   benMarkedScoped: {
     kind: 'minted',
     why: "Ben's mark that the case is scoped: the actor who made it; the time is a value",

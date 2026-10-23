@@ -112,7 +112,8 @@ export async function draftScopedQuote(
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
               ? {
-                  holdForAnswers: true,
+                  holdForAnswers: !input.gate.reopenSpent,
+                  ...(input.gate.reopenSpent ? { assumeOpenQuestions: true } : {}),
                   answers: input.gate.answers,
                   ...(input.gate.redraftOf ? { sourceVersionId: input.gate.redraftOf } : {}),
                 }

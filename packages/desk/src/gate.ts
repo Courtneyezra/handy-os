@@ -281,9 +281,22 @@ export function reopenCaseGate(
     at: (deps.now ?? (() => new Date()))().toISOString(),
   };
   file.gateReopen = record;
+  file.gateReopens = (file.gateReopens ?? 0) + 1;
   // The quoter asked something Ben's mark did not settle; he may mark the case again.
   file.benMarkedScoped = null;
   return { ok: true, value: record };
+}
+
+/**
+ * The quoter's reopens a case gets (the local messaging bench, 23 Oct 2026: a door-planing draft
+ * asked whether it was a fire door, and its redraft whether it was solid or hollow, so the quote
+ * never reached a handyman). After this many, a draft's questions are its assumptions.
+ */
+export const QUOTER_REOPENS_PER_CASE = 1;
+
+/** Whether the case has had the quoter's reopens it gets: a later draft is not held for answers. */
+export function quoterReopensSpent(file: Pick<CaseFile, 'gateReopens'>): boolean {
+  return (file.gateReopens ?? 0) >= QUOTER_REOPENS_PER_CASE;
 }
 
 /** The customer's answers to the reopened fields, recorded since the reopen, as the quoter asked them. */

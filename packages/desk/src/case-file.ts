@@ -870,6 +870,12 @@ export interface CaseFile {
    */
   gateReopen?: GateReopenRecord | null;
   /**
+   * How often the quoter's questions have reopened the gate on this case (`reopenCaseGate`). One is
+   * all a case gets: after it, a draft's remaining questions are assumptions on the quote and the
+   * draft goes to the handyman (`QUOTER_REOPENS_PER_CASE`). Absent before the first.
+   */
+  gateReopens?: number;
+  /**
    * Ben marked the case scoped (WP4, `markCaseScoped` in ./gate.ts): the gate passes on what the
    * brief holds. The quoter's questions reopening the gate take it off. Absent or null while unmarked.
    */

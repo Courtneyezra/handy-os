@@ -20,6 +20,7 @@
  * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
  */
 import {
+  assumeReopeningQuestions,
   reopensGate,
   runQuoteAgent,
   type ModelClient,
@@ -77,6 +78,11 @@ export interface QuoteAgentLaneInput {
    * customer's answers and is not offered to a handyman (the desk's turn asks them).
    */
   holdForAnswers?: boolean;
+  /**
+   * The case has had the quoter's reopen it gets: the draft's questions that would reopen the gate
+   * again are written on its lines as assumptions instead (`assumeReopeningQuestions`).
+   */
+  assumeOpenQuestions?: boolean;
   /** The customer's answers to the questions a reopened gate asked, for the redraft. */
   answers?: Array<{ question: string; answer: string }>;
 }
@@ -373,7 +379,7 @@ export async function draftWithQuoteAgent(
   );
   if (!run.draft)
     return { drafted: null, run, handymanPartyId: job.handyman, awaitingAnswers: false, openQuestions: [] };
-  const draft = run.draft;
+  const draft = input.assumeOpenQuestions ? assumeReopeningQuestions(run.draft) : run.draft;
   const awaitingAnswers = !!input.holdForAnswers && reopensGate(draft);
   const drafted = await draftAgentQuote(
     db,

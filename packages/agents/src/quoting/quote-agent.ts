@@ -537,3 +537,26 @@ export function previewQuotePrice(
 export function reopensGate(draft: Pick<QuoteAgentDraft, 'openQuestions'>): boolean {
   return draft.openQuestions.some((q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact));
 }
+
+/**
+ * A draft whose questions may not reopen the gate again: the case has had the quoter's reopen it
+ * gets (`QUOTER_REOPENS_PER_CASE` in @handy-os/desk). Each question that would have reopened it is
+ * written on every line as what the quote assumes and the handyman confirms on arrival, and stays on
+ * the draft for him at medium impact, so the draft goes to the offer instead of back to the customer.
+ */
+export function assumeReopeningQuestions<D extends Pick<QuoteAgentDraft, 'lines' | 'openQuestions'>>(
+  draft: D,
+): D {
+  const reopening = draft.openQuestions.filter((q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact));
+  if (!reopening.length) return draft;
+  const assumed = reopening.map(
+    (q) => `Still to confirm: ${q.question.trim()} The handyman checks this on arrival.`,
+  );
+  return {
+    ...draft,
+    lines: draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions, ...assumed] })),
+    openQuestions: draft.openQuestions.map((q) =>
+      reopening.includes(q) ? { ...q, impact: 'medium' as const } : q,
+    ),
+  };
+}

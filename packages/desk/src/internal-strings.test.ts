@@ -671,6 +671,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
       atMessage: 1,
       at: x('GateReopen.at'),
     },
+    gateReopens: 1,
     benMarkedScoped: { by: x('BenScopedMark.by'), at: x('BenScopedMark.at') },
   };
 
