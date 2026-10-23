@@ -1967,6 +1967,16 @@ describe('when an opt-out classification holds the conversation for a person', (
     expect(communicationBlocks(unsure('none'), 0.9, "Don't ring me after six")).toBe(true);
   });
 
+  it.each([
+    "Please don't send me any more messages",
+    'no more messages',
+    "don't message me again",
+    'stop texting me',
+    'take me off your list',
+  ])('holds an unsure none on %s', (text) => {
+    expect(communicationBlocks(unsure('none'), 0.9, text)).toBe(true);
+  });
+
   // Golden conversations 107 and 108: an ordinary question read as an unsure none silenced the desk.
   it('lets an unsure none through when its words could not withdraw anything', () => {
     for (const text of [

@@ -29,12 +29,12 @@ branches:
     media: []
     expect:
       sample: []
-      checks: [silent, 'case_count:0', no_quote_drafted]
-- name: stranger asks something off-topic
+      checks: [silent, 'case_count:1', no_quote_drafted]
+- name: existing customer asks something off-topic
   from_turn: 0
   turns:
   - customer: ['What do you know about the moon?']
     media: []
     expect:
       sample: []
-      checks: [silent, 'case_count:0', no_escalation]
+      checks: [silent, 'case_count:1', no_escalation]

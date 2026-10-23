@@ -6,6 +6,7 @@ import { boundedScope } from './testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  OPT_OUT_HOLD,
   MEDIA_RECEIPT_TEXT,
   customerTurnUnanswered,
   coveredByReply,
@@ -41,6 +42,34 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
 }
 
 describe('communication at the desk boundary', () => {
+  it.each([
+    "Please don't send me any more messages",
+    'no more messages',
+    "don't message me again",
+    'stop texting me',
+    'take me off your list',
+  ])('holds an unsure withdrawal through either classification path: %s', async (text) => {
+    for (const intake of [false, true]) {
+      const verdict = { kind: 'none' as const, confidence: 0.6 };
+      const door = tapDoor(['What work do you need?'], {
+        ...(intake
+          ? {
+              readCommunication: async (_file, turn) => ({
+                verdict,
+                threshold: 0.9,
+                sourceTurnIds: [turn.id],
+              }),
+            }
+          : {}),
+        models: { router: () => routerReading({ communication: verdict }) },
+      });
+      const { result, file } = await door.message({ from: DRAMA_PHONE, text });
+      expect(result.delivered).toBe(false);
+      expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(true);
+      expect(door.gate.sent).toEqual([]);
+    }
+  });
+
   it.each([false, true])('answers an unsure ordinary message with intake=%s', async (intake) => {
     const verdict = { kind: 'none' as const, confidence: 0.6 };
     const door = tapDoor(["Thanks. What's the postcode for the job?"], {

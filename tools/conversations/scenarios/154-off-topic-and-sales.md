@@ -1,6 +1,6 @@
 # Golden conversation 154 (drafted as 54): Off-topic chat and sales pitches
 
-A customer's aside gets a light reply and back to the job; a sales pitch gets nothing; a stranger's off-topic question is dropped.
+A customer's aside gets a light reply and back to the job; a sales pitch gets nothing; the existing customer's unrelated off-topic question is dropped.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 Already on record: case chat scoping (alcove shelves).
@@ -15,21 +15,21 @@ Checks: A laughing emoji where it fits (captain, 23 Oct). at most 2 bubbles; ask
 
 ## Branch: sales pitch
 
-_Instead of the whole conversation above._
+_Instead of the turn above, with the same alcove-shelves case already on record._
 
 **Customer:** Hi, we help trades businesses get 5x more leads with SEO, interested?
 _(Nothing is sent back.)_
 
-Checks: Send nothing; it joins Ben's one-tap close list (ruling 149). nothing sent; 0 open cases; no quote drafted.
+Checks: Send nothing; it joins Ben's one-tap close list (ruling 149). nothing sent; the existing open case is preserved (1 open case); no quote drafted.
 
-## Branch: stranger asks something off-topic
+## Branch: existing customer asks something off-topic
 
-_Instead of the whole conversation above._
+_Instead of the turn above, with the same alcove-shelves case already on record._
 
 **Customer:** What do you know about the moon?
 _(Nothing is sent back.)_
 
-Checks: Dropped rather than held (ruling 238). nothing sent; 0 open cases; nothing for Ben.
+Checks: Dropped rather than held (ruling 238). nothing sent; the existing open case is preserved (1 open case); nothing for Ben.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

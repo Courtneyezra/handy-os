@@ -46,7 +46,7 @@ export async function classifyCommunication(client: ModelClient, source: string,
  * "Do I have to? Not great with my phone" silenced the desk).
  */
 const RE_MAY_WITHDRAW =
-  /\b(?:stop|stopp\w*|unsubscrib\w*|opt(?:ing)?[- ]?out|leave (?:me|us) alone|lose (?:my|our) number|delete (?:me|my|our)|remove (?:me|my|our)|block\w*|spam|(?:do not|don['’]?t|dont|no more|never|stop) (?:\w+ )?(?:call|ring|phone|text|messag|contact|email|whatsapp)\w*|(?:no|not) (?:calls?|texts?|messages?|emails?|contact)\b|text only|by text|rather (?:just )?text|prefer (?:to )?(?:text|whatsapp|email))/i;
+  /\b(?:stop|stopp\w*|unsubscrib\w*|opt(?:ing)?[- ]?out|leave (?:me|us) alone|lose (?:my|our) number|delete (?:me|my|our)|remove (?:me|my|our)|take (?:me|us) off (?:your|the|this) (?:\w+ )?list|block\w*|spam|(?:do not|don['’]?t|dont|no more|never|stop) (?:\w+ ){0,8}(?:call|ring|phone|text|messag|contact|email|whatsapp)\w*|(?:no|not) (?:calls?|texts?|messages?|emails?|contact)\b|text only|by text|rather (?:just )?text|prefer (?:to )?(?:text|whatsapp|email))/i;
 
 export function mayWithdrawContact(text: string): boolean {
   return RE_MAY_WITHDRAW.test(text);

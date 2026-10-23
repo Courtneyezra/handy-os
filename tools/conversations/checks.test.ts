@@ -37,6 +37,20 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
 
+it('checks preservation of the inherited case in both scenario 154 branches', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '154-off-topic-and-sales.yaml'));
+  expect(scenario.setup.open_cases).toHaveLength(1);
+  expect(scenario.branches).toHaveLength(2);
+  for (const branch of scenario.branches) {
+    expect(branch.from_turn).toBe(0);
+    const checks = branch.turns[0]!.expect.checks.filter((check) => check.kind === 'case_count');
+    expect(checks).toHaveLength(1);
+    expect(evaluate(checks[0]!, seen([], { openCases: 1 })).pass).toBe(true);
+    expect(evaluate(checks[0]!, seen([], { openCases: 0 })).pass).toBe(false);
+    expect(evaluate(checks[0]!, seen([], { openCases: 2 })).pass).toBe(false);
+  }
+});
+
 describe('the check vocabulary', () => {
   it('counts bubbles as paragraphs across every send of the turn', () => {
     const o = seen(['Lovely, thanks.\n\nCould you send a photo?', 'One more thing.']);

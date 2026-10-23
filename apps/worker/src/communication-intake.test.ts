@@ -125,6 +125,22 @@ const consents = (partyId: string) =>
     [partyId],
   );
 
+it.each([
+  "Please don't send me any more messages",
+  'no more messages',
+  "don't message me again",
+  'stop texting me',
+  'take me off your list',
+])('holds an unsure withdrawal before production routing: %s', async (text) => {
+  const source = await inbound('whatsapp', text);
+  const before = providers.messaging.sent.length;
+  await run(clientFor('none', 0.6), { caseRouter: true });
+  const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
+  expect(reading?.blocked).toBe(true);
+  expect(providers.messaging.sent).toHaveLength(before);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
 it.each(['sms', 'email', 'whatsapp'] as const)(
   'classifies %s before production holding and attachment diversions',
   async (channel) => {
