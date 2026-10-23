@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gate, reopenGate, type GateBriefInput, type GateRules } from './gate';
+import { gate, gateFieldSlug, reopenGate, type GateBriefInput, type GateRules } from './gate';
 
 const RULES: GateRules = {
   version: 7,
@@ -181,6 +181,78 @@ describe('the gate reopened on the quoter questions', () => {
     const low = reopenGate(RULES, marked, [questions[2]!], { revision: 3 });
     expect(low.brief).toBe(marked);
     expect(low.reopened).toEqual([]);
+  });
+
+  it('keys a field named in words as a slug, and a field the category names by its own rule', () => {
+    // The captain's bench, 23 Oct 2026: the quote agent named a line where a field belongs.
+    const { reopened } = reopenGate(
+      RULES,
+      tapBrief(),
+      [
+        { id: 'q1', question: 'Are the doors pre-hung?', impact: 'high', field: 'Fit three internal doors' },
+        { id: 'q2', question: 'Mixer or pillar?', impact: 'high', field: ' Tap Type ' },
+        { id: 'q3', question: 'How many?', impact: 'high', field: '3 doors' },
+        { id: 'q4', question: 'Which wall?', impact: 'high', field: '  ' },
+      ],
+      { revision: 3 },
+    );
+    expect(reopened.map((r) => r.key)).toEqual([
+      'fit_three_internal_doors',
+      'tap_type',
+      'open_question_q3',
+      'open_question_q4',
+    ]);
+    expect(reopened[1]).toEqual(RULES.categories[0]!.fields[1]);
+    expect(gateFieldSlug('Fit three internal doors, each with a handle and a lock fitted')).toBe(
+      'fit_three_internal_doors_each_with_a_han',
+    );
+  });
+
+  it.each([false, true])('keeps colliding questions distinct with an earlier reopen: %s', (earlier) => {
+    const bedroom = {
+      id: 'q1',
+      question: 'What size are the bedroom doors?',
+      impact: 'high',
+      field: 'Fit customer supplied internal doors in bedroom',
+    };
+    const bathroom = {
+      id: 'q2',
+      question: 'What size are the bathroom doors?',
+      impact: 'high',
+      field: 'Fit customer supplied internal doors in bathroom',
+    };
+    const initial = earlier ? reopenGate(RULES, tapBrief(), [bedroom], { revision: 3 }).brief : tapBrief();
+    const { brief } = reopenGate(RULES, initial, earlier ? [bathroom] : [bedroom, bathroom], { revision: 4 });
+    const fields = brief.reopened!.fields;
+    expect(fields.map((f) => f.label)).toEqual([bedroom.question, bathroom.question]);
+    expect(new Set(fields.map((f) => f.key)).size).toBe(2);
+    expect(fields[1]!.key.endsWith('_q2')).toBe(true);
+    for (const field of fields) expect(field.key.length).toBeLessThanOrEqual(40);
+    expect(gate(RULES, brief).missing).toHaveLength(2);
+    for (const answered of fields) {
+      const partial = {
+        ...brief,
+        fields: {
+          ...brief.fields,
+          [answered.key]: { value: 'Standard size', confidence: 0.9, revision: 5 },
+        },
+      };
+      expect(gate(RULES, partial)).toMatchObject({ verdict: 'fail' });
+      expect(gate(RULES, partial).missing.map((f) => f.key)).toEqual(
+        fields.filter((f) => f.key !== answered.key).map((f) => f.key),
+      );
+    }
+    expect(
+      gate(RULES, {
+        ...brief,
+        fields: {
+          ...brief.fields,
+          ...Object.fromEntries(
+            fields.map((f) => [f.key, { value: 'Standard size', confidence: 0.9, revision: 5 }]),
+          ),
+        },
+      }),
+    ).toMatchObject({ verdict: 'pass' });
   });
 
   it('keys a question that names no field by its id, and keeps an unmet field from an earlier reopen', () => {

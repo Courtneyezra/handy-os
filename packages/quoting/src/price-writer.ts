@@ -1253,6 +1253,35 @@ export interface AgentDraftInput {
 const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low');
 
 /**
+ * The version an attempt of the quote agent's draft already stored (`attemptKey`), or null. A retried
+ * desk turn reads its earlier attempt's draft back through this rather than calling the agent again.
+ */
+export async function storedAgentDraft(
+  scope: BusinessScope,
+  input: { jobId: string; attemptKey: string },
+): Promise<DraftedQuote | null> {
+  const [found] = await scope.tx
+    .select({ quoteId: quotes.id, versionId: quoteVersions.id, versionNo: quoteVersions.versionNo })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(
+      events,
+      and(eq(events.businessId, quoteVersions.businessId), eq(events.subjectId, quoteVersions.id)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, input.jobId),
+        eq(events.idempotencyKey, `quote.agent_draft:${input.attemptKey}`),
+      ),
+    );
+  return found ? { ...found, created: false } : null;
+}
+
+/**
  * Store the quote agent's draft as the job's draft quote, priced at the rate card: labour at his
  * hourly rate, price-list materials at his markup, the minimum charge, and the date tiers' prices from
  * config (PRD requirements 13, 17 and 21). A redraft supersedes the draft that stands, so the new
@@ -1276,26 +1305,8 @@ export async function draftAgentQuote(
       .select({ id: quotes.id })
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
-    const receipt = async (): Promise<DraftedQuote | null> => {
-      if (!quote) return null;
-      const [again] = await scope.tx
-        .select({ id: quoteVersions.id, versionNo: quoteVersions.versionNo })
-        .from(quoteVersions)
-        .innerJoin(
-          events,
-          and(eq(events.businessId, quoteVersions.businessId), eq(events.subjectId, quoteVersions.id)),
-        )
-        .where(
-          and(
-            eq(quoteVersions.businessId, scope.businessId),
-            eq(quoteVersions.quoteId, quote.id),
-            eq(events.idempotencyKey, `quote.agent_draft:${input.attemptKey}`),
-          ),
-        );
-      if (again)
-        return { quoteId: quote.id, versionId: again.id, versionNo: again.versionNo, created: false };
-      return null;
-    };
+    const receipt = async (): Promise<DraftedQuote | null> =>
+      quote ? storedAgentDraft(scope, { jobId: input.jobId, attemptKey: input.attemptKey }) : null;
     const previous = await receipt();
     if (previous) return previous;
     await assertCurrent?.(scope);

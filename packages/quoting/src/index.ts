@@ -224,6 +224,7 @@ export {
 export { payAtRateCard, payOf, payRateCardOf } from './pay';
 export {
   draftAgentQuote,
+  storedAgentDraft,
   decideQuoteLines,
   QuoteLinesFixedError,
   type QuoteLinesDecision,

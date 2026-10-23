@@ -192,6 +192,11 @@ export interface DraftedLines {
 
 export interface QuoteDrafter {
   draft(input: DraftInput): Promise<DraftedLines>;
+  /**
+   * The draft already stored for this job in these terms, read back with no model called: an earlier
+   * attempt of a retried turn stored it and then failed. Absent, or null, and the turn drafts.
+   */
+  stored?(input: Pick<DraftInput, 'jobId' | 'gate'>): Promise<DraftedLines | null>;
 }
 
 export interface QuotingLane {
@@ -415,6 +420,32 @@ async function quoteThrough(
   const given = deps.jobId;
   const jobId = given ? given : await deps.lane.jobIdOf(file);
   if (!jobId) return failed('no job is open for this conversation');
+  const gate = deps.gatePassed
+    ? { redraftOf: file.gateReopen?.versionId ?? null, answers: reopenAnswers(file) }
+    : undefined;
+  /** The draft on the case: the quote it is, and the turn's quote request answered by it. */
+  const landed = (drafted: DraftedLines, note: string): SpecialistReturn => {
+    file.job.quoteRef = drafted.quoteId;
+    deps.onDrafted?.(drafted);
+    for (const request of file.requests?.filter(
+      (q) => q.turnId === turn.id && q.intent === 'quote_request',
+    ) ?? []) {
+      request.outcome = 'action';
+      request.evidenceId = drafted.versionId;
+    }
+    return base({
+      proposal: { ...emptyProposal(true) },
+      notes: [{ kind: 'quote_unpriced', drafted: true }],
+      note: `quoting: ${note}`,
+    });
+  };
+  // A retried turn's earlier attempt may have stored the draft before it failed: that draft stands.
+  const stored = await deps.lane.draft.stored?.({ jobId, ...(gate ? { gate } : {}) });
+  if (stored)
+    return landed(
+      stored,
+      `kept ${stored.quoteId}, which an earlier attempt drafted for the assigned handyman`,
+    );
 
   const user = [
     `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
@@ -536,29 +567,10 @@ async function quoteThrough(
       ...(customerTimeframeFact ? { customerTimeframeFact } : {}),
       lines,
       ...(added.length ? { added } : {}),
-      ...(deps.gatePassed
-        ? {
-            gate: {
-              redraftOf: file.gateReopen?.versionId ?? null,
-              answers: reopenAnswers(file),
-            },
-          }
-        : {}),
+      ...(gate ? { gate } : {}),
     });
-    file.job.quoteRef = drafted.quoteId;
-    deps.onDrafted?.(drafted);
-    for (const request of file.requests?.filter(
-      (q) => q.turnId === turn.id && q.intent === 'quote_request',
-    ) ?? []) {
-      request.outcome = 'action';
-      request.evidenceId = drafted.versionId;
-    }
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
-    return base({
-      proposal: { ...emptyProposal(true) },
-      notes: [{ kind: 'quote_unpriced', drafted: true }],
-      note: `quoting: drafted ${drafted.quoteId} for the assigned handyman${fellBack}`,
-    });
+    return landed(drafted, `drafted ${drafted.quoteId} for the assigned handyman${fellBack}`);
   } catch (error) {
     rethrowObsoleteWork(error);
     const match = error instanceof Error ? error.message : String(error);

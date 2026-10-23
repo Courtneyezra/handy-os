@@ -321,6 +321,10 @@ export function quoteAgentTools(
   };
 }
 
+/** The price writer's attempt key for a job's first draft, or for the redraft from a version. */
+export const agentDraftAttemptKey = (jobId: string, sourceVersionId?: string | null): string =>
+  `${jobId}:${sourceVersionId ? `redraft:${sourceVersionId}` : 'first'}`;
+
 /**
  * Draft (or redraft) the job's quote with the quote agent and store it through the price writer.
  * A failed agent run stores nothing and comes back with its error, for the caller's fallback.
@@ -400,7 +404,7 @@ export async function draftWithQuoteAgent(
           : null,
       pricingContext: { travelDistanceMiles: job.travelDistanceMiles },
       flexDays: draft.flexDates as FlexDays,
-      attemptKey: `${input.jobId}:${input.sourceVersionId ? `redraft:${input.sourceVersionId}` : 'first'}`,
+      attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
       sourceVersionId: input.sourceVersionId,
       awaitingAnswers,
     },

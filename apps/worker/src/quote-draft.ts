@@ -26,6 +26,7 @@ import {
   draftQuoteFromIntake,
   loadQuoteDrafter,
   loadQuoteVersion,
+  storedAgentDraft,
   type DraftFromIntakeDeps,
   type IntakeLine,
 } from '@handy-os/quoting';
@@ -38,7 +39,12 @@ import {
   type QuotingLane,
 } from '@handy-os/agents';
 
-import { draftWithQuoteAgent, quoteGateState, type QuoteAgentLaneDeps } from './quote-agent-lane';
+import {
+  agentDraftAttemptKey,
+  draftWithQuoteAgent,
+  quoteGateState,
+  type QuoteAgentLaneDeps,
+} from './quote-agent-lane';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -120,6 +126,16 @@ export async function draftScopedQuote(
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
+  return readDraft(db, context, drafted, !!input.gate);
+}
+
+/** A stored draft as the desk reads it. Throws when the version was not stored. */
+async function readDraft(
+  db: Database,
+  context: BusinessContext,
+  drafted: { quoteId: string; versionId: string; created: boolean; estimatorFailed: string | null },
+  askedUnderGate: boolean,
+): Promise<DraftedLines> {
   const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!view) throw new Error('the draft was not stored');
   return {
@@ -134,8 +150,26 @@ export async function draftScopedQuote(
       minutes: line.minutes,
       timeSource: line.timeSource,
     })),
-    ...quoteGateState(view, !!input.gate),
+    ...quoteGateState(view, askedUnderGate),
   };
+}
+
+/**
+ * The quote agent's draft an earlier attempt of the desk's turn stored for this job (the same first
+ * draft, or the same redraft), read back with no model called. Null when there is none.
+ */
+export async function storedScopedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; gate?: DraftInput['gate'] },
+): Promise<DraftedLines | null> {
+  const stored = await withBusiness(db, context, (scope) =>
+    storedAgentDraft(scope, {
+      jobId: input.jobId,
+      attemptKey: agentDraftAttemptKey(input.jobId, input.gate?.redraftOf),
+    }),
+  );
+  return stored ? readDraft(db, context, { ...stored, estimatorFailed: null }, !!input.gate) : null;
 }
 
 /** The lane the worker's desk runs: look the job up, then draft through the one price writer. */
@@ -149,6 +183,7 @@ export function quotingLane(
   return {
     jobIdOf: (file: CaseFile) => jobIdOf(db, context, file.id),
     draft: {
+      stored: (input) => storedScopedQuote(db, context, input),
       draft: (input) =>
         draftScopedQuote(
           db,

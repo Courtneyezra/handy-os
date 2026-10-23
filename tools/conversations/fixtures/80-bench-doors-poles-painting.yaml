@@ -1,0 +1,58 @@
+# 80-bench-doors-poles-painting: the captain's local bench conversation of 23 Oct 2026, replayed
+# message for message (the transcript's customer, +447700900703, is a drama number). On the bench
+# the last turn waited 9 min 48 s while the queue replayed a desk turn that crashed on the quote
+# agent's free-text field, and then promised a quote no draft stood behind.
+# Played live with: pnpm conversations --dir tools/conversations/fixtures --only 80 --max-run-gbp 0.4
+id: 80-bench-doors-poles-painting
+title: A few jobs (doors, curtain poles, painting), a photo, then "that's all"
+rulings: [3, 187, 264, captain-23oct]
+sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: Test Customer, phone: '+447700900703' }
+  open_cases: []
+  handyman_claimed: false
+turns:
+  - customer: [hello]
+    expect:
+      sample: ['Hi, how can I help?']
+      checks: [one_reply]
+  - customer: ['Can I get a quote for a few things? Do you do door fitting?']
+    expect:
+      sample: ['Yes, I fit doors.', 'What are the few things you need doing?']
+      checks: [one_reply, single_case, asks_question]
+  - customer:
+      [
+        'I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7',
+      ]
+    expect:
+      sample:
+        [
+          'Thanks, that all helps.',
+          'Have you got the doors, curtain poles and paint already, or should I supply them?',
+        ]
+      checks: [one_reply, routes_to_open_case]
+  - customer: ['yes I have the tuff', 'stuff']
+    media:
+      - { kind: photo, describe: a living room with magnolia walls and white skirting boards }
+    expect:
+      sample: [
+          'Lovely, that makes it simpler.',
+          # Scoping and job-list behaviour belongs to the parallel scoping task and is not checked here.
+          'Are the doors standard internal doors, and do they need hanging and trimming to fit?',
+        ]
+      checks: [one_reply, routes_to_open_case]
+  - customer: ['NG7 4DU']
+    expect:
+      sample: ['Cheers, got the postcode.']
+      checks: [one_reply]
+  - customer: ['no thats all for now']
+    expect:
+      sample:
+        [
+          'Lovely, thanks for confirming.',
+          "I'll get it priced up from what you've told me and send the quote over.",
+        ]
+      checks: [one_reply, quote_drafted]
+global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, no_generic_ack]
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

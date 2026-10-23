@@ -15,7 +15,9 @@ import {
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
+  type LeadDecision,
   type LeadDeskDeps,
+  type LeadGateRecord,
   type LeadPorts,
   type QuoteSummary,
 } from '@handy-os/agents';
@@ -403,43 +405,111 @@ export function leadAgentFor(
       });
     },
     async recordGate(file, turn, decision) {
-      await withBusiness(db, context, (scope) =>
-        recordGateDecision(scope, {
-          ...decision,
-          caseFileId: file.id,
-          jobId: turn.jobId,
-          turnId: turn.turnId,
-          runId: turn.runId,
-          rationale:
-            decision.kind === 'reopen'
-              ? "the quoter's high-impact questions reopened the gate"
-              : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
-          autonomy: 'auto',
-          at: now(),
-          idempotencyKey: `${turn.runId}:gate.${decision.kind}`,
-        }),
-      );
+      await withBusiness(db, context, async (scope) => {
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        await writeGate(scope, file.id, turn, decision, now());
+      });
     },
     async recordDecisions(file, turn, decisions) {
       await withBusiness(db, context, async (scope) => {
-        for (const d of decisions)
-          await recordAgentDecision(scope, {
-            caseFileId: file.id,
-            turnId: turn.turnId,
-            jobId: turn.jobId,
-            runId: turn.runId,
-            agent: 'lead',
-            action: d.action,
-            tool: d.tool,
-            arguments: { ...d.arguments, configVersion: turn.configVersion },
-            rationale: oneLine(d.rationale, d.action),
-            autonomy: d.autonomy,
-            at: now(),
-            idempotencyKey: `${turn.runId}:${d.step}`,
-          });
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        await writeDecisions(scope, file.id, turn, decisions, now());
+      });
+    },
+    // A turn's whole log in one transaction: a retried turn finds none of a failed attempt's.
+    async recordTurn(file, turn, entries) {
+      await withBusiness(db, context, async (scope) => {
+        if (await inboundLogExists(scope, file.id, turn.turnId)) return;
+        for (const entry of entries)
+          await (entry.kind === 'decisions'
+            ? writeDecisions(
+                scope,
+                file.id,
+                { ...turn, configVersion: entry.configVersion },
+                entry.decisions,
+                now(),
+              )
+            : writeGate(scope, file.id, turn, entry.decision, now()));
       });
     },
   };
+}
+
+type LoggedTurn = { turnId: string | null; runId: string; jobId: string | null };
+
+async function writeGate(
+  scope: BusinessScope,
+  caseFileId: string,
+  turn: LoggedTurn,
+  decision: LeadGateRecord,
+  at: Date,
+) {
+  const key = `${turn.turnId ?? turn.runId}:gate.${decision.kind}`;
+  return recordGateDecision(scope, {
+    ...decision,
+    caseFileId,
+    jobId: turn.jobId,
+    turnId: turn.turnId,
+    runId: turn.runId,
+    rationale:
+      decision.kind === 'reopen'
+        ? "the quoter's high-impact questions reopened the gate"
+        : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
+    autonomy: 'auto',
+    at,
+    idempotencyKey: key,
+  });
+}
+
+async function writeDecisions(
+  scope: BusinessScope,
+  caseFileId: string,
+  turn: LoggedTurn & { configVersion: number },
+  decisions: LeadDecision[],
+  at: Date,
+): Promise<void> {
+  for (const d of decisions) {
+    const key = `${turn.turnId ?? turn.runId}:${d.step}`;
+    await recordAgentDecision(scope, {
+      caseFileId,
+      turnId: turn.turnId,
+      jobId: turn.jobId,
+      runId: turn.runId,
+      agent: 'lead',
+      action: d.action,
+      tool: d.tool,
+      arguments: { ...d.arguments, configVersion: turn.configVersion },
+      rationale: oneLine(d.rationale, d.action),
+      autonomy: d.autonomy,
+      at,
+      idempotencyKey: key,
+    });
+  }
+}
+
+async function inboundLogExists(
+  scope: BusinessScope,
+  caseFileId: string,
+  turnId: string | null,
+): Promise<boolean> {
+  if (!turnId) return false;
+  const [prior] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, caseFileId),
+        eq(schema.events.type, 'agent.decided'),
+        sql`${schema.events.payload}->>'turnId' = ${turnId}`,
+        or(
+          sql`${schema.events.payload}->>'agent' = 'lead'`,
+          sql`${schema.events.payload}->>'action' = 'gate.reopen'`,
+        ),
+      ),
+    )
+    .limit(1);
+  return !!prior;
 }
 
 /**

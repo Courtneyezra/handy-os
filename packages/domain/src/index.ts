@@ -137,6 +137,7 @@ export {
 export {
   categoryRule,
   gate,
+  gateFieldSlug,
   reopenGate,
   type GateBriefField,
   type GateBriefInput,
