@@ -265,12 +265,31 @@ export function caseQuestionBudget(
  * requires and, on a list, each listed job's own (`requiredFields` in @handy-os/domain). Empty with
  * no category yet, once Ben has marked the case scoped, and while the quoter's questions hold it.
  */
+/**
+ * Whether a field's evidence is words alone: its message carries no photo or video. Undefined when
+ * it names no message on the thread, which the gate reads as it always has (`wordsOnly` in
+ * @handy-os/domain's gate: a photo field from words needs an explicit answer).
+ */
+export function wordsOnlyOf(
+  thread: readonly Pick<LeadCase['thread'][number], 'n' | 'media'>[],
+  evidence: number | null | undefined,
+): boolean | undefined {
+  if (evidence === null || evidence === undefined) return undefined;
+  return !thread.some((m) => m.n === evidence && m.media.length > 0);
+}
+
 export function scopingStillNeeded(
-  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'>,
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
 ): GateMissingField[] {
   const { brief } = leadCase;
   if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return [];
-  const verdict = gate(GATE_TAXONOMY, { category: brief.category, fields: brief.fields, questionsAsked: 0 });
+  const fields = Object.fromEntries(
+    Object.entries(brief.fields).map(([key, f]) => {
+      const wordsOnly = leadCase.thread ? wordsOnlyOf(leadCase.thread, f.evidence) : undefined;
+      return [key, wordsOnly === undefined ? f : { ...f, wordsOnly }];
+    }),
+  );
+  const verdict = gate(GATE_TAXONOMY, { category: brief.category, fields, questionsAsked: 0 });
   return verdict.reason === 'fields_missing' ? verdict.missing : [];
 }
 

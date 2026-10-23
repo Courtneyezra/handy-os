@@ -86,9 +86,18 @@ describe('the questions still open', () => {
         ? ['I have a picture to hang as well', 'I will supply the shelves', 'I do need shelves']
         : ["That's everything", 'Yes', 'I will supply the new toilet seat', 'NG9 2AB'];
       for (const reply of replies) {
+        // Each part of a two-part question is its own; a part that only asks whether that is
+        // everything is never open (the captain, 23 Oct 2026), and the other part stays open.
         expect(
           open({ thread: thread(['customer', 'Some jobs'], ['agent', question], ['customer', reply]) }),
-        ).toEqual(askParts(question));
+        ).toEqual(
+          askParts(question).filter(
+            (part) =>
+              !/^(?:Is that everything|Is there anything else on the list besides the doors|Have you got anything else on the list)\?$/.test(
+                part,
+              ),
+          ),
+        );
       }
     }
   });

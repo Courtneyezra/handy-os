@@ -24,7 +24,7 @@ import {
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
-import { scopingQuestionsIn } from '../tools/lead/tools';
+import { scopingQuestionsIn, wordsOnlyOf } from '../tools/lead/tools';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
@@ -161,26 +161,27 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
   return {
     category: leadCase.brief.category,
     fields: Object.fromEntries(
-      Object.entries(leadCase.brief.fields).map(([key, f]) => [
-        key,
-        {
-          value: f.value,
-          confidence: f.confidence,
-          revision:
-            leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
-            !leadCase.thread.some(
-              (m) =>
-                m.n === f.evidence &&
-                m.n > leadCase.brief.reopened!.atMessage &&
-                ['customer', 'call', 'ben'].includes(m.from),
-            )
-              ? 0
-              : (f.revision ?? after),
-          ...(f.evidence === null || f.evidence === undefined
-            ? {}
-            : { wordsOnly: !leadCase.thread.some((m) => m.n === f.evidence && m.media.length > 0) }),
-        },
-      ]),
+      Object.entries(leadCase.brief.fields).map(([key, f]) => {
+        const wordsOnly = wordsOnlyOf(leadCase.thread, f.evidence);
+        return [
+          key,
+          {
+            value: f.value,
+            confidence: f.confidence,
+            revision:
+              leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
+              !leadCase.thread.some(
+                (m) =>
+                  m.n === f.evidence &&
+                  m.n > leadCase.brief.reopened!.atMessage &&
+                  ['customer', 'call', 'ben'].includes(m.from),
+              )
+                ? 0
+                : (f.revision ?? after),
+            ...(wordsOnly === undefined ? {} : { wordsOnly }),
+          },
+        ];
+      }),
     ),
     questionsAsked: leadCase.questionsAsked,
     benMarkedScoped: leadCase.benMarkedScoped ?? false,

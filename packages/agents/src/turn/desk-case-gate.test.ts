@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate } from '@handy-os/domain';
 import { leadCase, thread } from '../tools/lead/test-case';
+import { scopingStillNeeded } from '../tools/lead/tools';
 import type { LeadBrief } from '../tools/lead/types';
 import { gateBriefOf } from './desk-case';
 
@@ -35,6 +36,13 @@ describe('the gate over how a field was evidenced', () => {
       verdict: 'fail',
       missing: [expect.objectContaining({ key: 'door_type', evidence: 'photo', confidence: 0.75 })],
     });
+
+    // The lead agent's own readout of what scoping still needs reads it the same way.
+    expect(
+      scopingStillNeeded(leadCase({ thread: door, brief: brief({ confidence: 0.75, evidence: 5 }) })).map(
+        (f) => f.key,
+      ),
+    ).toEqual(['door_type']);
 
     const answered = gateBriefOf(leadCase({ thread: door, brief: brief({ confidence: 0.95, evidence: 5 }) }));
     expect(gate(GATE_TAXONOMY, answered).verdict).toBe('pass');
