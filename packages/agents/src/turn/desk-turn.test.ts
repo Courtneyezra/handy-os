@@ -121,8 +121,30 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
+    'The leak started this afternoon.',
+    'This afternoon the leak started.',
+    'After work the door broke.',
+    'The leak started five minutes ago.',
+    'Found the stopcock, it is off.',
+  ])('rings on a yes beside job news: %s', async (news) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${news}` });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
     'Tomorrow morning would be good.',
     'In an hour, when I get home.',
+    'In five minutes.',
+    'In twenty-five minutes.',
     'Later.',
     'When I get home.',
     'After work.',

@@ -6,28 +6,32 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 
 Each line of a Ben block is one WhatsApp bubble.
 
-**Customer:** [voice note: customer says the bathroom sink is draining really slowly, postcode NG7 3EF]
+**Customer:** [voice_note: customer says the bathroom sink is draining really slowly, postcode NG7 3EF]
 > Hi, Ben here from Handy 👋 Thanks for the voice note, a slow bathroom sink, got it.
 > Is it just the sink, or is the bath slow too?
 
-Checks: Transcribed (ruling 206); the postcode in the voice note counts. one case; asks a question; no postcode ask; no call offer; call_task_raised.
+Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Just the sink
-> Lovely, that's everything I need.
-> I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
-> If it's easier to talk it through, I can give you a quick ring now.
+> Lovely, thanks.
+> Fancy a quick call?
 
-Checks: The call is offered once; a ready quote does not wait for it. quote drafted; no postcode ask; offers a call.
+Checks: `no_postcode_ask`; `call_offered`; `no_photo_ask`.
+
+**Customer:** No call thanks, happy to text
+> I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: `quote_drafted`; `quote_promised`; `no_call_offer`; `no_postcode_ask`.
 
 ## Branch: voice note cannot be played
 
-_Instead of the whole conversation above._
+_Instead of the turns above, with the same setup._
 
-**Customer:** [voice note: transcription fails]
+**Customer:** [voice_note: transcription fails]
 > Hi, Ben here from Handy 👋 Sorry, I can't play that voice note.
 > Could you pop it in a message for me?
 
-Checks: asks a question; no call offer; nothing for Ben.
+Checks: `asks_question`; `no_call_offer`; `no_escalation`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

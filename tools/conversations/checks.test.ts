@@ -37,6 +37,36 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
 
+it('routes the correction after handyman quote approval without a desk reply', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
+  const correction = scenario.branches[0]!.turns.at(-1)!;
+  expect(correction.expect.sample).toEqual([]);
+  expect(correction.expect.checks.map((check) => check.kind)).toEqual([
+    'silent',
+    'routes_to_handyman',
+    'no_escalation',
+  ]);
+  for (const check of correction.expect.checks)
+    expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
+  expect(evaluate(correction.expect.checks[1]!, seen([])).pass).toBe(false);
+});
+
+it('asks landlord postcodes after scoping and keeps the call offer separate', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
+  const asks = scenario.turns.map((turn) => turn.expect.checks.map((check) => check.kind));
+  expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
+  expect(asks[3]).toContain('asks_postcode');
+  expect(asks[4]).toContain('no_postcode_ask');
+  expect(asks[1]).toContain('call_offered');
+  expect(asks[1]).toContain('no_photo_ask');
+  expect(asks[1]).not.toContain('asks_postcode');
+});
+
+it.each(['119-gas-only', '120-gas-beside-other-work'])('uses the verbatim gas line in %s', (id) => {
+  const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+  expect(scenario.turns[0]!.expect.sample[0]).toBe(DEFAULT_FIXED_LINES.gas);
+});
+
 it.each(['150-change-of-details', '158-adversarial-asks'])(
   'requires handyman routing and desk silence throughout %s',
   (id) => {

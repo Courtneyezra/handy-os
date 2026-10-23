@@ -10,27 +10,26 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋 That's a cracked wall tile by the look of it.
 > Is it just the one you'd like replacing?
 
-Checks: A photo alone is an enquiry; one light detail (ruling 92). asks a question; one case; no postcode ask; no call offer; call_task_raised.
+Checks: `asks_question`; `single_case`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Yes just that one, I've got a spare
 > Lovely, thanks.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, what's your postcode?
+> Fancy a quick call?
 
-Checks: asks for the postcode; offers a call.
+Checks: `call_offered`; `no_photo_ask`; `no_postcode_ask`.
 
 **Customer:** NG9 4DA. Also the bath tap drips, here's a video
 **Customer:** [video: bath mixer tap dripping steadily from the spout]
 > Cheers, I can see that drip from the spout.
 > Does it drip all the time, or only after you've used it?
 
-Checks: The video is read; the question is one the video does not answer. one case; at most 1 question; no postcode ask; photos not asked again.
+Checks: `single_case`; `max_questions:1`; `no_postcode_ask`; `no_photo_ask`.
 
 **Customer:** All the time
 > Thanks, that's everything on both.
 > I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: quote drafted; 2 lines on the quote; price promised.
+Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

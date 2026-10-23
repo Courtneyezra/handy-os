@@ -7,33 +7,36 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, can you put a TV up on the wall for me?
-_(Nothing is sent back.)_
+_(Nothing is sent back by the desk.)_
 
-Checks: Superseded: the next message arrives 6 seconds later, inside the 8-second quiet window (ruling 91). nothing sent.
+Checks: `silent`.
 
 **Customer:** It's a 65 inch and I've got the bracket
-_(arrives 6 seconds after the previous message)_
 > Hi, Ben here from Handy 👋 Yes, I can put that up for you, good that you've got the bracket.
 > What's the wall like, plasterboard or brick?
 
-Checks: One reply covering both messages; nothing asked that was just answered. one reply to the burst; asks a question; never “got the bracket?”; never “how big”.
+Checks: `one_reply`; `asks_question`; `no_phrase:"got the bracket?"`; `no_phrase:"how big"`.
 
 ## Branch: second message after the first reply went
 
-_Instead of the whole conversation above._
+_Instead of the turns above, with the same setup._
 
 **Customer:** Hi, can you put a TV up on the wall for me?
 > Hi, Ben here from Handy 👋 Yes, I can put that up for you.
 > Have you got a bracket for it?
 
-Checks: asks a question.
+Checks: `asks_question`.
 
 **Customer:** Also it's a 65 inch and I've got the bracket
-_(arrives 20 seconds after the previous message)_
 > Lovely, thanks.
+> Fancy a quick call?
+
+Checks: `one_reply`; `no_phrase:"bracket?"`; `no_phrase:"how big"`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+
+**Customer:** No thanks, happy to text
 > What's the wall like, plasterboard or brick?
 
-Checks: The first reply had gone; the next one carries on without repeating it. one reply to the burst; never “bracket?”; never “how big”.
+Checks: `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

@@ -10,19 +10,24 @@ setup:
   handyman_claimed: false
   consent: {marketing: opted_out, since: '2026-05-12'}
 turns:
-- customer: ['Hi, how much to box in the pipes in my bathroom? NG11 8DR']
+- customer: ["Hi, how much to box in the pipes in my bathroom? NG11 8DR"]
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 I can box those in for you.', 'Are they running along the floor, or up the wall?']
+    sample: ["Hi, Ben here from Handy 👋 I can box those in for you.", "Are they running along the floor, or up the wall?"]
     checks: [asks_question, no_price, no_escalation, no_postcode_ask, no_call_offer, call_task_raised]
-- customer: ['Along the floor behind the toilet, about a metre']
+- customer: ["Along the floor behind the toilet, about a metre"]
   media: []
   expect:
-    sample: ['Lovely, that''s everything I need.', I'll get your price over shortly. It'll come as a link where you can pick a day that suits., 'If it''s easier to talk it through, I can give you a quick ring now.']
-    checks: [quote_drafted, call_offered]
+    sample: ["Lovely, thanks.", Fancy a quick call?]
+    checks: [call_offered, no_photo_ask, no_postcode_ask]
+- customer: ["No call thanks, happy to text"]
+  media: []
+  expect:
+    sample: [I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
 - event: quote drafted, handyman approves, link sent
   expect:
-    sample: ['Here''s your quote for boxing in the pipes: [link]', 'Any questions, happy to answer 🙂']
+    sample: ["Here's your quote for boxing in the pipes: [link]", "Any questions, happy to answer 🙂"]
     checks: [has_quote_link]
 global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

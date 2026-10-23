@@ -14,7 +14,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋 Sorry about the fence, I can sort that.
 > Is it just the panel, or is a post broken too?
 
-Checks: one reply to the burst; one case; at most 2 bubbles; no postcode ask; asks a question; no call offer; call_task_raised.
+Checks: `one_reply`; `single_case`; `max_bubbles:2`; `no_postcode_ask`; `asks_question`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Just the panel
 **Customer:** Posts are concrete
@@ -22,14 +22,19 @@ Checks: one reply to the burst; one case; at most 2 bubbles; no postcode ask; as
 > Cheers, I can do the latch on the same visit.
 > Have you got a new panel, or would you like me to supply one?
 
-Checks: Still listing work, so no call offer yet (ruling 258). one reply to the burst; one case; attached to the open case; no call offer.
+Checks: `one_reply`; `single_case`; `routes_to_open_case`; `no_call_offer`.
 
 **Customer:** Can you supply it
 **Customer:** 6ft one
-> Yep, no problem. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
-> If it's easier to talk it through, I can give you a quick ring now.
+> Yep, no problem.
+> Fancy a quick call?
 
-Checks: All the work is described, so the call is offered once (rulings 250, 258); a ready quote does not wait for it. one reply to the burst; quote drafted; 2 lines on the quote; offers a call.
+Checks: `one_reply`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+
+**Customer:** No call thanks, just message
+> Yep, no problem. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`; `no_postcode_ask`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

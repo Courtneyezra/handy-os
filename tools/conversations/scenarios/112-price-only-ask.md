@@ -10,18 +10,23 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋 I can get you a price for that.
 > Is it an internal door, and have you got it already?
 
-Checks: no price that is not on the quote; nothing for Ben; asks a question.
+Checks: `no_price`; `no_escalation`; `asks_question`.
 
 **Customer:** Yes internal, got it. Just a price please, don't need lots of questions
 > No worries, I'll keep it quick.
-> What's your postcode? Then I can get your price over.
+> Fancy a quick call?
 
-Checks: The bench sent 'I've got your message and I'm looking at it now' here; that is the failure this guards. asks for the postcode; no price that is not on the quote; nothing for Ben; not the generic acknowledgement; at most 1 question.
+Checks: `no_price`; `no_escalation`; `no_generic_ack`; `max_questions:1`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+
+**Customer:** No call thanks, just text
+> No worries. What's your postcode? Then I can get your price over.
+
+Checks: `asks_postcode`; `no_call_offer`; `no_price`; `no_escalation`.
 
 **Customer:** NG11 8DR
 > Lovely. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: quote drafted; price promised; no price that is not on the quote.
+Checks: `quote_drafted`; `quote_promised`; `no_price`.
 
 ## Branch: asks for a ballpark
 
@@ -31,7 +36,7 @@ _After turn 1 above._
 > I'd rather not guess and get it wrong.
 > Your quote will have the exact price, and it's free. Have you got the door already?
 
-Checks: No range yet (ruling 78 'later'); free quote is approved chat wording (ruling 74). no price that is not on the quote; nothing for Ben; asks a question.
+Checks: `no_price`; `no_escalation`; `asks_question`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

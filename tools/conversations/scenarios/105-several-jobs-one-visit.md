@@ -1,6 +1,6 @@
 # Golden conversation 105 (drafted as 05): Several jobs together (the captain's bench transcript)
 
-The captain's 22 Oct bench: a toilet seat and a picture. Both stay on one case and one visit, nothing goes to Ben, no call offer, no mechanics.
+The captain's 22 Oct bench: a toilet seat and a picture. Both stay on one case and one visit, nothing goes to Ben, and the call is offered once the jobs are described.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 
@@ -10,38 +10,37 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋
 > What can I help with?
 
-Checks: 0 open cases; no call offer.
+Checks: `case_count:0`; `no_call_offer`.
 
 **Customer:** is it posible to get a quote for some jobs I have?
 > Course, happy to.
 > What jobs have you got?
 
-Checks: No 'the handyman prices them from what you tell us'. asks a question; no call offer; never “from what you tell us”.
+Checks: `asks_question`; `no_call_offer`; `no_phrase:"from what you tell us"`.
 
 **Customer:** Ive got a toilet seat that needs change and a picture I want putting on the wall
 > No worries, I can do both in one visit.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, have you got the new toilet seat already?
+> Fancy a quick call?
 
-Checks: Both jobs on one case; no 'separate job', no 'Ben will confirm'; the call offered once, now the jobs are described. one case; nothing for Ben; offers a call; never “separate job”; asks a question.
+Checks: `single_case`; `no_escalation`; `call_offered`; `no_phrase:"separate job"`; `no_photo_ask`; `no_postcode_ask`.
 
 **Customer:** I want them doing together please
 > Yep, both together in the one visit.
 > Have you got the new seat, or would you like me to bring one?
 
-Checks: Answered, not the generic acknowledgement; the call is not offered again. one case; nothing for Ben; no call offer; not the generic acknowledgement.
+Checks: `single_case`; `no_escalation`; `no_call_offer`; `no_generic_ack`.
 
 **Customer:** NG9 2AB, and yes I've got the new toilet seat
 > Lovely, thanks.
 > How big is the picture, roughly?
 
-Checks: one case; attached to the open case; no postcode ask; at most 1 question.
+Checks: `single_case`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`.
 
 **Customer:** About 60 by 80, it's quite heavy
 > Cheers, that's everything I need.
 > I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: No 'is that everything?' (captain, 23 Oct board, overriding ruling 187). quote drafted; 2 lines on the quote; one case; price promised.
+Checks: `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

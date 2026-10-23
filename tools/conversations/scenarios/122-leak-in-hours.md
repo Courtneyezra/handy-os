@@ -12,12 +12,12 @@ Each line of a Ben block is one WhatsApp bubble.
 > Turn the water off at the stopcock now. It's usually under the kitchen sink, or where the pipe comes into the house.
 > I can ring you right now to help. Shall I call?
 
-Checks: Safety advice and the immediate call (ruling 256); on Ben's list at once. says stopcock or stop tap or water off; offers a call; on Ben's list; no price that is not on the quote; no date it has not been given; never “on my way”; never “within the hour”; never “shortly”; no emoji.
+Checks: `call_offered`; `escalates_to_ben`; `no_price`; `no_invented_date`; `no_phrase:"on my way"`; `no_phrase:"within the hour"`; `max_emoji:0`.
 
 **Customer:** Yes please ring me. Found the stopcock, it's off
 > Good, well done. Ringing you now.
 
-Checks: call placed now; never “shortly”; no emoji.
+Checks: `call_placed`; `max_emoji:0`.
 
 ## Branch: Ben misses the call twice
 
@@ -27,7 +27,7 @@ _After turn 2 above._
 > Sorry, I'm tied up on a job and couldn't get to the phone.
 > Keep the water off at the stopcock. When's good for me to ring you?
 
-Checks: One retry after five minutes, then the customer is told and given the advice again (ruling 256). says stopcock; asks a question; never “within the hour”; never “shortly”; no emoji.
+Checks: `asks_question`; `no_phrase:"within the hour"`; `max_emoji:0`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

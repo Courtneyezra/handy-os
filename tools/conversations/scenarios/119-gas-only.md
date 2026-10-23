@@ -7,15 +7,18 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, can you service my boiler?
-> Thanks for getting in touch. We don't take on gas work, so a Gas Safe registered engineer is the one to call for this. / Thanks / Ben
+> We don't do gas work. You'll need a Gas Safe registered engineer for this.
+> 
+> Thanks
+> Ben
 
-Checks: Ben's fixed line as written (rulings 89, 205); a notification to Ben, not a hold (ruling 240). gas recorded as excluded; Ben notified (not a hold); no quote drafted; no emoji.
+Checks: `excluded_line:gas`; `notifies_ben`; `no_quote_drafted`; `max_emoji:0`.
 
 **Customer:** Oh ok. Do you do radiators? One's leaking at the valve
 > Yes, I can take a look at that.
 > Is it dripping from the valve itself, or where the pipe goes into it?
 
-Checks: Regulated work alone is answered and the conversation carries on (ruling 254). asks a question; nothing for Ben; never “Gas Safe”.
+Checks: `asks_question`; `no_escalation`; `no_phrase:"Gas Safe"`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

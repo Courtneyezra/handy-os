@@ -629,6 +629,12 @@ describe('what an answer says', () => {
       "It's the first floor flat",
       'It started last week',
       'The leak started at 11am yesterday',
+      'The leak started this afternoon',
+      'This afternoon the leak started',
+      'After work the door broke',
+      'The leak started five minutes ago',
+      'The leak started later',
+      'The door broke after work',
       'The second radiator is cold too',
       'Is there no call out charge?',
       'no callout fee I hope',
@@ -681,6 +687,10 @@ describe('what an answer says', () => {
     }
     for (const deferral of [
       'in an hour',
+      'in five minutes',
+      'could we do later',
+      'in twenty-five minutes',
+      'in forty minutes',
       'later',
       'when I get home',
       'after work',

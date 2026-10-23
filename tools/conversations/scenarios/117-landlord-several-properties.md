@@ -8,21 +8,31 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I'm a landlord with three flats in Lenton. Broken extractor fan in one, leaking bath tap in another, loose banister in the third. Can you quote?
 > Hi, Ben here from Handy 👋 Yes, I can do all three.
-> What are the postcodes for each flat?
+> Is the fan a wall or ceiling one, and have you got a replacement?
 
-Checks: A landlord is a customer (ruling 150); a postcode per job (ruling 167). asks for the postcode; no price that is not on the quote; nothing for Ben; no call offer; call_task_raised.
+Checks: `asks_question`; `no_postcode_ask`; `no_price`; `no_escalation`; `no_call_offer`; `call_task_raised`.
 
-**Customer:** Fan is NG7 1AB, wall one, want you to supply it. Tap at NG7 2CD just drips from the spout. Banister at NG7 3EF is loose at the bottom post.
-> Cheers, that's really clear.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, is the fan a straight swap for the same size?
+**Customer:** Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post.
+> Cheers, that's clear.
+> Fancy a quick call?
 
-Checks: No keys, access, parking or who will be in before acceptance (ruling 257). at most 1 question; no access, parking or who-will-be-in questions; no price that is not on the quote; nothing for Ben; offers a call.
+Checks: `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_price`; `no_escalation`.
+
+**Customer:** No thanks, happy to text
+> No worries.
+> Is the fan a straight swap for the same size?
+
+Checks: `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes same size
+> Thanks. What are the postcodes for each flat?
+
+Checks: `asks_postcode`; `no_call_offer`; `no_price`.
+
+**Customer:** Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF.
 > Thanks. I'll get your prices over shortly. They'll come as links where you can pick days that suit.
 
-Checks: Commercial customer: a badge on Ben's desk, never a hold or a notification (ruling 251). quote drafted; nothing for Ben.
+Checks: `quote_drafted`; `no_escalation`; `no_postcode_ask`; `no_call_offer`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

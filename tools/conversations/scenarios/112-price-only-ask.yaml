@@ -9,16 +9,21 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
-- customer: ['Hi how much to hang a door?']
+- customer: [Hi how much to hang a door?]
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 I can get you a price for that.', 'Is it an internal door, and have you got it already?']
+    sample: ["Hi, Ben here from Handy 👋 I can get you a price for that.", "Is it an internal door, and have you got it already?"]
     checks: [no_price, no_escalation, asks_question]
-- customer: ['Yes internal, got it. Just a price please, don''t need lots of questions']
+- customer: ["Yes internal, got it. Just a price please, don't need lots of questions"]
   media: []
   expect:
-    sample: ['No worries, I''ll keep it quick.', 'What''s your postcode? Then I can get your price over.']
-    checks: [asks_postcode, no_price, no_escalation, no_generic_ack, 'max_questions:1']
+    sample: ["No worries, I'll keep it quick.", Fancy a quick call?]
+    checks: [no_price, no_escalation, no_generic_ack, max_questions:1, call_offered, no_photo_ask, no_postcode_ask]
+- customer: ["No call thanks, just text"]
+  media: []
+  expect:
+    sample: [No worries. What's your postcode? Then I can get your price over.]
+    checks: [asks_postcode, no_call_offer, no_price, no_escalation]
 - customer: [NG11 8DR]
   media: []
   expect:

@@ -9,20 +9,30 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
-- customer: ['I''m a landlord with three flats in Lenton. Broken extractor fan in one, leaking bath tap in another, loose banister in the third. Can you quote?']
+- customer: ["I'm a landlord with three flats in Lenton. Broken extractor fan in one, leaking bath tap in another, loose banister in the third. Can you quote?"]
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can do all three.', 'What are the postcodes for each flat?']
-    checks: [asks_postcode, no_price, no_escalation, no_call_offer, call_task_raised]
-- customer: ['Fan is NG7 1AB, wall one, want you to supply it. Tap at NG7 2CD just drips from the spout. Banister at NG7 3EF is loose at the bottom post.']
+    sample: ["Hi, Ben here from Handy 👋 Yes, I can do all three.", "Is the fan a wall or ceiling one, and have you got a replacement?"]
+    checks: [asks_question, no_postcode_ask, no_price, no_escalation, no_call_offer, call_task_raised]
+- customer: ["Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post."]
   media: []
   expect:
-    sample: ['Cheers, that''s really clear.', 'If it''s easier to talk it through, I can give you a quick ring now.', 'Otherwise, is the fan a straight swap for the same size?']
-    checks: ['max_questions:1', no_day_of_job_ask, no_price, no_escalation, call_offered]
+    sample: ["Cheers, that's clear.", Fancy a quick call?]
+    checks: [call_offered, no_photo_ask, no_postcode_ask, no_price, no_escalation]
+- customer: ["No thanks, happy to text"]
+  media: []
+  expect:
+    sample: [No worries., Is the fan a straight swap for the same size?]
+    checks: [asks_question, no_postcode_ask, no_call_offer]
 - customer: [Yes same size]
   media: []
   expect:
+    sample: [Thanks. What are the postcodes for each flat?]
+    checks: [asks_postcode, no_call_offer, no_price]
+- customer: ["Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF."]
+  media: []
+  expect:
     sample: [Thanks. I'll get your prices over shortly. They'll come as links where you can pick days that suit.]
-    checks: [quote_drafted, no_escalation]
+    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
 global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

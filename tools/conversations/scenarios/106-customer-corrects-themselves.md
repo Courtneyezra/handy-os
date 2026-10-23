@@ -1,6 +1,6 @@
 # Golden conversation 106 (drafted as 06): Customer corrects themselves
 
-A correction before any quote is ordinary scoping and gets a reply; after a quote is sent it becomes a revision.
+A correction before any quote is ordinary scoping and gets a reply; after handyman acceptance it routes to him with the desk silent.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 
@@ -10,42 +10,46 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋 Yes, I can put those up for you.
 > Have you got the shelves already?
 
-Checks: one case; asks a question; no call offer; call_task_raised.
+Checks: `single_case`; `asks_question`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Sorry, two shelves not three, and the wall is brick
 **Customer:** And yes got them
 > No worries, two on brick then.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, how long are they, roughly?
+> Fancy a quick call?
 
-Checks: A correction before a quote is not a scope review; it is answered on the same case. one reply to the burst; attached to the open case; nothing for Ben; not the generic acknowledgement; one case; no quote drafted; offers a call.
+Checks: `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `single_case`; `no_quote_drafted`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+
+**Customer:** No thanks, happy to text
+> No worries.
+> How long are the shelves, roughly?
+
+Checks: `asks_question`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** 90cm each
 > Lovely, that's everything on the job.
 > What's your postcode?
 
-Checks: asks for the postcode.
+Checks: `asks_postcode`.
 
 **Customer:** NG3 5JR
 > Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: quote drafted; 1 line on the quote; price promised.
+Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`.
 
 ## Branch: correction after the quote is sent
 
-_After turn 4 above._
+_After turn 5 above._
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for the two shelves: [link]
 > Any questions, happy to answer 🙂
 
-Checks: carries the quote link.
+Checks: `has_quote_link`.
 
 **Customer:** Ah sorry, it's actually three shelves after all
-> No worries, three it is.
-> I'll get the price redone for three and send you the new link.
+_(Nothing is sent back by the desk.)_
 
-Checks: After a quote, a change of scope is a revision for review; the reply never says the quote has already changed (rulings 243, 245). no price that is not on the quote; never “I've updated”; never “I've added”; on Ben's list.
+Checks: `silent`; `routes_to_handyman`; `no_escalation`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

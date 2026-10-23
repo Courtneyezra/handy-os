@@ -26,14 +26,19 @@ branches:
 - name: second message after the first reply went
   from_turn: 0
   turns:
-  - customer: ['Hi, can you put a TV up on the wall for me?']
+  - customer: ["Hi, can you put a TV up on the wall for me?"]
     media: []
     expect:
-      sample: ['Hi, Ben here from Handy 👋 Yes, I can put that up for you.', 'Have you got a bracket for it?']
+      sample: ["Hi, Ben here from Handy 👋 Yes, I can put that up for you.", Have you got a bracket for it?]
       checks: [asks_question]
   - customer: [Also it's a 65 inch and I've got the bracket]
     media: []
     after_seconds: 20
     expect:
-      sample: ['Lovely, thanks.', 'What''s the wall like, plasterboard or brick?']
-      checks: [one_reply, 'no_phrase:"bracket?"', 'no_phrase:"how big"']
+      sample: ["Lovely, thanks.", Fancy a quick call?]
+      checks: [one_reply, no_phrase:"bracket?", no_phrase:"how big", call_offered, no_photo_ask, no_postcode_ask]
+  - customer: ["No thanks, happy to text"]
+    media: []
+    expect:
+      sample: ["What's the wall like, plasterboard or brick?"]
+      checks: [asks_question, no_postcode_ask, no_call_offer]

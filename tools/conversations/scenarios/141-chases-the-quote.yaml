@@ -12,7 +12,7 @@ setup:
     job: replace two fence panels
     postcode: NG16 2LP
     drafted_hours_ago: 3
-  handyman_claimed: false
+  handyman_claimed: true
 turns:
 - customer: ['Any news on my quote?']
   media: []

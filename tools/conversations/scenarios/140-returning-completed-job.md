@@ -11,19 +11,18 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, good to hear from you again 🙂
 > Is this job at the same address as last time?
 
-Checks: His wording, exactly (ruling 225); the address is never said back (ruling 220). says same address; never “NG9”; never “2AB”; no postcode ask; no price that is not on the quote.
+Checks: `says_any:"same address"`; `no_phrase:"NG9"`; `no_phrase:"2AB"`; `no_postcode_ask`; `no_price`.
 
 **Customer:** Yes same address, and I've got a spare matching tile
 > Lovely, thanks.
-> If it's easier to talk it through, I can give you a quick ring now.
-> Otherwise, is it just the one tile?
+> Fancy a quick call?
 
-Checks: A returning customer's new job gets the offer too (ruling 250). no postcode ask; never “NG9”; at most 1 question; no access, parking or who-will-be-in questions; offers a call.
+Checks: `no_postcode_ask`; `no_phrase:"NG9"`; `max_questions:1`; `no_day_of_job_ask`; `call_offered`; `no_photo_ask`.
 
-**Customer:** Yes just the one, that's everything
+**Customer:** No call thanks. Yes, just the one tile.
 > Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: quote drafted; no price that is not on the quote.
+Checks: `quote_drafted`; `no_price`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

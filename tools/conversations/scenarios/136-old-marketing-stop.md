@@ -11,20 +11,24 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋 I can box those in for you.
 > Are they running along the floor, or up the wall?
 
-Checks: Starting a conversation is not marketing (ruling 196). asks a question; no price that is not on the quote; nothing for Ben; no postcode ask; no call offer; call_task_raised.
+Checks: `asks_question`; `no_price`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Along the floor behind the toilet, about a metre
-> Lovely, that's everything I need.
-> I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
-> If it's easier to talk it through, I can give you a quick ring now.
+> Lovely, thanks.
+> Fancy a quick call?
 
-Checks: quote drafted; offers a call.
+Checks: `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+
+**Customer:** No call thanks, happy to text
+> I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`.
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for boxing in the pipes: [link]
 > Any questions, happy to answer 🙂
 
-Checks: A service reply, not marketing; it goes. carries the quote link.
+Checks: `has_quote_link`.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

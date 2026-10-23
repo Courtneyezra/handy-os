@@ -15,39 +15,43 @@ turns:
 - customer: [hello]
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋', 'What can I help with?']
-    checks: ['max_bubbles:3', no_call_offer, no_quote_promise]
-- customer: ['Can I get a quote for a few things? Do you do door fitting?']
+    sample: ["Hi, Ben here from Handy 👋", What can I help with?]
+    checks: [max_bubbles:3, no_call_offer, no_quote_promise]
+- customer: [Can I get a quote for a few things? Do you do door fitting?]
   media: []
   expect:
-    sample: ['Yes, I fit doors.', 'What are the few things you need doing?']
+    sample: ["Yes, I fit doors.", What are the few things you need doing?]
     checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
-- customer: ['I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7']
+- customer: ["I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7"]
   media: []
   expect:
-    sample: ['Lovely, I can do all of that in one visit.', 'Fancy a quick call?']
-    # Ruling 266 (call first) supersedes the call clause of 264: the call is offered once the jobs are described.
+    sample: ["Lovely, I can do all of that in one visit.", Fancy a quick call?]
     checks: [single_case, call_offered, no_photo_ask, no_postcode_ask, no_quote_promise]
-- customer: ['yes I have the stuff']
+- customer: ["No thanks, happy to chat here"]
+  media: []
+  expect:
+    sample: ["Have you got the doors, poles and paint already?", "If you can send a quick video talking me through the room, that's best for pricing it."]
+    checks: [asks_question, asks_photo, no_call_offer, no_postcode_ask]
+- customer: [yes I have the stuff]
   media:
-  - {kind: photo, describe: 'a living room about 4m by 3m with magnolia walls, a white ceiling and two windows'}
+  - {kind: photo, describe: "a living room about 4m by 3m with magnolia walls, a white ceiling and two windows"}
   expect:
-    sample: ['Cheers, thanks for the photo.', 'Are the doors internal ones, going into the existing frames?']
-    checks: [routes_to_open_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise, no_call_offer]
-- customer: ['Yes internal pine doors, same frames. The wall above the windows is brick']
+    sample: ["Cheers, thanks for the photo.", "Are the doors internal ones, going into the existing frames?"]
+    checks: [routes_to_open_case, asks_question, max_questions:1, no_postcode_ask, no_quote_promise, no_call_offer]
+- customer: ["Yes internal pine doors, same frames. The wall above the windows is brick"]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'For the painting, is it just the walls, or the ceiling and woodwork too?']
-    checks: [asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise, no_call_offer]
-- customer: ['Walls and ceiling, the room is about 4 by 3 metres']
+    sample: ["Lovely, thanks.", "For the painting, is it just the walls, or the ceiling and woodwork too?"]
+    checks: [asks_question, max_questions:1, no_postcode_ask, no_quote_promise, no_call_offer]
+- customer: ["Walls and ceiling, the room is about 4 by 3 metres"]
   media: []
   expect:
-    sample: ['Perfect, that''s everything on the jobs.', 'What''s the full postcode?']
+    sample: ["Perfect, that's everything on the jobs.", What's the full postcode?]
     checks: [asks_postcode, no_quote_promise, no_call_offer]
 - customer: [NG7 4DU]
   media: []
   expect:
-    sample: ['Lovely, I''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+    sample: ["Lovely, I'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_promised, quote_drafted, no_call_offer]
 global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time, about the jobs themselves, before the postcode. Never corporate or process language. Ben offers a call once, when the jobs are described, before asking for photos.

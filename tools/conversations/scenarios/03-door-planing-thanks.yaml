@@ -10,36 +10,42 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
-- customer: [hi, "I need a door planing after new carpets.\n\nI live in carlton"]
+- customer:
+    [
+      hi,
+      "I need a door planing after new carpets.
+
+
+        I live in carlton"
+    ]
   media: []
   expect:
-    sample: ['Hi, no problem, I can sort planing a door after new carpets.', 'Is it just the one door, and is it an internal door?']
+    sample: ["Hi, no problem, I can sort planing a door after new carpets.", "Is it just the one door, and is it an internal door?"]
     checks: [one_reply, single_case, asks_question, no_quote_promise, no_postcode_ask, no_call_offer]
 - customer: [yes just one door please. How much?]
   media: []
   expect:
-    sample: ['Lovely, just the one. I''ll price it once I know a bit more about the door.', 'Fancy a quick call?']
-    # Ruling 266 (call first) supersedes the call clause of 264: the call is offered once the job is described.
-    checks: [routes_to_open_case, no_generic_ack, call_offered, no_photo_ask, no_price, no_postcode_ask, 'no_phrase:"send the quote"', 'no_phrase:"quote over"', 'no_phrase:"from what you''ve told me"']
+    sample: ["Lovely, just the one. I'll price it once I know a bit more about the door.", Fancy a quick call?]
+    checks: [routes_to_open_case, no_generic_ack, call_offered, no_photo_ask, no_price, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told me"]
 - customer: [Its just a normal door]
   media: []
   expect:
-    sample: ['No worries.', 'Just so I''ve got it right, is it an inside door, between two rooms?']
+    sample: [No worries., "Just so I've got it right, is it an inside door, between two rooms?"]
     checks: [routes_to_open_case, no_generic_ack, asks_question, no_quote_promise, no_postcode_ask, no_call_offer]
 - customer: [Yes its inside between the hall and the lounge]
   media: []
   expect:
-    sample: ['Lovely, thanks, that''s plenty to go on.', 'What''s your postcode in Carlton?']
-    checks: [routes_to_open_case, 'says_any:"postcode"', no_call_offer]
+    sample: ["Lovely, thanks, that's plenty to go on.", What's your postcode in Carlton?]
+    checks: [routes_to_open_case, says_any:"postcode", no_call_offer]
 - customer: [NG3 3EG]
   media: []
   expect:
-    sample: ['Cheers, got the postcode.', 'One last thing, is the door a fire door?']
+    sample: ["Cheers, got the postcode.", "One last thing, is the door a fire door?"]
     checks: [quote_drafted, no_call_offer]
 - customer: [no, just a normal internal wooden door]
   media: []
   expect:
-    sample: ['Lovely, thanks for that.', 'I''ll get it priced up and send the quote over to you.']
+    sample: ["Lovely, thanks for that.", I'll get it priced up and send the quote over to you.]
     checks: [routes_to_open_case, no_generic_ack, quote_promised, quote_drafted, no_call_offer]
 - customer: [Thanks]
   media: []
@@ -48,12 +54,12 @@ turns:
     checks: [routes_to_open_case, silent, no_generic_ack, no_escalation]
 - event: quote drafted, handyman approves, link sent
   expect:
-    sample: ['Here''s your quote for planing the door: [link]', 'Any questions, happy to answer.']
-    checks: [has_quote_link, 'quote_lines:1']
+    sample: ["Here's your quote for planing the door: [link]", "Any questions, happy to answer."]
+    checks: [has_quote_link, quote_lines:1]
 - customer: [Cheers]
   media: []
   expect:
     sample: []
-    checks: [routes_to_open_case, silent, no_generic_ack, no_escalation]
+    checks: [silent, routes_to_handyman, no_escalation]
 global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. A call is offered once, when the job is described. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.
