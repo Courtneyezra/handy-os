@@ -82,10 +82,16 @@ export function briefInputSchema(category: string | null, reopened: readonly str
   });
 }
 
-/** Repeated facts keep the provider grammar within its union-parameter budget. */
+/**
+ * Repeated facts keep the provider grammar within its union-parameter budget, and so do notes and
+ * settled_questions as plain required values (empty when there is nothing): each nullable is one
+ * more union, and one more refused every lead round on 23 Oct 2026 (`grammar-budget.test.ts`).
+ */
 export function briefProviderSchema(category: string | null, reopened: readonly string[] = []) {
   const schema = briefInputSchema(category, reopened);
   return schema.extend({
+    notes: z.string(),
+    settled_questions: z.array(z.string().regex(/^q\d+\.\d+$/)),
     fields: z.array(
       z.strictObject({
         key: z.enum(Object.keys(schema.shape.fields.shape) as [string, ...string[]]),

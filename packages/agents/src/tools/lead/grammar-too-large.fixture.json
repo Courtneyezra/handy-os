@@ -1,0 +1,346 @@
+{
+  "tools": [
+    {
+      "name": "update_brief",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "{enum: [\"tap_replacement\",\"shelving\",\"fence_repair\",\"decking\",\"door_repair\",\"extractor_fan\",\"plaster_repair\",\"sealant\",\"tv_mounting\",\"flat_pack\",\"odd_jobs\"]}"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "{enum: [\"postcode\",\"job_type\",\"tv_size_in\",\"wall_type\",\"bracket_supplied\",\"cable_concealment\"]}"
+                },
+                "value": {
+                  "type": ["string", "number", "boolean"]
+                },
+                "confidence": {
+                  "type": "number",
+                  "description": "{minimum: 0, maximum: 1}"
+                },
+                "evidence_message": {
+                  "type": "integer",
+                  "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+                }
+              },
+              "additionalProperties": false,
+              "required": ["key", "value", "confidence", "evidence_message"]
+            }
+          },
+          "notes": {
+            "type": ["string", "null"]
+          },
+          "typed_notes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fact": {
+                      "type": "string",
+                      "description": "{pattern: \"^[a-z][a-z0-9_]*$\"}"
+                    },
+                    "value": {
+                      "type": ["boolean", "number", "string"]
+                    },
+                    "confidence": {
+                      "type": "number",
+                      "description": "{minimum: 0, maximum: 1}"
+                    },
+                    "evidence_message": {
+                      "type": "integer",
+                      "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": ["fact", "value", "confidence", "evidence_message"]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service_address": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "properties": {
+                      "line1": {
+                        "type": "string",
+                        "description": "{minLength: 1}"
+                      },
+                      "line2": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "{minLength: 1}"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "town": {
+                        "type": "string",
+                        "description": "{minLength: 1}"
+                      },
+                      "postcode": {
+                        "type": "string",
+                        "description": "{minLength: 1}"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": ["line1", "line2", "town", "postcode"]
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "description": "{minimum: 0, maximum: 1}"
+                  },
+                  "evidence_message": {
+                    "type": "integer",
+                    "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["value", "confidence", "evidence_message"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_timeframe": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "properties": {
+                      "urgency": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "{enum: [\"urgent\",\"this_week\",\"next_two_weeks\",\"flexible\",\"by_date\"]}"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "byDate": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date",
+                            "description": "{pattern: \"^(?:(?:\\\\d\\\\d[2468][048]|\\\\d\\\\d[13579][26]|\\\\d\\\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\\\d|30)|(?:02)-(?:0[1-9]|1\\\\d|2[0-8])))$\"}"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "{minLength: 1, maxLength: 200}"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": ["urgency", "byDate", "label"]
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "description": "{minimum: 0, maximum: 1}"
+                  },
+                  "evidence_message": {
+                    "type": "integer",
+                    "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["value", "confidence", "evidence_message"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settled_questions": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "fields",
+          "notes",
+          "typed_notes",
+          "service_address",
+          "customer_timeframe",
+          "settled_questions"
+        ]
+      },
+      "strict": true
+    },
+    {
+      "name": "analyse_media",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "media": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["media"]
+      },
+      "strict": true
+    },
+    {
+      "name": "offer_call",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string",
+            "description": "{enum: [\"now\",\"next_working_morning\"]}"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["when"]
+      },
+      "strict": true
+    },
+    {
+      "name": "business_facts",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "{enum: [\"insurance\",\"coverage\",\"guarantee\",\"hours\",\"payment\",\"deposit_refund\",\"materials\",\"services\"]}"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["topic"]
+      },
+      "strict": true
+    },
+    {
+      "name": "send_message",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "template": {
+            "type": ["string", "null"]
+          }
+        },
+        "additionalProperties": false,
+        "required": ["text", "template"]
+      },
+      "strict": true
+    },
+    {
+      "name": "transition",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to_stage": {
+            "type": "string",
+            "description": "{enum: [\"chat_scoping\",\"ready\",\"quoted\",\"booked\",\"post_job\",\"not_serviceable\"]}"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["to_stage"]
+      },
+      "strict": true
+    },
+    {
+      "name": "propose_slots",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "within": {
+            "type": "string",
+            "description": "{enum: [\"this_week\",\"next_week\",\"two_weeks\"]}"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["within"]
+      },
+      "strict": true
+    },
+    {
+      "name": "flag_human",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "{enum: [\"question_for_ben\",\"fact_not_approved\",\"customer_request\",\"media_review\",\"new_job\",\"other\"]}"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["reason", "note"]
+      },
+      "strict": true
+    },
+    {
+      "name": "escalate",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "{enum: [\"ben\",\"handyman\"]}"
+          },
+          "reason": {
+            "type": "string",
+            "description": "{enum: [\"complaint\",\"legal\",\"safety\",\"pricing\",\"abuse\",\"minor\",\"identity\",\"quote_clarification\",\"other\"]}"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["target", "reason", "note"]
+      },
+      "strict": true
+    }
+  ]
+}

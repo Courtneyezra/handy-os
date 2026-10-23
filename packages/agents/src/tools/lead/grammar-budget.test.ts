@@ -1,0 +1,77 @@
+/**
+ * Every lead round sends the state's strict tools and the closing answer's output format, and the
+ * provider compiles them into one grammar before the model runs. A grammar over its limit is a 400
+ * on every round, so no reply goes at all: on main at 3fc27c10 (23 Oct 2026) each round of the
+ * captain's TV and Ring doorbell bench was refused with "compiled grammar is too large", the
+ * customer had "Hi, how can I help?" and then silence. This measures each state's request offline,
+ * against budgets no live call is needed to check.
+ *
+ * The budget. The provider publishes 20 strict tools, 24 optional parameters and 16 union-typed
+ * parameters per request, and says a request inside all three can still be refused as too complex
+ * (platform.claude.com, structured outputs, "Schema complexity limits"). The refusal above came at
+ * 12 unions, well inside 16, so the published 16 is no guard. What we know from live runs:
+ *
+ *   11 unions   compiled: chat_scoping before update_brief's nullable settled_questions (PR 139),
+ *               and the bench probe build without it.
+ *   12 unions   refused, every round: chat_scoping at 3fc27c10, kept as the fixture below.
+ *
+ * So the union budget is 10, one in hand below the last count that compiled. Depth and listed
+ * values are held at what compiled: the SDK's output helper renders a zod enum into the
+ * description, so the grammar carries no listed values today. Raising any budget needs a live run
+ * that shows the bigger request compiling; the run and its date go in the table above.
+ */
+import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { describe, expect, it } from 'vitest';
+import { grammarLoad, type GrammarLoad, type ProviderToolDefinition } from '../../models/provider-tools';
+import { loadStateConfigFile } from '../../turn/config';
+import { LeadTurnAnswer } from '../../turn/loop';
+import { leadToolDefinitions } from './index';
+import tooLarge from './grammar-too-large.fixture.json' with { type: 'json' };
+
+const BUDGET: GrammarLoad = { strictTools: 20, optional: 24, unions: 10, depth: 3, enumValues: 0 };
+
+const finalFormat = zodOutputFormat(
+  LeadTurnAnswer as unknown as Parameters<typeof zodOutputFormat>[0],
+).schema;
+
+const over = (load: GrammarLoad) =>
+  (Object.keys(BUDGET) as (keyof GrammarLoad)[]).filter((k) => load[k] > BUDGET[k]);
+
+describe("the lead agent's requests as the provider compiles them", () => {
+  it('stays within the grammar budget in every state, for every category and a reopened field', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      for (const category of [null, ...GATE_TAXONOMY.categories.map((c) => c.id)]) {
+        const load = grammarLoad(leadToolDefinitions(entry.tools, category, ['reopened_key']), finalFormat);
+        expect(over(load), `${entry.state} / ${category ?? 'no category'}: ${JSON.stringify(load)}`).toEqual(
+          [],
+        );
+      }
+    }
+  });
+
+  it('refuses the request that was refused live: chat_scoping at 3fc27c10, TV mounting', () => {
+    const load = grammarLoad(
+      tooLarge.tools as Pick<ProviderToolDefinition, 'input_schema' | 'strict'>[],
+      finalFormat,
+    );
+    expect(load.unions).toBe(12);
+    expect(over(load)).toEqual(['unions']);
+  });
+
+  it('counts what the provider counts: a nullable, an anyOf and a type array are each a union', () => {
+    const tool = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
+      strict: true as const,
+      input_schema: { type: 'object' as const, properties, required, additionalProperties: false as const },
+    });
+    expect(
+      grammarLoad([
+        tool({
+          a: { type: ['string', 'null'] },
+          b: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'null' }] },
+          c: { type: 'object', properties: { d: { type: 'string', enum: ['x', 'y'] } }, required: [] },
+        }),
+      ]),
+    ).toEqual({ strictTools: 1, optional: 1, unions: 2, depth: 2, enumValues: 2 });
+  });
+});
