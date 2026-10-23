@@ -431,8 +431,35 @@ export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
  * How the engine arrived at a line's labour price. Every one of them is the engine: no vocabulary
  * word exists for a price a person typed, because nobody types one.
  */
-export const PRICE_BASES = ['model', 'catalogue', 'fixed_tier', 'reference', 'scaled', 'rate_card'] as const;
+export const PRICE_BASES = [
+  'model',
+  'catalogue',
+  'fixed_tier',
+  'reference',
+  'scaled',
+  'rate_card',
+  'service_option',
+] as const;
 export type PriceBasis = (typeof PRICE_BASES)[number];
+
+/**
+ * The priced service options any customer may add to their quote (the pricing-strategy calls of
+ * 22 Oct 2026: EVE's segments retired, what different customers value sold to anyone at one price).
+ * Each one's price is the business's setting (`quoting.service_options`), never who the customer is.
+ * A chosen option is a line of the quote, priced on the `service_option` basis.
+ *
+ *   photo_report     before and after photos of the work, with a short written report
+ *   tenant_liaison   access arranged with the tenant, and the tenant kept told
+ *   arrival_window   a guaranteed two-hour arrival window on the day
+ *   key_collection   the keys collected before the visit and returned after it
+ */
+export const SERVICE_OPTIONS = [
+  'photo_report',
+  'tenant_liaison',
+  'arrival_window',
+  'key_collection',
+] as const;
+export type ServiceOption = (typeof SERVICE_OPTIONS)[number];
 
 /**
  * Where one line of a quote stands (WP5, PRD requirement 20). `proposed` is the draft's line, waiting

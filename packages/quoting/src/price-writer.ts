@@ -41,6 +41,7 @@ import {
   type JobStage,
   type QuoteReissueKind,
   type QuoteVersionStatus,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -67,6 +68,7 @@ import {
   foldDeltaIntoLines,
   allocateBucketsToLines,
   replayPriceFactors,
+  serviceOptionEntry,
   type PriceFactorBasis,
   nextReissue,
   reissuedTotalPence,
@@ -111,6 +113,16 @@ import {
   type QuoteVersionView,
 } from './quotes';
 import { handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import {
+  isServiceOptionLine,
+  priceServiceOptions,
+  SERVICE_OPTION_CATEGORY,
+  serviceOptionOfLine,
+  serviceOptionsOffered,
+  serviceOptionsSettingsVersion,
+  serviceOptionVatRateBps,
+  type PricedServiceOption,
+} from './service-options';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 import { skuCodeOf, skuRef } from './agent-reads';
@@ -3003,7 +3015,12 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
   const keys = new Set(version.lines.map((line) => line.lineKey));
   if (input.declined.some((key) => !keys.has(key)))
     throw new QuoteLinesFixedError(version.id, 'the quote has no such line');
-  if (version.lines.every((line) => input.declined.includes(line.lineKey)))
+  // A service option is added to the work, never all there is: some of the work is kept.
+  if (
+    version.lines
+      .filter((line) => !isServiceOptionLine(line))
+      .every((line) => input.declined.includes(line.lineKey))
+  )
     throw new QuoteLinesFixedError(version.id, 'no line would be kept');
 
   // Held until this transaction ends, so two answers given at once cannot both be written.
@@ -3035,6 +3052,146 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
       jobId: version.jobId,
     });
   }
+}
+
+// ---------------------------------------------------------------- the service options chosen
+
+export interface ServiceOptionsChoice {
+  versionId: string;
+  /** The options the customer adds, each one of the version's offer. */
+  options: readonly ServiceOption[];
+  /** What the work lines kept come to at the customer's date tier, VAT included: the percentage's base. */
+  workPence: number;
+  /** The customer, who chooses; they do not price. */
+  by: Actor;
+}
+
+/**
+ * The service options the customer chose, made lines of the approved version they book (the
+ * pricing-strategy calls of 22 Oct 2026): each at the business's price for it on this work, priced
+ * here again and never handed in, accepted as it is added, on the `service_option` basis, and
+ * recorded in the version's price factors beside the date tier as the customer's choice. The work's
+ * own lines and its price are untouched, so the factor basis still prices the work as it stood.
+ *
+ * Called inside the caller's transaction once the lines are answered, so the options land with the
+ * hold and the answers they were chosen with. The same options again write nothing; others, once
+ * some are chosen, are refused (`QuoteLinesFixedError`), as the answers are. Refused with
+ * `ServiceOptionUnavailableError` for one the version does not offer.
+ */
+export async function addServiceOptionLines(
+  scope: BusinessScope,
+  input: ServiceOptionsChoice,
+): Promise<PricedServiceOption[]> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  // Held until this transaction ends, so two choices made at once cannot both be written.
+  await scope.tx
+    .select({ id: quoteLines.id })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .for('update');
+  const chosen = [...new Set(input.options)].sort();
+  const already = version.lines.filter(isServiceOptionLine);
+  if (already.length) {
+    const had = already.map((line) => serviceOptionOfLine(line)).sort();
+    if (had.length !== chosen.length || had.some((option, i) => option !== chosen[i]))
+      throw new QuoteLinesFixedError(version.id, 'its service options are chosen already');
+    return [];
+  }
+  if (!chosen.length) return [];
+  const work = version.lines.filter((line) => !isServiceOptionLine(line));
+  if (work.some((line) => line.status !== 'accepted' && line.status !== 'declined'))
+    throw new QuoteLinesFixedError(version.id, 'the lines are not answered yet');
+  const kept = work.filter((line) => line.status === 'accepted');
+  const priced = priceServiceOptions(await serviceOptionsOffered(scope, version), chosen, input.workPence);
+  const vatRateBps = serviceOptionVatRateBps(kept);
+  let position = Math.max(-1, ...version.lines.map((line) => line.position)) + 1;
+  for (const option of priced) {
+    const lineId = randomUUID();
+    await scope.tx.insert(quoteLines).values({
+      id: lineId,
+      businessId: scope.businessId,
+      quoteVersionId: version.id,
+      position,
+      lineKey: option.lineKey,
+      // The customer's own choice: accepted as it is added, as the lines they kept are.
+      status: 'accepted',
+      description: option.label,
+      category: SERVICE_OPTION_CATEGORY,
+      priceBasis: 'service_option',
+      minutes: option.minutes,
+      // The option's own time is the baseline an edit of the job measures it from.
+      aiMinutes: option.minutes,
+      timeSource: 'catalogue',
+      referencePence: option.pricePence,
+      suggestedPence: option.pricePence,
+      labourPence: option.pricePence,
+      vatRateBps,
+    });
+    await appendEvent(scope, {
+      type: 'quote.line_priced',
+      actor: input.by,
+      subjectId: lineId,
+      payload: {
+        quoteVersionId: version.id,
+        position,
+        category: SERVICE_OPTION_CATEGORY,
+        minutes: option.minutes,
+        labourPence: option.pricePence,
+        materialsPence: 0,
+        floorPence: null,
+        ceilingPence: null,
+        vatRateBps,
+      },
+      idempotencyKey: `quote.line_priced:${lineId}`,
+      jobId: version.jobId,
+    });
+    position += 1;
+  }
+
+  // The price record: every entry keeps one effect per line, and the options' entry is the choice.
+  const lineKeys = [...version.lines.map((line) => line.lineKey), ...priced.map((option) => option.lineKey)];
+  const pricing = version.pricing as Record<string, unknown>;
+  const factors = (Array.isArray(pricing.factors) ? pricing.factors : []) as Array<{
+    perLinePence?: unknown;
+  }>;
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      pricing: {
+        ...pricing,
+        factors: [
+          ...factors.map((factor) =>
+            Array.isArray(factor.perLinePence)
+              ? {
+                  ...factor,
+                  perLinePence: [
+                    ...(factor.perLinePence as number[]),
+                    ...Array<number>(Math.max(0, lineKeys.length - factor.perLinePence.length)).fill(0),
+                  ],
+                }
+              : factor,
+          ),
+          serviceOptionEntry(priced, lineKeys, await serviceOptionsSettingsVersion(scope)),
+        ],
+      },
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.service_options_chosen',
+    actor: input.by,
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      options: priced.map((option) => option.option),
+      optionsPence: priced.reduce((sum, option) => sum + option.pricePence, 0),
+    },
+    idempotencyKey: `quote.service_options_chosen:${version.id}`,
+    jobId: version.jobId,
+  });
+  return priced;
 }
 
 // ---------------------------------------------------------------- reissuing a lapsed quote
@@ -3127,13 +3284,16 @@ export async function reissueQuote(
     if ((await loadPriceLock(scope, base.id, now)).state !== 'lapsed') throw new QuoteNotLapsedError(base.id);
     const kind = nextReissue(base.reissueKind, input.ourDelay);
     if (!kind) throw new ReissueSpentError(base.id);
+    // The work is issued again. Service options a customer chose before the price lapsed are left
+    // behind with it, and the new version offers them afresh at the price on the day.
+    const work = base.lines.filter((line) => !isServiceOptionLine(line));
 
     const { settings } = await loadPricingSettings(scope);
     const totalPence = reissuedTotalPence(base.totalPence, kind);
     const depositPence = depositFor(totalPence, base.materialsPence, settings.depositPercent);
     const shares = foldDeltaIntoLines(
       totalPence - base.totalPence,
-      base.lines.map((l) => l.linePence),
+      work.map((l) => l.linePence),
     );
 
     const versionId = randomUUID();
@@ -3153,7 +3313,7 @@ export async function reissueQuote(
             scope,
             flexDaysOf(base.flexOptions) ?? {},
             base.pricedFor,
-            base.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            work.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
             now,
           ),
           flexDiscountBasisOf(base.flexOptions),
@@ -3164,11 +3324,11 @@ export async function reissueQuote(
     if (basis)
       pricing = pricingWithAdjustments(pricing, {
         ...basis,
-        lineOrder: base.lines.map((line) => line.lineKey),
+        lineOrder: work.map((line) => line.lineKey),
         adjustments: [
           ...(basis.adjustments ?? []),
           ...(totalPence !== base.totalPence
-            ? base.lines.map((line, index) => ({
+            ? work.map((line, index) => ({
                 name: 'reissue_uplift' as const,
                 version: 1,
                 priorVersionId: base.id,
@@ -3178,7 +3338,7 @@ export async function reissueQuote(
             : []),
         ],
       });
-    pricing = pricingWithDateTiers(pricing, flexOptions, tiers, base.lines.length);
+    pricing = pricingWithDateTiers(pricing, flexOptions, tiers, work.length);
     await scope.tx.insert(quoteVersions).values({
       id: versionId,
       businessId: scope.businessId,
@@ -3213,8 +3373,8 @@ export async function reissueQuote(
       pricedFor: base.pricedFor,
       flexOptions,
       diff: diffQuoteVersions(
-        { versionNo: base.versionNo, totalPence: base.totalPence, lines: base.lines.map(diffableOf) },
-        { versionNo, totalPence, lines: base.lines.map(diffableOf) },
+        { versionNo: base.versionNo, totalPence: base.totalPence, lines: work.map(diffableOf) },
+        { versionNo, totalPence, lines: work.map(diffableOf) },
       ),
       reissueKind: kind,
     });
@@ -3241,7 +3401,7 @@ export async function reissueQuote(
       jobId: base.jobId,
     });
 
-    for (const [index, line] of base.lines.entries()) {
+    for (const [index, line] of work.entries()) {
       const { materials, row } = copiedLine(line);
       const lineId = randomUUID();
       await scope.tx.insert(quoteLines).values({

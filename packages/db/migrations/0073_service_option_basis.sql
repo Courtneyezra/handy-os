@@ -1,0 +1,2 @@
+ALTER TABLE "quote_lines" DROP CONSTRAINT "quote_lines_price_basis_check";--> statement-breakpoint
+ALTER TABLE "quote_lines" ADD CONSTRAINT "quote_lines_price_basis_check" CHECK ("quote_lines"."price_basis" in ('model', 'catalogue', 'fixed_tier', 'reference', 'scaled', 'rate_card', 'service_option'));

@@ -7,10 +7,11 @@
  */
 import { isMaterialSupplier, type JobCategory, type OpenQuestionImpact } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne, or } from 'drizzle-orm';
 import { suppliesGroup } from './materials/catalogue-import';
 import { loadMaterialsSettings } from './materials/settings';
 import { loadQuoteVersion } from './quotes';
+import { isServiceOptionLine } from './service-options';
 
 const { jobs, quoteLines, quoteLineMaterials, quoteVersions, quotes, skus } = schema;
 
@@ -104,6 +105,7 @@ export async function similarPastQuotes(
         eq(quoteVersions.businessId, scope.businessId),
         eq(quoteVersions.status, 'approved'),
         eq(quoteLines.category, category as JobCategory),
+        ne(quoteLines.priceBasis, 'service_option'),
       ),
     )
     .orderBy(desc(quoteVersions.createdAt))
@@ -126,6 +128,8 @@ export async function similarPastQuotes(
           quoteLines.quoteVersionId,
           chosen.map((v) => v.id),
         ),
+        // A service option a customer chose is not work: the agent never sees one to copy.
+        ne(quoteLines.priceBasis, 'service_option'),
       ),
     );
   const materials = lines.length
@@ -205,17 +209,19 @@ export async function priorAttempt(
   return {
     versionId: version.id,
     versionNo: version.versionNo,
-    lines: version.lines.map((line) => ({
-      lineKey: line.lineKey,
-      description: line.description,
-      category: line.category,
-      assumptions: line.assumptions as string[],
-      notIncluded: line.notIncluded as string[],
-      hours: Math.round((line.minutes / 60) * 4) / 4,
-      materials: line.materials
-        .filter((m) => m.skuCode)
-        .map((m) => ({ ref: skuRef(m.skuCode as string), quantity: m.quantity })),
-    })),
+    lines: version.lines
+      .filter((line) => !isServiceOptionLine(line))
+      .map((line) => ({
+        lineKey: line.lineKey,
+        description: line.description,
+        category: line.category,
+        assumptions: line.assumptions as string[],
+        notIncluded: line.notIncluded as string[],
+        hours: Math.round((line.minutes / 60) * 4) / 4,
+        materials: line.materials
+          .filter((m) => m.skuCode)
+          .map((m) => ({ ref: skuRef(m.skuCode as string), quantity: m.quantity })),
+      })),
     openQuestions: openQuestionsOf(version.openQuestions),
     // His answer kept on the draft, else what the caller was told.
     clarification: version.clarification,

@@ -38,6 +38,7 @@ import {
   OFFER_RESPONSES,
   PROGRESS_STEPS,
   QUOTE_VERSION_STATUSES,
+  SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
   TURN_STATUSES,
@@ -1051,8 +1052,32 @@ export const QuotePageLine = z.object({
   materialsPence: pence.optional(),
   /** Set on the line that is the customer's welcome gift: what it would have cost. The line's price is £0. */
   giftListPricePence: pence.optional(),
+  /** Set on a line that is a service option the customer chose: which one. */
+  serviceOption: z.enum(SERVICE_OPTIONS).optional(),
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
+
+/**
+ * A priced service option any customer may add to the quote: the business's one price for it,
+ * shown before booking. The price is `fixedPence`, plus `percentBps` of what the work kept comes
+ * to at the chosen date tier; the choice's price (`QuoteChoicePrice.serviceOptions`) works it out.
+ */
+export const ServiceOptionOffer = z.object({
+  option: z.enum(SERVICE_OPTIONS),
+  label: z.string().min(1),
+  summary: z.string().min(1),
+  fixedPence: pence,
+  percentBps: z.number().int().min(0).max(10_000),
+  /** The time it adds to the visit, booked in the handyman's diary with the work. */
+  minutes: z.number().int().nonnegative(),
+});
+export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
+
+/** Service options named by the customer: each once. */
+const serviceOptionChoice = z
+  .array(z.enum(SERVICE_OPTIONS))
+  .max(SERVICE_OPTIONS.length)
+  .refine((options) => new Set(options).size === options.length, { message: 'each option once' });
 
 /**
  * The words "Book again" writes to the desk: the handyman she asks for, the completed job's reference,
@@ -1102,7 +1127,10 @@ export const QuoteDateTier = z.object({
   /** For `business_picks`: how far ahead the chosen day is confirmed. */
   confirmNoticeHours: z.number().int().nonnegative(),
   popular: z.boolean(),
-  /** The quote at this tier with every line in it, VAT included, and what it saves. */
+  /**
+   * The quote at this tier with every line in it (or the lines kept, and the service options a
+   * choice adds, when the choice's price gives it), VAT included, and what it saves.
+   */
   totalPence: pence,
   discountPence: pence,
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
@@ -1271,6 +1299,12 @@ export const QuotePageView = z.object({
     })
     .optional(),
   /**
+   * The priced service options the customer may add while they book: the same for every customer,
+   * at the business's price. Absent when none is on offer, or once some are chosen: those are then
+   * lines of the quote, each `lines` entry marked with its `serviceOption`.
+   */
+  serviceOptions: z.array(ServiceOptionOffer).min(1).optional(),
+  /**
    * Extra work the handyman found on site, waiting for the customer to accept or decline before he
    * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the
    * time of work already booked; `lines` and `totalPence` are the job as it would then stand. Null
@@ -1332,6 +1366,8 @@ export const QuoteCheckoutRequest = z
     gift: z.uuid().optional(),
     /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
+    /** The service options the customer adds: each one of `serviceOptions`. */
+    options: serviceOptionChoice.optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -1344,6 +1380,8 @@ export const QuoteChoicePriceRequest = z.strictObject({
   declined: z.array(lineKey).max(50).default([]),
   /** The welcome gift picked: its minutes go into the days on offer. Its price is £0. */
   gift: z.uuid().optional(),
+  /** The service options added: their prices go into the total, and their minutes into the days. */
+  options: serviceOptionChoice.default([]),
 });
 export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
@@ -1351,6 +1389,11 @@ export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 export const QuoteChoicePrice = z.object({
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })).optional(),
   dateTiers: z.array(QuoteDateTier).optional(),
+  /**
+   * Each service option on offer, priced for this choice: what it would add, whether or not it is
+   * chosen. The total and every tier's total include the ones chosen.
+   */
+  serviceOptions: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), pricePence: pence })).optional(),
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,
@@ -1388,6 +1431,7 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   gift_unavailable  the welcome gift named is not one this customer and these lines can have
  *   early_start_required  Priority was chosen without the express request to start inside the
  *                     cancellation period
+ *   option_unavailable  a service option named is not on offer for this quote
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -1400,6 +1444,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'lines_fixed',
   'gift_unavailable',
   'early_start_required',
+  'option_unavailable',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 

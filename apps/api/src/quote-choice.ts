@@ -9,6 +9,8 @@
  *           the diary has one, and no other tier's for the customer to pick. Flex: the days they offered, and the
  *           route picks the first of them the diary can take. Relax: the route's days in the
  *           window, then any other day in it, soonest first; the business picks.
+ *   options the priced service options added, each at the business's one price for it on the work
+ *           kept at the tier (`priceServiceOptions`, @handy-os/quoting), charged after the tier
  *
  * The place found is held while the customer pays (a soft hold, `holdSlot`), and the deposit
  * confirms it. Whether the days keep to the tier is `checkFlexChoice` (@handy-os/domain). Nothing
@@ -20,18 +22,40 @@
 import type {
   DiarySlot,
   FlexTier,
+  PricedLine,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
   QuoteDateTier,
   QuotePageLine,
+  ServiceOption,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { checkFlexChoice } from '@handy-os/domain';
-import { lineTotals, loadVatAccounting, paymentPlan, sumPence, type PaymentTerms } from '@handy-os/money';
-import type { QuoteVersionView } from '@handy-os/quoting';
+import {
+  lineTotals,
+  loadVatAccounting,
+  paymentPlan,
+  pricedLinesOfQuote,
+  sumPence,
+  type PaymentTerms,
+} from '@handy-os/money';
+import {
+  addServiceOptionLines,
+  isServiceOptionLine,
+  priceServiceOptions,
+  QuoteLinesFixedError,
+  serviceOptionOfLine,
+  serviceOptionQuotedLines,
+  serviceOptionsOffered,
+  serviceOptionVatRateBps,
+  ServiceOptionUnavailableError,
+  type PricedServiceOption,
+  type QuoteVersionView,
+} from '@handy-os/quoting';
 import { addDays } from '@handy-os/scheduling';
 import {
   acceptedKeys,
+  keptLines,
   LinesFixedError,
   TierUnavailableError,
   type ChargedChoice,
@@ -57,6 +81,7 @@ export class ChoiceRefused extends Error {
 /** The quote's lines as the page shows them: each with its key and, once given, the customer's answer. */
 export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): QuotePageLine[] =>
   version.lines.map((line) => ({
+    ...optionOf(line),
     key: line.lineKey,
     answer: answers.get(line.lineKey) ?? null,
     description: line.description,
@@ -71,6 +96,12 @@ export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): Qu
       .map((material) => ({ name: material.name.trim(), quantity: material.quantity })),
     materialsPence: line.materialsPence,
   }));
+
+/** The service option a line is, for the page to show it as one. */
+const optionOf = (line: QuoteVersionView['lines'][number]): Pick<QuotePageLine, 'serviceOption'> => {
+  const option = serviceOptionOfLine(line);
+  return option ? { serviceOption: option } : {};
+};
 
 /** The non-blank words of a stored list. */
 const wordsIn = (value: unknown): string[] =>
@@ -100,6 +131,106 @@ export function keptFor(
   const kept = acceptedKeys(version, wanted);
   if (!kept.length) throw new ChoiceRefused('lines_fixed');
   return kept;
+}
+
+/** The service options already lines of the version: chosen with the customer's answers. */
+export const recordedOptions = (version: QuoteVersionView): ServiceOption[] =>
+  version.lines.flatMap((line) => {
+    const option = serviceOptionOfLine(line);
+    return option ? [option] : [];
+  });
+
+/**
+ * The service options a choice adds to the version: those named, while none is chosen yet. Once
+ * they are lines, a choice names the same ones, or it is refused as the lines are (`lines_fixed`),
+ * and adds nothing.
+ */
+export function optionsToAdd(version: QuoteVersionView, named: readonly ServiceOption[]): ServiceOption[] {
+  const recorded = recordedOptions(version);
+  const wanted = [...new Set(named)];
+  if (!recorded.length) return wanted;
+  if (wanted.length !== recorded.length || wanted.some((option) => !recorded.includes(option)))
+    throw new ChoiceRefused('lines_fixed');
+  return [];
+}
+
+/** The work's own lines kept: what a service option is added to. */
+const keptWork = (version: QuoteVersionView, accepted: readonly string[]) =>
+  keptLines(version, accepted).filter((line) => !isServiceOptionLine(line));
+
+/** The options a choice adds, each priced on the work it charges, with the lines they are charged as. */
+export interface ChargedOptions {
+  priced: PricedServiceOption[];
+  lines: PricedLine[];
+}
+
+/**
+ * The options named, priced on what the work kept comes to as charged (`workLines`, at the tier),
+ * and charged at the work's VAT rate. Refused as `option_unavailable` for one the quote does not
+ * offer. Nothing about the customer goes in: the same work and options are the same price for anyone.
+ */
+export async function chargeOptions(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  workLines: readonly PricedLine[],
+  options: readonly ServiceOption[],
+): Promise<ChargedOptions> {
+  if (!options.length) return { priced: [], lines: [] };
+  const workPence = sumPence(workLines.map((line) => line.grossPence));
+  let priced: PricedServiceOption[];
+  try {
+    priced = priceServiceOptions(await serviceOptionsOffered(scope, version), options, workPence);
+  } catch (error) {
+    if (error instanceof ServiceOptionUnavailableError) throw new ChoiceRefused('option_unavailable');
+    throw error;
+  }
+  const vatRateBps = serviceOptionVatRateBps(keptWork(version, accepted));
+  return { priced, lines: pricedLinesOfQuote(serviceOptionQuotedLines(priced, vatRateBps)) };
+}
+
+/** The time the options named add to the visit, booked with the work. Refused as `option_unavailable` for one not on offer. */
+export async function optionMinutes(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  options: readonly ServiceOption[],
+): Promise<number> {
+  if (!options.length) return 0;
+  const offered = await serviceOptionsOffered(scope, version);
+  let minutes = 0;
+  for (const option of options) {
+    const found = offered.find((o) => o.option === option);
+    if (!found) throw new ChoiceRefused('option_unavailable');
+    minutes += found.minutes;
+  }
+  return minutes;
+}
+
+/**
+ * Make the options a choice adds lines of the version, with the answers it was given with: the
+ * price writer prices them again on the same work, so they are the lines the checkout charged.
+ */
+export async function recordOptions(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  options: readonly PricedServiceOption[],
+  by: Parameters<QuoteChoices['answerLines']>[1]['by'],
+): Promise<void> {
+  if (!options.length) return;
+  try {
+    const written = await addServiceOptionLines(scope, {
+      versionId: version.id,
+      options: options.map((option) => option.option),
+      workPence: options[0]!.workPence,
+      by,
+    });
+    if (written.some((option, i) => option.pricePence !== options[i]?.pricePence))
+      throw new ChoiceRefused('quote_changed');
+  } catch (error) {
+    if (error instanceof QuoteLinesFixedError) throw new ChoiceRefused('lines_fixed');
+    if (error instanceof ServiceOptionUnavailableError) throw new ChoiceRefused('option_unavailable');
+    throw error;
+  }
 }
 
 /** What a choice is charged as, with the tier refused as the page words it. */
@@ -174,6 +305,7 @@ export function tierDays(
 /**
  * The tiers as the page offers them, each priced for every line (or the lines already kept).
  * Priority is left off while the diary has no day in its reach.
+ * The service options added are priced on that tier's work.
  */
 export async function tiersOnPage(
   scope: BusinessScope,
@@ -184,6 +316,7 @@ export async function tiersOnPage(
   firstDay: string,
   terms: PaymentTerms,
   nextWorkingDay: string | null = null,
+  options: readonly ServiceOption[] = [],
 ): Promise<QuoteDateTier[]> {
   const rules = await choices.tiersOf(scope, version);
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
@@ -192,7 +325,8 @@ export async function tiersOnPage(
     const days = tierDays(rule, dates, firstDay, priorityEnds);
     if (rule.premium && days.length === 0) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
-    const totals = await totalsOf(scope, charged.lines, terms);
+    const added = await chargeOptions(scope, version, accepted, charged.lines, options);
+    const totals = await totalsOf(scope, [...charged.lines, ...added.lines], terms);
     tiers.push({
       tier: rule.tier,
       label: rule.label,
@@ -225,7 +359,10 @@ export interface ResolvedChoice {
   /** The keys of the lines kept, and of those declined. */
   accepted: string[];
   declined: string[];
+  /** What it is charged as: the work at the tier, then the service options it adds. */
   charged: ChargedChoice;
+  /** The service options it adds to the version, priced as charged. Empty once they are lines. */
+  options: PricedServiceOption[];
   /** Where the job may be held, in the order to try: the first the diary can take is held. */
   places: Place[];
 }
@@ -258,7 +395,15 @@ export async function resolveChoice(
     : rules.find((r) => r.chooser === 'exact_date' && r.discountBps === 0 && !r.premium);
   if (request.tier && !rule) throw new ChoiceRefused('tier_unavailable');
   const tier = rule?.tier ?? null;
-  const charged = await chargeFor(scope, choices, version, accepted, tier);
+  const work = await chargeFor(scope, choices, version, accepted, tier);
+  const added = await chargeOptions(
+    scope,
+    version,
+    accepted,
+    work.lines,
+    optionsToAdd(version, request.options ?? []),
+  );
+  const charged = { ...work, lines: [...work.lines, ...added.lines] };
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
@@ -310,7 +455,7 @@ export async function resolveChoice(
       if (!places.length) throw new ChoiceRefused('slot_unavailable');
     }
   }
-  return { tier, accepted, declined, charged, places };
+  return { tier, accepted, declined, charged, options: added.priced, places };
 }
 
 /** The recorded answers, or none: what the page reads to say whether lines can still be declined. */

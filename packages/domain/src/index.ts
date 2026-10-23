@@ -202,6 +202,12 @@ export {
   type TierCapacityBound,
 } from './price-factors';
 export {
+  serviceOptionEntry,
+  serviceOptionPence,
+  type ChosenServiceOption,
+  type ServiceOptionRule,
+} from './service-options';
+export {
   diffChangesAnything,
   diffQuoteVersions,
   type Change,

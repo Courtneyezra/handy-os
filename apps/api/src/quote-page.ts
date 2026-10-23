@@ -143,6 +143,7 @@ import {
   StaleQuoteVersionError,
   StaleQuoteScopeError,
   grantWelcomeGift,
+  serviceOptionsOffered,
   welcomeGiftOffer,
   WelcomeGiftUnavailableError,
   type QuoteMessaging,
@@ -173,10 +174,14 @@ import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
   chargeFor,
+  chargeOptions,
   ChoiceRefused,
   keptFor,
   linesOnPage,
+  optionMinutes,
+  optionsToAdd,
   recordAnswers,
+  recordOptions,
   resolveChoice,
   tiersOnPage,
   totalsOf,
@@ -692,7 +697,10 @@ async function pageOf(
     payable ? { dates: { dates, firstDay, nextWorkingDay } } : {},
   );
   const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
-  return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift };
+  // The service options are the same for everyone: the business's, at its price, before booking.
+  const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
+  const options = offered.length ? { serviceOptions: offered } : {};
+  return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift, ...options };
 }
 
 interface Diary {
@@ -774,10 +782,13 @@ async function startCheckout(
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
   const answers = await choices.lineAnswersOf(scope, version);
   const accepted = keptFor(version, request.declined ?? [], answers);
-  // The welcome gift is done on the same visit: its minutes are booked with the work.
+  // The welcome gift is done on the same visit: its minutes are booked with the work, as the
+  // service options' are.
   const gift = await giftFor(scope, standing, version, request.gift, accepted);
   const minutes =
-    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) + (gift?.minutes ?? 0);
+    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    (gift?.minutes ?? 0) +
+    (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
   const { dates, nextWorkingDay } = await diaryDates(scope, handyman.partyId, minutes, now, own);
   const choice = await resolveChoice(
     scope,
@@ -856,8 +867,10 @@ async function startCheckout(
       },
       now,
     );
-    // The lines kept are the job: their answers go on the record with the hold (PRD requirement 20).
+    // The lines kept are the job: their answers go on the record with the hold (PRD requirement 20),
+    // and the service options chosen become lines of it, as charged.
     await recordAnswers(scope, choices, { version, declined: choice.declined, by });
+    await recordOptions(scope, version, choice.options, by);
     return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
   } catch (error) {
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
@@ -1352,7 +1365,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
-    const { tier, declined, gift: giftId } = parsed.data;
+    const { tier, declined, gift: giftId, options } = parsed.data;
     try {
       const priced = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
@@ -1362,14 +1375,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const answers = await choices.lineAnswersOf(scope, version);
         const accepted = keptFor(version, declined, answers);
         const charged = await chargeFor(scope, choices, version, accepted, tier ?? null);
-        const totals = await totalsOf(scope, charged.lines, await paymentTerms(scope));
+        const adding = optionsToAdd(version, options);
+        const added = await chargeOptions(scope, version, accepted, charged.lines, adding);
+        // Every option on offer, priced on this work, for the page to show what each would add.
+        const offered = await chargeOptions(
+          scope,
+          version,
+          accepted,
+          charged.lines,
+          (await serviceOptionsOffered(scope, version)).map((o) => o.option),
+        );
+        const totals = await totalsOf(scope, [...charged.lines, ...added.lines], await paymentTerms(scope));
         const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
         const gift = await giftFor(scope, standing, version, giftId, accepted);
         const minutes =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
-          (gift?.minutes ?? 0);
+          (gift?.minutes ?? 0) +
+          (await optionMinutes(scope, version, adding));
         const { dates, nextWorkingDay } = standing.handyman
           ? await diaryDates(scope, standing.handyman.partyId, minutes, now, own)
           : NO_DIARY;
@@ -1382,6 +1406,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           addDays(ukDay(now), 1),
           await paymentTerms(scope),
           nextWorkingDay,
+          adding,
         );
         return {
           ...totals,
@@ -1389,6 +1414,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           dates,
           dateTiers,
+          ...(offered.priced.length
+            ? {
+                serviceOptions: offered.priced.map(({ option, pricePence }) => ({ option, pricePence })),
+              }
+            : {}),
         } satisfies QuoteChoicePrice;
       });
       return priced ? json(200, priced, cors) : json(404, NOT_FOUND, cors);

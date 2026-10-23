@@ -1,0 +1,149 @@
+/**
+ * The priced service options (the pricing-strategy calls of 22 Oct 2026, all (a)): segments are
+ * retired from pricing for good, and what EVE tried to guess, that different customers value
+ * different things, is sold to anyone who wants it. A photo report, tenant liaison and access, a
+ * guaranteed two-hour arrival window, key collection.
+ *
+ * Each one's price is the business's setting (`quoting.service_options`): a fixed amount, plus a
+ * percentage of what the work the customer keeps comes to at their date tier. The page shows them
+ * before booking; the checkout prices the ones chosen again, and the price writer makes each one a
+ * line of the approved version (`addServiceOptionLines`), on the `service_option` basis, recorded
+ * in the version's price factors. Nothing here reads who the customer is: the inputs are the
+ * version, its lines and the business's settings.
+ *
+ * Options are offered on a version priced at Handy's price card (`pricing.factorBasis`), the quote
+ * agent's drafts and every edit of them, because that is the version whose pay is the handyman's
+ * own card on the time kept (call C5a): an option's minutes pay him as any line's do.
+ */
+import { SERVICE_OPTIONS, type ServiceOption } from '@handy-os/contracts';
+import type { BusinessScope } from '@handy-os/db';
+import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
+import { loadServiceOptionsConfig, type ServiceOptionsConfig } from './quote-agent-settings';
+import type { QuoteLineView, QuoteVersionView } from './quotes';
+import { settingsVersionOf } from './rate-card-pricing';
+
+/** One option on offer, at the business's price for it. */
+export interface ServiceOptionOffered {
+  option: ServiceOption;
+  label: string;
+  summary: string;
+  fixedPence: number;
+  percentBps: number;
+  minutes: number;
+}
+
+/** One option chosen, priced on the work it is added to. */
+export interface PricedServiceOption extends ChosenServiceOption {
+  option: ServiceOption;
+  label: string;
+  summary: string;
+  minutes: number;
+}
+
+/** A service option named that the quote does not offer. */
+export class ServiceOptionUnavailableError extends Error {
+  constructor(readonly option: string) {
+    super(`the service option ${option} is not on offer for this quote`);
+    this.name = 'ServiceOptionUnavailableError';
+  }
+}
+
+/** The key of the line a chosen option is on the quote: its identity across the quote's versions. */
+export const serviceOptionLineKey = (option: ServiceOption): string => `service_option:${option}`;
+
+/** Whether a line of a version is a service option the customer chose. */
+export const isServiceOptionLine = (line: Pick<QuoteLineView, 'priceBasis'>): boolean =>
+  line.priceBasis === 'service_option';
+
+/** Which option a line is, or null for a line of the work. */
+export function serviceOptionOfLine(
+  line: Pick<QuoteLineView, 'priceBasis' | 'lineKey'>,
+): ServiceOption | null {
+  if (!isServiceOptionLine(line)) return null;
+  const option = line.lineKey.slice('service_option:'.length);
+  return (SERVICE_OPTIONS as readonly string[]).includes(option) ? (option as ServiceOption) : null;
+}
+
+/** Whether a version is priced at Handy's price card: the one whose pay a service option's time follows. */
+const pricedAtPriceCard = (version: Pick<QuoteVersionView, 'pricing'>): boolean => {
+  const pricing = version.pricing as { factorBasis?: unknown } | null;
+  return typeof pricing?.factorBasis === 'object' && pricing.factorBasis !== null;
+};
+
+/** The options switched on, in the vocabulary's order. */
+const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
+  SERVICE_OPTIONS.flatMap((option) => {
+    const rule = config[option];
+    return rule.enabled
+      ? [
+          {
+            option,
+            label: rule.label,
+            summary: rule.summary,
+            fixedPence: rule.fixedPence,
+            percentBps: rule.percentBps,
+            minutes: rule.minutes,
+          },
+        ]
+      : [];
+  });
+
+/**
+ * The options a version offers: every one the business has on, the same for every customer, on an
+ * approved version priced at Handy's price card that has none chosen yet. Empty otherwise.
+ */
+export async function serviceOptionsOffered(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<ServiceOptionOffered[]> {
+  if (version.status !== 'approved' || !pricedAtPriceCard(version)) return [];
+  if (version.lines.some(isServiceOptionLine)) return [];
+  return enabledOf(await loadServiceOptionsConfig(scope));
+}
+
+/** The settings version the options were priced at, for the price record. */
+export async function serviceOptionsSettingsVersion(scope: BusinessScope): Promise<string> {
+  return `service_option:${settingsVersionOf(await loadServiceOptionsConfig(scope))}`;
+}
+
+/**
+ * The options named, priced on the work kept: `workPence` is what the work lines kept come to at
+ * the customer's tier, VAT included. Refused when one is not on offer. In the vocabulary's order,
+ * whatever order they were named in.
+ */
+export function priceServiceOptions(
+  offered: readonly ServiceOptionOffered[],
+  chosen: readonly ServiceOption[],
+  workPence: number,
+): PricedServiceOption[] {
+  for (const option of chosen)
+    if (!offered.some((o) => o.option === option)) throw new ServiceOptionUnavailableError(option);
+  return offered
+    .filter((o) => chosen.includes(o.option))
+    .map((o) => ({
+      ...o,
+      lineKey: serviceOptionLineKey(o.option),
+      workPence,
+      pricePence: serviceOptionPence(o, workPence),
+    }));
+}
+
+/**
+ * The VAT rate an option is sold under: the work's own, as the quote's lines were priced (the
+ * highest of the lines kept, as for the welcome gift).
+ */
+export const serviceOptionVatRateBps = (kept: ReadonlyArray<Pick<QuoteLineView, 'vatRateBps'>>): number =>
+  Math.max(0, ...kept.map((line) => line.vatRateBps));
+
+/** Chosen options as lines money can charge: all of each option's price is its labour, in the work's category vocabulary. */
+export const serviceOptionQuotedLines = (priced: readonly PricedServiceOption[], vatRateBps: number) =>
+  priced.map((option) => ({
+    category: SERVICE_OPTION_CATEGORY,
+    labourPence: option.pricePence,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps,
+  }));
+
+/** The job category an option's line is in: none of the trades, so the price list's "other". */
+export const SERVICE_OPTION_CATEGORY = 'other' as const;

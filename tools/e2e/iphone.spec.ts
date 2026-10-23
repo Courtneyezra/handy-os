@@ -177,8 +177,14 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/One job left for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
-  // Flex is the tier the page opens on; she offers two of its days.
+  // Flex is the tier the page opens on. She adds a photo report, at the one price for everyone,
+  // then offers two of its days.
   await expect(page.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
+  const extras = page.getByRole('list', { name: 'Add to your visit' });
+  await extras.getByRole('checkbox', { name: /Photo report/ }).tap();
+  await expect(extras.getByRole('checkbox', { name: /Photo report/ })).toBeChecked();
+  await expect(extras.getByText('+£15', { exact: true })).toBeVisible();
+  await shot(page, info, 'wp7-02b-photo-report-added');
   await page.getByRole('button', { name: /Tue 13 Oct/ }).tap();
   await page.getByRole('button', { name: /Mon 12 Oct/ }).tap();
   await shot(page, info, 'wp7-03-flex-dates');
@@ -191,6 +197,7 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   const jobs = page.getByRole('list', { name: 'The jobs on your quote' });
   await expect(jobs.getByText('Approved', { exact: true })).toHaveCount(2);
   await expect(jobs.getByText('Declined: left for another visit')).toBeVisible();
+  await expect(jobs.getByText('Added to your visit')).toBeVisible();
   await shot(page, info, 'wp7-04-job-status');
   await status.getByRole('button', { name: 'Message us' }).tap();
   await expect(status.getByRole('status')).toContainText('We have sent you a WhatsApp from');

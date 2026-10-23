@@ -17,6 +17,7 @@ import { vatWithin } from '@handy-os/domain';
 import { and, asc, eq, gt, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
 import { loadWelcomeGiftConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
+import { isServiceOptionLine } from './service-options';
 
 const { contractorProfiles, checkouts, jobs, parties, payments, skus } = schema;
 
@@ -127,7 +128,9 @@ export async function welcomeGiftPool(
       ),
     );
   if (!profile?.skills.length) return [];
-  const quoted = new Set<string>(version.lines.map((line) => line.category));
+  const quoted = new Set<string>(
+    version.lines.filter((line) => !isServiceOptionLine(line)).map((line) => line.category),
+  );
   const rows = await scope.tx
     .select({
       id: skus.id,
@@ -174,7 +177,8 @@ export async function welcomeGiftOffer(
 ): Promise<WelcomeGiftOffer | null> {
   const config = await loadWelcomeGiftConfig(scope);
   if (!config.enabled) return null;
-  if (sumOf(input.version.lines) < config.minQuotePence) return null;
+  if (sumOf(input.version.lines.filter((line) => !isServiceOptionLine(line))) < config.minQuotePence)
+    return null;
   if (config.firstTimeOnly && (await hadWelcomeOrPaidJob(scope, input))) return null;
   const options = await welcomeGiftPool(
     scope,
@@ -197,7 +201,10 @@ export async function grantWelcomeGift(
   const offer = await welcomeGiftOffer(scope, input);
   const option = offer?.options.find((o) => o.id === input.giftId);
   if (!offer || !option) throw new WelcomeGiftUnavailableError('that gift is not on offer');
-  const kept = input.version.lines.filter((line) => input.acceptedLineKeys.includes(line.lineKey));
+  // The floor is on the work kept: a service option added to it is not the work.
+  const kept = input.version.lines.filter(
+    (line) => input.acceptedLineKeys.includes(line.lineKey) && !isServiceOptionLine(line),
+  );
   if (sumOf(kept) < offer.minQuotePence)
     throw new WelcomeGiftUnavailableError('the jobs kept come to less than the gift needs');
   const { handymanPayBps } = await loadWelcomeGiftConfig(scope);
