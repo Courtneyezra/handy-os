@@ -203,6 +203,27 @@ describe('the lead agent on the desk', () => {
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'safety-bridge' });
   });
 
+  it('rings an accepted emergency call alongside a photo and job news', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'photo-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    const accepted = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Yes please ring me. Here is the leak.',
+      media: [
+        { id: 'leak-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'photo-bridge' });
+  });
+
   it.each([
     "In five minutes since I'm at work.",
     "At 3pm since I'm at work.",

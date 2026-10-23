@@ -582,6 +582,22 @@ describe('what an answer says', () => {
     expect(readOfferAnswer('here you go', offer, { media: true })?.kind).toBe('declined');
   });
 
+  it.each([false, true])('reads attached media across the whole message (emergency: %s)', (emergency) => {
+    const opts = { media: true, emergency };
+    expect(readOfferAnswer('Yes please ring me. Here is the leak.', offer, opts)).toMatchObject({
+      kind: 'yes',
+    });
+    expect(readOfferAnswer('Here is the leak. Yes please.', offer, opts)).toMatchObject({ kind: 'yes' });
+    expect(readOfferAnswer('Ring me. Here is the leak.', offer, opts)).toMatchObject({ kind: 'yes' });
+    expect(readOfferAnswer('Here you go', offer, opts)).toEqual({
+      kind: 'declined',
+      why: 'they sent photos instead',
+    });
+    expect(readOfferAnswer('Yes please ring me. No thanks.', offer, opts)).toMatchObject({
+      kind: 'declined',
+    });
+  });
+
   it('books named times and leaves menu positions for a person', () => {
     expect(readOfferAnswer('11am works', offer)).toMatchObject({
       kind: 'slot',
@@ -752,7 +768,7 @@ describe('what an answer says', () => {
     }
     expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('give me a ring', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('yes please', offer, { media: true })).toMatchObject({ kind: 'declined' });
+    expect(readOfferAnswer('yes please', offer, { media: true })).toMatchObject({ kind: 'yes' });
     expect(readOfferAnswer('here are the photos, but ring me now', offer, { media: true })?.kind).toBe(
       'later',
     );

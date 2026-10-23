@@ -627,19 +627,24 @@ export function readOfferAnswer(
   opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
 ): OfferAnswer | null {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
+  const explicitYes = sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence));
+  const photosInstead =
+    opts.media &&
+    !opts.callRead &&
+    !explicitYes &&
+    !sentences.some((sentence) => RE_CALL_PHRASE.test(normalised(sentence)) || ringsNow(sentence, false));
   const answers = sentences.map((sentence) =>
     readOfferSentence(sentence, offer, {
-      ...opts,
+      now: opts.now,
       callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
     }),
   );
   const declined = answers.find((answer) => answer?.kind === 'declined');
   if (declined) return declined;
+  if (photosInstead) return { kind: 'declined', why: 'they sent photos instead' };
   const consent =
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
-    (sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence))
-      ? { kind: 'yes' as const }
-      : null);
+    (explicitYes ? { kind: 'yes' as const } : null);
   if (consent) {
     if (
       !opts.emergency &&
@@ -658,7 +663,7 @@ export function readOfferAnswer(
 function readOfferSentence(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date },
+  opts: { callRead?: boolean; now?: Date },
 ): OfferAnswer | null {
   const body = text.trim();
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
@@ -671,7 +676,6 @@ function readOfferSentence(
   const slot =
     pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
   if (slot) return { kind: 'slot', slot };
-  if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
   if (
     (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
