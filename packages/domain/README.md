@@ -24,6 +24,11 @@ The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-o
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
 
+Reopened fields retain canonical taxonomy keys. Other field names become slugs of at most 40
+characters, with a question-id suffix when a different question would collide with an existing
+key, including an unmet earlier reopen. Distinct questions therefore remain independently required;
+`src/gate.test.ts` covers colliding bedroom and bathroom door questions.
+
 ## Gate precision (`src/gate-precision.ts`)
 
 The share of gate passes whose quote was sent with at most minor edits, per category (PRD.md

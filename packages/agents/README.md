@@ -294,7 +294,11 @@ below names the test or journey that proves it.
   and quoter reopen behavior. Without that mark, every required field must meet its confidence
   threshold. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
-  whose quote is deferred or unavailable lands on Ben's list. Proved by
+  whose quote is deferred or unavailable lands on Ben's list. If drafting or reopening fails after
+  a reply was staged, the turn holds the draft for Ben and removes sentences mentioning quotes,
+  prices, pricing, costs or sending something over from both automatic and proposed replies;
+  if nothing remains, it sends nothing. A photo already held for customer-media review adds no
+  second lead media-review card. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
   low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.
 - **Muted while held.** Proved by journey `ben-takes-thread-agent-muted`, and

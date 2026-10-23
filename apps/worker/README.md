@@ -120,6 +120,15 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
   and engine fallback; a new model run cannot replace the stored questions. Under the gate, a
   quote-agent version still at `draft` awaits answers when its stored questions reopen the gate.
   `src/quote-agent-journeys.test.ts` and `src/quote-draft.test.ts` cover these replay paths.
+- **A crashed desk turn.** Before calling the quote models, the desk's quoting lane reads any
+  stored agent draft for the same job and first-draft or source-version redraft attempt. It reuses
+  that version and its questions. Lead decisions and gate records flush together before sending;
+  an inbound turn with any committed lead log keeps that whole log, without appending retry steps
+  or gate kinds. Inbound log keys use the turn id; nudge and scoped triggers keep run-id keys.
+  If the case was not saved, the retry runs the lead pass again to rebuild its case effects through
+  the existing handled-turn/save boundary. A recorded reply under the turn's lead send key supplies
+  the send result without another delivery. `src/desk-turn-retry.test.ts` covers failures before
+  and after sending, recovered brief facts, quote reference and reopened gate, and queue settlement.
 
 Proved by the journeys `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft`
 (`packages/evals/v1`, fixture `scoped-job`). `src/quote-agent-journeys.test.ts` plays both through
