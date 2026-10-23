@@ -2,15 +2,14 @@
  * The scoping gate (PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4): whether a case's brief
  * is complete enough for the quote agent to draft from. It passes when every field its category
  * requires is on the brief at or above that field's confidence threshold, or when Ben has marked
- * the case scoped. A list category (odd_jobs) also requires, for each job on its list, the fields
+ * the case scoped. An odd_jobs brief or any multi-job list also requires, for each listed job, the fields
  * its own kind of work needs (`requiredFields`), so three doors, two curtain poles and a room to
  * paint are each scoped before the postcode is asked and the quote drafted. Otherwise it fails and names what is missing, with the evidence that would
  * settle each field (a photo, a measurement or an answer), so the lead agent asks for exactly that.
  *
  * The question budget starts at five (the taxonomy's `questionBudget`), one more for each job on a
  * list scoped against its own kind of work (`questionBudgetOf`): while questions remain the
- * next step is to ask; once it is spent the next step is to offer a call or a site visit, never a
- * sixth question.
+ * next step is to ask; once it is spent the next step is to offer a call or a site visit.
  *
  * The quoter's feedback reopens the gate (`reopenGate`): the quote agent's high-impact open
  * questions put back only the fields they are about, and the gate then asks for nothing else. A
@@ -113,7 +112,7 @@ export function categoryRule(rules: GateRules, category: string | null): GateCat
   return (category && rules.categories.find((c) => c.id === category)) || null;
 }
 
-/** One job on a list category's job_type, and the category whose kind of work it is, if any. */
+/** One listed job and the category whose kind of work it is, if any. */
 export interface ListedJob {
   job: string;
   position: number;
@@ -122,8 +121,9 @@ export interface ListedJob {
 }
 
 /**
- * The jobs a list category's brief names (its job_type, several jobs separated by semicolons), each
- * with the first category whose `jobMatch` its words fit. Empty for any other category.
+ * Jobs separated by semicolons in job_type; odd_jobs also scopes a single listed job. A leading
+ * painting action wins over object matches, otherwise the first matching category supplies the kind.
+ * Empty for a single job outside a list category.
  */
 export function listedJobs(
   rules: Pick<GateRules, 'categories'>,
