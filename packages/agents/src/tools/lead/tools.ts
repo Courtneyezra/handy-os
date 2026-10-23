@@ -32,10 +32,9 @@ import {
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
-  OFFICE_HOURS,
+  nextCallMorning,
   render,
   sentencesOf,
-  ukParts,
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
@@ -136,12 +135,9 @@ const EARLIER_INVITATIONS = [
  * morning before opening on a working day, tomorrow, or the weekday after a weekend.
  */
 export function morningCallInvitation(now: Date): string {
-  const today = ukParts(now);
-  if (OFFICE_HOURS.days.includes(today.weekday) && today.hour < OFFICE_HOURS.startHour)
-    return 'Shall I give you a ring this morning?';
-  let ahead = 1;
-  while (!OFFICE_HOURS.days.includes((today.weekday + ahead) % 7)) ahead++;
-  const day = WEEKDAYS[(today.weekday + ahead) % 7]!;
+  const { ahead, weekday } = nextCallMorning(now);
+  if (ahead === 0) return 'Shall I give you a ring this morning?';
+  const day = WEEKDAYS[weekday]!;
   return ahead === 1
     ? 'Shall I give you a ring tomorrow morning?'
     : `Shall I give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
@@ -184,13 +180,30 @@ export function asBubbles(text: string): string {
 }
 
 /**
- * Whether the customer asked for a call (ruling 264): the router read a call request on this turn,
- * or a message of theirs since anyone else last wrote asks for one. A call is never offered unasked.
+ * Whether the customer asked for a call: the router read a call request on this turn, or a message
+ * of theirs since anyone else last wrote asks for one. An ask lets the call be offered on the first
+ * reply, or again after they declined it (ruling 250: "never offered again in that job unless they ask").
  */
 export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thread'>): boolean {
   if (leadCase.requests?.some((request) => request.intent === 'asking_for_call')) return true;
   const since = leadCase.thread.findLastIndex((m) => m.from !== 'customer');
   return leadCase.thread.slice(since + 1).some((m) => asksForCall(m.text));
+}
+
+/** A sentence asking the customer for a photo or a video. */
+const RE_MEDIA_ASK =
+  /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
+
+/**
+ * Whether the call is still to be offered on this case (rulings 250, 266): call-first is on, the case
+ * is being scoped, and nothing bars the offer. A photo or video ask waits until the offer is turned
+ * down or left unanswered, so evidence intake never goes ahead of the call.
+ */
+async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
+  const c = ctx.leadCase;
+  if (!c.callFirst || c.state !== 'chat_scoping') return false;
+  if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
+  return (await ladderLevel(ctx, 'offer_call')) !== 'never';
 }
 
 /** The emojis a reply may carry (ruling 264): a wave, a smile or a laugh, one at most. */
@@ -678,16 +691,20 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call from you, Ben, only when they have asked for one: now inside working hours, the next working morning outside them. Say the offer in your reply. Never unasked, never to a customer who asked for text only, and once per conversation.',
+    'Offer the customer a call from you, Ben (call first, ruling 266): once they have described every job they want done and are not still listing more, never on your first reply, or whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
-    if (!customerAskedForCall(c))
-      return refuse('a call is offered only when the customer asks for one (ruling 264): carry on in chat');
+    const asked = customerAskedForCall(c);
+    // Call first (rulings 250, 258, 266): once the job is described, never on the first reply.
+    if (!asked && !c.thread.some((m) => m.from !== 'customer'))
+      return refuse('not on your first reply: offer the call once they have described the job');
+    if (!asked && c.spokeToPerson)
+      return refuse('they have already spoken to you, so no call is offered unless they ask (ruling 259)');
     if ((await ladderLevel(ctx, 'offer_call')) === 'never')
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
-    if (c.callOffered || ctx.effects.some((e) => e.kind === 'offer_call'))
+    if (ctx.effects.some((e) => e.kind === 'offer_call') || (c.callOffered && !(asked && c.callDeclined)))
       return refuse('a call has already been offered in this conversation: do not offer it again');
     if (args.when === 'now' && !c.workingHours)
       return refuse('outside working hours the call is offered for the next working morning');
@@ -850,6 +867,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       (q) => isCallInvitation(q, 'next_working_morning') && q.trim().toLowerCase() !== morning.toLowerCase(),
     );
     if (wrongDay) return refuse(`"${wrongDay}" names the wrong day: say "${morning}" exactly`);
+    const media = sentencesOf(text).find((sentence) => RE_MEDIA_ASK.test(sentence));
+    if (media && offer?.kind === 'offer_call')
+      return refuse(
+        'the call offer goes on its own: ask for a photo or video only once they turn the call down or leave it',
+      );
+    if (media && (await callStillToCome(ctx)))
+      return refuse(
+        'call first (ruling 266): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+      );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
     );
@@ -875,7 +901,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const budget = caseQuestionBudget(c, ctx.config);
     if (scoped.length && c.questionsAsked + scoped.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: ask Ben (flag_human) instead of asking again`,
+        `the question budget of ${budget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);

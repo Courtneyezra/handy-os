@@ -465,7 +465,9 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       return {
         tools: [
           oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
-          leadSend('Happy to do both on one visit. Have you got the new toilet seat already?'),
+          leadSend(
+            'Happy to do both on one visit. Have you got the new toilet seat already?\n\nFancy a quick call?',
+          ),
         ],
       };
     return leadFinal;
@@ -1509,7 +1511,7 @@ export function createV1Door(
         db,
         business,
         'comms.approved_templates',
-        { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+        { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
         now(),
       );
       await withBusiness(db, business, async (scope) => {
@@ -2454,7 +2456,7 @@ export function createV1Door(
     const [sent] = ended
       ? await admin<{ occurred_at: Date }>(
           `select occurred_at from turns where business_id = $1 and conversation_id = $2
-             and direction = 'outbound' and template_id is not null and status in ('sent', 'delivered')
+             and direction = 'outbound' and status in ('sent', 'delivered')
              and occurred_at >= $3 order by occurred_at limit 1`,
           [business.businessId, stored.conversationId, ended.occurred_at],
         )
@@ -2889,6 +2891,28 @@ export function createV1Door(
       const before = await caseState();
       play.refused = null;
       await act(beat, journey);
+      // An emergency rings Ben at once on the lead lane (rulings 256, 266). The door then ends his
+      // unanswered leg, and its miss follow-up, so the later journeys can ring him.
+      if (journey.id === 'emergency-any-hour' && beat.do === 'customer' && /pouring/.test(beat.text ?? '')) {
+        const call = voice.placed.slice(voiceAt)[0];
+        if (!call || call.to !== BEN_PHONE || call.from !== MASKED_POOL)
+          throw new Error('the emergency did not ring Ben at once from the pool number');
+        const [open] = await admin<{ id: string }>(
+          `select id from bridge_calls where status = 'ringing_assignee' order by occurred_at desc limit 1`,
+        );
+        if (open) {
+          await onAssigneeStatus(
+            db,
+            business,
+            open.id,
+            { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+            { ...bridge, now },
+          );
+          await admin(
+            `update queue.jobs set status = 'done' where status = 'pending' and type = 'call.ben_missed'`,
+          );
+        }
+      }
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)

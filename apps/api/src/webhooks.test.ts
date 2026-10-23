@@ -1025,12 +1025,12 @@ describe('the call bridge webhooks', () => {
     }
   });
 
-  it('rings the assignee from the business number, sends the approved missed-call text once, and keeps the recording', async () => {
+  it('rings the assignee from the business number, sends the missed-call text once, and keeps the recording', async () => {
     await setTestSetting(
       t.db,
       seeded.second,
       'comms.approved_templates',
-      { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+      { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
       NOW,
     );
     const callSid = sid('CA');
@@ -1053,11 +1053,12 @@ describe('the call bridge webhooks', () => {
     );
     expect(await missed.text()).toContain('sent you a text');
     const after = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
+    // The seeded customer wrote on WhatsApp within the day: Ben's own words go, not the template.
     expect(after.slice(before.length)).toEqual([
       expect.objectContaining({
         channel: 'whatsapp',
         to: seeded.second.customerPhone,
-        template: expect.objectContaining({ id: `HX${'a'.repeat(32)}` }),
+        body: 'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
       }),
     ]);
     await twilio(

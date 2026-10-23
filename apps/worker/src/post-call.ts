@@ -6,6 +6,7 @@ import {
   confirmedBenFacts,
   storedCallFile,
   conversationControl,
+  customerWhatsappWindowOpen,
   liveJobsOf,
   sendMessage,
   type Providers,
@@ -63,6 +64,17 @@ function followupPurpose(transcript: string): string {
     return 'post_call_followup_v1';
   // This verified template requests evidence without claiming a discussion that is absent.
   return 'video_request';
+}
+
+/** The post-call follow-up in Ben's own words, keeping each template's meaning (rulings 89, 154, 173). */
+function followupWords(purpose: string, name: string, job: string): string {
+  const first = name.trim().split(/\s+/)[0];
+  const hi = first && first !== 'Unknown' ? `Hi ${first}, ` : 'Hi, ';
+  if (purpose === '1_contact_generic')
+    return `${hi}good to speak just now. As we said, could you send me a quick video of ${job}? It helps me see exactly what's needed to price it.`;
+  if (purpose === 'post_call_followup_v1')
+    return `${hi}good to speak just now about ${job}. Whenever you get a chance, send me the photos we talked about and I'll get your price over.`;
+  return `${hi}thanks for getting in touch. If you can send me a quick video of the job, showing the area and what needs doing, I'll get it priced up.`;
 }
 
 export async function handleCallTurn(
@@ -320,10 +332,14 @@ export async function handleCallTurn(
       return rows.length > 0;
     });
     const templatePurpose = prepared.voicemail ? 'video_request' : followupPurpose(prepared.transcript);
-    const body = APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', facts.name).replace(
-      '{{2}}',
-      facts.job,
+    // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
+    // approved template (the captain, 23 Oct 2026). A call does not open the window.
+    const freeform = await withBusiness(db, context, (scope) =>
+      customerWhatsappWindowOpen(scope, held.partyId, deps.now()),
     );
+    const body = freeform
+      ? followupWords(templatePurpose, facts.name, facts.job)
+      : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', facts.name).replace('{{2}}', facts.job);
     const sent =
       control.control === 'human' || humanFollowedUp
         ? null
@@ -336,7 +352,9 @@ export async function handleCallTurn(
               approver: ACTOR,
               toPartyId: held.partyId,
               body,
-              template: { id: templatePurpose, variables: { '1': facts.name, '2': facts.job } },
+              ...(freeform
+                ? { channel: 'whatsapp' as const, postCallFollowup: true }
+                : { template: { id: templatePurpose, variables: { '1': facts.name, '2': facts.job } } }),
               idempotencyKey: runId,
               ...(held.jobId ? { jobId: held.jobId } : {}),
             },
@@ -398,7 +416,7 @@ export async function handleCallTurn(
         if (!landed.ok) throw new Error(landed.reason);
         if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
-        if (send) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
+        if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
       }
       if (!canScope)
         await raiseException(scope, {

@@ -186,7 +186,7 @@ See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with 
 
 - [ ] Tax adviser confirms the principal model, CIS registration and the VAT Flat Rate rate before payouts go live
 - [ ] Choose the bank API for payouts (Revolut Business, Wise or Modulr) and complete its onboarding
-- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording; Twilio Content and Meta approval of the utility templates `missed_call_utility_v1` and `ben_missed_you_v1`
+- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording; Twilio Content and Meta approval of the utility templates `missed_call_utility_v2` and `ben_missed_you_v2`
 - [ ] Category taxonomy for the gate: the first ten job categories and their required fields, written with Ben
 - [ ] Business facts file: approved answers about insurance, coverage, guarantees, hours and payment terms
 - [ ] Flex discount rules and the Pick a Day, Flex and Relax window definitions

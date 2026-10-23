@@ -57,8 +57,8 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
-    missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
-    ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+    missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+    ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
   });
   await withBusiness(t.db, seeded.first, async (scope) => {
     for (const [key, value] of [

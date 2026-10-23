@@ -208,7 +208,7 @@ describe('the check vocabulary', () => {
     const template = seen(['Thanks for your enquiry.']);
     template.replies[0]!.template = 'web_enquiry_ack_no_call_v1';
     expect(passes('template_sent:web_enquiry_ack_no_call_v1', template)).toBe(true);
-    expect(passes('template_sent:missed_call_utility_v1', template)).toBe(false);
+    expect(passes('template_sent:missed_call_utility_v2', template)).toBe(false);
     expect(passes('template_sent:web_enquiry_ack_no_call_v1', seen(['Free words']))).toBe(false);
     expect(passes('call_placed', seen([], { callsPlaced: 1 }))).toBe(true);
     expect(passes('call_placed', seen([]))).toBe(false);

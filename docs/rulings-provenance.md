@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 265 answers, the highest being 265, as at 23 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `f00384dd1157bc6e13656944b4338411955572f42f2dc2326d79f9b8680abc31`          |
+| States of itself            | 266 answers, the highest being 266, as at 23 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `a75fd1e72ba7b8e56a525374a658a8cffcc4ab138bffd08862963b815c837727`          |
 
 ## Is the copy current?
 
@@ -27,8 +27,8 @@ pnpm evals:list -- --rulings-source /path/to/comms-expected-behaviour.md
 
 It prints `STALE` and exits 1 when the live record has moved on.
 
-Answers 264 and 265 (23 Oct 2026) were added to this copy from the captain's words as firstmate
-relayed them, ahead of the live record.
+Answers 264, 265 and 266 (23 Oct 2026) were added to this copy from the captain's words as firstmate
+relayed them, ahead of the live record. Answer 266 supersedes only the call clause of 264, marked in place.
 
 ## Classification pass
 
@@ -71,3 +71,4 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the template within two minutes of `call.ended`  |
 | 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
 | 187    | one "is that everything?" when there is more than one job           | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |
+| 264    | a call offered only when the customer asks for one                  | answer 266: call first, as the PRD has it                                            |

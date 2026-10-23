@@ -47,7 +47,7 @@ import type { CaseFile, Party, Turn } from './case-file';
 import { isCallOfferLine, type CallOfferLineKind, type FixedLine } from './fixed-lines';
 import { asksForCall, bareQuoteRequest } from './lexicon';
 import { recordedScope } from './scoping';
-import { isWithinClock, SOCIABLE_HOURS, ukParts } from './uk-clock';
+import { isWithinClock, OFFICE_HOURS, SOCIABLE_HOURS, ukParts } from './uk-clock';
 
 export { isCallOfferLine, type CallOfferLineKind };
 
@@ -93,7 +93,8 @@ export interface CallOfferEvent {
     | 'rung_now'
     | 'slot_booked'
     | 'asked_after_decline'
-    | 'ben_missed';
+    | 'ben_missed'
+    | 'customer_missed';
   /** What happened, in the desk's own words: never the customer's. */
   detail: string | null;
   turnId: string | null;
@@ -111,6 +112,11 @@ export interface CallOffer {
   slots: CallSlot[];
   /** False for call-only invitations: a bare number/ordinal cannot pick a time they never saw. Absent on older menu offers. */
   slotMenuShown?: boolean;
+  /**
+   * The UK day (YYYY-MM-DD) of the working morning an out-of-hours offer named ("Shall I give you a
+   * ring on Monday morning?"): a plain yes books that morning's first free slot. Absent otherwise.
+   */
+  morningOf?: string;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -175,6 +181,18 @@ export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]):
 export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
+/** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
+export const CUSTOMER_MISSED_LINE =
+  'Sorry I missed you, when suits for a call? Or send me some photos or a quick video here.';
+/** A missed inbound call from a customer whose WhatsApp window is open. */
+export const INBOUND_MISSED_LINE =
+  'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.';
+/** The call that rides on an emergency's safety advice, rung at once (rulings 256, 266). */
+export const EMERGENCY_CALL_LINE = "I'll give you a ring now.";
+/** How long after an emergency call is rung a further emergency message leaves Ben's line alone. */
+export const EMERGENCY_RING_AGAIN_AFTER_MS = 60 * 60_000;
+/** An emergency when Ben could not be rung: the advice stands and he picks it up himself (ruling 89). */
+export const EMERGENCY_UNBRIDGED_LINE = "I'll pick this up as soon as I can.";
 
 /** Ask when suits after consent, without listing a clock menu. */
 export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
@@ -343,15 +361,15 @@ export function emergencySafetyAdvice(text: string): string | null {
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return 'Keep clear of the electrical danger and call an electrician.';
   if (affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i))
-    return 'Stay somewhere secure while Ben talks through the next steps.';
+    return "Stay somewhere secure and I'll talk you through the next steps.";
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
     affirmative(/\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working)\b/i)
   )
-    return 'Ben can talk through the next steps on the phone.';
-  return affirmative(/\bemergency\b/i) ? 'Ben can talk through the next steps on the phone.' : null;
+    return 'I can talk you through the next steps on the phone.';
+  return affirmative(/\bemergency\b/i) ? 'I can talk you through the next steps on the phone.' : null;
 }
 
 export interface OfferTimes {
@@ -630,10 +648,41 @@ function event(
   offer.history.push({ at: at.toISOString(), event: e, detail, turnId });
 }
 
+const ukDayKey = (d: Date) => {
+  const p = ukParts(d);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+};
+
+/**
+ * The next working morning from `at`, on the UK office clock: this morning before opening on a
+ * working day, else the next working day. How many days ahead, its weekday and its UK day; the
+ * out-of-hours call offer names it and a yes to that offer books it.
+ */
+export function nextCallMorning(at: Date): { ahead: number; weekday: number; day: string } {
+  const today = ukParts(at);
+  if (OFFICE_HOURS.days.includes(today.weekday) && today.hour < OFFICE_HOURS.startHour)
+    return { ahead: 0, weekday: today.weekday, day: ukDayKey(at) };
+  let ahead = 1;
+  while (!OFFICE_HOURS.days.includes((today.weekday + ahead) % 7)) ahead++;
+  return {
+    ahead,
+    weekday: (today.weekday + ahead) % 7,
+    day: ukDayKey(new Date(at.getTime() + ahead * 86_400_000)),
+  };
+}
+
+/** The first free slot on the named morning, before midday, or null when that morning has none. */
+export function morningSlot(slots: readonly CallSlot[], day: string): CallSlot | null {
+  return (
+    slots.find((s) => ukDayKey(new Date(s.startsAt)) === day && ukParts(new Date(s.startsAt)).hour < 12) ??
+    null
+  );
+}
+
 /** The offer, recorded once the reply carrying it has gone. */
 export function recordOffer(
   file: CaseFile,
-  input: { at: Date; turnId: string | null; nowOffered: boolean; slots: CallSlot[] },
+  input: { at: Date; turnId: string | null; nowOffered: boolean; slots: CallSlot[]; morningOf?: string },
 ): CallOffer {
   const offer: CallOffer = {
     state: 'offered',
@@ -642,6 +691,7 @@ export function recordOffer(
     nowOffered: input.nowOffered,
     slots: input.slots,
     slotMenuShown: false,
+    ...(input.morningOf ? { morningOf: input.morningOf } : {}),
     nudgedAt: null,
     nudgeNotSent: null,
     takenAs: null,
@@ -675,6 +725,7 @@ export function recordTimesAgain(
   offer.slots = slots;
   offer.slotMenuShown = false;
   offer.nowOffered = false;
+  delete offer.morningOf;
   event(offer, at, 'times_again', why, turnId);
 }
 
@@ -706,7 +757,32 @@ export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], t
   offer.nowOffered = false;
   offer.slots = slots;
   offer.slotMenuShown = false;
+  delete offer.morningOf;
   event(offer, at, 'ben_missed', 'Ben missed the call and its retry: which time suits', turnId);
+}
+
+/**
+ * The customer missed the call Ben placed (ruling 250: "sorry we missed you, when suits for a
+ * call?"): the offer stands again, so the time they reply with is read as a callback time, as after
+ * Ben missed it. Once a bridge; false when the offer is not that call's.
+ */
+export function recordCustomerMissed(
+  offer: CallOffer,
+  at: Date,
+  bridgeId: string,
+  slots: CallSlot[],
+): boolean {
+  if (offer.state !== 'taken' || (offer.takenAs === 'now' && offer.bridgeId !== bridgeId)) return false;
+  if (offer.history.some((h) => h.event === 'customer_missed' && h.detail === `bridge ${bridgeId}`))
+    return false;
+  offer.state = 'offered';
+  offer.takenAs = null;
+  offer.nowOffered = false;
+  offer.slots = slots;
+  offer.slotMenuShown = false;
+  delete offer.morningOf;
+  event(offer, at, 'customer_missed', `bridge ${bridgeId}`, null);
+  return true;
 }
 
 export function recordNudge(

@@ -60,7 +60,6 @@
                 "opened",
                 "Ben will confirm",
                 "whether we can",
-                "call",
                 "is that everything",
                 "anything else"
               ]
@@ -73,7 +72,7 @@
           "checkpoints": [
             {
               "id": "together",
-              "title": "Still one case and nothing for Ben, and no call is offered unasked",
+              "title": "Still one case and nothing for Ben, and the call is not offered again",
               "replied": true,
               "sameCase": true,
               "openCases": 1,

@@ -196,7 +196,7 @@ export function leadCaseOf(
   file: CaseFile,
   turn: Turn,
   party: Party,
-  opts: { now: Date; jobId: string | null; humanHoldsThread?: boolean },
+  opts: { now: Date; jobId: string | null; humanHoldsThread?: boolean; callFirst?: boolean | undefined },
 ): LeadCase {
   const { messages, byTurn } = leadThreadOf(file);
   const channel = channelOf(turn);
@@ -226,6 +226,8 @@ export function leadCaseOf(
       return n ? [`q${n}.${subject![2]}`] : [];
     }),
     callOffered: party.callOffered || !!file.callOffer,
+    callDeclined: file.callOffer?.state === 'declined',
+    ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
     spokeToPerson: party.alreadyRung || messages.some((m) => m.from === 'call'),

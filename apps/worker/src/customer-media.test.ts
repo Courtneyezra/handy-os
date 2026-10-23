@@ -395,7 +395,7 @@ it('offers text or a call when the download fails, without claiming to see the p
   expect(sent).toHaveLength(1);
   expect(sent[0]!.body).toContain("couldn't open");
   expect(sent[0]!.body).toContain('type it out');
-  // A call is offered only when the customer asks for one (ruling 264).
+  // The unreadable-attachment line asks them to type it out, with no call offer.
   expect(sent[0]!.body).not.toMatch(/call|ring/);
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({

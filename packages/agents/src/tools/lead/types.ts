@@ -113,6 +113,13 @@ export interface LeadCase {
    */
   settledQuestions?: string[];
   callOffered: boolean;
+  /**
+   * Call-first is switched on for the business (`call.first_enabled`): the call is offered before
+   * any photo or video ask (ruling 266). Absent where no call can be offered at all.
+   */
+  callFirst?: boolean;
+  /** The customer turned the offer down: it is offered again only if they ask (ruling 250). */
+  callDeclined?: boolean;
   /** The customer said text only: no call is offered. */
   prefersText: boolean;
   /** The customer has already spoken to a person (Ben's call, or they rang in). */

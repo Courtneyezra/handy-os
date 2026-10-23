@@ -73,11 +73,11 @@ export const APPROVED_SMS_TEMPLATES = {
    */
   missed_call_utility: {
     sender: 'system.call_bridge',
-    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v1!.body, body),
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v2!.body, body),
   },
   ben_missed_you: {
     sender: 'system.call_bridge',
-    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v1!.body, body),
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),
   },
   missed_call_ack: {
     sender: 'system.call_bridge',

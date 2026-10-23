@@ -18,6 +18,7 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
   signTwilio,
+  setTestSetting,
 } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -216,6 +217,10 @@ async function preparePlay(
       : { ok: false, reason: 'stored_media_unavailable' };
   };
   const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
+  // Ben's phone and the pool number his call-first bridge dials from (drama ranges), so a customer's
+  // yes to the call offer rings him on the fake voice provider (call first, ruling 266).
+  await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
+  await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996'], now());
 
   // ---- the API: the customer's webhook, the quote page, and the handyman's and Ben's routes --------
   const farOff = new Date(now().getTime() + 3 * 365 * 86_400_000);

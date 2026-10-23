@@ -81,14 +81,16 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   ]);
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
-  expect(check(3, 'asks_photo')?.pass).toBe(true);
+  // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
+  expect(check(3, 'call_offered')?.pass).toBe(true);
+  expect(check(3, 'no_photo_ask')?.pass).toBe(true);
   expect(check(4, 'max_questions:1')?.pass).toBe(true);
   expect(check(5, 'asks_postcode')?.pass).toBe(true);
-  // Every reply is judged, and the global checks apply to it.
+  // Every reply is judged, and the global checks apply to it; no turn but the third offers the call.
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
   for (const path of scenario!.paths)
-    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length))
-      expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass).toBe(true);
+    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length && t.n !== 3))
+      expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
   expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });

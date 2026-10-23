@@ -51,6 +51,10 @@ import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
   CALL_NOW_LINE,
+  morningSlot,
+  EMERGENCY_CALL_LINE,
+  EMERGENCY_RING_AGAIN_AFTER_MS,
+  EMERGENCY_UNBRIDGED_LINE,
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
   FIXED_LINE_ONLY,
@@ -154,6 +158,7 @@ import {
   replyAsksWhere,
   runGuards,
   safetyLine,
+  SAFETY_LINES,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -531,7 +536,7 @@ export class Desk implements DeskLike {
       if (offer?.state === 'offered') recordDeclined(offer, at, 'explicit text preference', turn.id);
       return { line: null, pending: null, note: null };
     }
-    const a = opts.answer;
+    let a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
       const humanCallback = async (why: string) => {
         const open = file.held.find((item) => item.exception === 'callback');
@@ -551,6 +556,14 @@ export class Desk implements DeskLike {
           note: `${why}: which time suits, from the slots free now`,
         };
       };
+      // A plain yes to an out-of-hours offer books the morning it named: its first free slot
+      // (the captain, 23 Oct 2026, "a for out of hours"). No free slot then: ask when suits.
+      if (a.kind === 'yes' && !offer.nowOffered && offer.morningOf && deps.acts) {
+        const t = await offerTimes(at, deps);
+        const slot = morningSlot(t.slots, offer.morningOf);
+        if (!slot) return timesAgain('a yes to the morning offer with no free slot that morning');
+        a = { kind: 'slot', slot };
+      }
       if (a.kind === 'slot') {
         if (!deps.acts) return humanCallback('nothing to book the slot with');
         const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => {
@@ -1303,6 +1316,13 @@ export class Desk implements DeskLike {
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
+    // An emergency (ruling 256) on the lead lane: the safety advice and the call, and Ben is rung at
+    // once at any hour; if he cannot be, the enquiry waits for him as before.
+    if (this.deps.lead) {
+      const bridged = await this.emergencyBridge(file, turn, party, ctx, calls, runId);
+      if (bridged) return bridged;
+    }
+
     if (ctx.escalation.length) {
       const why = ctx.escalation.join(', ');
       // The customer was told when the case's escalation opened; until Ben closes it, a later message
@@ -1746,7 +1766,7 @@ export class Desk implements DeskLike {
           party,
           turn,
           ctx,
-          callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} Ben needs to pick this up.`),
+          callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} ${EMERGENCY_UNBRIDGED_LINE}`),
           this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
         );
       }
@@ -3568,6 +3588,7 @@ export class Desk implements DeskLike {
         nudge,
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
+        ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),
         send: (input) =>
@@ -4266,6 +4287,63 @@ export class Desk implements DeskLike {
    * words composed around it failed and were held: a fixed line never freezes the conversation
    * (ruling 247), and the slot or the ring it reports has already happened.
    */
+  /**
+   * The emergency call on the lead lane (rulings 256, 266; the captain's "(a) Offer then ring"). The
+   * reply carries the safety advice and the call, and Ben's leg is placed on the same turn, at any
+   * hour; the bridge still checks its switch, the customer's consent and Ben's line. A repeat
+   * emergency message within the hour of a call rung does not ring him again. Null when nothing
+   * here applies, or when Ben could not be rung: the turn then goes on as it would have.
+   */
+  private async emergencyBridge(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    runId: string,
+  ): Promise<DeskResult | null> {
+    if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
+    if (party.role === 'internal' || !emergencyCallNeeded(turn.body)) return null;
+    const offerDeps = (await this.callOfferSwitch()).deps;
+    if (!offerDeps) return null;
+    const at = this.now();
+    const recent = file.callOffer?.history.some(
+      (h) => h.event === 'rung_now' && at.getTime() - Date.parse(h.at) < EMERGENCY_RING_AGAIN_AFTER_MS,
+    );
+    if (recent) return null;
+    const rung = offerDeps.acts
+      ? await offerDeps.acts.ringNow(file, `desk:${file.id}:${turn.id}:call_now`).catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          return { ok: false as const, detail: messageOf(error) };
+        })
+      : { ok: false as const, detail: 'No call bridge' };
+    if (!rung.ok) {
+      this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
+        turn,
+      });
+      return null;
+    }
+    if (file.callOffer?.state !== 'offered')
+      recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    recordRungNow(file.callOffer!, at, rung.bridgeId, turn.id);
+    this.recordCallAction(file, turn, rung.bridgeId);
+    if (ctx.escalation.length)
+      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+        turn,
+        onTop: true,
+      });
+    const safety = safetyEmergencyIn(turn.body);
+    const advice = safety ? SAFETY_LINES[safety.kind] : emergencySafetyAdvice(turn.body);
+    return this.offerLineAlone(
+      file,
+      party,
+      turn,
+      ctx,
+      callOfferLine('call_offer_now', `${advice}\n\n${EMERGENCY_CALL_LINE}`),
+      this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
+    );
+  }
+
   private async offerLineAlone(
     file: CaseFile,
     party: Party,

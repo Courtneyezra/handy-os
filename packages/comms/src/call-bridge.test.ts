@@ -86,8 +86,8 @@ beforeAll(async () => {
       business,
       'comms.approved_templates',
       {
-        missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
-        ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+        missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+        ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
       },
       'value',
     );
@@ -1066,9 +1066,13 @@ describe('an inbound call to the business number', () => {
     );
     expect(again).toContain('sent you a text');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
-    expect(texts(business().customerPhone).at(-1)?.body).toContain(
-      'sorry we missed your call to Handy Services just now.',
-    );
+    // They wrote on WhatsApp within the day: Ben's own words, not the template (the captain, 23 Oct 2026).
+    expect(texts(business().customerPhone).at(-1)).toMatchObject({
+      channel: 'whatsapp',
+      body: 'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
+    });
+    const last = texts(business().customerPhone).at(-1);
+    expect(last?.channel === 'whatsapp' ? last.template : undefined).toBeUndefined();
     expect((await row(bridge!.id)).status).toBe('missed');
     expect(await callOf(bridge!.id)).toEqual({ status: 'no_answer', ended: true });
   });
