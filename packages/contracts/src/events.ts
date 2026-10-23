@@ -47,7 +47,6 @@ import {
   MATERIAL_SUPPLIERS,
   MATERIAL_GROUPS,
   MATERIAL_IMPORT_SOURCES,
-  MATERIAL_IMPORT_OUTCOMES,
   TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
@@ -982,14 +981,41 @@ export const EVENT_REGISTRY = {
       capturedAt: z.iso.datetime(),
     }),
   },
-  /** A run of the materials import: what it brought in, counted. */
+  /**
+   * A Screwfix crawl began: `steps` actor runs to read, one per allowlisted category and top-up
+   * keyword, within `maxChargeUsd`. The run is recorded before any actor is started, so a retry
+   * finds it and never starts (and pays for) a second crawl.
+   */
+  'material_import.started': {
+    subject: 'material_imports',
+    version: 1,
+    payload: z.strictObject({
+      supplier: z.enum(MATERIAL_SUPPLIERS),
+      source: z.enum(MATERIAL_IMPORT_SOURCES),
+      steps: z.number().int().min(0),
+      maxChargeUsd: z.number().positive(),
+    }),
+  },
+  /** A running crawl moved on: a step's actor run started, a page of its dataset read in, or a step ended. */
+  'material_import.progressed': {
+    subject: 'material_imports',
+    version: 1,
+    payload: z.strictObject({
+      step: z.number().int().min(0),
+      itemsRead: z.number().int().min(0),
+      added: z.number().int().min(0),
+      priced: z.number().int().min(0),
+      skipped: z.number().int().min(0),
+    }),
+  },
+  /** A run of the materials import ended: what it brought in, counted. */
   'material_import.recorded': {
     subject: 'material_imports',
     version: 1,
     payload: z.strictObject({
       supplier: z.enum(MATERIAL_SUPPLIERS),
       source: z.enum(MATERIAL_IMPORT_SOURCES),
-      outcome: z.enum(MATERIAL_IMPORT_OUTCOMES),
+      outcome: z.enum(['completed', 'failed']),
       added: z.number().int().min(0),
       priced: z.number().int().min(0),
       skipped: z.number().int().min(0),

@@ -234,12 +234,50 @@ Production injects the validated `OBJECT_STORAGE_*` configuration into the share
 
 ## Materials import
 
-The price list's Screwfix items come from a weekly scrape through Apify (see
+The price list's Screwfix items come from a crawl through Apify: the allowlisted Screwfix categories
+monthly, and a keyword top-up weekly (see
 [the quoting guide](../packages/quoting/README.md#the-materials-database)).
 
 | Variable      | What it is                                                                                                                                                                                |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `APIFY_TOKEN` | The Apify API token the worker scrapes Screwfix with. Unset, no scrape runs and nothing is scheduled. Setting it turns the weekly import on at the next start. Never in a committed file. |
+
+**The actor.** `sian.agency~screwfix-product-scraper`, in overview mode, one actor run per category
+path or keyword. It was chosen because it is the one maintained actor on the Apify store that
+returns Screwfix's own trade price ex VAT (`price_ex_vat`) beside the counter price. That matters
+because some items are zero-rated, so the trade price cannot be worked out from the counter price.
+It also sweeps a whole category by path, and the old app already used it. On 23 Oct 2026 its
+published price on Apify's paid plans was $4.75 per 1,000 products and $0.005 per actor start. The
+free plan is capped at 25 products a run, so it cannot run the crawl: the account needs a paid plan
+(Starter or up). The fallback is `bovi~screwfix-scraper`: the same input and output fields at $3.50
+per 1,000, but new and little used. Switching means changing `SCREWFIX_ACTOR` and its two prices in
+`packages/quoting/src/materials/screwfix-apify.ts`.
+
+**What it costs** (estimates: Screwfix's firewall refused this machine, so no category's product
+count was read):
+
+| Run                                                         | Products              | Cost at $4.75 per 1,000 plus starts |
+| ----------------------------------------------------------- | --------------------- | ----------------------------------- |
+| Category crawl of the allow list (165 categories)           | about 5,000 to 17,000 | about $25 to $85                    |
+| Keyword top-up (74 keywords routed to Screwfix, 12 at most) | at most 888           | at most about $4.60                 |
+| A month: one category crawl and four top-ups                |                       | about $45 to $105                   |
+
+The low end is the merchants scout's third-party estimate for the small-group categories; the high
+end is the sum of the allow list's own rough per-category estimates
+(`packages/quoting/screwfix-categories.json`). The first live crawl records each step's real item
+count on its run (`material_imports.detail.steps`), and the estimates should be corrected from it.
+
+**The spend cap.** `materials.apify_max_charge_usd` is the most one run may cost: $25 by default.
+That covers a top-up many times over but may stop a category crawl short. If it does, the crawl ends
+`completed` with `stoppedBy: spend_cap`, and the categories it did not reach keep their prices. Once
+the captain has approved the allow list, set the cap to about $100 for the first category crawl,
+then to the real cost plus a margin. Apify enforces the cap on each actor run itself
+(`maxTotalChargeUsd`), as well as the import stopping at it.
+
+**Cadence and freshness.** See [the materials database](../packages/quoting/README.md#the-materials-database)
+for the scheduling settings, the completion rule that makes categories due again, and when imported
+prices become stale. Keep the category crawl interval below the price freshness window so category
+items remain available between successful crawls.
 
 ## Weekly handyman payouts
 

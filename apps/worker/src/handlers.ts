@@ -37,7 +37,7 @@ import {
   assertQuoteScopeCurrent,
   loadQuoteVersion,
   StaleQuoteScopeError,
-  type ScrewfixSearch,
+  type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
 import type { ModelClient } from '@handy-os/agents';
@@ -80,8 +80,8 @@ export interface HandlerDependencies {
    * the business the work is for. Absent, the work is retried until the desk is configured.
    */
   scopedCase?: () => ((context: { businessId: string }, caseFileId: string) => Promise<unknown>) | undefined;
-  /** The Screwfix search the weekly materials import runs. Null when `APIFY_TOKEN` is not set: the import is off. */
-  screwfix?: ScrewfixSearch | null;
+  /** The Apify client the weekly Screwfix crawl runs through. Null when `APIFY_TOKEN` is not set: the import is off. */
+  screwfix?: ScrewfixApify | null;
 }
 
 export function queueHandlers({
@@ -229,7 +229,7 @@ export function queueHandlers({
       );
     },
     'materials.import': (work, now) =>
-      materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim),
+      materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     'invoice.remind': async (work, now) => {

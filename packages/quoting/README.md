@@ -398,11 +398,28 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   whose group is routed to that supplier. Active, fresh items are ordered by matching job category
   first, then SKU code, and capped by `materials.catalogue_limit`.
 - **Screwfix, through Apify** (`src/materials/screwfix-apify.ts`). This is the actor the old app's
-  materials picker used (`sian.agency~screwfix-product-scraper`, overview mode). It searches routed seed keywords in list order within a two-minute search budget. Returned
-  results are imported and remaining keywords are counted as `unsearchedKeywords` in the run detail. The trade cost is the item's price ex VAT, and an
-  item without one is left out rather than worked back from the counter price. The token is
-  `APIFY_TOKEN`, sent in the Authorization header; see
-  [deployment configuration](../../docs/deploy.md#materials-import) for enabling the import.
+  materials picker used (`sian.agency~screwfix-product-scraper`, overview mode). A run is a crawl:
+  one actor run per allowlisted Screwfix category (`categoryPaths`), then one per top-up keyword
+  (`keywords`), each item priced under that category's or keyword's job category and group. Only
+  categories and keywords whose group is routed to Screwfix are crawled. The trade cost is
+  Screwfix's own price ex VAT; an item without one is left out, never worked back from the counter
+  price (some items are zero-rated). The item's breadcrumb trail is kept as its supplier category,
+  with its picture, page, brand, counter price, a pack size read from its name, and when Apify
+  fetched it. The token is `APIFY_TOKEN`, sent in the Authorization header; see
+  [deployment configuration](../../docs/deploy.md#materials-import) for enabling the import, the
+  cost and the spend cap.
+- **The allow list** (`screwfix-categories.json`, the `materials.screwfix_categories` setting). It
+  holds the Screwfix categories that carry materials a handyman fits or uses up on a job, each with
+  its path after `/c/` on screwfix.com, its material group and its job category. Tools, workwear,
+  storage, garden equipment, heating appliances and what Handy does not fit are left out. The file
+  also records the categories flagged for the captain (tool accessories consumed on the job, and a
+  few Handy may not fit, plus interior and exterior paints because bulk paint comes from the
+  merchant) and the departments excluded, with rough product counts. It is a draft for
+  the captain's review. A business replaces the list through the setting, so Ben can add or drop a
+  category without code.
+- **The keyword top-up** (`materials-seed.json`, `materials.seed_keywords`). These are the earlier
+  seed keywords, searched after the categories for specific items the crawl misses, up to
+  `materials.max_results_per_keyword` (12) each. The list is a draft for the captain's review.
 - **A merchant's trade price list** (`src/materials/trade-price-list.ts`). This is a CSV export from
   the business's trade account, for any merchant in `MATERIAL_SUPPLIERS` (Travis Perkins, Jewson,
   Selco). Which merchant is still open with the captain. The file's headings can be mapped to `sku`,
@@ -413,38 +430,65 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   Use repeatable `--column "sku=Product Code"` options to map headings, `--category` and `--group`
   for file-wide defaults, and `--exported-at <ISO timestamp>` for the price capture time. Without
   `--exported-at`, the import time is used.
-- **One write path** (`src/materials/catalogue-import.ts`, `recordMaterialImport`):
+- **One write path** (`src/materials/catalogue-import.ts`, `recordMaterialImport`). A price list
+  is one call in one transaction. A crawl writes each page of a dataset with its own call, on a run
+  it opened first (`openMaterialImport`), and closes it at the end (`closeMaterialImport`):
   - An item is found again by its supplier and item number.
   - A new item gets the code `<PREFIX>-<item number>` (`SFX-469JE`) and a `sku.added` event.
   - Each added or refreshed item gets a `sku.priced` event naming the run, with the previous cost.
     Existing items are locked before deriving updates and the previous cost. An older capture leaves
     the stored item unchanged, emits no price event, and is counted as `older_snapshot`; the update
     also guards the capture timestamp. The price history is therefore the event record.
+  - An item two categories both list is priced once in a crawl, by the step that met it first.
   - The run itself is a `material_imports` row with supplier, source, outcome, counts, timestamps
-    and the initiating actor. Its detail holds skip and search counts and any failure reason,
-    never item contents or personal details. Its `material_import.recorded` event holds supplier,
+    and the initiating actor. Its detail holds skip counts and any failure reason, and for a crawl
+    its plan, its spend so far and how each step ended. It never holds item contents or personal
+    details. A crawl's row is `running` while it is read in, with `step`, `items_read` and the
+    step's Apify run and dataset saying how far it got. `material_import.started` and
+    `material_import.progressed` record that; `material_import.recorded` holds the end: supplier,
     source, outcome and counts.
-  - When every attempted search fails, or no keyword is routed to Screwfix, the run is recorded as failed and the price list is left alone.
+  - At the end of the plan, a crawl is recorded as failed if no step has status `SUCCEEDED`,
+    including when nothing is routed to Screwfix. Whatever pages it read stay written; nothing
+    else is touched. Reaching the spend cap closes the crawl as completed, as described below.
   - Nothing is deleted. An item a supplier stops listing simply goes stale.
 - **Staleness.** An imported price older than `materials.stale_after_days` (30) is hidden from the
-  agent. An item a person entered has no captured price and never goes stale.
+  agent. An item a person entered has no captured price and never goes stale. The catalogue's
+  filters run in the database, as an imported catalogue is thousands of rows.
 - **The clock** (`apps/worker/src/materials-import.ts`). With `APIFY_TOKEN` set, the worker enqueues
-  `materials.import` at startup. Startup and each completed handler schedule the first grid day
+  `materials.import` at startup. Startup and the first slice of each run schedule the first grid day
   after the current day, at 03:00 UTC, using `materials.reprice_interval_days` (7). A delayed run
-  therefore skips past grid days. Startup does not scrape immediately. The run days sit on a fixed grid, so a redeploy never starts a second chain. The
-  worker checks its queue claim inside the import write transaction and again when scheduling the
-  next run; loss of the lease prevents that transaction from committing.
+  therefore skips past grid days. Startup does not scrape immediately. The run days sit on a fixed
+  grid, so a redeploy never starts a second chain.
+- **Cadence.** Every run tops up by keyword. A run also crawls the categories when no run in the last
+  `materials.category_crawl_interval_days` (28, so monthly on the weekly grid) read every category
+  step in its frozen plan to the end with status `SUCCEEDED`, without `detail.stoppedBy`. A capped
+  crawl or a failed, stopped or unstarted category step leaves categories due at the next run,
+  even when the crawl itself ends `completed`. The captain chooses the cadence through these two
+  settings.
+- **Slices** (`src/materials/imports.ts`, `runScrewfixImport`). A crawl is read in slices of about
+  three minutes, inside the queue's five-minute lease. Each slice starts the step's actor run if it
+  has none, reads its dataset 500 items a page, and moves to the next step once the actor run has
+  ended and its items are read. Each of those is its own transaction, fenced by the queue claim.
+  A slice enqueues the next, named for its number, at once or after a minute if Apify has nothing
+  new yet. A killed slice loses at most the page in hand, and the next slice carries on from the
+  row. A crawl still running when a later run begins was cut off; it is closed as failed.
+  An actor run started just before its slice died is unknown to the row and is started again, so
+  repeated interruptions at that point can pay for the same step again.
+- **Spend cap** (`materials.apify_max_charge_usd`, $25). Before each actor run starts, what the run
+  has cost so far is taken from the cap: each start and each item read, at the actor's published
+  price. The actor run is limited to what is left, through its `maxResults` and Apify's own
+  `maxItems` and `maxTotalChargeUsd`, so Apify stops it there. When nothing is left the crawl ends,
+  completed, with `stoppedBy: spend_cap`. The steps it did not reach keep their prices.
 - **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
   engine's `pricing.materials_margin_percent` and the default rate card's `materialsMarkupBps`
   (`quoting.rate_card`) for legacy rate-card pricing. Quote-agent drafts use the price card
   described [above](#the-quote-agents-draft-wp5); a handyman's card does not set their customer markup.
-- **The seed keywords** (`materials-seed.json`) are a draft for the captain's review. The list holds
-  keywords by job category, each with its group. A business can replace it through
-  `materials.seed_keywords`.
-- **Proof.** `src/materials/materials.test.ts` covers the import, the trade price list, the settings
-  and what the agent is shown. It replays recorded Apify answers (`src/materials/fixtures/`), which
-  are constructed because no live scrape has been run yet. `apps/worker/src/materials-import.test.ts`
-  covers the clock.
+- **Proof.** `src/materials/materials.test.ts` covers the crawl (cadence, resuming an interrupted
+  crawl without pricing anything twice, leaving the unreached items alone, the spend cap, failed
+  and stopped actor runs, polling), the trade price list, the settings, the allow list and what the
+  agent is shown. It replays recorded Apify datasets (`src/materials/fixtures/`), which are
+  constructed because no live scrape has been run yet. `apps/worker/src/materials-import.test.ts`
+  covers the clock and the slices on the queue.
 
 Provenance: the old app's `server/materials-service.ts`, `materials-routes.ts` and `cron.ts` were
 read for the actor's input and output shape only. No file, item, price or credential was copied, and

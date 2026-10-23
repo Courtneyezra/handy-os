@@ -1,7 +1,7 @@
 {
-  "note": "A run-sync-get-dataset-items answer of the Screwfix actor (sian.agency~screwfix-product-scraper, overview mode) for one keyword, in the shape the old app's materials-service.ts typed it. The items are INVENTED for this repository: no live scrape has been run (none without firstmate's go-ahead), so this is a constructed recording, not a captured one. Replace it with a captured answer after the first sanctioned run. No item names a person.",
+  "note": "The dataset of one run of the Screwfix actor (sian.agency~screwfix-product-scraper, overview mode) given one top-up keyword, as GET /v2/datasets/{id}/items returns it, in the shape the old app's materials-service.ts typed it. The items are INVENTED for this repository: no live scrape has been run, so this is a constructed recording, not a captured one. Replace it with a captured dataset after the first sanctioned run. No item names a person.",
   "keyword": "tap cartridge",
-  "response": [
+  "items": [
     {
       "item_id": "2468D",
       "productTitle": "Example Ceramic Disc Tap Cartridge 1/2 inch Pair",

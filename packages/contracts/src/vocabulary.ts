@@ -389,7 +389,11 @@ export type MaterialGroup = (typeof MATERIAL_GROUPS)[number];
 export const MATERIAL_IMPORT_SOURCES = ['apify', 'csv'] as const;
 export type MaterialImportSource = (typeof MATERIAL_IMPORT_SOURCES)[number];
 
-export const MATERIAL_IMPORT_OUTCOMES = ['completed', 'failed'] as const;
+/**
+ * Where a run of the materials import stands. A Screwfix crawl is `running` while its actor runs' pages are
+ * read in, one transaction a page; a merchant's price list goes straight to its end.
+ */
+export const MATERIAL_IMPORT_OUTCOMES = ['running', 'completed', 'failed'] as const;
 export type MaterialImportOutcome = (typeof MATERIAL_IMPORT_OUTCOMES)[number];
 
 /** How a service SKU is priced: one price, a price per unit, or a price per named tier. */

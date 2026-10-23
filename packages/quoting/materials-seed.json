@@ -1,5 +1,5 @@
 {
-  "note": "What the weekly Screwfix import searches for, per job category, with the material group each keyword's items are in. A DRAFT for the captain's review (22 Oct 2026): written for this repository from the job categories, not taken from the old app. Data, reviewed like code (docs/handover/README.md rule 7). Only keywords whose group the materials.sourcing setting routes to Screwfix are searched there; the merchant groups' keywords wait for a merchant route. The materials.seed_keywords setting replaces this list for a business.",
+  "note": "The weekly Screwfix import's keyword top-up: searched after the allowlisted categories (screwfix-categories.json), for specific items the category crawl misses, per job category, with the material group each keyword's items are in. A DRAFT for the captain's review (22 Oct 2026): written for this repository from the job categories, not taken from the old app. Data, reviewed like code (docs/handover/README.md rule 7). Only keywords whose group the materials.sourcing setting routes to Screwfix are searched there; the merchant groups' keywords wait for a merchant route. The materials.seed_keywords setting replaces this list for a business.",
   "keywords": [
     {
       "category": "general_fixing",

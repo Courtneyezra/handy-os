@@ -5,9 +5,15 @@
  * a read. A catalogue item is cited as `sku:<code>`, which is what the price writer resolves.
  * Proved by `agent-quote.test.ts`.
  */
-import { isMaterialSupplier, type JobCategory, type OpenQuestionImpact } from '@handy-os/contracts';
+import {
+  isJobCategory,
+  MATERIAL_GROUPS,
+  MATERIAL_SUPPLIERS,
+  type JobCategory,
+  type OpenQuestionImpact,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gte, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { suppliesGroup } from './materials/catalogue-import';
 import { loadMaterialsSettings } from './materials/settings';
 import { loadQuoteVersion } from './quotes';
@@ -41,6 +47,11 @@ export async function materialsCatalogue(
 ): Promise<CatalogueEntry[]> {
   const { settings } = await loadMaterialsSettings(scope);
   const freshSince = new Date(now.getTime() - settings.staleAfterDays * 24 * 60 * 60 * 1000);
+  // The filters run in the database: an imported catalogue is thousands of rows.
+  const routed = MATERIAL_SUPPLIERS.flatMap((supplier) => {
+    const groups = MATERIAL_GROUPS.filter((group) => suppliesGroup(settings.sourcing, supplier, group));
+    return groups.length ? [and(eq(skus.supplier, supplier), inArray(skus.materialGroup, groups))] : [];
+  });
   const rows = await scope.tx
     .select()
     .from(skus)
@@ -50,27 +61,23 @@ export async function materialsCatalogue(
         eq(skus.kind, 'material'),
         eq(skus.isActive, true),
         or(isNull(skus.priceCapturedAt), gte(skus.priceCapturedAt, freshSince)),
+        or(
+          isNull(skus.materialGroup),
+          isNull(skus.supplier),
+          notInArray(skus.supplier, [...MATERIAL_SUPPLIERS]),
+          ...routed,
+        ),
       ),
-    );
-  return rows
-    .filter(
-      (row) =>
-        !row.materialGroup ||
-        !isMaterialSupplier(row.supplier) ||
-        suppliesGroup(settings.sourcing, row.supplier, row.materialGroup),
     )
-    .map((row) => ({
-      ref: skuRef(row.code),
-      name: row.name,
-      unit: row.unitLabel ?? 'item',
-      unitCostPence: row.unitCostPence ?? 0,
-      category: row.category,
-    }))
-    .sort(
-      (a, b) =>
-        Number(b.category === category) - Number(a.category === category) || a.ref.localeCompare(b.ref),
-    )
-    .slice(0, settings.catalogueLimit);
+    .orderBy(desc(isJobCategory(category) ? sql`${skus.category} = ${category}` : sql`false`), asc(skus.code))
+    .limit(settings.catalogueLimit);
+  return rows.map((row) => ({
+    ref: skuRef(row.code),
+    name: row.name,
+    unit: row.unitLabel ?? 'item',
+    unitCostPence: row.unitCostPence ?? 0,
+    category: row.category,
+  }));
 }
 
 export interface PastQuoteRead {

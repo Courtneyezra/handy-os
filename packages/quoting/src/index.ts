@@ -317,10 +317,12 @@ export {
 export { rateCardFor, setHandymanRateCard, type RateCardRead } from './rate-cards';
 export {
   countSkip,
+  MaterialImportConflictError,
   recordMaterialImport,
   SUPPLIER_CODE_PREFIX,
   supplierSkuCode,
   suppliesGroup,
+  type CrawlStep,
   type ImportRunInput,
   type ImportRunResult,
   type SkipCounts,
@@ -332,19 +334,27 @@ export {
   materialsImportRunAt,
   nextMaterialsImportOn,
   runScrewfixImport,
-  type ScrewfixImportResult,
+  screwfixCrawlPlan,
+  screwfixRunKey,
+  type ScrewfixImportSlice,
 } from './materials/imports';
 export {
-  createScrewfixApifySearch,
+  createScrewfixApify,
   normaliseScrewfixItem,
   SCREWFIX_ACTOR,
-  ScrewfixSearchError,
-  screwfixSearchFromEnv,
+  SCREWFIX_ACTOR_START_USD,
+  SCREWFIX_OVERVIEW_ITEM_USD,
+  ScrewfixApifyError,
+  screwfixApifyFromEnv,
+  type ScrewfixActorLimits,
+  type ScrewfixActorTarget,
+  type ScrewfixApify,
   type ScrewfixApifyOptions,
-  type ScrewfixSearch,
+  type ScrewfixRunState,
 } from './materials/screwfix-apify';
 export {
   DEFAULT_MATERIALS_SETTINGS,
+  DEFAULT_SCREWFIX_CATEGORIES,
   DEFAULT_SEED_KEYWORDS,
   DEFAULT_SOURCING,
   loadMaterialsSettings,
@@ -355,6 +365,7 @@ export {
   setMaterialsSetting,
   type MaterialsSettings,
   type ResolvedMaterialsSettings,
+  type ScrewfixCategory,
   type SeedKeyword,
 } from './materials/settings';
 export {

@@ -33,7 +33,7 @@ import {
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import { configuredVroom } from '@handy-os/orchestration';
-import { screwfixSearchFromEnv } from '@handy-os/quoting';
+import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
   MODELS_DIRECT_ENV,
@@ -77,7 +77,7 @@ export function workerComposition(
 ) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const payouts = bankPayoutProviderFromEnv(env);
-  const screwfix = screwfixSearchFromEnv(env, fetchImpl);
+  const screwfix = screwfixApifyFromEnv(env, fetchImpl);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,

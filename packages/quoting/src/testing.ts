@@ -151,6 +151,7 @@ export function createFixtureSkuLookup(fixtures: readonly SkuFixture[] = FIXTURE
       supplierCategory: null,
       brand: null,
       supplierUrl: null,
+      imageUrl: null,
       priceIncVatPence: null,
       priceCapturedAt: null,
       isActive: sku.isActive ?? true,
