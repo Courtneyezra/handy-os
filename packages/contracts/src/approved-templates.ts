@@ -180,8 +180,11 @@ export const HANDYMAN_NOTICE_COPY = {
  * `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`; until then it resolves to
  * nothing and the missed-call flow raises a desk exception without sending legacy copy.
  *
- *   missed_call_utility_v1   a missed inbound call, named as a call (PRD requirement 4)
- *   ben_missed_you_v1        Ben rang a lead and they did not answer
+ *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
+ *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
+ *
+ * Each is sent only while the customer's WhatsApp window is shut: inside it, the call bridge sends
+ * the same meaning as free text (the captain, 23 Oct 2026).
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -194,13 +197,13 @@ export const PROPOSED_TEMPLATES: Readonly<
   >
 > = {
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
-  missed_call_utility_v1: {
-    body: 'Hi {{1}}, sorry we missed your call to Handy Services just now. Reply here with what needs doing, or leave it with us and we will call you back.',
+  missed_call_utility_v2: {
+    body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",
     category: 'utility',
     variables: { '1': 'name' },
   },
-  ben_missed_you_v1: {
-    body: 'Hi {{1}}, Ben from Handy Services tried to call you just now about {{2}}. Reply here with a good time for a call, or send a few photos of the job and we will price it up.',
+  ben_missed_you_v2: {
+    body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
   },

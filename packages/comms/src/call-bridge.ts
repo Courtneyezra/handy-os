@@ -29,8 +29,8 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * cannot be texted. The whisper never includes a phone number.
  */
 import { randomUUID } from 'node:crypto';
-import { raiseCallTask } from '@handy-os/scheduling';
-import { ensureBridgeTurn } from './call-facts';
+import { nextCallbackSlots, raiseCallTask } from '@handy-os/scheduling';
+import { ensureBridgeTurn, storedCallFile } from './call-facts';
 import {
   exceptionKey,
   systemActor,
@@ -56,7 +56,16 @@ import {
   findPartyByAddress,
   type Principal,
 } from '@handy-os/identity';
-import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
+import {
+  CaseFileConflictError,
+  CUSTOMER_MISSED_LINE,
+  INBOUND_MISSED_LINE,
+  raiseException,
+  raiseCallToReconcile,
+  recordCustomerMissed,
+  resolveException,
+  saveCaseFile,
+} from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
@@ -87,7 +96,7 @@ import {
   ensureConversation,
   linkConversationJob,
 } from './conversations';
-import { lineTypeOf, sendMessage } from './gate';
+import { customerWhatsappWindowOpen, lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { beginMaskedCall } from './masked-relay';
 import { assignedPoolLine, poolLineOf } from './pool-lines';
@@ -1379,6 +1388,7 @@ export async function onCustomerDialEnded(
   }
   if (outcome.kind === 'no-answer') {
     await ensureMissedText(db, context, bridgeId, deps);
+    await reopenOfferAfterCustomerMiss(db, context, bridgeId, deps);
     return withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, bridgeId);
       const settings = await loadCallSettings(scope);
@@ -1664,7 +1674,9 @@ async function finishConnected(
  * again.
  *
  * WP2 and PRD requirement 4: the line type is read first, and a number that is not a mobile gets
- * nothing (Ben's card still stands). An inbound miss and Ben's missed call go as the approved
+ * nothing (Ben's card still stands). An inbound miss and Ben's missed call go as free text in Ben's
+ * own words while the customer's WhatsApp window is open (the captain, 23 Oct 2026: "if we are
+ * already within the 24 hour window we can send freeform"). With it shut they go as the approved
  * utility template naming the call, by WhatsApp, with the gate falling back to the same words by SMS
  * only when the number is not on WhatsApp. Until that template is approved and configured
  * (`PROPOSED_TEMPLATES`), nothing is sent and a held item is raised for Ben.
@@ -1700,16 +1712,19 @@ async function ensureMissedText(
       : [];
     const name = person?.name.trim();
     const purpose = isBen(row)
-      ? 'ben_missed_you_v1'
+      ? 'ben_missed_you_v2'
       : row.direction === 'inbound'
-        ? 'missed_call_utility_v1'
+        ? 'missed_call_utility_v2'
         : null;
     const variables = {
       '1': name && name !== 'Unknown' && !name.startsWith('+') ? name.split(/\s+/)[0]! : '',
       '2': job?.title.trim().slice(0, 60) ?? '',
     };
     const utility = purpose ? await resolveApprovedTemplate(scope, { id: purpose, variables }) : null;
+    // A call does not open the window: only the customer's own WhatsApp message does.
+    const windowOpen = purpose ? await customerWhatsappWindowOpen(scope, row.customerPartyId, now) : false;
     return {
+      windowOpen,
       send: true as const,
       partyId: row.customerPartyId,
       preparedThrough: await customerInputSequence(scope, row.customerPartyId),
@@ -1734,7 +1749,7 @@ async function ensureMissedText(
     await noteError('not_mobile');
     return false;
   }
-  if (cue.purpose && !cue.utility) {
+  if (cue.purpose && !cue.windowOpen && !cue.utility) {
     await withBusiness(db, context, async (scope) => {
       await raiseException(scope, {
         kind: 'held',
@@ -1749,13 +1764,18 @@ async function ensureMissedText(
     });
     return false;
   }
-  const message = cue.utility
+  const message = cue.windowOpen
     ? {
         channel: 'whatsapp' as const,
-        body: cue.utility.body,
-        template: { id: cue.utility.id, variables: cue.utility.variables },
+        body: cue.purpose === 'ben_missed_you_v2' ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE,
       }
-    : { channel: 'sms' as const, body: cue.body };
+    : cue.utility
+      ? {
+          channel: 'whatsapp' as const,
+          body: cue.utility.body,
+          template: { id: cue.utility.id, variables: cue.utility.variables },
+        }
+      : { channel: 'sms' as const, body: cue.body };
   const result = await sendMessage(
     db,
     context,
@@ -1789,6 +1809,101 @@ async function ensureMissedText(
     if (CODE.test(code)) await noteError(code);
   }
   return false;
+}
+
+/**
+ * What tells a customer that Ben missed their call-first call and its retry: his own words while
+ * their WhatsApp window is open, else the approved `ben_missed_you_v2` template (the captain,
+ * 23 Oct 2026). With the window shut and the template not yet approved and configured, nothing can
+ * go: a held item is raised for Ben and null returned.
+ */
+export async function benMissedMessage(
+  scope: BusinessScope,
+  bridge: Pick<Bridge, 'id' | 'customerPartyId' | 'jobId' | 'conversationId'>,
+  words: string,
+  now: Date,
+): Promise<{
+  channel: 'whatsapp';
+  body: string;
+  template?: { id: string; variables: Record<string, string> };
+} | null> {
+  if (!bridge.customerPartyId) return null;
+  if (await customerWhatsappWindowOpen(scope, bridge.customerPartyId, now))
+    return { channel: 'whatsapp', body: words };
+  const [person] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, bridge.customerPartyId)));
+  const [job] = bridge.jobId
+    ? await scope.tx
+        .select({ title: objectives.title })
+        .from(jobs)
+        .innerJoin(
+          objectives,
+          and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+        )
+        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, bridge.jobId)))
+    : [];
+  const name = person?.name.trim();
+  const variables = {
+    '1': name && name !== 'Unknown' && !name.startsWith('+') ? name.split(/\s+/)[0]! : '',
+    '2': job?.title.trim().slice(0, 60) ?? '',
+  };
+  const utility = await resolveApprovedTemplate(scope, { id: 'ben_missed_you_v2', variables });
+  if (utility)
+    return {
+      channel: 'whatsapp',
+      body: utility.body ?? '',
+      template: { id: 'ben_missed_you_v2', variables },
+    };
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'call_template_unconfigured',
+    context: {},
+    key: `call_template:${bridge.id}`,
+    jobId: bridge.jobId,
+    conversationId: bridge.conversationId,
+    by: BRIDGE,
+    at: now,
+  });
+  return null;
+}
+
+/**
+ * The customer did not answer Ben's call: the offer on their conversation stands again, so the
+ * time they reply with is read as a callback time (ruling 250), as `recordBenMissed` does when Ben
+ * missed it. A concurrent save of the conversation is retried once.
+ */
+async function reopenOfferAfterCustomerMiss(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  deps: BridgeDeps,
+): Promise<void> {
+  const now = clock(deps);
+  const reopen = () =>
+    withBusiness(db, context, async (scope) => {
+      const row = await lockBridge(scope, bridgeId);
+      if (!row || !isBen(row) || row.status !== 'customer_missed') return;
+      const held = await storedCallFile(scope, row);
+      if (!held?.file.callOffer) return;
+      const slots = await nextCallbackSlots(scope, now);
+      const offer = held.file.callOffer;
+      let offeredBridgeId = row.id;
+      if (offer.takenAs === 'now' && offer.bridgeId && offer.bridgeId !== row.id) {
+        const original = await lockBridge(scope, offer.bridgeId);
+        if (!original?.runId || !row.runId || benRetryRun(original.runId) !== row.runId.slice(4)) return;
+        offeredBridgeId = original.id;
+      }
+      if (!recordCustomerMissed(offer, now, offeredBridgeId, slots)) return;
+      await saveCaseFile(scope, held, { by: BRIDGE, now });
+    });
+  try {
+    await reopen();
+  } catch (error) {
+    if (!(error instanceof CaseFileConflictError)) throw error;
+    await reopen();
+  }
 }
 
 function missedWords(sent: boolean): string {

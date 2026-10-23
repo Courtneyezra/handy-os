@@ -921,23 +921,23 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   it.each([
     [
       'written as bubbles',
-      "No worries, I can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIf you can send a photo of the wall, that'd help me price it.",
+      'No worries, I can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIs the TV going on a plasterboard wall?',
       [
         'No worries, I can sort both of those.',
         'Have you got the bracket and the doorbell already?',
-        "If you can send a photo of the wall, that'd help me price it.",
+        'Is the TV going on a plasterboard wall?',
       ],
     ],
     [
       'crammed into one paragraph',
-      "No worries, I can sort both of those. Have you got the bracket and the doorbell already? If you can send a photo of the wall, that'd help me price it.",
+      'No worries, I can sort both of those. Have you got the bracket and the doorbell already? Is the TV going on a plasterboard wall?',
       [
         'No worries, I can sort both of those. Have you got the bracket and the doorbell already?',
-        "If you can send a photo of the wall, that'd help me price it.",
+        'Is the TV going on a plasterboard wall?',
       ],
     ],
   ])(
-    'sends a reply %s as at most three WhatsApp messages, with no call offered unasked',
+    'sends a reply %s as at most three WhatsApp messages, with no call or photo ask on the first reply',
     async (_, text, bubbles) => {
       const { sent, paced, turn } = await bench(
         'I need a tv putting on a wall and a ring doorbell fitting',
@@ -952,7 +952,7 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
     },
   );
 
-  it('refuses a call offer the customer did not ask for, so none goes', async () => {
+  it('refuses a call offer on the first reply the customer did not ask for, so none goes', async () => {
     const { sent } = await bench(
       'I need a tv putting on a wall and a ring doorbell fitting',
       answersWith('No worries, I can sort both of those. Fancy a quick call?', true),

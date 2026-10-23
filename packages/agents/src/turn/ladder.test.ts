@@ -55,7 +55,7 @@ function turn(action: keyof typeof ACTIONS, level: AutonomyLevel, reads: string[
     },
   };
   return runLeadTurn({
-    // A call is offered only to a customer who asked for one (ruling 264).
+    // A call on the first reply is offered only to a customer who asked for one (ruling 258).
     leadCase:
       action === 'offer_call'
         ? leadCase({ thread: thread(['customer', 'My kitchen tap drips. NG9 2AB. Can you give me a ring?']) })

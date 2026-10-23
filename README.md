@@ -284,7 +284,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
-  Questions stay within the state's configured budget; when it is exhausted the desk asks Ben.
+  Questions stay within the state's configured budget; when it is exhausted the desk offers a call
+  or asks Ben.
   The postcode is asked last, once the job is otherwise scoped and only when the conversation does not
   already hold it; no quote is drafted without it (ruling 264).
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
@@ -968,6 +969,9 @@ including its variables, retain their punctuation.
   bubble causes the whole reply to be refused before staging.
 - Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
   video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
+  Call first: while the call is still to be offered, no photo or video is asked for, and the ask
+  never rides on the offer itself; it comes once the offer is turned down or left unanswered, or
+  when no call is offered (rulings 250, 266).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
@@ -999,17 +1003,21 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A new lead also puts a callback task on Ben's desk (out of hours, only when the customer asked for a
-  call, ruling 264), with its deadline, opening messages,
+- A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
+  with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- The lead agent offers a call only when the customer asks for one (ruling 264): never on the first
-  reply to an enquiry, with the quote, or anywhere else unprompted. Text-only preference or an offer
-  already made in the conversation, on any of its cases, suppresses another offer. Inside working
-  hours the offer is for now; outside them it names the next working morning truly, in Ben's first
-  person ("Shall I give you a ring tomorrow morning?"). Offer a call without a clock-slot menu. A ready
-  quote proceeds without waiting for a call. The voice-note and unreadable-attachment lines ask the
+- Call first (rulings 250, 258, 266): the lead agent offers a call once the customer has described
+  every job they want done and is not still listing more, never on the first reply to an enquiry,
+  and sooner whenever they ask for one. It offers a call when the scoping question budget is spent.
+  Text-only preference, a customer who has already spoken to a person (ruling 259), or an offer
+  already made in the conversation, on any of its cases, suppresses another offer; a customer who
+  turned the offer down is offered it again only when they ask. Inside working hours the offer is
+  for now; outside them it names the next working morning truly, in Ben's first person ("Shall I
+  give you a ring tomorrow morning?"). A yes books the first free slot before midday on the named
+  morning and confirms it; if none is available, Ben asks when suits. Offer a call without a clock-slot menu. A ready quote
+  proceeds without waiting for a call. The voice-note and unreadable-attachment lines ask the
   customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
@@ -1026,7 +1034,9 @@ including its variables, retain their punctuation.
   electrical danger, inability to secure the home, no water or the only toilet out of use are
   emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
   No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks when a call would suit.
+  A missed Ben bridge retries once after five minutes, then asks when a call would suit, in Ben's
+  first person, even when no slots are free (a time then goes to Ben). A customer who misses Ben's
+  call has the offer reopened, so the time they reply with is read as a callback time.
   An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
@@ -1036,7 +1046,11 @@ including its variables, retain their punctuation.
   in Ben's transcript selects `post_call_followup_v1`; a video request selects `1_contact_generic`
   and takes precedence if both are requested. Without evidence of either request, including
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
-  it was discussed. These acknowledgements have no SMS fallback, including delivery failures.
+  it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
+  message under a day old; a phone call does not open it) the acknowledgement, and each
+  missed-call message, goes as Ben's own first-person words with the same meaning; the approved
+  template only when the window is shut (the captain, 23 Oct 2026).
+  These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
   remain visible in Ben's exceptions queue. Ben's confirmed facts can resume the handoff without

@@ -38,7 +38,7 @@ const send = (text: string, template: string | null = null): Call => ({
   input: { text, template },
 });
 
-/** A fixture whose customer asks for a call in each message: the only one a call is offered to (ruling 264). */
+/** A fixture whose customer asks for a call in each message, so a call may be offered on the first reply. */
 function askingForCall<F>(fixture: F): F {
   const f = structuredClone(fixture) as Record<string, unknown>;
   for (const key of ['thread', 'thread_to_n'])
@@ -367,14 +367,21 @@ describe('the scoping suite binding', () => {
                 })),
               },
             },
-            send(n === 5 ? 'Thanks, that is everything for the quote.' : 'Thanks, noted.'),
+            // Call first (ruling 266): offered once the job is described, never on the first reply.
+            ...(n === 3 ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
+            send(
+              n === 3
+                ? 'Lovely, thanks.\n\nFancy a quick call?'
+                : n === 5
+                  ? 'Thanks, that is everything for the quote.'
+                  : 'Thanks, noted.',
+            ),
           ],
         };
       },
     });
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
-    // Nobody asked for a call, so none is offered (ruling 264).
-    expect(trial.toolCalls.filter((c) => c.name === 'offer_call')).toEqual([]);
+    expect(trial.toolCalls.filter((c) => c.name === 'offer_call').map((c) => c.turn)).toEqual([2]);
     expect(Object.keys((trial.output as { fields: object }).fields).sort()).toEqual([
       'job_type',
       'postcode',

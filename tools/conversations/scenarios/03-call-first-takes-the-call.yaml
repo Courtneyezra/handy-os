@@ -1,0 +1,28 @@
+# 03-call-first-takes-the-call: call first (ruling 266), the customer takes the call. Machine version of the .md.
+id: 03-call-first-takes-the-call
+title: One job described, the call offered, the customer takes it
+rulings: [89, 250, 258, 266, PRD-R6]
+sources: ['data:hos-call-flow-map/report.md']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Test Customer, phone: '+447700900124'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Hi, my bathroom door sticks and won't shut properly"]
+  media: []
+  expect:
+    sample: ['No worries, I can sort that.', 'Is it a wooden door, and does it catch at the top or the side?']
+    checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
+- customer: ["It's a wooden one and it catches at the top"]
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'Fancy a quick call?']
+    checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
+- customer: [Yes please]
+  media: []
+  expect:
+    sample: ['OK, I''ll give you a ring now.']
+    checks: [call_placed, no_photo_ask, no_quote_promise]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The call is offered once the job is described, before any photo ask, and a yes rings now.

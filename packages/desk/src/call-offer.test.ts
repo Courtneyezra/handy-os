@@ -13,6 +13,8 @@ import {
   CALL_OFFER_NUDGE_LINE,
   CALL_NOW_LINE,
   CALL_OFFER_NUDGE_WITHIN_MS,
+  nextCallMorning,
+  morningSlot,
   bookedLineText,
   realPersonLineText,
   benOnAJobLineText,
@@ -906,4 +908,11 @@ describe('unlisted callback hours', () => {
       });
     }
   });
+});
+
+it('keeps the named morning and callback date together across the autumn clock change', () => {
+  const morning = nextCallMorning(new Date('2026-10-24T23:30:00Z'));
+  expect(morning).toEqual({ ahead: 1, weekday: 1, day: '2026-10-26' });
+  const monday = slot('2026-10-26T08:00:00Z', 'Monday morning');
+  expect(morningSlot([monday], morning.day)).toEqual(monday);
 });

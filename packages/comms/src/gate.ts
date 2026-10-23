@@ -151,6 +151,12 @@ interface MessageContent {
   /** Truthful operational copy to use only when the WhatsApp session is shut. */
   closedWindowTemplate?: TemplateRef;
   /**
+   * The call bridge's free-text follow-up after an answered call, sent inside the customer's open
+   * window in place of the post-call template: it keeps the template's rules (WhatsApp only, no SMS
+   * fallback, vetoed only by the handyman holding that job).
+   */
+  postCallFollowup?: boolean;
+  /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
    * with the send and handed back on a retry; they are on the record, never on the wire apart from
    * the words themselves.
@@ -499,6 +505,7 @@ async function decide(
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
+    (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
     message.template?.id === 'post_call_followup_v1' ||
     (message.sender === 'system.call_bridge' &&
       ['1_contact_generic', 'video_request'].includes(message.template?.id ?? ''));
@@ -995,6 +1002,19 @@ async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<bool
     .from(settings)
     .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, senderSwitchKey(sender))));
   return row?.value !== false;
+}
+
+/**
+ * Whether free text may go to this person on WhatsApp now: they wrote from their phone number on
+ * WhatsApp in the last 24 hours. A phone call does not open the window; only their own message does.
+ */
+export async function customerWhatsappWindowOpen(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+): Promise<boolean> {
+  const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+  return !!phone && whatsappWindowOpen(scope, phone, now);
 }
 
 /**

@@ -50,7 +50,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 ### In scope
 
 - Inbound on WhatsApp (Twilio), phone (Twilio) and the website form; a router that attaches every message to a case or opens one; spam and system-message filtering.
-- Ben's call-first flow: call task, operative-first bridge with whisper and recording, transcript into the brief, template message after the call, AI continues in chat.
+- Ben's call-first flow: call task, operative-first bridge with whisper and recording, transcript into the brief, follow-up after the call, AI continues in chat.
 - The lead agent running scoping end to end: questions, photos and voice notes, business facts, call offers, nudges, quote questions after sending.
 - The gate: category taxonomy with required fields, confidence thresholds and a question budget.
 - The quote agent drafting lines, materials and open questions, with Flex date options from the routing sidecar.
@@ -102,7 +102,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 
 5. Call-task eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines belong to the [scheduling guide](../../packages/scheduling/README.md).
 6. The bridge rings Ben first with a whisper (job, customer, area) and a one-key accept, then dials the customer with a recorded-call notice; the recording is dual-channel.
-7. The transcript and Ben's notes are extracted into the brief within two minutes of the call ending, and a template message opens the WhatsApp window so the AI can continue.
+7. The transcript and Ben's notes are extracted into the brief within two minutes of the call ending. Follow-up delivery follows the [product call policy](../../README.md#notification-and-message-tone); only the customer's own WhatsApp message opens the reply window.
 8. Outside working hours the AI scopes in chat; see the [current call policy](../../README.md#notification-and-message-tone).
 
 ### Lead agent (behaviour in `EVALS.md`)
@@ -186,7 +186,7 @@ See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with 
 
 - [ ] Tax adviser confirms the principal model, CIS registration and the VAT Flat Rate rate before payouts go live
 - [ ] Choose the bank API for payouts (Revolut Business, Wise or Modulr) and complete its onboarding
-- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording; Twilio Content and Meta approval of the utility templates `missed_call_utility_v1` and `ben_missed_you_v1`
+- [ ] Twilio: UK mobile number pool size and the regulatory bundle; recorded-call notice wording; Twilio Content and Meta approval of the utility templates `missed_call_utility_v2` and `ben_missed_you_v2`
 - [ ] Category taxonomy for the gate: the first ten job categories and their required fields, written with Ben
 - [ ] Business facts file: approved answers about insurance, coverage, guarantees, hours and payment terms
 - [ ] Flex discount rules and the Pick a Day, Flex and Relax window definitions

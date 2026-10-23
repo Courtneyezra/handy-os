@@ -96,8 +96,8 @@ beforeAll(async () => {
     business,
     'comms.approved_templates',
     {
-      missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
-      ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+      missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+      ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
     },
     now,
   );
@@ -432,8 +432,8 @@ describe('a missed inbound call', () => {
       );
     } finally {
       await setTestSetting(t.db, business, 'comms.approved_templates', {
-        missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` },
-        ben_missed_you_v1: { approved: true, id: `HX${'b'.repeat(32)}` },
+        missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+        ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
       });
     }
   });
@@ -602,14 +602,16 @@ describe('a missed inbound call', () => {
   it('goes as the approved utility template naming the call once it is configured, falling back to the same words by SMS only when they are not on WhatsApp', async () => {
     const sid = `HX${'a'.repeat(32)}`;
     await setTestSetting(t.db, business, 'comms.approved_templates', {
-      missed_call_utility_v1: { approved: true, id: sid },
+      missed_call_utility_v2: { approved: true, id: sid },
     });
     try {
       const onWhatsApp = `+447700900${serial++}`;
       await missed(onWhatsApp);
       const [whatsapp] = providers.messaging.sent.filter((m) => m.to === onWhatsApp);
       expect(whatsapp).toMatchObject({ channel: 'whatsapp', template: { id: sid } });
-      expect(whatsapp?.body).toMatch(/^Hi there, sorry we missed your call to Handy Services just now\./);
+      expect(whatsapp?.body).toMatch(
+        /^Hi there, it's Ben from Handy Services\. Sorry I missed your call just now\./,
+      );
 
       const notOnWhatsApp = `+447700900${serial++}`;
       providers.messaging.failNext('whatsapp', notOnWhatsApp, 63003);

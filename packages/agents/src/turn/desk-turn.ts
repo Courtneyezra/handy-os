@@ -34,6 +34,7 @@ import {
   reopenCaseGate,
   render,
   sentencesOf,
+  nextCallMorning,
   recordOffer,
   setStage,
   turnsAsRead,
@@ -149,6 +150,8 @@ export interface DeskHooks {
   nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean };
   runId: string;
   jobId: string | null;
+  /** Call-first is switched on: the call is offered before any photo ask (ruling 266). Absent with no call offer wired. */
+  callFirst?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -325,7 +328,11 @@ export async function leadDeskTurn(
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
-  const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const read = leadCaseOf(file, turn, party, {
+    now: hooks.now,
+    jobId: hooks.jobId,
+    callFirst: hooks.callFirst,
+  });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
   const config = await lead.config(leadCase.state);
   if (!config) {
@@ -524,7 +531,11 @@ export async function leadDeskTurn(
     // The reply that pass staged said the quote would follow; the case is scoping again, so the
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
     // Should that pass not run, the first pass's reply still goes, without the promise.
-    const read = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+    const read = leadCaseOf(file, turn, party, {
+      now: hooks.now,
+      jobId: hooks.jobId,
+      callFirst: hooks.callFirst,
+    });
     const reopened = lead.enrich ? await lead.enrich(file, read) : read;
     const entry = await lead.config(reopened.state);
     if (!entry) {
@@ -637,11 +648,22 @@ export async function leadDeskTurn(
     offer?.kind === 'offer_call' &&
     sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
   ) {
-    recordOffer(file, { at: hooks.now, turnId: sent.turnId, nowOffered: offer.when === 'now', slots: [] });
+    recordOffer(file, {
+      at: hooks.now,
+      turnId: sent.turnId,
+      nowOffered: offer.when === 'now',
+      slots: [],
+      // The morning the invitation named: a yes books its first free slot.
+      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
+    });
     party.callOffered = true;
   }
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
-  const current = leadCaseOf(file, turn, party, { now: hooks.now, jobId: hooks.jobId });
+  const current = leadCaseOf(file, turn, party, {
+    now: hooks.now,
+    jobId: hooks.jobId,
+    callFirst: hooks.callFirst,
+  });
   const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
   if (trigger === 'inbound' && nextConfig?.nudges.length)
     await lead.nudges

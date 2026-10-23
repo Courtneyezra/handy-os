@@ -1087,7 +1087,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(
       third.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
     ).toBe(true);
-    expect(third.received.join(' ')).toMatch(/stopcock.*Ben needs to pick this up/);
+    expect(third.received.join(' ')).toMatch(/stopcock.*I'll pick this up as soon as I can/);
   });
 
   it('waits while the customer is still listing what they want done', async () => {

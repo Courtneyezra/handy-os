@@ -3,6 +3,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import type { DeskDeps } from '@handy-os/agents';
 import {
   benBusy,
+  benMissedMessage,
   benCallSuperseded,
   benRetryRun,
   loadCallSettings,
@@ -176,55 +177,57 @@ export async function benMissed(
     return turn ? emergencySafetyAdvice(turn.body) : null;
   });
   const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at));
-  if (emergencyAdvice || slots.length) {
-    if (!bridge?.providers) throw new Error('no providers to tell the customer Ben is on a job');
-    const body = slots.length
-      ? [emergencyAdvice, benOnAJobLineText(slots)].filter(Boolean).join(' ')
-      : `Sorry, Ben could not answer the call. ${emergencyAdvice}`;
-    const sent = await sendMessage(
-      db,
-      context,
-      {
-        sender: 'system.call_bridge',
-        preparedThrough: row.preparedThrough,
-        approver: BRIDGE,
-        toPartyId: partyId,
-        channel: 'whatsapp',
-        body,
-        idempotencyKey: `call.ben_missed:${key}`,
-        ...(row.jobId ? { jobId: row.jobId } : {}),
-      },
-      { providers: bridge.providers, now },
-    );
-    if (sent.outcome === 'sent') {
-      const land = () =>
-        withBusiness(db, context, async (scope) => {
-          const held = await storedCallFile(scope, row);
-          if (!held || held.conversationId !== conversationId) return;
-          if (held.file.turns.some((t) => t.id === sent.turnId)) return;
-          const landed = landPersonMessage(
-            {
-              file: held.file,
-              partyId,
-              approver: BRIDGE,
-              channel: 'whatsapp',
-              window: { state: 'open', reason: 'WhatsApp follow-up accepted by gate', opensUntil: null },
-              bubbles: [{ text: body, gapMs: 0 }],
-              turnId: sent.turnId,
-              sendId: `call.ben_missed:${key}`,
-            },
-            { now: () => at },
-          );
-          if (!landed.ok) return;
-          if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, slots, sent.turnId);
-          await saveCaseFile(scope, held, { by: BRIDGE, now: at });
-        });
-      try {
-        await land();
-      } catch (error) {
-        if (!(error instanceof CaseFileConflictError)) throw error;
-        await land();
-      }
+  // The customer was told they would be rung, so they are always told he could not, in his own
+  // words (ruling 89); with no free slot, a time they name goes to Ben to arrange. Outside their
+  // WhatsApp window it is the approved template, or, until that is configured, Ben's card alone.
+  if (!bridge?.providers) throw new Error('no providers to tell the customer Ben is on a job');
+  const words = [emergencyAdvice, benOnAJobLineText(slots)].filter(Boolean).join(' ');
+  const message = await withBusiness(db, context, (scope) => benMissedMessage(scope, row, words, at));
+  const body = message?.body ?? words;
+  const sent = message
+    ? await sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.call_bridge',
+          preparedThrough: row.preparedThrough,
+          approver: BRIDGE,
+          toPartyId: partyId,
+          ...message,
+          idempotencyKey: `call.ben_missed:${key}`,
+          ...(row.jobId ? { jobId: row.jobId } : {}),
+        },
+        { providers: bridge.providers, now },
+      )
+    : null;
+  if (sent?.outcome === 'sent') {
+    const land = () =>
+      withBusiness(db, context, async (scope) => {
+        const held = await storedCallFile(scope, row);
+        if (!held || held.conversationId !== conversationId) return;
+        if (held.file.turns.some((t) => t.id === sent.turnId)) return;
+        const landed = landPersonMessage(
+          {
+            file: held.file,
+            partyId,
+            approver: BRIDGE,
+            channel: 'whatsapp',
+            window: { state: 'open', reason: 'WhatsApp follow-up accepted by gate', opensUntil: null },
+            bubbles: [{ text: body, gapMs: 0 }],
+            turnId: sent.turnId,
+            sendId: `call.ben_missed:${key}`,
+          },
+          { now: () => at },
+        );
+        if (!landed.ok) return;
+        if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, slots, sent.turnId);
+        await saveCaseFile(scope, held, { by: BRIDGE, now: at });
+      });
+    try {
+      await land();
+    } catch (error) {
+      if (!(error instanceof CaseFileConflictError)) throw error;
+      await land();
     }
   }
   await withBusiness(db, context, (scope) =>

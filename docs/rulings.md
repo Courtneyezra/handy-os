@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 23 Oct 2026, this record holds 265 answers, the highest being 265. A copy that does not
+AS AT 23 Oct 2026, this record holds 266 answers, the highest being 266. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1206,7 +1206,7 @@ a reply, none in a serious message (a complaint, an emergency, a stop). The desk
 customer asks for one: no call offer on the first reply to an enquiry, with the quote, or anywhere else unprompted; the
 emergency bridged call is unchanged. The postcode is asked once scoping is otherwise done and before the quote is
 drafted, only when it has not already been given in the conversation; no quote is drafted without it. After the quote
-link, Ben adds a line in the spirit of "Any questions, happy to answer." The tone ("Lovely", "Cheers", "No worries") stands.
+link, Ben adds a line in the spirit of "Any questions, happy to answer." The tone ("Lovely", "Cheers", "No worries") stands. The call clause ("call offer only on request") is SUPERSEDED by answer 266: call first.
 
 **265. Details for mixed odd jobs, and a narrated video where it suits (the call offer is unchanged).** Captain, 23 Oct
 2026, on the local chat bench: "For mixed odd jobs wes till need details if possible. We do push for videos and photos
@@ -1216,3 +1216,11 @@ the materials alone. Once the job is described, Ben asks once for media, with a 
 video talking me through it is best") where a video suits the job (a leak, a door that sticks, a room to paint, several
 jobs in one room), a photo where a still is enough (the wall a TV goes on, a fitting to match). If the customer
 hesitates or says no, Ben does not insist and carries on (answer 3 stands).
+
+**266. Call first: the call is offered again, as the PRD has it (supersedes the call clause of answer 264).** Captain,
+23 Oct 2026, on the golden-conversation review, choosing "(c) Keep call-first as the PRD has it", then confirming: "Offer a
+call first". Answers 250, 258 and 259 stand again for the call offer: a new job enquiry is offered a call once the customer
+has described every job they want done and is not still listing more, never in the first reply, and not to a customer who
+has already rung or prefers text; a yes rings Ben through the bridge; a no or no answer goes on to photos in chat; the call
+is not offered again unless they ask. The rest of answer 264 (emojis, the postcode last, "Any questions, happy to answer")
+stands.

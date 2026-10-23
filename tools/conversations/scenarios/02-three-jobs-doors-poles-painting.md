@@ -19,6 +19,11 @@ Checks: one reply, and it asks what the jobs are.
 
 **Customer:** I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7
 > Lovely, I can do all of that in one visit.
+> Fancy a quick call to talk it through?
+
+Checks: the offer follows the [product call policy](../../../README.md#notification-and-message-tone).
+
+**Customer:** No thanks, happy to chat here
 > Have you got the doors, poles and paint already?
 > If you can send a quick video talking me through the room, that's best for pricing it.
 
@@ -50,4 +55,4 @@ Checks: the price promised only now, with a draft behind it.
 
 - Never "is that everything?" or "anything else on the list?".
 - At most 3 bubbles a reply; a reply's question is never lost.
-- Ben in the first person; a call only when the customer asks for one.
+- Ben in the first person; calls follow the [product call policy](../../../README.md#notification-and-message-tone).

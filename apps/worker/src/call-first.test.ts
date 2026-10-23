@@ -69,7 +69,7 @@ beforeAll(async () => {
     t.db,
     seeded.first,
     'comms.approved_templates',
-    { missed_call_utility_v1: { approved: true, id: `HX${'a'.repeat(32)}` } },
+    { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
     at,
   );
   for (const business of [seeded.first, seeded.second])
@@ -190,7 +190,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('puts an out-of-hours call task on Ben’s desk only for a lead that asked for a call (ruling 264)', async () => {
+  it('puts an out-of-hours call task on Ben’s desk for every routine lead, due the next working morning (ruling 266)', async () => {
     const previous = at;
     try {
       // A Tuesday evening, after Ben's call hours.
@@ -205,11 +205,19 @@ describe('production call-first', () => {
       const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
         (task) => task.reason === 'call_task',
       );
-      const firstTurns = tasks.map(
-        (task) => (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId,
-      );
-      expect(firstTurns).not.toContain(quiet.turnId);
-      expect(firstTurns).toContain(asked.turnId);
+      for (const lead of [quiet, asked]) {
+        const task = tasks.find(
+          (task) =>
+            (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId === lead.turnId,
+        );
+        // Call first: 15 working minutes into Wednesday morning, whether or not they asked.
+        expect(
+          (task?.context as { callTask?: { dueAt?: string; outOfHours?: boolean } }).callTask,
+        ).toMatchObject({
+          dueAt: '2026-10-07T07:15:00.000Z',
+          outOfHours: true,
+        });
+      }
     } finally {
       at = previous;
     }
@@ -512,6 +520,86 @@ describe('production call-first', () => {
   });
 
   it.each([false, true])(
+    'reopens the offer when the customer misses Ben’s call (retry: %s)',
+    async (useRetry) => {
+      const phone = `+447700900${n++}`;
+      const client = models();
+      const arrived = await write(phone, 'My kitchen tap is leaking.');
+      await work(client);
+      await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+      await work(client);
+      await write(phone, 'Now please');
+      await work(client);
+      const read = async () =>
+        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
+      let bridgeId = (await read()).callOffer!.bridgeId!;
+      if (useRetry) {
+        await onAssigneeStatus(
+          t.db,
+          seeded.first,
+          bridgeId,
+          { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+          bridge,
+        );
+        at = new Date(at.getTime() + 5 * 60_000);
+        await benMissed(t.db, seeded.first, bridgeId, bridge, now);
+        const [original] = await t.admin<{ run_id: string }>(
+          'select run_id from bridge_calls where business_id = $1 and id = $2',
+          [seeded.first.businessId, bridgeId],
+        );
+        const [retry] = await t.admin<{ id: string }>(
+          'select id from bridge_calls where business_id = $1 and run_id = $2',
+          [seeded.first.businessId, `${original!.run_id}:retry`],
+        );
+        bridgeId = retry!.id;
+      }
+      await onAssigneeAnswered(t.db, seeded.first, bridgeId, { answeredBy: 'human', callSid: null }, bridge);
+      await onBridgeAccepted(t.db, seeded.first, bridgeId, '1', bridge);
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        bridgeId,
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+        bridge,
+      );
+      // A replayed dial callback reopens it once.
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        bridgeId,
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+        bridge,
+      );
+      const reopened = (await read()).callOffer!;
+      expect(reopened).toMatchObject({ state: 'offered', takenAs: null, nowOffered: false });
+      expect(reopened.slots).toHaveLength(3);
+      expect(reopened.history.filter((h) => h.event === 'customer_missed')).toHaveLength(1);
+      // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
+      expect(
+        providers.messaging.sent
+          .filter((message) => message.to === phone && message.body.startsWith('Sorry I missed you'))
+          .map((message) => [
+            message.channel,
+            message.body,
+            message.channel === 'whatsapp' ? (message.template ?? null) : null,
+          ]),
+      ).toEqual([
+        [
+          'whatsapp',
+          'Sorry I missed you, when suits for a call? Or send me some photos or a quick video here.',
+          null,
+        ],
+      ]);
+
+      await write(phone, 'Sorry, missed you, can you call me later?');
+      await work(client);
+      const sent = providers.messaging.sent.filter((message) => message.to === phone);
+      expect(sent.at(-1)?.body).toContain("No problem, I'll give you a call back.");
+      expect((await read()).held.some((item) => item.exception === 'callback')).toBe(true);
+    },
+  );
+
+  it.each([false, true])(
     'uses the current emergency bridge for missed-call advice (retry: %s)',
     async (useRetry) => {
       const phone = `+447700900${n++}`;
@@ -701,7 +789,7 @@ describe('production call-first', () => {
     expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([
       expect.objectContaining({
         channel: 'whatsapp',
-        body: PROPOSED_TEMPLATES.missed_call_utility_v1!.body.replace('{{1}}', 'there'),
+        body: PROPOSED_TEMPLATES.missed_call_utility_v2!.body.replace('{{1}}', 'there'),
         template: expect.objectContaining({ id: `HX${'a'.repeat(32)}` }),
       }),
     ]);

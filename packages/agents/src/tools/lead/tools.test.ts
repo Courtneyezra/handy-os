@@ -27,7 +27,7 @@ const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
 ) as { cases: { question: string; topic: string }[] };
 
-/** A customer who asked for a call on this turn: the only one a call is offered to (ruling 264). */
+/** A customer who asked for a call on this turn: offered one even on the first reply. */
 const callAsked = (over: Partial<Parameters<typeof leadCase>[0]> = {}) =>
   leadCase({
     thread: thread(['customer', 'My kitchen tap drips all the time. NG9 2AB. Can you give me a ring?']),
@@ -653,36 +653,153 @@ describe('the guards', () => {
     ).toMatch(/diary did not give|call invitation needs offer_call/);
   });
 
-  it('offers a call only when the customer asked for one (ruling 264)', async () => {
-    // A job described, no call asked for: no offer, however the job is going.
+  it('offers the call first, once the job is described, never on the first reply (rulings 250, 258, 266)', async () => {
+    const described = leadCase({
+      thread: thread(
+        ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+        ['agent', 'Is it a mixer tap?'],
+        ['customer', 'Yes, a mixer'],
+      ),
+    });
+    // Unasked, once the job is described: the call is offered.
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(described))).refused,
+    ).toBeUndefined();
+    // Never on the first reply to an enquiry, unless they asked.
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext())).refused).toMatch(
-      /only when the customer asks for one/,
+      /not on your first reply/,
     );
     // "a ring doorbell" is a job, not a call.
     const doorbell = leadCase({ thread: thread(['customer', 'I need a ring doorbell fitting']) });
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(doorbell))).refused).toMatch(
-      /only when the customer asks for one/,
+      /not on your first reply/,
     );
-    // Asked in their own words, or read by the router as a call request on this turn.
-    const asked = leadCase({ thread: thread(['agent', 'Lovely.'], ['customer', 'Can you give me a ring?']) });
+    // Asked in their own words, or read by the router as a call request: offered on the first reply too.
     expect(
-      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(asked))).refused,
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked()))).refused,
     ).toBeUndefined();
     const routed = leadCase({ requests: [{ id: 'r1', intent: 'asking_for_call', words: 'can we talk' }] });
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(routed))).refused,
     ).toBeUndefined();
-    // An ask further up the thread, before the desk last wrote, is not this turn's.
-    const earlier = leadCase({
+    // Not to someone who has already spoken to a person (ruling 259), unless they ask.
+    expect(
+      (
+        await runLeadTool(
+          'offer_call',
+          { when: 'now' },
+          ALL,
+          toolContext({ ...described, spokeToPerson: true }),
+        )
+      ).refused,
+    ).toMatch(/already spoken to you/);
+    // Once a conversation: an offer standing or taken is not made again, even when they ask.
+    expect(
+      (
+        await runLeadTool(
+          'offer_call',
+          { when: 'now' },
+          ALL,
+          toolContext({ ...described, callOffered: true }),
+        )
+      ).refused,
+    ).toMatch(/already been offered/);
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked({ callOffered: true }))))
+        .refused,
+    ).toMatch(/already been offered/);
+  });
+
+  it('offers the call again to a customer who turned it down only when they ask (ruling 250)', async () => {
+    const declined = {
       thread: thread(
-        ['customer', 'Call me please'],
-        ['agent', 'Shall I give you a ring now?'],
-        ['customer', 'No, text is fine'],
+        ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+        ['agent', 'Fancy a quick call?'],
+        ['customer', "No thanks, I'll send photos"],
+      ),
+      callOffered: true,
+      callDeclined: true,
+    };
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(leadCase(declined)))).refused,
+    ).toMatch(/already been offered/);
+    const askedAfter = leadCase({
+      ...declined,
+      thread: thread(
+        ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+        ['agent', 'Fancy a quick call?'],
+        ['customer', "No thanks, I'll send photos"],
+        ['agent', 'No worries.'],
+        ['customer', 'Actually can you give me a ring?'],
       ),
     });
-    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(earlier))).refused).toMatch(
-      /only when the customer asks for one/,
-    );
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(askedAfter))).refused,
+    ).toBeUndefined();
+  });
+
+  it('asks for photos only once the call is turned down or left, never ahead of it (rulings 250, 266)', async () => {
+    const photo = 'If you can send a photo of the tap, that would help me price it.';
+    const described = {
+      thread: thread(
+        ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+        ['agent', 'Is it a mixer tap?'],
+        ['customer', 'Yes, a mixer'],
+      ),
+      callFirst: true,
+    };
+    // The call still to come: no photo ask.
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: photo, template: null },
+          ALL,
+          toolContext(leadCase(described)),
+        )
+      ).refused,
+    ).toMatch(/call first/);
+    // Not in the same reply as the offer either.
+    const offering = toolContext(leadCase(described));
+    await runLeadTool('offer_call', { when: 'now' }, ALL, offering);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: `${photo}\n\nFancy a quick call?`, template: null },
+          ALL,
+          offering,
+        )
+      ).refused,
+    ).toMatch(/call offer goes on its own/);
+    // Once offered (declined or unanswered), or with no call to offer, the photo ask goes.
+    for (const over of [
+      { callOffered: true },
+      { prefersText: true },
+      { spokeToPerson: true },
+      { callFirst: false },
+    ])
+      expect(
+        (
+          await runLeadTool(
+            'send_message',
+            { text: photo, template: null },
+            ALL,
+            toolContext(leadCase({ ...described, ...over })),
+          )
+        ).refused,
+      ).toBeUndefined();
+    // A thanks for a photo they sent is no ask.
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Thanks for the photo, that helps.', template: null },
+          ALL,
+          toolContext(leadCase(described)),
+        )
+      ).refused,
+    ).toBeUndefined();
   });
 
   it('lets a reply carry one wave, smile or laugh, and none in a serious message (ruling 264)', async () => {
