@@ -124,12 +124,18 @@ export const QUEUE_REGISTRY = {
    */
   'payout.weekly_run': { payload: z.strictObject({ weekEndingOn: z.iso.date() }) },
   /**
-   * The weekly Screwfix import: the seed keywords are searched through Apify and the price list's
-   * Screwfix items added or re-priced. The handler enqueues the next run. Tried few times: a failed
-   * scrape is not retried into the supplier's rate limit, the next week's run picks it up.
+   * The weekly Screwfix import: a crawl of the allowlisted Screwfix categories and the top-up
+   * keywords through Apify, read onto the price list a page at a time. The run day's first slice
+   * (`slice` 0 or absent) begins the crawl and puts the next run on the clock; each slice reads what
+   * it can in a few minutes and enqueues the next, until the crawl is read in. Tried few times: a failed scrape is not retried into the
+   * supplier's rate limit, the next week's run picks it up.
    */
   'materials.import': {
-    payload: z.strictObject({ supplier: z.literal('screwfix'), runOn: z.iso.date() }),
+    payload: z.strictObject({
+      supplier: z.literal('screwfix'),
+      runOn: z.iso.date(),
+      slice: z.number().int().min(0).optional(),
+    }),
     maxAttempts: 3,
   },
 } as const satisfies Record<string, QueueJobDefinition>;

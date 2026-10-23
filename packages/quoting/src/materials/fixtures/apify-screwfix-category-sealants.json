@@ -1,0 +1,86 @@
+{
+  "note": "The dataset of one run of the Screwfix actor (sian.agency~screwfix-product-scraper, overview mode) given one category path, as GET /v2/datasets/{id}/items returns it, in the actor's published output shape (45+ fields; only some are kept here). The items are INVENTED for this repository: no live scrape has been run (none without the captain's go-ahead and a token), so this is a constructed recording, not a captured one. Replace it with a captured dataset after the first sanctioned run. No item names a person.",
+  "categoryPath": "sealants-adhesives/sealants/cat850032",
+  "items": [
+    {
+      "item_id": "1234A",
+      "productTitle": "Example Sanitary Silicone Sealant White 310ml",
+      "brand": "Fixture Brand",
+      "price": 5.99,
+      "price_ex_vat": 4.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/1234A",
+      "url": "https://www.screwfix.com/p/example-1234a",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives",
+      "breadcrumbs": ["Sealants & Adhesives", "Sealants", "Silicone Sealants"],
+      "images": ["https://media.screwfix.com/is/image/example/1234A"],
+      "scrapingDate": "2026-10-04T03:05:00.000Z",
+      "source": "overview"
+    },
+    {
+      "item_id": "1234B",
+      "productTitle": "Example Sanitary Silicone Sealant Clear 310ml",
+      "brand": "Fixture Brand",
+      "price": 5.99,
+      "price_ex_vat": 4.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/1234B",
+      "url": "https://www.screwfix.com/p/example-1234b",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives",
+      "breadcrumbs": ["Sealants & Adhesives", "Sealants", "Silicone Sealants"],
+      "images": ["https://media.screwfix.com/is/image/example/1234B"],
+      "scrapingDate": "2026-10-04T03:05:00.000Z",
+      "source": "overview"
+    },
+    {
+      "item_id": "5678C",
+      "productTitle": "Example Low Modulus Silicone Sealant Grey 290ml",
+      "brand": "Other Fixture Brand",
+      "price": 8.39,
+      "price_ex_vat": 6.99,
+      "currency": "GBP",
+      "thumbnail": "https://media.screwfix.com/is/image/example/5678C",
+      "url": "https://www.screwfix.com/p/example-5678c",
+      "availability_status": "In stock",
+      "description": null,
+      "category_name": "Sealants & Adhesives",
+      "breadcrumbs": ["Sealants & Adhesives", "Sealants", "Silicone Sealants"],
+      "images": ["https://media.screwfix.com/is/image/example/5678C"],
+      "scrapingDate": "2026-10-04T03:05:00.000Z",
+      "source": "overview"
+    },
+    {
+      "item_id": "7777F",
+      "productTitle": "Example Sealant Applicator Nozzles Pack of 10",
+      "brand": "Fixture Brand",
+      "price": 3.59,
+      "price_ex_vat": 2.99,
+      "currency": "GBP",
+      "thumbnail": null,
+      "images": ["https://media.screwfix.com/is/image/example/7777F"],
+      "url": "https://www.screwfix.com/p/example-7777f",
+      "availability_status": "In stock",
+      "category_name": "Sealant Accessories",
+      "breadcrumbs": ["Sealants & Adhesives", "Sealants", "Sealant Accessories"],
+      "scrapingDate": "2026-10-04T03:06:00.000Z",
+      "source": "overview"
+    },
+    {
+      "item_id": null,
+      "productTitle": "Example listing with no item number",
+      "price": 3.0,
+      "price_ex_vat": 2.5,
+      "currency": "GBP"
+    },
+    {
+      "item_id": "9999Z",
+      "productTitle": "Example listing with no trade price",
+      "price": 4.2,
+      "currency": "GBP"
+    }
+  ]
+}

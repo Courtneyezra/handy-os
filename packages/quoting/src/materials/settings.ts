@@ -3,13 +3,20 @@
  * over its default, as with the pricing settings. A row that does not hold a valid value is ignored
  * and the read says so.
  *
- *   materials.reprice_interval_days   how often the Screwfix import runs (7)
+ *   materials.reprice_interval_days   how often the Screwfix import runs, with its keyword top-up (7)
+ *   materials.category_crawl_interval_days
+ *                                     how long after a category crawl the next run crawls the
+ *                                     categories again (28); the runs between top up only
  *   materials.stale_after_days        an imported price older than this is hidden from the quote agent (30)
  *   materials.sourcing                which route supplies each material group: the bulky groups from a
  *                                     merchant, the small ones from Screwfix
- *   materials.seed_keywords           what the Screwfix import searches for, per job category; the
- *                                     repository's `materials-seed.json` when unset
+ *   materials.screwfix_categories     the Screwfix categories the import crawls, each with the group and
+ *                                     job category its items are priced under; the repository's
+ *                                     `screwfix-categories.json` allow list when unset
+ *   materials.seed_keywords           the top-up: keywords searched after the categories, for items the
+ *                                     crawl misses; the repository's `materials-seed.json` when unset
  *   materials.max_results_per_keyword how many items one keyword brings back (12, as the old app)
+ *   materials.apify_max_charge_usd    the most one run may cost at Apify, in US dollars (25)
  *   materials.catalogue_limit         how many items the quote agent is shown (40)
  *
  * The markup is not here: it is the pricing engine's `pricing.materials_margin_percent` and the
@@ -29,6 +36,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import seedFile from '../../materials-seed.json' with { type: 'json' };
+import categoriesFile from '../../screwfix-categories.json' with { type: 'json' };
 
 const { settings } = schema;
 
@@ -40,12 +48,22 @@ export interface SeedKeyword {
   keyword: string;
 }
 
+/** A Screwfix category the import crawls: its path after `/c/` on screwfix.com, and where its items go. */
+export interface ScrewfixCategory {
+  path: string;
+  group: MaterialGroup;
+  category: JobCategory;
+}
+
 export interface MaterialsSettings {
   repriceIntervalDays: number;
+  categoryCrawlIntervalDays: number;
   staleAfterDays: number;
   sourcing: Record<MaterialGroup, SupplyRoute>;
+  screwfixCategories: ScrewfixCategory[];
   seedKeywords: SeedKeyword[];
   maxResultsPerKeyword: number;
+  apifyMaxChargeUsd: number;
   catalogueLimit: number;
 }
 
@@ -62,6 +80,38 @@ const SeedFileSchema = z.strictObject({
 
 /** The keyword list as the repository holds it. Parsed at load, so a bad file fails the tests. */
 export const DEFAULT_SEED_KEYWORDS: SeedKeyword[] = SeedFileSchema.parse(seedFile).keywords;
+
+const ScrewfixCategorySchema = z.strictObject({
+  path: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+(\/[a-z0-9-]+)*\/cat\d+$/, 'a Screwfix category path, as after /c/ in its URL'),
+  group: z.enum(MATERIAL_GROUPS),
+  category: z.enum(JOB_CATEGORIES),
+});
+
+const CategoriesFileSchema = z.strictObject({
+  note: z.string().min(1),
+  allow: z
+    .array(ScrewfixCategorySchema.extend({ approxProducts: z.number().int().min(0) }))
+    .min(1)
+    .refine((all) => new Set(all.map((c) => c.path)).size === all.length, 'a path is listed twice'),
+  flagged: z.array(
+    ScrewfixCategorySchema.extend({ approxProducts: z.number().int().min(0), why: z.string().min(1) }),
+  ),
+  excluded: z.array(
+    z.strictObject({
+      department: z.string().min(1),
+      approxProducts: z.number().int().min(0),
+      why: z.string().min(1),
+    }),
+  ),
+});
+
+/** The allow list as the repository holds it, without its estimates. Parsed at load. */
+export const DEFAULT_SCREWFIX_CATEGORIES: ScrewfixCategory[] = CategoriesFileSchema.parse(
+  categoriesFile,
+).allow.map(({ path, group, category }) => ({ path, group, category }));
 
 /** The captain's split (22 Oct 2026): the bulky groups from a merchant, the small ones from Screwfix. */
 export const DEFAULT_SOURCING: Record<MaterialGroup, SupplyRoute> = {
@@ -82,10 +132,16 @@ export const DEFAULT_SOURCING: Record<MaterialGroup, SupplyRoute> = {
 
 export const DEFAULT_MATERIALS_SETTINGS: MaterialsSettings = {
   repriceIntervalDays: 7,
+  // Monthly, on the weekly grid: every fourth run crawls the categories. The captain sets the cadence.
+  categoryCrawlIntervalDays: 28,
   staleAfterDays: 30,
   sourcing: DEFAULT_SOURCING,
+  screwfixCategories: DEFAULT_SCREWFIX_CATEGORIES,
   seedKeywords: DEFAULT_SEED_KEYWORDS,
   maxResultsPerKeyword: 12,
+  // About 5,000 products at the actor's paid rate: a first run that cannot run away. One crawl of
+  // the allow list is estimated at about $90 (docs/deploy.md, "Materials import").
+  apifyMaxChargeUsd: 25,
   catalogueLimit: 40,
 };
 
@@ -94,10 +150,16 @@ const SourcingSchema = z.record(z.enum(MATERIAL_GROUPS), z.enum(SUPPLY_ROUTES));
 
 const SETTING_SCHEMAS: { [K in keyof MaterialsSettings]: z.ZodType<MaterialsSettings[K]> } = {
   repriceIntervalDays: z.number().int().min(1).max(90),
+  categoryCrawlIntervalDays: z.number().int().min(1).max(180),
   staleAfterDays: z.number().int().min(1).max(365),
   sourcing: SourcingSchema,
   seedKeywords: z.array(SeedKeywordSchema).max(500),
+  screwfixCategories: z
+    .array(ScrewfixCategorySchema)
+    .max(500)
+    .refine((all) => new Set(all.map((c) => c.path)).size === all.length, 'a path is listed twice'),
   maxResultsPerKeyword: z.number().int().min(1).max(100),
+  apifyMaxChargeUsd: z.number().min(0.01).max(1000),
   catalogueLimit: z.number().int().min(1).max(200),
 };
 

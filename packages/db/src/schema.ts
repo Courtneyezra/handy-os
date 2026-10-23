@@ -1264,13 +1264,15 @@ export const skus = pgTable(
     supplierItemNumber: text('supplier_item_number'),
     /**
      * An imported material's provenance: which route's group it is in, the supplier's own name for
-     * its shelf, its brand, its page, its counter price with VAT, and when the supplier last stood
-     * behind `unit_cost_pence`. Null on an item a person entered: such an item never goes stale.
+     * its shelf, its brand, its page and picture, its counter price with VAT, and when the supplier
+     * last stood behind `unit_cost_pence`. Null on an item a person entered: such an item never goes
+     * stale.
      */
     materialGroup: text('material_group', { enum: MATERIAL_GROUPS }),
     supplierCategory: text('supplier_category'),
     brand: text('brand'),
     supplierUrl: text('supplier_url'),
+    imageUrl: text('image_url'),
     priceIncVatPence: integer('price_inc_vat_pence'),
     priceCapturedAt: at('price_captured_at'),
 
@@ -1311,8 +1313,12 @@ export const skus = pgTable(
 
 /**
  * One run of the materials import: a supplier's items brought onto the price list, from Apify's
- * Screwfix scrape or a merchant's trade price list. Counts only; each item's own change is its
+ * Screwfix crawl or a merchant's trade price list. Counts only; each item's own change is its
  * `sku.added` or `sku.priced` event; `sku.priced` names this run.
+ *
+ * A crawl is `running` while its steps (an actor run per allowlisted category or top-up keyword)
+ * are read in, a page at a time: `step` and `items_read` say how far, so an interrupted crawl
+ * carries on from there. It has no `finished_at` until it ends.
  */
 export const materialImports = pgTable(
   'material_imports',
@@ -1326,23 +1332,36 @@ export const materialImports = pgTable(
     added: integer('added').notNull().default(0),
     priced: integer('priced').notNull().default(0),
     skipped: integer('skipped').notNull().default(0),
-    /** Why rows were left out, counted by reason; why a failed run failed. No item is named. */
+    /**
+     * Why rows were left out, counted by reason; why a failed run failed; a crawl's plan and spend.
+     * No item is named.
+     */
     detail: jsonb('detail').notNull().default({}),
+    /** A scheduled run's own name, `screwfix:<run day>`: the one run of that day. Null on a price list. */
+    runKey: text('run_key'),
+    /** The crawl step being read, and the actor's run and dataset for it at Apify once started. */
+    step: integer('step').notNull().default(0),
+    sourceRunId: text('source_run_id'),
+    sourceDatasetId: text('source_dataset_id'),
+    /** How many of that dataset's items have been read in. */
+    itemsRead: integer('items_read').notNull().default(0),
     startedAt: at('started_at').notNull(),
-    finishedAt: at('finished_at').notNull(),
+    finishedAt: at('finished_at'),
     startedBy: text('started_by').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     index('material_imports_supplier_idx').on(t.businessId, t.supplier, t.finishedAt),
+    unique('material_imports_run_key').on(t.businessId, t.runKey),
     oneOf('material_imports_supplier_check', t.supplier, MATERIAL_SUPPLIERS),
     oneOf('material_imports_source_check', t.source, MATERIAL_IMPORT_SOURCES),
     oneOf('material_imports_outcome_check', t.outcome, MATERIAL_IMPORT_OUTCOMES),
     isActor('material_imports_started_by_check', t.startedBy),
     check(
       'material_imports_counts_check',
-      sql`${t.added} >= 0 and ${t.priced} >= 0 and ${t.skipped} >= 0 and ${t.finishedAt} >= ${t.startedAt}`,
+      sql`${t.added} >= 0 and ${t.priced} >= 0 and ${t.skipped} >= 0 and ${t.step} >= 0 and ${t.itemsRead} >= 0 and ${t.finishedAt} >= ${t.startedAt}`,
     ),
+    check('material_imports_running_check', sql`(${t.outcome} = 'running') = (${t.finishedAt} is null)`),
   ],
 );
 

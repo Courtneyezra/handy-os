@@ -1,0 +1,1127 @@
+{
+  "note": "The Screwfix categories the weekly import crawls, each with the material group and job category its items are priced under. A DRAFT for the captain's review (23 Oct 2026): the paths are Screwfix's own, from https://www.screwfix.com/sitemap-en-gb.xml on 23 Oct 2026; which categories to take is a judgement, written for this repository, of what a handyman fits or uses up on a job. approxProducts is a rough estimate, not a count: Screwfix refuses this machine's requests, so no listing was read. The first live crawl records each step's real item count on its run (material_imports.detail.steps). Data, reviewed like code. The materials.screwfix_categories setting replaces the allow list for a business; flagged and excluded are the record of what was left out, for the review, and are never crawled.",
+  "allow": [
+    {
+      "path": "screws-nails-fixings/woodscrews/cat840066",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 450
+    },
+    {
+      "path": "screws-nails-fixings/screws-trade-packs/cat10070001",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 120
+    },
+    {
+      "path": "screws-nails-fixings/stainless-steel-screws/cat7270018",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 120
+    },
+    {
+      "path": "screws-nails-fixings/self-tapping-drilling-screws/cat840058",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 90
+    },
+    {
+      "path": "screws-nails-fixings/masonry-screws/cat840054",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 70
+    },
+    {
+      "path": "screws-nails-fixings/screw-caps-cups/cat840046",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 25
+    },
+    {
+      "path": "screws-nails-fixings/timber-screws/cat7020001",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 80
+    },
+    {
+      "path": "screws-nails-fixings/decking-screws/cat840048",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 60
+    },
+    {
+      "path": "screws-nails-fixings/drywall-screws/cat840050",
+      "group": "fixings",
+      "category": "plastering",
+      "approxProducts": 60
+    },
+    {
+      "path": "screws-nails-fixings/flooring-screws/cat840052",
+      "group": "fixings",
+      "category": "flooring",
+      "approxProducts": 25
+    },
+    {
+      "path": "screws-nails-fixings/electrical-screws/cat840224",
+      "group": "fixings",
+      "category": "electrical_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "screws-nails-fixings/security-screws/cat840238",
+      "group": "fixings",
+      "category": "lock_change",
+      "approxProducts": 30
+    },
+    {
+      "path": "screws-nails-fixings/hinge-screws/cat840060",
+      "group": "fixings",
+      "category": "door_fitting",
+      "approxProducts": 20
+    },
+    {
+      "path": "screws-nails-fixings/wall-plugs/cat840026",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 60
+    },
+    {
+      "path": "screws-nails-fixings/frame-hammer-fixings/cat840010",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 70
+    },
+    {
+      "path": "screws-nails-fixings/plasterboard-fixings/cat840020",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 50
+    },
+    {
+      "path": "screws-nails-fixings/cavity-fixings/cat4450012",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/resin-fixings/cat840022",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/nail-in-anchors/cat11540006",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 20
+    },
+    {
+      "path": "screws-nails-fixings/packers-shims/cat840018",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 25
+    },
+    {
+      "path": "screws-nails-fixings/heavy-duty-fixings/cat840012",
+      "group": "fixings",
+      "category": "tv_mounting",
+      "approxProducts": 90
+    },
+    {
+      "path": "screws-nails-fixings/bolts/cat840086",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 200
+    },
+    {
+      "path": "screws-nails-fixings/nuts/cat840096",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 80
+    },
+    {
+      "path": "screws-nails-fixings/washers/cat840104",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 60
+    },
+    {
+      "path": "screws-nails-fixings/multipacks/cat840094",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/bright-nails/cat840028",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/galvanised-nails/cat840030",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/masonry-nails/cat840032",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 15
+    },
+    {
+      "path": "screws-nails-fixings/panel-pins/cat840036",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 20
+    },
+    {
+      "path": "screws-nails-fixings/staples-tacks/cat840154",
+      "group": "fixings",
+      "category": "general_fixing",
+      "approxProducts": 50
+    },
+    {
+      "path": "screws-nails-fixings/hooks-eyes/cat840014",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 80
+    },
+    {
+      "path": "screws-nails-fixings/mirror-picture-fittings/cat840136",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "screws-nails-fixings/hose-tool-clips/cat840130",
+      "group": "fittings",
+      "category": "plumbing_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "screws-nails-fixings/furniture-fixings/cat840134",
+      "group": "fittings",
+      "category": "flat_pack",
+      "approxProducts": 80
+    },
+    {
+      "path": "screws-nails-fixings/sanitary-fixings-kits/cat840138",
+      "group": "fixings",
+      "category": "bathroom_fitting",
+      "approxProducts": 30
+    },
+    {
+      "path": "sealants-adhesives/sealants/cat850032",
+      "group": "sealants",
+      "category": "silicone_sealant",
+      "approxProducts": 350
+    },
+    {
+      "path": "sealants-adhesives/adhesives/cat850034",
+      "group": "sealants",
+      "category": "general_fixing",
+      "approxProducts": 200
+    },
+    {
+      "path": "sealants-adhesives/expanding-foams/cat850108",
+      "group": "sealants",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "sealants-adhesives/decorators-caulk/cat850098",
+      "group": "sealants",
+      "category": "painting",
+      "approxProducts": 30
+    },
+    {
+      "path": "sealants-adhesives/putty/cat850100",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 15
+    },
+    {
+      "path": "sealants-adhesives/multi-purpose-fillers/cat850102",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 40
+    },
+    {
+      "path": "sealants-adhesives/wood-fillers/cat850104",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 30
+    },
+    {
+      "path": "sealants-adhesives/tapes/cat850046",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 150
+    },
+    {
+      "path": "sealants-adhesives/tile-adhesive-grout/cat850086",
+      "group": "tiling",
+      "category": "tiling",
+      "approxProducts": 200
+    },
+    {
+      "path": "heating-plumbing/pipe/cat831500",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 150
+    },
+    {
+      "path": "heating-plumbing/pipe-fittings/cat831504",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 900
+    },
+    {
+      "path": "heating-plumbing/waste-pipe-fittings/cat831524",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 300
+    },
+    {
+      "path": "heating-plumbing/pipe-covers-clips/cat831558",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 60
+    },
+    {
+      "path": "heating-plumbing/pipe-insulation/cat831554",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 60
+    },
+    {
+      "path": "heating-plumbing/wastes-traps/cat2410005",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 200
+    },
+    {
+      "path": "heating-plumbing/flexible-hoses/cat831572",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 120
+    },
+    {
+      "path": "heating-plumbing/brassware-valves-taps/cat831576",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 250
+    },
+    {
+      "path": "heating-plumbing/toilet-spares/cat831530",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 200
+    },
+    {
+      "path": "heating-plumbing/radiator-valves/cat830962",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 150
+    },
+    {
+      "path": "heating-plumbing/radiator-parts-accessories/cat10420002",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 120
+    },
+    {
+      "path": "heating-plumbing/central-heating-treatments/cat831046",
+      "group": "consumables",
+      "category": "plumbing_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "heating-plumbing/toilet-flush-buttons/cat11430001",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 30
+    },
+    {
+      "path": "heating-plumbing/soil-pipe/cat7760005",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 150
+    },
+    {
+      "path": "heating-plumbing/guttering/cat831536",
+      "group": "fittings",
+      "category": "guttering",
+      "approxProducts": 250
+    },
+    {
+      "path": "heating-plumbing/extractor-fans/cat840510",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 200
+    },
+    {
+      "path": "heating-plumbing/ducting/cat840506",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 100
+    },
+    {
+      "path": "heating-plumbing/air-vents/cat840496",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 100
+    },
+    {
+      "path": "electrical-lighting/switches-sockets/cat830530",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 600
+    },
+    {
+      "path": "electrical-lighting/outdoor-switches-sockets/cat830538",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 80
+    },
+    {
+      "path": "electrical-lighting/back-boxes/cat7230011",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 80
+    },
+    {
+      "path": "electrical-lighting/junction-boxes/cat830522",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 60
+    },
+    {
+      "path": "electrical-lighting/plugs-fuses/cat5300062",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 60
+    },
+    {
+      "path": "electrical-lighting/cable/cat8960001",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 250
+    },
+    {
+      "path": "electrical-lighting/cable-connectors/cat7230015",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 120
+    },
+    {
+      "path": "electrical-lighting/cable-clips/cat830572",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 50
+    },
+    {
+      "path": "electrical-lighting/glands-grommets/cat830484",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 40
+    },
+    {
+      "path": "electrical-lighting/terminal-strips-blocks/cat830486",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 40
+    },
+    {
+      "path": "electrical-lighting/crimps/cat830488",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 50
+    },
+    {
+      "path": "electrical-lighting/cable-sleeving/cat830468",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "electrical-lighting/earthing/cat830482",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "electrical-lighting/electrical-tape/cat7230019",
+      "group": "consumables",
+      "category": "electrical_minor",
+      "approxProducts": 20
+    },
+    {
+      "path": "electrical-lighting/cable-management/cat1150038",
+      "group": "small_electrical",
+      "category": "tv_mounting",
+      "approxProducts": 250
+    },
+    {
+      "path": "electrical-lighting/cable-ties/cat830570",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 60
+    },
+    {
+      "path": "electrical-lighting/light-bulbs/cat8350001",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 500
+    },
+    {
+      "path": "electrical-lighting/downlights/cat840836",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 300
+    },
+    {
+      "path": "electrical-lighting/light-fittings/cat12410002",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 150
+    },
+    {
+      "path": "electrical-lighting/doorbells/cat830116",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 60
+    },
+    {
+      "path": "electrical-lighting/batteries/cat830106",
+      "group": "consumables",
+      "category": "other",
+      "approxProducts": 100
+    },
+    {
+      "path": "safety-workwear/co-heat-fire-alarms/cat5280012",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 80
+    },
+    {
+      "path": "decorating/interior-paints/cat850142",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 500
+    },
+    {
+      "path": "decorating/exterior-paints/cat14800001",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 150
+    },
+    {
+      "path": "decorating/primer-paints/cat850180",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 80
+    },
+    {
+      "path": "decorating/spray-paints/cat850184",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 150
+    },
+    {
+      "path": "decorating/specialist-paints/cat850182",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 100
+    },
+    {
+      "path": "decorating/damp-proof-paints/cat10180002",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 20
+    },
+    {
+      "path": "decorating/floor-paints/cat850170",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 30
+    },
+    {
+      "path": "decorating/lining-paper/cat6100030",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 20
+    },
+    {
+      "path": "decorating/varnish/cat850450",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 60
+    },
+    {
+      "path": "decorating/wood-stain/cat850456",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 60
+    },
+    {
+      "path": "decorating/wood-oil/cat850452",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 40
+    },
+    {
+      "path": "decorating/wood-wax/cat9900006",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 15
+    },
+    {
+      "path": "decorating/wood-dye/cat9900007",
+      "group": "decorating",
+      "category": "carpentry",
+      "approxProducts": 15
+    },
+    {
+      "path": "decorating/wood-treatment/cat850458",
+      "group": "decorating",
+      "category": "fencing",
+      "approxProducts": 40
+    },
+    {
+      "path": "decorating/fence-paint/cat850566",
+      "group": "decorating",
+      "category": "fencing",
+      "approxProducts": 60
+    },
+    {
+      "path": "decorating/decking-treatment/cat850320",
+      "group": "decorating",
+      "category": "fencing",
+      "approxProducts": 50
+    },
+    {
+      "path": "decorating/paint-brushes/cat850132",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 200
+    },
+    {
+      "path": "decorating/paint-rollers/cat850134",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 200
+    },
+    {
+      "path": "decorating/scuttles-kits-trays/cat850156",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 60
+    },
+    {
+      "path": "decorating/dust-sheets/cat850140",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 50
+    },
+    {
+      "path": "decorating/carpet-protectors/cat7270025",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 20
+    },
+    {
+      "path": "decorating/decorating-sanding/cat7270026",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 80
+    },
+    {
+      "path": "decorating/surface-preparation/cat850136",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 60
+    },
+    {
+      "path": "decorating/paint-brush-cleaners/cat7270027",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 20
+    },
+    {
+      "path": "bathrooms-kitchens/bathroom-taps/cat7310006",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 400
+    },
+    {
+      "path": "bathrooms-kitchens/kitchen-taps/cat820368",
+      "group": "small_plumbing",
+      "category": "kitchen_fitting",
+      "approxProducts": 300
+    },
+    {
+      "path": "bathrooms-kitchens/reviver-kits-tap-spares/cat820108",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 80
+    },
+    {
+      "path": "bathrooms-kitchens/shower-hoses/cat820280",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "bathrooms-kitchens/shower-heads/cat820278",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 100
+    },
+    {
+      "path": "bathrooms-kitchens/shower-kits-riser-rails/cat820282",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 80
+    },
+    {
+      "path": "bathrooms-kitchens/shower-spares-parts/cat820276",
+      "group": "small_plumbing",
+      "category": "bathroom_fitting",
+      "approxProducts": 100
+    },
+    {
+      "path": "bathrooms-kitchens/shower-curtains-rails/cat820274",
+      "group": "fittings",
+      "category": "bathroom_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "bathrooms-kitchens/toilet-seats/cat820048",
+      "group": "fittings",
+      "category": "bathroom_fitting",
+      "approxProducts": 120
+    },
+    {
+      "path": "bathrooms-kitchens/bathroom-accessories/cat820006",
+      "group": "fittings",
+      "category": "bathroom_fitting",
+      "approxProducts": 300
+    },
+    {
+      "path": "bathrooms-kitchens/bath-panels/cat820230",
+      "group": "fittings",
+      "category": "bathroom_fitting",
+      "approxProducts": 40
+    },
+    {
+      "path": "bathrooms-kitchens/grab-rails/cat820218",
+      "group": "fittings",
+      "category": "bathroom_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "bathrooms-kitchens/kitchen-sink-waste-strainers/cat10290003",
+      "group": "small_plumbing",
+      "category": "kitchen_fitting",
+      "approxProducts": 40
+    },
+    {
+      "path": "bathrooms-kitchens/kitchen-accessories/cat820360",
+      "group": "fittings",
+      "category": "kitchen_fitting",
+      "approxProducts": 100
+    },
+    {
+      "path": "building-doors/builders-metalwork/cat850192",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 150
+    },
+    {
+      "path": "building-doors/flooring-accessories/cat9550002",
+      "group": "fittings",
+      "category": "flooring",
+      "approxProducts": 100
+    },
+    {
+      "path": "building-doors/underlay/cat850024",
+      "group": "consumables",
+      "category": "flooring",
+      "approxProducts": 50
+    },
+    {
+      "path": "building-doors/flooring-adhesives/cat850084",
+      "group": "sealants",
+      "category": "flooring",
+      "approxProducts": 20
+    },
+    {
+      "path": "building-doors/flooring-sealants/cat850070",
+      "group": "sealants",
+      "category": "flooring",
+      "approxProducts": 15
+    },
+    {
+      "path": "building-doors/pva-sealers/cat850040",
+      "group": "sealants",
+      "category": "plastering",
+      "approxProducts": 20
+    },
+    {
+      "path": "building-doors/waterproof-sealants/cat850198",
+      "group": "sealants",
+      "category": "general_fixing",
+      "approxProducts": 20
+    },
+    {
+      "path": "building-doors/jointing-compound/cat12050003",
+      "group": "decorating",
+      "category": "plastering",
+      "approxProducts": 15
+    },
+    {
+      "path": "building-doors/ready-mixed-plaster/cat12790001",
+      "group": "decorating",
+      "category": "plastering",
+      "approxProducts": 20
+    },
+    {
+      "path": "building-doors/window-coverings/cat1230014",
+      "group": "fittings",
+      "category": "curtain_blinds",
+      "approxProducts": 80
+    },
+    {
+      "path": "security-ironmongery/door-locks-bolts/cat810226",
+      "group": "fittings",
+      "category": "lock_change",
+      "approxProducts": 400
+    },
+    {
+      "path": "security-ironmongery/padlocks/cat810236",
+      "group": "fittings",
+      "category": "lock_change",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/key-safes-cabinets/cat810230",
+      "group": "fittings",
+      "category": "lock_change",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/window-locks/cat810408",
+      "group": "fittings",
+      "category": "lock_change",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/door-hinges/cat840980",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 150
+    },
+    {
+      "path": "security-ironmongery/fire-door-hinges/cat840988",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/specialist-hinges/cat840996",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/window-hinges/cat841002",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 20
+    },
+    {
+      "path": "security-ironmongery/cabinet-hinges/cat840984",
+      "group": "fittings",
+      "category": "kitchen_fitting",
+      "approxProducts": 80
+    },
+    {
+      "path": "security-ironmongery/tee-hinges/cat841000",
+      "group": "fittings",
+      "category": "fencing",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/gate-hinges/cat840972",
+      "group": "fittings",
+      "category": "fencing",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/outdoor-hardware/cat840246",
+      "group": "fittings",
+      "category": "fencing",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/door-handles/cat6760002",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 400
+    },
+    {
+      "path": "security-ironmongery/door-knobs/cat6760003",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 80
+    },
+    {
+      "path": "security-ironmongery/door-accessories/cat840388",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/front-door-furniture/cat840240",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 150
+    },
+    {
+      "path": "security-ironmongery/door-closers/cat840234",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "security-ironmongery/door-stops/cat840320",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "security-ironmongery/thresholds/cat840962",
+      "group": "fittings",
+      "category": "door_fitting",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/door-window-seals/cat840242",
+      "group": "consumables",
+      "category": "door_fitting",
+      "approxProducts": 60
+    },
+    {
+      "path": "security-ironmongery/window-furniture/cat840258",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 60
+    },
+    {
+      "path": "security-ironmongery/post-boxes/cat810240",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 40
+    },
+    {
+      "path": "security-ironmongery/hooks/cat4460002",
+      "group": "fittings",
+      "category": "general_fixing",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/cabinet-hardware/cat840222",
+      "group": "fittings",
+      "category": "kitchen_fitting",
+      "approxProducts": 200
+    },
+    {
+      "path": "security-ironmongery/wardrobe-fittings/cat840252",
+      "group": "fittings",
+      "category": "flat_pack",
+      "approxProducts": 60
+    },
+    {
+      "path": "security-ironmongery/wheels-castors/cat840226",
+      "group": "fittings",
+      "category": "furniture_repair",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/brackets/cat840218",
+      "group": "fittings",
+      "category": "shelving",
+      "approxProducts": 150
+    },
+    {
+      "path": "security-ironmongery/shelf-brackets/cat880018",
+      "group": "fittings",
+      "category": "shelving",
+      "approxProducts": 100
+    },
+    {
+      "path": "security-ironmongery/blinds/cat4940012",
+      "group": "fittings",
+      "category": "curtain_blinds",
+      "approxProducts": 50
+    },
+    {
+      "path": "outdoor-gardening/garden-taps/cat831688",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 30
+    },
+    {
+      "path": "outdoor-gardening/weed-control/cat840530",
+      "group": "consumables",
+      "category": "garden_maintenance",
+      "approxProducts": 60
+    },
+    {
+      "path": "outdoor-gardening/garden-bags/cat9970017",
+      "group": "consumables",
+      "category": "garden_maintenance",
+      "approxProducts": 20
+    },
+    {
+      "path": "auto-cleaning/outdoor-cleaning/cat810180",
+      "group": "consumables",
+      "category": "pressure_washing",
+      "approxProducts": 40
+    },
+    {
+      "path": "auto-cleaning/bin-bags/cat8310004",
+      "group": "consumables",
+      "category": "waste_removal",
+      "approxProducts": 30
+    },
+    {
+      "path": "auto-cleaning/cloths-wipes-roll/cat810146",
+      "group": "consumables",
+      "category": "other",
+      "approxProducts": 60
+    }
+  ],
+  "flagged": [
+    {
+      "path": "tools/screwdriver-bits/cat5970004",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 400,
+      "why": "Screwdriver bits wear out on the job, but they are a tool accessory."
+    },
+    {
+      "path": "tools/drilling/cat5920002",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 900,
+      "why": "Drill bits and hole saws: consumed on some jobs, kept in the van on most."
+    },
+    {
+      "path": "tools/cutting-blades/cat5970020",
+      "group": "consumables",
+      "category": "carpentry",
+      "approxProducts": 500,
+      "why": "Saw and jigsaw blades: consumed on cutting jobs."
+    },
+    {
+      "path": "tools/angle-grinder-discs/cat5990032",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 250,
+      "why": "Cutting and grinding discs: consumed on the job."
+    },
+    {
+      "path": "tools/sanding/cat6270002",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 300,
+      "why": "Abrasive discs and sheets for sanders: consumed on the job."
+    },
+    {
+      "path": "tools/multi-tool-accessories/cat6160058",
+      "group": "consumables",
+      "category": "general_fixing",
+      "approxProducts": 250,
+      "why": "Multi-tool blades: consumed on the job."
+    },
+    {
+      "path": "decorating/knives-scrapers/cat850138",
+      "group": "consumables",
+      "category": "painting",
+      "approxProducts": 120,
+      "why": "Knife blades and scrapers: half consumable, half tool."
+    },
+    {
+      "path": "screws-nails-fixings/collated-nails/cat840034",
+      "group": "fixings",
+      "category": "carpentry",
+      "approxProducts": 80,
+      "why": "Nails in strips for a nail gun: only if a handyman carries one."
+    },
+    {
+      "path": "electrical-lighting/indoor-lighting/cat12410001",
+      "group": "small_electrical",
+      "category": "electrical_minor",
+      "approxProducts": 1200,
+      "why": "Ceiling and wall lights: Handy fits them, but the customer usually chooses the fitting."
+    },
+    {
+      "path": "heating-plumbing/radiators/cat830960",
+      "group": "small_plumbing",
+      "category": "plumbing_minor",
+      "approxProducts": 800,
+      "why": "Radiators: a swap is plumbing Handy may not offer."
+    },
+    {
+      "path": "building-doors/plastering/cat850216",
+      "group": "plasterboard",
+      "category": "plastering",
+      "approxProducts": 250,
+      "why": "Plaster, beads and scrim: the bags are bulk (a merchant's), the beads and scrim small."
+    },
+    {
+      "path": "outdoor-gardening/fencing/cat840542",
+      "group": "fittings",
+      "category": "fencing",
+      "approxProducts": 300,
+      "why": "Fence panels are bulk (a merchant's); the clips and post brackets are small fittings."
+    },
+    {
+      "path": "decorating/wallpaper-coverings/cat850144",
+      "group": "decorating",
+      "category": "painting",
+      "approxProducts": 400,
+      "why": "Wallpaper: the customer usually chooses and buys it."
+    }
+  ],
+  "excluded": [
+    {
+      "department": "tools",
+      "approxProducts": 9000,
+      "why": "Power tools, hand tools, measuring and testing kit, tool storage: the handyman's own kit, never a job's material. Its consumable accessories are flagged above."
+    },
+    {
+      "department": "safety-workwear",
+      "approxProducts": 3500,
+      "why": "Workwear, footwear and PPE. Its smoke and CO alarms are allowlisted."
+    },
+    {
+      "department": "storage-ladders",
+      "approxProducts": 600,
+      "why": "Ladders, shelving units and storage: equipment."
+    },
+    {
+      "department": "outdoor-gardening",
+      "approxProducts": 2500,
+      "why": "Garden power tools, garden furniture, ponds and hand tools. Garden taps, weed control and garden bags are allowlisted."
+    },
+    {
+      "department": "auto-cleaning",
+      "approxProducts": 1500,
+      "why": "Motoring, workshop and cleaning machines. Outdoor cleaners, bin bags and cloths are allowlisted."
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 /**
  * The weekly Screwfix import on the queue: one job on the clock for the next run day however many
- * workers start; the handler imports through the configured search and puts the next run on the
- * clock; with no `APIFY_TOKEN` it scrapes nothing and stops. The search is a recorded fake: no
- * network, no live scrape.
+ * workers start; the day's first slice puts the next run on the clock, and each slice enqueues the
+ * next until the crawl is read in; with no `APIFY_TOKEN` it scrapes nothing and stops. Apify is a
+ * recorded fake: no network, no live scrape.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { schema, withBusiness } from '@handy-os/db';
@@ -13,7 +13,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { systemActor } from '@handy-os/contracts';
-import { setMaterialsSetting } from '@handy-os/quoting';
+import { setMaterialsSetting, type ScrewfixApify } from '@handy-os/quoting';
 import { and, eq, like } from 'drizzle-orm';
 import { materialsImportRun, MATERIALS_IMPORT_DEDUPE, scheduleMaterialsImport } from './materials-import';
 
@@ -22,14 +22,21 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
-  await withBusiness(t.db, seeded.first, (scope) =>
-    setMaterialsSetting(
-      scope,
-      'seedKeywords',
-      [{ category: 'plumbing_minor', group: 'small_plumbing', keyword: 'ptfe tape' }],
-      systemActor('test'),
-    ),
-  );
+  for (const business of [seeded.first, seeded.second])
+    await withBusiness(t.db, business, async (scope) => {
+      await setMaterialsSetting(
+        scope,
+        'screwfixCategories',
+        [{ path: 'screws-nails-fixings/wall-plugs/cat840026', group: 'fixings', category: 'general_fixing' }],
+        systemActor('test'),
+      );
+      await setMaterialsSetting(
+        scope,
+        'seedKeywords',
+        [{ category: 'plumbing_minor', group: 'small_plumbing', keyword: 'ptfe tape' }],
+        systemActor('test'),
+      );
+    });
 }, 180_000);
 afterAll(() => t.close());
 
@@ -56,37 +63,77 @@ it('without APIFY_TOKEN the run scrapes nothing and puts nothing more on the clo
   expect(await queued(seeded.second.businessId)).toEqual([]);
 });
 
-it('imports through the search and schedules the next run', async () => {
+/** Apify replayed: one invented item per actor run, a run that has ended by the time it is asked. */
+function recordedApify(): ScrewfixApify & { asked: string[] } {
   const asked: string[] = [];
-  const search = (keyword: string) => {
-    asked.push(keyword);
-    return Promise.resolve([
-      {
-        item_id: '1357E',
-        productTitle: 'Example PTFE Tape 12m',
-        price: 1.2,
-        price_ex_vat: 1,
-        currency: 'GBP',
-      },
-    ]);
-  };
-  const outcome = await materialsImportRun(t.db, seeded.first, new Date('2026-10-22T03:00:00Z'), search);
-  expect(asked).toEqual(['ptfe tape']);
-  expect(outcome).toMatchObject({
-    outcome: 'ran',
-    next: '2026-10-29',
-    result: { outcome: 'completed', added: 1 },
+  const item = (id: string, name: string) => ({
+    item_id: id,
+    productTitle: name,
+    price: 1.2,
+    price_ex_vat: 1,
+    currency: 'GBP',
   });
-  expect((await queued(seeded.first.businessId)).map((row) => row.dedupe_key)).toContain(
-    MATERIALS_IMPORT_DEDUPE('2026-10-29'),
-  );
+  return {
+    asked,
+    start: async (target) => {
+      const key = 'categoryPath' in target ? target.categoryPath : target.keyword;
+      asked.push(key);
+      return { runId: key, datasetId: key };
+    },
+    run: async () => ({ state: 'succeeded', status: 'SUCCEEDED' }),
+    items: async (datasetId, offset) =>
+      offset > 0
+        ? []
+        : [
+            datasetId === 'ptfe tape'
+              ? item('1357E', 'Example PTFE Tape 12m')
+              : item('2468W', 'Example Wall Plugs Pack of 100'),
+          ],
+  };
+}
+
+it('crawls slice by slice, each enqueuing the next, and puts the next run on the clock first', async () => {
+  const apify = recordedApify();
+  const runOn = '2026-10-22';
+  const now = new Date(`${runOn}T03:00:00Z`);
+  const first = await materialsImportRun(t.db, seeded.first, now, apify, undefined, {
+    supplier: 'screwfix',
+    runOn,
+  });
+  expect(first).toMatchObject({ outcome: 'ran', next: '2026-10-29' });
+  const keys = (await queued(seeded.first.businessId)).map((row) => row.dedupe_key);
+  expect(keys).toContain(MATERIALS_IMPORT_DEDUPE('2026-10-29'));
+  // The rest of the crawl, slice by slice, as the queue would run what each slice enqueued.
+  let slice = 0;
+  let outcome = first;
+  while (outcome.outcome === 'ran' && outcome.result.againInMs !== null) {
+    slice += 1;
+    expect((await queued(seeded.first.businessId)).map((row) => row.dedupe_key)).toContain(
+      MATERIALS_IMPORT_DEDUPE(runOn, slice),
+    );
+    outcome = await materialsImportRun(t.db, seeded.first, now, apify, undefined, {
+      supplier: 'screwfix',
+      runOn,
+      slice,
+    });
+    expect(outcome).toMatchObject({ outcome: 'ran', next: null });
+  }
+  expect(outcome).toMatchObject({ outcome: 'ran', result: { outcome: 'completed', added: 2 } });
+  expect(apify.asked).toEqual(['screws-nails-fixings/wall-plugs/cat840026', 'ptfe tape']);
   const rows = await withBusiness(t.db, seeded.first, (scope) =>
     scope.tx
-      .select({ code: schema.skus.code, unitCostPence: schema.skus.unitCostPence })
+      .select({
+        code: schema.skus.code,
+        unitCostPence: schema.skus.unitCostPence,
+        unitLabel: schema.skus.unitLabel,
+      })
       .from(schema.skus)
       .where(and(eq(schema.skus.businessId, scope.businessId), like(schema.skus.code, 'SFX-%'))),
   );
-  expect(rows).toEqual([{ code: 'SFX-1357E', unitCostPence: 100 }]);
+  expect(rows.sort((a, b) => a.code.localeCompare(b.code))).toEqual([
+    { code: 'SFX-1357E', unitCostPence: 100, unitLabel: null },
+    { code: 'SFX-2468W', unitCostPence: 100, unitLabel: 'pack of 100' },
+  ]);
 });
 
 it('commits no import or next run after losing its claim', async () => {
@@ -95,7 +142,7 @@ it('commits no import or next run after losing its claim', async () => {
     scope.tx.select().from(schema.materialImports),
   );
   await expect(
-    materialsImportRun(t.db, seeded.second, new Date('2026-10-26T03:00:00Z'), async () => [], {
+    materialsImportRun(t.db, seeded.second, new Date('2026-10-26T03:00:00Z'), recordedApify(), {
       assertCurrent: async () => {
         throw new Error('lost claim');
       },
