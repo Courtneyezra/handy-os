@@ -1774,6 +1774,15 @@ export const bookings = pgTable(
     confirmedAt: at('confirmed_at'),
     releasedAt: at('released_at'),
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
+    /**
+     * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
+     * a Priority booking records it: the version and the words shown, and when. Null for any other.
+     */
+    earlyStartRequest: jsonb('early_start_request').$type<{
+      version: number;
+      wording: string;
+      requestedAt: string;
+    }>(),
     createdAt: createdAt(),
   },
   (t) => [

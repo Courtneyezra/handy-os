@@ -5,8 +5,9 @@
  *   explanationOf   the plain-English explanation the page leads with (PRD requirement 20)
  *   lineAnswersOf   each line's answer, accepted or declined, once the customer has given it
  *   answerLines     record the customer's answers: the lines they keep are the job
- *   tiersOf         the date tiers on offer, Pick a Day, Flex and Relax, with their days (requirement 21)
+ *   tiersOf         the date tiers on offer, Priority, Pick a Day, Flex and Relax, with their days (requirement 21)
  *   charge          the priced lines a choice is charged as: the lines kept, at the tier's discount
+ *                   or Priority's premium
  *
  * The page decides none of it. A line's standing (`quote_lines.status`), the tiers' config and the
  * discount belong to the quote and its one price writer (`packages/quoting`); this file only names
@@ -22,9 +23,11 @@ import {
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
+import type { TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
   decideQuoteLines,
+  emergencyChargeLines,
   flexOptionsOf,
   keptTierPrice,
   loadFlexConfig,
@@ -49,14 +52,19 @@ export interface DateTierRule {
   horizonDays: number;
   confirmNoticeHours: number;
   popular: boolean;
+  /** Priority's published premium on labour; absent on every other tier. */
+  premium?: TierPremium;
+  premiumLabel: string;
   /** The days the route suggests, best first, each with its reason and, where it gave one, its part of the day. */
   days: Array<{ date: string; slot?: DiarySlot; routeReason: string }>;
 }
 
-/** What a choice is charged as: priced lines that add up to what the customer pays, and what the tier took off. */
+/** What a choice is charged as: priced lines that add up to what the customer pays, and what the tier took off or added. */
 export interface ChargedChoice {
   lines: PricedLine[];
   discountPence: number;
+  /** Priority's premium, on the labour lines; 0 at any other tier. */
+  premiumPence: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -147,19 +155,45 @@ export const recordedQuoteChoices: QuoteChoices = {
       horizonDays: option.horizonDays,
       confirmNoticeHours: option.confirmNoticeHours,
       popular: option.popular,
+      ...(option.premium ? { premium: option.premium } : {}),
+      premiumLabel: option.premiumLabel,
       days: option.days.map((day) => ({ date: day.date, routeReason: day.routeReason, ...slotOf(day.slot) })),
     })),
   charge: async (scope, version, { accepted, tier }) => {
-    const lines = pricedLinesOfQuote(keptLines(version, accepted));
-    if (tier === null) return { lines, discountPence: 0 };
+    const kept = keptLines(version, accepted);
+    const emergency = emergencyChargeLines(version, accepted);
+    const lines = pricedLinesOfQuote(emergency ?? kept);
+    if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
     const options = flexOptionsOf(version.flexOptions);
     const option = options?.tiers.find((o) => o.tier === tier);
     if (!options || !option) throw new TierUnavailableError(tier);
+    if (emergency) return { lines, discountPence: 0, premiumPence: 0 };
     const base = sumPence(lines.map((line) => line.grossPence));
-    const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+    const labourPence = sumPence(
+      lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence),
+    );
     const { roundToWholePounds } = await loadFlexConfig(scope);
-    const { discountPence } = keptTierPrice(options, option, base, labour, roundToWholePounds);
-    if (discountPence === 0) return { lines, discountPence: 0 };
+    const { discountPence, premiumPence } = keptTierPrice(
+      options,
+      option,
+      base,
+      labourPence,
+      roundToWholePounds,
+    );
+    if (premiumPence > 0) {
+      // The premium is on labour: shared over the labour lines, or every line where none is labour.
+      const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
+      const on = allocate(
+        premiumPence,
+        weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
+      );
+      return {
+        lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! })),
+        discountPence: 0,
+        premiumPence,
+      };
+    }
+    if (discountPence === 0) return { lines, discountPence: 0, premiumPence: 0 };
     const off = allocate(
       discountPence,
       lines.map((line) =>
@@ -169,6 +203,7 @@ export const recordedQuoteChoices: QuoteChoices = {
     return {
       lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
       discountPence,
+      premiumPence: 0,
     };
   },
 };

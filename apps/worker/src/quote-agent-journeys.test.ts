@@ -1019,7 +1019,9 @@ describe('the WP5 journeys on the quote agent door', () => {
     const version = (await withBusiness(t.db, business, (scope) =>
       loadQuoteVersion(scope, edited.versionId),
     ))!;
+    // Priority's days are the diary's when the customer looks: the route offers none.
     expect((version.flexOptions as FlexOptions).tiers.map((tier) => tier.days)).toEqual([
+      [],
       [ranked[0]],
       [ranked[0]],
       [ranked[0]],

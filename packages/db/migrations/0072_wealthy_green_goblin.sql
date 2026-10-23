@@ -1,0 +1,1 @@
+ALTER TABLE "bookings" ADD COLUMN "early_start_request" jsonb;

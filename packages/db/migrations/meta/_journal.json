@@ -505,6 +505,13 @@
       "when": 1792690681157,
       "tag": "0071_mature_stephen_strange",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1792704190996,
+      "tag": "0072_wealthy_green_goblin",
+      "breakpoints": true
     }
   ]
 }

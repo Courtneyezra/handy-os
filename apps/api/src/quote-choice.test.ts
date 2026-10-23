@@ -5,8 +5,10 @@
  * and tiers, and an engine draft, which offers no tiers.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
+  EARLY_START_REQUEST,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
   QuoteCheckoutStarted,
@@ -20,7 +22,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { createFakeDocumentStore, createFakePaymentProvider, TODAYS_PAYMENT_TERMS } from '@handy-os/money';
 import {
   approveOrEditQuote,
   draftAgentQuote,
@@ -34,6 +36,7 @@ import {
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
+import { tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -119,6 +122,13 @@ async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
+/**
+ * The diary's days past Priority's reach: from NOW, a Tuesday, Wednesday and Thursday are Priority's
+ * (the next working day, within 48 hours), so Pick a Day and Flex begin on the Friday.
+ */
+const PRIORITY_ENDS = '2026-10-08';
+const past = <T extends { day: string }>(dates: readonly T[]) =>
+  dates.filter((date) => date.day > PRIORITY_ENDS);
 const keyOf = (view: QuotePageView, label: RegExp) =>
   view.quote!.lines.find((l) => label.test(l.description))!.key;
 const bookingOf = (jobId: string) => withBusiness(t.db, business, (scope) => loadJobBooking(scope, jobId));
@@ -152,10 +162,10 @@ describe('the quote page with line answers and date tiers', () => {
     );
   });
 
-  it('leads with the explanation, offers each line to decline, and prices the three tiers', async () => {
+  it('leads with the explanation, offers each line to decline, and prices the four tiers', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    await suggest(fixture, [first.dates[2]!.day, first.dates[0]!.day, '2026-12-25']);
+    await suggest(fixture, [past(first.dates)[2]!.day, past(first.dates)[0]!.day, '2026-12-25']);
     const view = await page(fixture.token);
     const quote = view.quote!;
     expect(quote.explanation).toBe('A dripping tap, three shelves and a sticking door, all in one visit.');
@@ -165,8 +175,8 @@ describe('the quote page with line answers and date tiers', () => {
       ['line_2', null],
       ['line_3', null],
     ]);
-    expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
-    const [pickADay, flex, relax] = quote.dateTiers;
+    expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['priority', 'pick_a_day', 'flex', 'relax']);
+    const [priority, pickADay, flex, relax] = quote.dateTiers;
     expect(pickADay!.discountLabel).toBe('');
     expect(flex!.discountLabel).toBe('−10% on labour');
     expect(relax!.discountLabel).toBe('−15% on labour');
@@ -183,11 +193,23 @@ describe('the quote page with line answers and date tiers', () => {
     expect(flex!.popular).toBe(true);
     expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
-    // Pick a Day offers every diary day within its 14; Flex only the route's days the diary has, in the route's order.
+    // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
+    const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));
+    expect(priority).toMatchObject({
+      label: 'Priority',
+      chooser: 'exact_date',
+      discountPence: 0,
+      premiumPence: premium,
+      premiumLabel: '+20% on labour',
+      totalPence: quote.totalPence + premium,
+    });
+    expect(priority!.days.map((day) => day.day)).toEqual(['2026-10-07', '2026-10-08']);
+    // Pick a Day offers every diary day within its 14 past Priority's; Flex only the route's days the diary has, in the route's order.
+    expect(pickADay!.days[0]!.day).toBe('2026-10-09');
     expect(pickADay!.days.every((day) => day.day <= '2026-10-20')).toBe(true);
     expect(flex!.days.map((day) => [day.day, day.reason])).toEqual([
-      [first.dates[2]!.day, 'Already nearby that morning'],
-      [first.dates[0]!.day, 'Already nearby that morning'],
+      [past(first.dates)[2]!.day, 'Already nearby that morning'],
+      [past(first.dates)[0]!.day, 'Already nearby that morning'],
     ]);
   });
 
@@ -285,12 +307,12 @@ describe('the quote page with line answers and date tiers', () => {
       NOW,
     );
     const full = await page(fixture.token);
-    expect(full.dates[0]!.slots).toEqual(['full_day']);
+    expect(past(full.dates)[0]!.slots).toEqual(['full_day']);
     const declined = [full.quote!.lines[1]!.key];
     const preview = await price(fixture.token, { declined });
-    expect(preview.dates![0]!.slots).toEqual(['am', 'pm']);
+    expect(past(preview.dates!)[0]!.slots).toEqual(['am', 'pm']);
     expect(preview.dateTiers![0]!.days[0]!.slots).toEqual(['am', 'pm']);
-    const day = preview.dates![0]!;
+    const day = past(preview.dates!)[0]!;
     const response = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: 'am',
@@ -304,7 +326,7 @@ describe('the quote page with line answers and date tiers', () => {
     expect(held!.minutes).toBeLessThanOrEqual(240);
     await post(routes, path('cancel', fixture.token));
     const retry = await page(fixture.token);
-    expect(retry.dates[0]!.slots).toEqual(['am', 'pm']);
+    expect(past(retry.dates)[0]!.slots).toEqual(['am', 'pm']);
     expect(retry.quote!.dateTiers[0]!.days[0]!.slots).toEqual(['am', 'pm']);
   });
 
@@ -315,8 +337,8 @@ describe('the quote page with line answers and date tiers', () => {
       const first = await page(fixture.token);
       const door = keyOf(first, /back door/);
       const started = await post(routes, path('checkout', fixture.token), {
-        day: first.dates[0]!.day,
-        slot: first.dates[0]!.slots[0],
+        day: past(first.dates)[0]!.day,
+        slot: past(first.dates)[0]!.slots[0],
         declined: [door],
         paymentOption: 'deposit_then_balance',
       });
@@ -346,7 +368,7 @@ describe('the quote page with line answers and date tiers', () => {
       expect(changedAnswer.status).toBe(409);
       const declined = declineNew ? [door, 'patch'] : [door];
       const expected = await price(fixture.token, { declined });
-      const day = expected.dates![0]!;
+      const day = past(expected.dates!)[0]!;
       const checkout = await post(routes, path('checkout', fixture.token), {
         day: day.day,
         slot: day.slots[0],
@@ -371,7 +393,7 @@ describe('the quote page with line answers and date tiers', () => {
     const view = await page(fixture.token);
     const door = keyOf(view, /back door/);
     const expected = await price(fixture.token, { declined: [door] });
-    const day = view.dates[0]!;
+    const day = past(view.dates)[0]!;
     const response = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
@@ -424,12 +446,12 @@ describe('the quote page with line answers and date tiers', () => {
         choice: { explanation: 'Three small jobs', now: NOW },
       });
       const first = await page(fixture.token);
-      await suggest(fixture, [first.dates[0]!.day]);
+      await suggest(fixture, [past(first.dates)[0]!.day]);
       const declined = [keyOf(first, /back door/)];
       const expected = await price(fixture.token, { declined, tier: 'flex' });
       const started = await post(routes, path('checkout', fixture.token), {
         tier: 'flex',
-        days: [first.dates[0]!.day],
+        days: [past(first.dates)[0]!.day],
         declined,
         paymentOption,
       });
@@ -524,18 +546,20 @@ describe('the quote page with line answers and date tiers', () => {
   it('holds the route’s first of the days offered for Flex, and refuses days that are not its own', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    await suggest(fixture, [first.dates[3]!.day, first.dates[1]!.day, first.dates[0]!.day]);
+    // Within Flex's seven days, past Priority's reach: Friday, Monday and Tuesday.
+    await suggest(fixture, [past(first.dates)[2]!.day, past(first.dates)[1]!.day, past(first.dates)[0]!.day]);
     const flexDays = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'flex')!.days;
 
     const tooMany = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
-      days: flexDays.map((day) => day.day).concat(first.dates[5]!.day),
+      days: flexDays.map((day) => day.day).concat(past(first.dates)[5]!.day),
       paymentOption: 'deposit_then_balance',
     });
     expect([tooMany.status, await tooMany.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+    // Tomorrow is Priority's: not a day Flex offers.
     const notOffered = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
-      days: [first.dates[2]!.day],
+      days: [first.dates[0]!.day],
       paymentOption: 'deposit_then_balance',
     });
     expect([notOffered.status, await notOffered.json()]).toEqual([409, { error: 'tier_unavailable' }]);
@@ -543,12 +567,15 @@ describe('the quote page with line answers and date tiers', () => {
     // She offers the soonest and the third: the route ranks the third first, so it is held.
     const response = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
-      days: [first.dates[0]!.day, first.dates[3]!.day],
+      days: [past(first.dates)[0]!.day, past(first.dates)[2]!.day],
       paymentOption: 'deposit_then_balance',
     });
     expect(response.status).toBe(200);
     const flex = (await page(fixture.token)).quote!;
-    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'held', firstDay: first.dates[3]!.day });
+    expect(await bookingOf(fixture.jobId)).toMatchObject({
+      status: 'held',
+      firstDay: past(first.dates)[2]!.day,
+    });
     expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBeLessThan(
       first.quote!.deposit.duePence,
     );
@@ -559,10 +586,10 @@ describe('the quote page with line answers and date tiers', () => {
   it('leaves the day to the business for Relax: the route’s best day in the window is held', async () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
-    await suggest(fixture, [first.dates[4]!.day]);
+    await suggest(fixture, [past(first.dates)[4]!.day]);
     const withDay = await post(routes, path('checkout', fixture.token), {
       tier: 'relax',
-      day: first.dates[0]!.day,
+      day: past(first.dates)[0]!.day,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
     });
@@ -572,7 +599,111 @@ describe('the quote page with line answers and date tiers', () => {
       paymentOption: 'deposit_then_balance',
     });
     expect(response.status).toBe(200);
-    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'held', firstDay: first.dates[4]!.day });
+    expect(await bookingOf(fixture.jobId)).toMatchObject({
+      status: 'held',
+      firstDay: past(first.dates)[4]!.day,
+    });
+  });
+});
+
+describe('Priority', () => {
+  it('is offered only while the diary has a day in its reach, and that day is no other tier’s', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const tiers = view.quote!.dateTiers;
+    expect(tiers.find((tier) => tier.tier === 'priority')!.days.map((day) => day.day)).toEqual([
+      '2026-10-07',
+      '2026-10-08',
+    ]);
+    // Tomorrow is not Pick a Day's at the full price, with a tier named or without one.
+    for (const body of [{ tier: 'pick_a_day' }, {}]) {
+      const tomorrow = await post(routes, path('checkout', fixture.token), {
+        ...body,
+        day: '2026-10-07',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+      });
+      expect([tomorrow.status, await tomorrow.json()]).toEqual([409, { error: 'tier_unavailable' }]);
+    }
+    // With no room in its reach, the page leaves Priority off.
+    await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const accepted = version.lines.map((line) => line.lineKey);
+      const terms = { ...TODAYS_PAYMENT_TERMS, depositLabourBps: 3_000 };
+      const full = await tiersOnPage(
+        scope,
+        recordedQuoteChoices,
+        version,
+        accepted,
+        past(view.dates),
+        '2026-10-07',
+        terms,
+      );
+      expect(full.map((tier) => tier.tier)).toEqual(['pick_a_day', 'flex', 'relax']);
+      // A Friday's Priority reaches the handyman's Monday, his next working day.
+      const friday = await tiersOnPage(
+        scope,
+        recordedQuoteChoices,
+        version,
+        accepted,
+        view.dates,
+        '2026-10-10',
+        terms,
+        '2026-10-12',
+      );
+      expect(friday.find((tier) => tier.tier === 'priority')!.days.map((day) => day.day)).toEqual([
+        '2026-10-12',
+      ]);
+      expect(friday.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.day).toBe('2026-10-13');
+    });
+  });
+
+  it('books only at the customer’s express request to start in the cancellation period, kept on the booking', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const priority = view.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const choice = {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    };
+    const unasked = await post(routes, path('checkout', fixture.token), choice);
+    expect([unasked.status, await unasked.json()]).toEqual([409, { error: 'early_start_required' }]);
+    expect(await bookingOf(fixture.jobId)).toBeNull();
+
+    const priced = await price(fixture.token, { tier: 'priority' });
+    expect(priced).toMatchObject({ totalPence: priority.totalPence, premiumPence: priority.premiumPence });
+    const response = await post(routes, path('checkout', fixture.token), {
+      ...choice,
+      startWithinCancellationPeriod: true,
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(priority.depositPence);
+    const held = await bookingOf(fixture.jobId);
+    expect(held).toMatchObject({
+      status: 'held',
+      firstDay: day.day,
+      earlyStartRequest: {
+        version: EARLY_START_REQUEST.version,
+        wording: EARLY_START_REQUEST.wording,
+        requestedAt: NOW.toISOString(),
+      },
+    });
+    const [event] = await t.admin(
+      "select payload from events where type = 'booking.held' and subject_id = $1",
+      [held!.id],
+    );
+    expect(event!.payload).toMatchObject({ earlyStartRequested: true });
+    // The deposit confirms it, and what was charged is Priority's price, the premium on the labour.
+    await pay(started.payUrl);
+    expect(await bookingOf(fixture.jobId)).toMatchObject({
+      status: 'confirmed',
+      earlyStartRequest: { version: EARLY_START_REQUEST.version },
+    });
+    expect((await page(fixture.token)).quote!.totalPence).toBe(priority.totalPence);
   });
 });
 
@@ -582,7 +713,7 @@ describe('message us', () => {
     const before = await post(routes, path('messageUs', fixture.token));
     expect([before.status, await before.json()]).toEqual([409, { error: 'not_ready' }]);
 
-    const day = (await page(fixture.token)).dates[0]!;
+    const day = past((await page(fixture.token)).dates)[0]!;
     const started = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
@@ -636,5 +767,58 @@ describe('a quote with no date tiers', () => {
       'accepted',
       'declined',
     ]);
+  });
+});
+
+it('reconciles selected emergency labour before both null and date-tier charges', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+    const version = {
+      ...current,
+      pricing: {
+        ...z.looseObject({}).parse(current.pricing),
+        emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
+      },
+      lines: current.lines
+        .slice(0, 2)
+        .map((line) => ({ ...line, minutes: 30, labourPence: 4500, materialsPence: 0, adjustmentPence: 0 })),
+    };
+    for (const tier of [null, 'pick_a_day', 'flex', 'priority'] as const) {
+      const minimumAndUplift = {
+        ...version,
+        pricing: { ...version.pricing, emergencyMinimum: { [version.lines[0]!.lineKey]: 4500 } },
+        lines: [{ ...version.lines[0]!, adjustmentPence: 5000 }],
+      };
+      const reissued = await recordedQuoteChoices.charge(scope, minimumAndUplift, {
+        accepted: [version.lines[0]!.lineKey],
+        tier,
+      });
+      expect(reissued.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9500);
+
+      for (const accepted of [version.lines.map((line) => line.lineKey), [version.lines[0]!.lineKey]]) {
+        const result = await recordedQuoteChoices.charge(scope, version, { accepted, tier });
+        expect(result.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
+        expect(result).toMatchObject({ discountPence: 0, premiumPence: 0 });
+        const uplifted = {
+          ...version,
+          lines: version.lines.map((line) => ({ ...line, adjustmentPence: 300 })),
+        };
+        const uplift = await recordedQuoteChoices.charge(scope, uplifted, { accepted, tier });
+        expect(uplift.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(
+          9000 + accepted.length * 300,
+        );
+        const carried = {
+          ...version,
+          pricing: {
+            ...version.pricing,
+            emergencyMinimum: { [version.lines[0]!.lineKey]: 4500, [version.lines[1]!.lineKey]: -4500 },
+          },
+          lines: version.lines.map((line, i) => ({ ...line, adjustmentPence: i === 0 ? 4500 : -4500 })),
+        };
+        const carry = await recordedQuoteChoices.charge(scope, carried, { accepted, tier });
+        expect(carry.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
+      }
+    }
   });
 });

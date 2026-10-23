@@ -533,7 +533,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       const edit = { lines: parsed.data.lines };
       try {
         await requireReceiptObjects(auth.db, principal, jobId, edit, photos);
-        const input = { jobId, byPartyId: principal.partyId, edit };
+        const input = {
+          jobId,
+          byPartyId: principal.partyId,
+          edit,
+          emergency: parsed.data.emergency === true,
+        };
         const result =
           key === 'deskManualQuotePreview'
             ? await previewManualQuote(auth.db, principal, input)
@@ -543,6 +548,8 @@ export function createApp(options: AppOptions): Hono<Env> {
               });
         return c.json(route.response.parse(result));
       } catch (error) {
+        if (error instanceof QuoteEditRejectedError)
+          return c.json({ error: 'rejected', message: error.errors.join(' ') }, 400);
         const refused = refusalOf(error);
         if (refused) return refused;
         throw error;

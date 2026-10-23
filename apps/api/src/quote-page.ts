@@ -57,6 +57,7 @@ import {
   isUuid,
   JOB_STAGES,
   partyActor,
+  EARLY_START_REQUEST,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -376,7 +377,7 @@ async function quoteOnPage(
   choices: QuoteChoices,
   options: {
     charged?: PricedLine[];
-    dates?: { dates: DiaryDate[]; firstDay: string };
+    dates?: { dates: DiaryDate[]; firstDay: string; nextWorkingDay: string | null };
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
   } = {},
@@ -403,6 +404,7 @@ async function quoteOnPage(
           options.dates.dates,
           options.dates.firstDay,
           terms,
+          options.dates.nextWorkingDay,
         )
       : [],
     headline: words(messaging?.contextualHeadline),
@@ -679,14 +681,26 @@ async function pageOf(
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
   const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
-  const dates =
+  const { dates, nextWorkingDay } =
     payable && standing.handyman
       ? await diaryDates(scope, standing.handyman.partyId, minutes, now, held?.id)
-      : [];
-  const quote = await quoteOnPage(scope, version, choices, payable ? { dates: { dates, firstDay } } : {});
+      : NO_DIARY;
+  const quote = await quoteOnPage(
+    scope,
+    version,
+    choices,
+    payable ? { dates: { dates, firstDay, nextWorkingDay } } : {},
+  );
   const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
   return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift };
 }
+
+interface Diary {
+  dates: DiaryDate[];
+  /** The first day from tomorrow he works at all, full or not: the reach of Priority's "next working day". */
+  nextWorkingDay: string | null;
+}
+const NO_DIARY: Diary = { dates: [], nextWorkingDay: null };
 
 /** The days a handyman's diary can take the work, from tomorrow, four weeks ahead, with their parts. */
 async function diaryDates(
@@ -695,20 +709,22 @@ async function diaryDates(
   minutes: number,
   now: Date,
   ignoreBookingId?: string,
-): Promise<DiaryDate[]> {
-  return openDays(
-    await capacityOverDays(
-      scope,
-      {
-        contractorPartyId,
-        from: addDays(ukDay(now), 1),
-        days: QUOTE_DATES_AHEAD,
-        ...(ignoreBookingId ? { ignoreBookingId } : {}),
-      },
-      now,
-    ),
-    minutes,
+): Promise<Diary> {
+  const capacities = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId,
+      from: addDays(ukDay(now), 1),
+      days: QUOTE_DATES_AHEAD,
+      ...(ignoreBookingId ? { ignoreBookingId } : {}),
+    },
+    now,
   );
+  return {
+    dates: openDays(capacities, minutes),
+    // A day with working hours, booked up or not: a full next working day has no Priority room.
+    nextWorkingDay: capacities.find((day) => day.window !== undefined)?.day ?? null,
+  };
 }
 
 // ---------------------------------------------------------------- book and pay
@@ -762,8 +778,21 @@ async function startCheckout(
   const gift = await giftFor(scope, standing, version, request.gift, accepted);
   const minutes =
     onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) + (gift?.minutes ?? 0);
-  const dates = await diaryDates(scope, handyman.partyId, minutes, now, own);
-  const choice = await resolveChoice(scope, choices, version, request, dates, addDays(ukDay(now), 1));
+  const { dates, nextWorkingDay } = await diaryDates(scope, handyman.partyId, minutes, now, own);
+  const choice = await resolveChoice(
+    scope,
+    choices,
+    version,
+    request,
+    dates,
+    addDays(ukDay(now), 1),
+    nextWorkingDay,
+  );
+  // Priority starts inside the 14-day cancellation period: only at the customer's express request
+  // (CCR reg 36), which the booking keeps with the words they were shown.
+  const priority = choice.tier === 'priority';
+  if (priority && request.startWithinCancellationPeriod !== true)
+    throw new CheckoutRefused('early_start_required');
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   const inProgress = await loadOpenCheckout(scope, standing.jobId);
@@ -801,6 +830,7 @@ async function startCheckout(
             minutes,
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
+            ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
           },
           now,
         );
@@ -1340,9 +1370,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const minutes =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
           (gift?.minutes ?? 0);
-        const dates = standing.handyman
+        const { dates, nextWorkingDay } = standing.handyman
           ? await diaryDates(scope, standing.handyman.partyId, minutes, now, own)
-          : [];
+          : NO_DIARY;
         const dateTiers = await tiersOnPage(
           scope,
           choices,
@@ -1351,10 +1381,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           dates,
           addDays(ukDay(now), 1),
           await paymentTerms(scope),
+          nextWorkingDay,
         );
         return {
           ...totals,
           discountPence: charged.discountPence,
+          ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           dates,
           dateTiers,
         } satisfies QuoteChoicePrice;

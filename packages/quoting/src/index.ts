@@ -253,6 +253,7 @@ export {
   flexOptionsFor,
   flexOptionsOf,
   keptTierPrice,
+  priorityTierEntry,
   type FlexDay,
   type FlexDays,
   type FlexOption,
@@ -263,7 +264,9 @@ export {
   DEFAULT_PRICE_CARD,
   DEFAULT_RATE_CARD,
   FlexConfigSchema,
+  EmergencyRateSchema,
   loadDefaultRateCard,
+  loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,
   loadPriceFactors,
@@ -278,6 +281,7 @@ export {
   QuotingSettingError,
   setQuotingSetting,
   WelcomeGiftConfigSchema,
+  type EmergencyRateSetting,
   type QuoteDrafter,
   type QuotingSettingKey,
   type WelcomeGiftConfig,
@@ -354,3 +358,5 @@ export {
   type RecordedPriceFactor,
 } from './rate-card-pricing';
 export { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
+
+export { emergencyChargeLines } from './emergency-charge';

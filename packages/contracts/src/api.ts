@@ -1084,7 +1084,8 @@ export type DateTierChooser = (typeof DATE_TIER_CHOOSERS)[number];
 /**
  * One date tier as the page offers it (PRD requirement 21): its rule from config and its price for
  * the whole quote, worked out by the price writer, never on the page. The tier's id is one of
- * `FLEX_TIERS` (`pick_a_day`, `flex`, `relax`); the page names it back and decides nothing from it.
+ * `FLEX_TIERS` (`pick_a_day`, `flex`, `relax`, `priority`); the page names it back and decides
+ * nothing from it. Priority is on the page only while the diary has a day in its reach.
  */
 export const QuoteDateTier = z.object({
   tier: z.enum(FLEX_TIERS),
@@ -1104,6 +1105,9 @@ export const QuoteDateTier = z.object({
   /** The quote at this tier with every line in it, VAT included, and what it saves. */
   totalPence: pence,
   discountPence: pence,
+  /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
+  premiumPence: pence.optional(),
+  premiumLabel: z.string().optional(),
   /** The deposit at this tier with every line in it. */
   depositPence: pence,
   /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
@@ -1297,6 +1301,18 @@ export const QuoteConcernRequest = z.strictObject({
 export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
 /**
+ * The customer's express request to start inside the 14-day cancellation period (Consumer
+ * Contracts Regulations 2013, reg 36), as the page shows it beside the Priority tier. Booking
+ * Priority asks for it (`startWithinCancellationPeriod`), and the booking keeps the version and the
+ * words shown. Change the words only with a new version.
+ */
+export const EARLY_START_REQUEST = {
+  version: 1,
+  wording:
+    'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
+} as const;
+
+/**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
  *
  * Where the quote offers date tiers, `tier` names one: Pick a Day takes `day` and `slot`; Flex takes
@@ -1314,6 +1330,8 @@ export const QuoteCheckoutRequest = z
     declined: z.array(lineKey).max(50).optional(),
     /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
+    /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
+    startWithinCancellationPeriod: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -1336,6 +1354,8 @@ export const QuoteChoicePrice = z.object({
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,
+  /** What Priority's premium adds to the lines kept; absent on other tiers. */
+  premiumPence: pence.optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
 });
@@ -1366,6 +1386,8 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
  *                     are settled and cannot be changed here
  *   gift_unavailable  the welcome gift named is not one this customer and these lines can have
+ *   early_start_required  Priority was chosen without the express request to start inside the
+ *                     cancellation period
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -1377,6 +1399,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'tier_unavailable',
   'lines_fixed',
   'gift_unavailable',
+  'early_start_required',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 
@@ -1845,16 +1868,29 @@ export type QuoteLineEdit = z.infer<typeof QuoteLineEdit>;
 export const QuoteEditRequest = z.strictObject({ lines: z.array(QuoteLineEdit).max(100) });
 export type QuoteEditRequest = z.infer<typeof QuoteEditRequest>;
 
-/** Ben supplies scope and inputs; the engine supplies every selling price. */
+/**
+ * Ben supplies scope and inputs; the engine supplies every selling price. `emergency` prices every
+ * line's labour at the business's published emergency attendance rate, never a multiplier.
+ */
 export const ManualQuoteRequest = QuoteEditRequest.extend({
   lines: QuoteEditRequest.shape.lines.min(1),
+  emergency: z.boolean().optional(),
 });
 export type ManualQuoteRequest = z.infer<typeof ManualQuoteRequest>;
 export const ManualQuoteSendRequest = ManualQuoteRequest.extend({
   previewKey: z.string().regex(/^[a-f0-9]{64}$/),
 });
+/** The published emergency attendance rate: labour by the hour, and the least an emergency is charged. */
+export const EmergencyRate = z.object({
+  version: z.number().int().positive(),
+  hourlyPence: pence,
+  minimumChargePence: pence,
+});
+export type EmergencyRate = z.infer<typeof EmergencyRate>;
 export const ManualQuotePreview = z.object({
   previewKey: z.string(),
+  /** The rate an emergency quote was priced at; absent on any other. */
+  emergencyRate: EmergencyRate.optional(),
   totalPence: z.number().int().nonnegative(),
   depositPence: z.number().int().nonnegative(),
   lines: z.array(
@@ -1881,6 +1917,8 @@ export const ManualQuoteStartView = z.object({
   ),
   materials: z.array(z.object({ skuCode: z.string(), name: z.string() })),
   receipts: z.array(z.object({ documentId: id, createdAt: z.iso.datetime() })),
+  /** The rate an emergency is priced at, shown to Ben where he prices one. */
+  emergencyRate: EmergencyRate.nullable(),
 });
 
 /**

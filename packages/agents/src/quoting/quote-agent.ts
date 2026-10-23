@@ -155,7 +155,7 @@ export interface QuoteAgentInput {
   handyman: string;
   /** Where the job is, as the tools read it (a postcode or an address line). */
   address: string | null;
-  /** The tiers to offer; all three by default. */
+  /** The tiers to suggest days for; all but Priority by default. */
   tiers?: readonly FlexTier[];
 }
 
@@ -462,7 +462,8 @@ export async function runQuoteAgent(
     // The days come after the time is known: each tier's days for the whole job's time on site.
     const minutes = settled.lines.reduce((sum, line) => sum + line.minutes, 0);
     const flexDates: QuoteAgentDraft['flexDates'] = {};
-    for (const tier of input.tiers ?? FLEX_TIERS) {
+    // Priority's days are the diary's at the moment the customer looks, not the route's: none asked for.
+    for (const tier of input.tiers ?? FLEX_TIERS.filter((t) => t !== 'priority')) {
       const slots = await call(
         'suggest_slots',
         { handyman: input.handyman, address: input.address, tier, minutes },

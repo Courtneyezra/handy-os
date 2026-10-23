@@ -108,6 +108,18 @@ is delivered through the outbound gate to
 the existing customer quote page, diary and deposit flow. This path creates no customer or enquiry.
 Receipt costs still require an existing uploaded receipt and are flagged for Ben when approved.
 
+A genuine emergency (ruling 256) stays with Ben's bridged call. When he prices one, **Price as an
+emergency** prices every line's labour at the business's published emergency attendance rate
+(`quoting.emergency_rate`: an hourly rate and a job-level minimum). There is no default:
+until the business configures its rate, preview and send refuse with “Set the emergency attendance
+rate in settings first”, and the builder disables the emergency option. Category guardrails do not
+change emergency labour. Every edit, including added lines, uses the recorded `pricing.emergencyRate`;
+the job minimum is recorded by line in `pricing.emergencyMinimum`, never inferred from other
+adjustments or included in a line's scalable rate. Reissues preserve this record separately from
+their uplift; edits credit only its unused balance. Customer line selection
+reconciles the minimum against the lines kept; extra work credits any top-up already charged before
+adding more labour, so the minimum is charged once.
+
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.
 
@@ -254,8 +266,9 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
   handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
-  `keptTierPrice`: the tier's discount on its recorded basis (see date tiers below), or its stored price when every
-  line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
+  `keptTierPrice`: the tier's discount or premium on its recorded basis (see date tiers below), or its
+  stored price when every line is kept. Emergency charges instead follow the recorded attendance
+  rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
@@ -273,7 +286,13 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
     (a tier that takes nothing off keeps the full total), and the deposit on that total;
   - on a version priced with the tier-capacity hook on, the Flex and Relax discounts moved within
     their published bounds by the diary as the draft read it (Pick a Day never moves);
-  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them.
+  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them;
+  - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
+    and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
+    "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
+    premium is the same for everyone and never moves with the diary: the tier-capacity hook never
+    touches it. The version records it as its own `pricing.factors` entry, `priority_tier@v1`.
+    Only Priority may carry a premium, with no discount, on a day the customer picks.
 
   Legacy options without a labour basis retain their whole-price discount and bare percentage
   label. Edits, extra work and reissues inherit that basis. Partial acceptance and recomputed legacy
@@ -284,7 +303,8 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   Date-only refreshes preserve every stored tier price, discount and basis, changing only days.
   Duration edits and both reissues first filter inherited days through the scheduling resolver,
   then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
-  day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
+  day in each non-Priority tier's horizon through `suggest_slots`, including packed work and booked
+  halves; Priority reads live diary capacity on the quote page.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
   status, including after a newer held edit is declined. Pending refreshes, including those queued
@@ -292,7 +312,7 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
 
   An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
   for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
-  A tier list without Pick a Day at full price is refused. This is what the customer's date choice
+  A tier list without Pick a Day at full price, or with a premium on any tier but Priority, is refused. This is what the customer's date choice
   (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
   `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
   `draft-quote-flex-dates-reach-handyman`.

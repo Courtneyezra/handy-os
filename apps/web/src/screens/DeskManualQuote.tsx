@@ -33,6 +33,7 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
   const [receipt, setReceipt] = useState('');
   const [receiptName, setReceiptName] = useState('');
   const [receiptCost, setReceiptCost] = useState('');
+  const [emergency, setEmergency] = useState(false);
   const locked = preview.isPending || send.isPending;
   const change = (next: QuoteLineEdit[]) => {
     setLines(next);
@@ -84,6 +85,34 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
         title="Build a quote"
         about={`${job?.title ?? 'Existing job'} · For ${job?.customerName ?? 'this customer'}. Add the work, time and materials, then review the engine price.`}
       />
+      <fieldset className="hs-card hs-stack" disabled={locked || !!review}>
+        <legend>Emergency</legend>
+        <label className="hs-row">
+          <input
+            type="checkbox"
+            checked={emergency}
+            disabled={!catalogue.emergencyRate}
+            onChange={(e) => {
+              setEmergency(e.target.checked);
+              setReview(null);
+              preview.reset();
+              send.reset();
+            }}
+          />
+          <span>Price as an emergency</span>
+        </label>
+        <p className="hs-tiny hs-mut">
+          {catalogue.emergencyRate ? (
+            <>
+              Emergency attendance rate: {formatPence(catalogue.emergencyRate.hourlyPence)} an hour, at least{' '}
+              {formatPence(catalogue.emergencyRate.minimumChargePence)}. The business publishes it; every
+              line's labour is priced at it.
+            </>
+          ) : (
+            'Set the emergency attendance rate in settings first'
+          )}
+        </p>
+      </fieldset>
       <fieldset className="hs-card hs-stack" disabled={locked || !!review}>
         <legend>Custom work</legend>
         <label>
@@ -328,7 +357,9 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
       {!review && (
         <Button
           disabled={locked || !lines.length}
-          onClick={() => preview.mutate({ lines }, { onSuccess: setReview })}
+          onClick={() =>
+            preview.mutate({ lines, ...(emergency ? { emergency } : {}) }, { onSuccess: setReview })
+          }
         >
           {preview.isPending ? 'Pricing…' : 'Preview engine price'}
         </Button>
@@ -342,6 +373,12 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
       {review && (
         <section className="hs-card hs-stack" aria-label="Review quote">
           <h2>Review before sending</h2>
+          {review.emergencyRate && (
+            <p>
+              Emergency: labour at {formatPence(review.emergencyRate.hourlyPence)} an hour, at least{' '}
+              {formatPence(review.emergencyRate.minimumChargePence)}.
+            </p>
+          )}
           {review.lines.map((l) => (
             <div key={l.lineKey}>
               <p>
@@ -363,7 +400,12 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
             deposit.
           </p>
           <div className="hs-row">
-            <Button disabled={locked} onClick={() => send.mutate({ lines, previewKey: review.previewKey })}>
+            <Button
+              disabled={locked}
+              onClick={() =>
+                send.mutate({ lines, previewKey: review.previewKey, ...(emergency ? { emergency } : {}) })
+              }
+            >
               {send.isPending ? 'Sending…' : 'Send for handyman review'}
             </Button>
             <Button variant="ghost" disabled={locked} onClick={() => setReview(null)}>

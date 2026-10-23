@@ -6,6 +6,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import {
+  EARLY_START_REQUEST,
   QuotePageView,
   type QuoteCheckoutRequest,
   type QuoteChoicePriceRequest,
@@ -244,6 +245,52 @@ describe('the quote page with lines to answer and date tiers', () => {
       },
     ]);
     expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
+  });
+
+  it('books Priority at its premium only with the express request to start in the cancellation period', async () => {
+    const user = userEvent.setup();
+    const quote = CHOOSING.quote!;
+    const withPriority = QuotePageView.parse({
+      ...CHOOSING,
+      quote: {
+        ...quote,
+        dateTiers: [
+          tier({
+            tier: 'priority',
+            label: 'Priority',
+            summary: 'Next working day or within 48 hours',
+            premiumPence: 3_000,
+            premiumLabel: '+20% on labour',
+            totalPence: 29_400,
+            depositPence: 9_700,
+            days: [{ day: '2026-10-07', slots: ['am', 'pm'], reason: null }],
+          }),
+          ...quote.dateTiers,
+        ],
+      },
+    });
+    const asked = renderPage(withPriority);
+    const card = await screen.findByRole('radio', { name: /Priority/ });
+    expect(card).toHaveTextContent('+£30');
+    expect(card).toHaveTextContent('£294');
+    await user.click(card);
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Priority adds £30');
+    expect(screen.getByText(/within 48 hours, for £30 more \(\+20% on labour\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
+    await user.click(screen.getByRole('button', { name: /Morning/ }));
+    const book = screen.getByRole('button', { name: /Book and pay the deposit|Book Wed 7 Oct/ });
+    expect(book).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        day: '2026-10-07',
+        slot: 'am',
+        startWithinCancellationPeriod: true,
+      },
+    ]);
   });
 
   it('books Pick a Day on a date and a part of it, at the full price', async () => {

@@ -1,7 +1,7 @@
 /**
  * The quote agent's settings (WP5), typed rows in `settings` under `quoting.<name>`:
  *
- *   quoting.flex_tiers   the date tiers and their discounts; the repository's `flex-tiers.json` when unset
+ *   quoting.flex_tiers   the date tiers, discounts and premium; the repository's `flex-tiers.json` when unset
  *   quoting.rate_card    the rate card a handyman with none of his own is paid at
  *   quoting.drafter      who drafts a scoped job's quote: `quote_agent` (WP5, priced by the rules
  *                        below, no model in the price), or `engine` (the estimator and pricing engine).
@@ -11,9 +11,12 @@
  *   quoting.price_factors  which of the price factors a quote agent draft is priced with, and at what
  *                        figures (`priceWithFactors` in @handy-os/domain). A row names only the rules
  *                        it changes; the rest keep `DEFAULT_PRICE_FACTORS`, the launch set
+ *   quoting.emergency_rate  the published emergency attendance rate Ben's emergency quote is priced at
+ *                        (call C3a): labour by the hour and the least an emergency is charged.
+ *                        no default; emergency quoting requires a configured rate
  *
- * A row that does not hold a valid value is ignored and the default stands, as with the pricing
- * settings.
+ * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
+ * an absent or invalid emergency rate leaves emergency quoting unavailable.
  */
 import { randomUUID } from 'node:crypto';
 import { FLEX_TIERS, JOB_CATEGORIES, type Actor } from '@handy-os/contracts';
@@ -45,6 +48,15 @@ const FlexTierRuleSchema = z.strictObject({
   maxDates: z.number().int().min(1).max(7),
   confirmNoticeHours: z.number().int().min(0).max(168),
   popular: z.boolean(),
+  /** Priority's published premium on labour (call C3a): the same for everyone, never moved by demand. */
+  premium: z
+    .strictObject({
+      labourBps: z.number().int().min(0).max(5_000),
+      minPence: z.number().int().min(0),
+      maxPence: z.number().int().min(0),
+    })
+    .refine((p) => p.minPence <= p.maxPence, { message: "the premium's least is under its most" })
+    .optional(),
 });
 
 export const FlexConfigSchema = z
@@ -56,9 +68,18 @@ export const FlexConfigSchema = z
   .refine((c) => new Set(c.tiers.map((t) => t.tier)).size === c.tiers.length, {
     message: 'each tier appears once',
   })
-  .refine((c) => c.tiers.some((t) => t.tier === 'pick_a_day' && t.discountBps === 0), {
+  .refine((c) => c.tiers.some((t) => t.tier === 'pick_a_day' && t.discountBps === 0 && !t.premium), {
     message: 'Pick a Day is offered, at full price (PRD requirement 21)',
   })
+  .refine(
+    (c) =>
+      c.tiers.every((t) =>
+        t.tier === 'priority'
+          ? t.premium !== undefined && t.discountBps === 0 && t.chooser === 'exact_date'
+          : t.premium === undefined,
+      ),
+    { message: 'only Priority carries a premium: on labour, with no discount, on a day the customer picks' },
+  )
   .transform(({ note: _note, ...config }): FlexConfig => config);
 
 /** The tiers as the repository holds them. Parsed at load, so a bad file fails the tests, not a customer. */
@@ -268,6 +289,18 @@ export const DEFAULT_PRICE_CARD: PriceCard = {
   areas: { enabled: false, rules: [] },
 };
 
+/**
+ * The published emergency attendance rate (call C3a, 22 Oct 2026): a genuine emergency (ruling 256)
+ * goes to Ben's bridged call, and he prices it at this rate, the same for everyone, never at a
+ * multiplier he chooses on the spot. Versioned: bump `version` with a change.
+ */
+export const EmergencyRateSchema = z.strictObject({
+  version,
+  hourlyPence: z.number().int().positive(),
+  minimumChargePence: pence,
+});
+export type EmergencyRateSetting = z.infer<typeof EmergencyRateSchema>;
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -278,6 +311,7 @@ const QUOTING_SETTINGS = {
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.price_factors': PriceFactorsSettingSchema,
   'quoting.price_card': PriceCardSchema,
+  'quoting.emergency_rate': EmergencyRateSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 type Value<K extends QuotingSettingKey> = z.input<(typeof QUOTING_SETTINGS)[K]>;
@@ -311,6 +345,9 @@ export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFacto
 
 export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> =>
   (await read(scope, 'quoting.price_card')) ?? DEFAULT_PRICE_CARD;
+
+export const loadEmergencyRate = async (scope: BusinessScope): Promise<EmergencyRateSetting | null> =>
+  read(scope, 'quoting.emergency_rate');
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

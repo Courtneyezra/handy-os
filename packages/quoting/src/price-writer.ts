@@ -25,6 +25,7 @@
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
  */
+import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   refuseProductionHost,
@@ -64,6 +65,7 @@ import {
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
+  allocateBucketsToLines,
   replayPriceFactors,
   type PriceFactorBasis,
   nextReissue,
@@ -119,16 +121,19 @@ import {
   flexOptionsOf,
   flexDiscountBasisOf,
   flexOptionsFor,
+  priorityTierEntry,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
 import {
+  loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
+  EmergencyRateSchema,
 } from './quote-agent-settings';
 import { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
 import {
@@ -199,6 +204,8 @@ export class QuoteEditRejectedError extends Error {
 
 /** What a version remembers of how it was priced, so an edit prices under the same conditions. */
 const PricingRecord = z.looseObject({
+  emergencyRate: EmergencyRateSchema.optional(),
+  emergencyMinimum: EmergencyMinimumSchema,
   signals: z
     .object({
       urgency: z.enum(['standard', 'priority', 'emergency']),
@@ -481,22 +488,18 @@ function pricingWithDateTiers(
   lineCount: number,
 ): Record<string, unknown> {
   if (!Array.isArray(pricing.factors)) return pricing;
+  const read = options ? flexOptionsOf(options)! : null;
+  const settingsVersion = `date_tier:${settingsVersionOf(tiers.config)}`;
+  const priority = read ? priorityTierEntry(read, settingsVersion) : null;
+  const zeros = Array<number>(lineCount).fill(0);
   return {
     ...pricing,
     factors: [
-      ...(pricing.factors as Array<{ name?: unknown }>).filter((factor) => factor.name !== 'date_tier'),
-      ...(options
-        ? [
-            {
-              ...dateTierEntry(
-                flexOptionsOf(options)!,
-                tiers,
-                `date_tier:${settingsVersionOf(tiers.config)}`,
-              ),
-              perLinePence: Array<number>(lineCount).fill(0),
-            },
-          ]
-        : []),
+      ...(pricing.factors as Array<{ name?: unknown }>).filter(
+        (factor) => factor.name !== 'date_tier' && factor.name !== 'priority_tier',
+      ),
+      ...(read ? [{ ...dateTierEntry(read, tiers, settingsVersion), perLinePence: zeros }] : []),
+      ...(priority ? [{ ...priority, perLinePence: zeros }] : []),
     ],
   };
 }
@@ -1554,7 +1557,14 @@ async function manualJob(scope: BusinessScope, jobId: string) {
   return job;
 }
 
-async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, body: unknown) {
+const EMERGENCY_SIGNALS: ContextualSignals = { ...STANDARD_SIGNALS, urgency: 'emergency' };
+
+async function priceManual(
+  scope: BusinessScope,
+  job: typeof jobs.$inferSelect,
+  body: unknown,
+  emergency: boolean,
+) {
   const checked = validateQuoteEdit(body, []);
   if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   const { settings } = await loadPricingSettings(scope);
@@ -1582,10 +1592,26 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
     line.facts.checkThis = false;
     line.facts.checkReason = null;
   }
+  const emergencyRate = emergency ? await loadEmergencyRate(scope) : null;
+  if (emergency && !emergencyRate)
+    throw new QuoteEditRejectedError(['Set the emergency attendance rate in settings first']);
+  const signals = emergencyRate ? EMERGENCY_SIGNALS : STANDARD_SIGNALS;
   const totals = reprice(
-    { lines: plan.lines.map((l) => l.reprice), signals: STANDARD_SIGNALS, batchDiscountPercent: 0 },
+    {
+      lines: plan.lines.map((l) => l.reprice),
+      signals,
+      batchDiscountPercent: 0,
+      ...(emergencyRate ? { emergencyRate } : {}),
+    },
     settings,
   );
+  if (emergencyRate) {
+    for (const line of plan.lines) {
+      line.facts.aiLabourPence = totals.lineItems.find(
+        (priced) => priced.lineId === line.reprice.lineId,
+      )!.guardedPricePence;
+    }
+  }
   const depositPence = depositFor(
     totals.finalPricePence,
     totals.totalMaterialsWithMarginPence,
@@ -1600,12 +1626,14 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
         plan,
         totals,
         depositPence,
+        emergencyRate,
         vatRateBps: await vatRateFor(scope, settings),
       }),
     )
     .digest('hex');
   const preview: ManualQuotePreview = {
     previewKey,
+    ...(emergencyRate ? { emergencyRate } : {}),
     totalPence: totals.finalPricePence,
     depositPence,
     lines: totals.lineItems.map((l) => ({
@@ -1616,14 +1644,14 @@ async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, 
       materials: l.materials.map((m) => ({ name: m.name, quantity: m.quantity })),
     })),
   };
-  return { preview, plan, totals, settings };
+  return { preview, plan, totals, settings, signals, emergencyRate };
 }
 
 /** A preview writes nothing and needs no model or estimator. */
 export async function previewManualQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown },
+  input: { jobId: string; byPartyId: string; edit: unknown; emergency?: boolean },
 ): Promise<ManualQuotePreview> {
   return withBusiness(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
@@ -1633,7 +1661,7 @@ export async function previewManualQuote(
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
     if (quote) throw new ManualQuoteConflictError();
-    return (await priceManual(scope, job, input.edit)).preview;
+    return (await priceManual(scope, job, input.edit, input.emergency === true)).preview;
   });
 }
 
@@ -1641,7 +1669,7 @@ export async function previewManualQuote(
 export async function startManualQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string },
+  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string; emergency?: boolean },
 ): Promise<DraftedQuote> {
   return withBusiness(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
@@ -1666,7 +1694,12 @@ export async function startManualQuote(
         return { quoteId: existing.id, versionId: version.id, versionNo: version.versionNo, created: false };
       throw new ManualQuoteConflictError();
     }
-    const { preview, plan, totals, settings } = await priceManual(scope, job, input.edit);
+    const { preview, plan, totals, settings, signals, emergencyRate } = await priceManual(
+      scope,
+      job,
+      input.edit,
+      input.emergency === true,
+    );
     if (preview.previewKey !== input.previewKey) throw new ManualQuoteConflictError();
     const by = partyActor(input.byPartyId);
     const quoteId = randomUUID();
@@ -1696,8 +1729,16 @@ export async function startManualQuote(
       depositPence: preview.depositPence,
       band: null,
       pricing: {
-        signals: STANDARD_SIGNALS,
+        signals,
         batchDiscountPercent: 0,
+        ...(emergencyRate
+          ? {
+              emergencyRate,
+              emergencyMinimum: Object.fromEntries(
+                totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
+              ),
+            }
+          : {}),
         manualPreviewKey: preview.previewKey,
         manualRequestKey: requestKey,
       },
@@ -1999,6 +2040,17 @@ async function priceEdit(
     if (limits.length) throw new QuoteEditRejectedError(limits);
   }
   const record = PricingRecord.parse(base.pricing);
+  if (record.emergencyRate && paid) {
+    record.emergencyMinimum = emergencyMinimumForLines(
+      preservedLines.filter((line) => line.status !== 'declined'),
+      record.emergencyRate.minimumChargePence,
+    );
+  }
+  const previousMinimum = { ...record.emergencyMinimum };
+  const keptMinimum = preservedLines
+    .filter((line) => line.status !== 'declined')
+    .reduce((sum, line) => sum + (previousMinimum[line.lineKey] ?? 0), 0);
+
   const lead = await liveLeadPartyId(scope, base.jobId);
   const pricedFor = lead ? partyActor(lead) : null;
   const reassigned = record.engine === 'rate_card' && base.pricedFor !== pricedFor;
@@ -2071,6 +2123,23 @@ async function priceEdit(
           {
             lines: pricingLines.map((l) => l.reprice),
             signals: record.signals,
+            ...(record.emergencyRate
+              ? {
+                  emergencyRate: {
+                    ...record.emergencyRate,
+                    minimumChargePence: Math.max(
+                      0,
+                      record.emergencyRate.minimumChargePence -
+                        preservedLines
+                          .filter((line) => line.status !== 'declined')
+                          .reduce(
+                            (sum, line) => sum + line.labourPence + (previousMinimum[line.lineKey] ?? 0),
+                            0,
+                          ),
+                    ),
+                  },
+                }
+              : {}),
             batchDiscountPercent,
             ...(record.batchDiscountReasoning
               ? { batchDiscountReasoning: record.batchDiscountReasoning }
@@ -2082,9 +2151,37 @@ async function priceEdit(
           },
           settings,
         );
+  if (record.emergencyRate) {
+    record.emergencyMinimum = Object.fromEntries(
+      totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
+    );
+    for (const line of totals.lineItems) {
+      const old = base.lines.find((candidate) => candidate.lineKey === line.lineId);
+      if (!old || preservedLines.some((candidate) => candidate.lineKey === line.lineId)) continue;
+      const adjustment = old.adjustmentPence - (previousMinimum[line.lineId] ?? 0);
+      line.adjustmentPence += adjustment;
+      totals.finalPricePence += adjustment;
+    }
+  }
   if (preservedLines.length) {
     const originals = new Map(preservedLines.map((line) => [line.lineKey, line]));
     const priced = new Map(totals.lineItems.map((line) => [line.lineId, line]));
+    if (record.emergencyRate && toPrice.length) {
+      const credit = Math.min(totals.subtotalPence, Math.max(0, keptMinimum));
+      const shares = allocateBucketsToLines(
+        credit,
+        totals.lineItems.map((line) => line.guardedPricePence),
+      );
+      totals.lineItems.forEach((line, i) => {
+        line.adjustmentPence -= shares[i]!;
+        record.emergencyMinimum[line.lineId] = (record.emergencyMinimum[line.lineId] ?? 0) - shares[i]!;
+      });
+      totals.finalPricePence -= credit;
+    }
+    if (record.emergencyRate) {
+      for (const line of preservedLines)
+        record.emergencyMinimum[line.lineKey] = previousMinimum[line.lineKey] ?? 0;
+    }
     const extraTotal = toPrice.length ? totals.finalPricePence : 0;
     totals.lineItems = plan.lines.map((line) => {
       const old = originals.get(line.facts.lineKey);

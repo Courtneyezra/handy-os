@@ -530,3 +530,38 @@ describe('reprice: the same arithmetic, with no model to call', () => {
     expect(totals.finalPricePence).toBe(20_500);
   });
 });
+
+it('keeps emergency labour at its published rate across time edits and added lines', () => {
+  const line = (lineId: string, minutes: number) => ({
+    lineId,
+    description: 'Stop a leak',
+    category: 'plumbing_minor' as const,
+    timeEstimateMinutes: minutes,
+    labour: { kind: 'reference' as const },
+    materials: [],
+  });
+  for (const [lines, expected] of [
+    [[line('a', 30)], 9000],
+    [[line('a', 60)], 9000],
+    [[line('a', 30), line('b', 30)], 9000],
+    [[line('a', 60), line('b', 60)], 18000],
+    [[line('a', 1)], 9000],
+  ] as const) {
+    const result = reprice(
+      {
+        lines: [...lines],
+        signals: { ...STANDARD_SIGNALS, isReturningCustomer: true, previousAvgPricePence: 100 },
+        batchDiscountPercent: 15,
+        emergencyRate: { hourlyPence: 9000, minimumChargePence: 9000 },
+      },
+      DEFAULT_PRICING_SETTINGS,
+    );
+    expect(result.finalPricePence).toBe(expected);
+    expect(result.lineItems.map((item) => item.guardedPricePence)).toEqual(
+      lines.map((item) => Math.round((item.timeEstimateMinutes * 9000) / 60)),
+    );
+    expect(
+      result.lineItems.reduce((sum, item) => sum + item.guardedPricePence + item.adjustmentPence, 0),
+    ).toBe(expected);
+  }
+});

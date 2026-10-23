@@ -454,8 +454,10 @@ export async function refreshQuoteFlex(
   const config = await withBusiness(db, context, loadFlexConfig);
   const minutes = version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0);
   const days: FlexDays = {};
+  // Priority's days are the diary's when the customer looks, not the route's.
   for (const rule of config.tiers)
-    days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes)).days;
+    if (!rule.premium)
+      days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes)).days;
   const write = retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
   return write(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);
 }

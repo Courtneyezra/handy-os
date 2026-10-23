@@ -1,6 +1,7 @@
 /** The catalogue and existing receipt documents Ben can use on this job. Prices remain the engine's. */
 import type { BusinessScope } from '@handy-os/db';
 import { schema } from '@handy-os/db';
+import { loadEmergencyRate } from '@handy-os/quoting';
 import { and, asc, eq } from 'drizzle-orm';
 
 export async function manualQuoteStart(scope: BusinessScope, jobId: string) {
@@ -43,5 +44,6 @@ export async function manualQuoteStart(scope: BusinessScope, jobId: string) {
       })),
     materials: skus.filter((s) => s.kind === 'material').map((s) => ({ skuCode: s.code, name: s.name })),
     receipts: receipts.map((r) => ({ documentId: r.id, createdAt: r.createdAt.toISOString() })),
+    emergencyRate: await loadEmergencyRate(scope),
   };
 }

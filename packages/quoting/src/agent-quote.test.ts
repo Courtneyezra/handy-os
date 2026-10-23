@@ -34,7 +34,7 @@ import {
   StaleQuoteVersionError,
   type AgentDraftInput,
 } from './price-writer';
-import { DEFAULT_FLEX_CONFIG, setQuotingSetting } from './quote-agent-settings';
+import { DEFAULT_FLEX_CONFIG, QuotingSettingError, setQuotingSetting } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
 import { payOf } from './pay';
@@ -184,18 +184,22 @@ describe('the quote agent’s draft', () => {
     ]);
     const flex = version.flexOptions as FlexOptions;
     expect(flex.tiers.map((o) => [o.tier, o.totalPence, o.discountPence, o.days.length])).toEqual([
+      // Priority: 20% of the £67.50 labour is under its £20 least, so £20 more. Its days are the
+      // diary's when the customer looks, not the route's.
+      ['priority', 9892, 0, 0],
       ['pick_a_day', 7892, 0, 1],
       // The discount is on the £67.50 of labour only: Flex £6.75 off, Relax £10.13 off, to the pound.
       ['flex', 7200, 692, 1],
       ['relax', 6900, 992, 1],
     ]);
-    expect(flex.tiers[1]).toMatchObject({
+    expect(flex.tiers[0]).toMatchObject({ premiumPence: 2000, premiumLabel: '+20% on labour' });
+    expect(flex.tiers[2]).toMatchObject({
       label: 'Flex',
       chooser: 'up_to_dates',
       maxDates: 3,
       windowDays: 7,
     });
-    expect(flex.tiers[1]!.days[0]!.routeReason).toMatch(/adds about 6 minutes' drive/);
+    expect(flex.tiers[2]!.days[0]!.routeReason).toMatch(/adds about 6 minutes' drive/);
     // He holds the job, so the draft goes to him to approve.
     const queued = await t.admin<{ dedupe_key: string }>(
       'select dedupe_key from queue.jobs where business_id = $1',
@@ -778,7 +782,7 @@ describe('the quote agent’s draft', () => {
       expect(options.baseTotalPence).toBe(version.totalPence);
       const surviving =
         kind === 'uplift' ? [offered[0], offered[2], offered[3], offered[4]] : [offered[0], offered[2]];
-      expect(options.tiers.map((o) => o.days)).toEqual([surviving, surviving, surviving]);
+      expect(options.tiers.map((o) => o.days)).toEqual([[], surviving, surviving, surviving]);
       expect(options.tiers.find((o) => o.tier === 'pick_a_day')!.totalPence).toBe(version.totalPence);
       // Flex is 10% off the labour only: the total less the materials.
       expect(options.tiers.find((o) => o.tier === 'flex')!.totalPence).toBe(
@@ -999,6 +1003,21 @@ describe('the rate card, the tiers and the agent’s reads', () => {
         ),
       ),
     ).rejects.toThrow(/Pick a Day/);
+    // Only Priority carries a premium, and it carries one: never a discount, never on another tier.
+    const premium = { labourBps: 2000, minPence: 2000, maxPence: 6000 };
+    for (const tiers of [
+      DEFAULT_FLEX_CONFIG.tiers.map((r) => (r.tier === 'flex' ? { ...r, premium } : r)),
+      DEFAULT_FLEX_CONFIG.tiers.map((r) => (r.tier === 'priority' ? { ...r, premium: undefined } : r)),
+      DEFAULT_FLEX_CONFIG.tiers.map((r) => (r.tier === 'priority' ? { ...r, discountBps: 500 } : r)),
+      DEFAULT_FLEX_CONFIG.tiers.map((r) =>
+        r.tier === 'priority' ? { ...r, premium: { ...premium, minPence: 7000 } } : r,
+      ),
+    ])
+      await expect(
+        withBusiness(t.db, seeded.second, (scope) =>
+          setQuotingSetting(scope, 'quoting.flex_tiers', { ...DEFAULT_FLEX_CONFIG, tiers }, TEST),
+        ),
+      ).rejects.toBeInstanceOf(QuotingSettingError);
     const drafted = await draftAgentQuote(
       t.db,
       seeded.second,

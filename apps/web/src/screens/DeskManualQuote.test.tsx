@@ -14,6 +14,7 @@ const start = {
   ],
   materials: [{ skuCode: 'MAT-PTFE', name: 'PTFE tape' }],
   receipts: [],
+  emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
 };
 const base = {
   ...answer('me', meAs('operator')),
@@ -88,6 +89,50 @@ it('requires preview and explicit review before sending human inputs', async () 
     lines: [{ add: { title: 'Fit shelves', category: 'general_fixing', minutes: 120 } }],
   });
 });
+it('prices an emergency at the published attendance rate, shown where Ben prices it', async () => {
+  const emergencyRate = start.emergencyRate;
+  const view = renderApp({
+    at: `/desk/jobs/${work.jobId}/manual-quote`,
+    answers: {
+      ...base,
+      ...answer(
+        'deskManualQuotePreview',
+        {
+          previewKey: 'b'.repeat(64),
+          emergencyRate,
+          totalPence: 18000,
+          depositPence: 5400,
+          lines: [
+            { lineKey: 'leak', description: 'Stop a leak', minutes: 120, amountPence: 18000, materials: [] },
+          ],
+        },
+        params,
+      ),
+      ...answer(
+        'deskManualQuoteSend',
+        { quoteId: work.jobId, versionId: work.jobId, versionNo: 1, created: true },
+        params,
+      ),
+    },
+  });
+  await screen.findByRole('heading', { name: 'Build a quote' });
+  expect(
+    screen.getByText(/Emergency attendance rate: £90\.00 an hour, at least £90\.00/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Price as an emergency'));
+  fireEvent.change(screen.getByLabelText('Work description'), { target: { value: 'Stop a leak' } });
+  fireEvent.change(screen.getByLabelText('Time on site (minutes)'), { target: { value: '120' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add custom work' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Preview engine price' }));
+  await screen.findByText(/Emergency: labour at £90\.00 an hour/);
+  expect(view.calls.find((c) => c.path.endsWith('/preview'))?.body).toMatchObject({ emergency: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Send for handyman review' }));
+  await screen.findByRole('heading', { name: 'Quote sent for handyman review' });
+  expect(view.calls.find((c) => c.path.endsWith('/send'))?.body).toMatchObject({
+    emergency: true,
+    previewKey: 'b'.repeat(64),
+  });
+});
 it('shows a refusal without claiming the quote was sent', async () => {
   const view = renderApp({ at: `/desk/jobs/${work.jobId}/manual-quote`, answers: base });
   await screen.findByRole('heading', { name: 'Build a quote' });
@@ -105,4 +150,16 @@ it('keeps the manual builder closed to a handyman without operator authority', a
   });
   await screen.findByText('There is nothing at this address');
   expect(view.calls.map((c) => c.path)).toEqual(['/v1/me']);
+});
+
+it('disables emergency quoting until a business rate is configured', async () => {
+  renderApp({
+    at: `/desk/jobs/${work.jobId}/manual-quote`,
+    answers: {
+      ...base,
+      ...answer('deskManualQuote', { ...start, emergencyRate: null }, params),
+    },
+  });
+  expect(await screen.findByText('Set the emergency attendance rate in settings first')).toBeVisible();
+  expect(screen.getByLabelText('Price as an emergency')).toBeDisabled();
 });

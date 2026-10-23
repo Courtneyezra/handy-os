@@ -28,7 +28,9 @@
  *   rounding     whole_pounds       the total in whole pounds
  *
  * The date tier (Flex, Relax) is the customer's choice, applied after this to labour only
- * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer.
+ * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer. So is the
+ * Priority tier's premium (`priority_tier`): a published share of labour within a least and a most,
+ * the same for everyone, offered only when the diary has room and never moved by demand.
  *
  * With every switchable rule off and no per-category rates, the price is `priceAtRateCard`'s at the
  * card, penny for penny. Proved by `price-factors.test.ts`.
@@ -68,7 +70,7 @@ export type PriceFactorStage =
 
 /** The version of each rule this code implements. A record of another is not replayed. */
 export const PRICE_FACTOR_VERSIONS: Readonly<
-  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier', number>
+  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier', number>
 > = {
   rate_card_labour: 1,
   area_rate: 1,
@@ -83,6 +85,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   whole_pounds: 1,
   tier_capacity: 1,
   date_tier: 1,
+  priority_tier: 1,
   carried_forward: 1,
   reissue_uplift: 1,
 };
@@ -745,7 +748,8 @@ export function replayPriceFactors(
 /**
  * The tier-capacity hook (call C1a): with the diary's forward utilisation, each bounded tier's
  * discount moves to the deepest of its bounds when the diary is quiet and the shallowest when it is
- * full; in between, the published discount stands. Pick a Day is never touched, so no price rises.
+ * full; in between, the published discount stands. Pick a Day and Priority are never touched, so
+ * no price rises.
  * Off, or with no utilisation read, every tier keeps its configured discount.
  */
 export function tierCapacityDiscounts<T extends { tier: string; discountBps: number }>(
@@ -757,7 +761,8 @@ export function tierCapacityDiscounts<T extends { tier: string; discountBps: num
   let moved = false;
   const next = tiers.map((t) => {
     const bound = hook.bounds.find((b) => b.tier === t.tier);
-    if (!bound || t.tier === 'pick_a_day') return { ...t };
+    // Pick a Day and Priority are never bounded: neither price moves with the diary.
+    if (!bound || t.tier === 'pick_a_day' || t.tier === 'priority') return { ...t };
     const bps =
       utilisationBps < hook.lowUtilisationBps
         ? bound.maxDiscountBps

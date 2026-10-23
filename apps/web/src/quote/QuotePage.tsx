@@ -22,7 +22,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
-import { FlexDays, PickADay, TierCards, tierHelp } from './DateChoice';
+import { EarlyStart, FlexDays, PickADay, TierCards, tierHelp } from './DateChoice';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import { QuoteLines } from './QuoteLines';
 import './contextual.css';
@@ -50,6 +50,8 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
   lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
   gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
+  early_start_required:
+    'Priority starts within your cancellation period. Please tick the box to ask us to start.',
 };
 const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
 const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
@@ -442,6 +444,7 @@ function BookAndPay({
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
   const [flexDays, setFlexDays] = useState<string[]>([]);
+  const [earlyStart, setEarlyStart] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
@@ -512,6 +515,8 @@ function BookAndPay({
       ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
       : null;
   const discount = exact ? (tier?.discountPence ?? 0) : (choicePrice.data?.discountPence ?? 0);
+  const priority = tier?.premiumPence !== undefined;
+  const premium = exact ? (tier?.premiumPence ?? 0) : (choicePrice.data?.premiumPence ?? 0);
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -534,6 +539,7 @@ function BookAndPay({
   const ready =
     due !== null &&
     !(activeGift && choicePrice.isPending) &&
+    (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
       : chooser === 'up_to_dates'
@@ -581,7 +587,13 @@ function BookAndPay({
       }
       amountPence={due ? due.totalPence : null}
       depositPence={due?.depositPence ?? null}
-      discount={discount > 0 && tier ? `${tier.label} saves you ${pounds(discount)}` : null}
+      discount={
+        discount > 0 && tier
+          ? `${tier.label} saves you ${pounds(discount)}`
+          : premium > 0 && tier
+            ? `${tier.label} adds ${pounds(premium)}`
+            : null
+      }
       held={view.priceLockedUntil && <PriceHeld until={view.priceLockedUntil} />}
     />
   );
@@ -669,6 +681,15 @@ function BookAndPay({
               }}
             />
           )}
+          {priority && (
+            <EarlyStart
+              checked={earlyStart}
+              onChange={(next) => {
+                setEarlyStart(next);
+                setProblem(null);
+              }}
+            />
+          )}
         </Step>
 
         <div className="hs-stack">
@@ -696,6 +717,7 @@ function BookAndPay({
                 ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
                 ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
                 ...(activeGift ? { gift: activeGift } : {}),
+                ...(priority ? { startWithinCancellationPeriod: true as const } : {}),
               });
             }}
           >
@@ -708,7 +730,9 @@ function BookAndPay({
           )}
           <p className="cq-tiny" style={{ textAlign: 'center' }}>
             {!ready
-              ? 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'
+              ? priority && day && slot && !earlyStart
+                ? 'Tick the box to ask us to start within your cancellation period.'
+                : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'
               : chooser === 'exact_date'
                 ? `Books ${bookingLabel([day!], slot!)}. We keep it for you while you pay.`
                 : 'We hold your place while you pay. Paying the deposit confirms it.'}

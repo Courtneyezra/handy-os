@@ -25,6 +25,7 @@
  */
 import {
   applyPerLineGuardrails,
+  labourAtRate,
   computeStructuralBuckets,
   evaluateBracketCeiling,
   foldDeltaIntoLines,
@@ -286,6 +287,7 @@ interface TotalsContext {
   /** The market's top hourly rate for each line's category, in line order. */
   marketHighPencePerHour: readonly number[];
   tally: GuardrailTally;
+  emergencyRate?: { hourlyPence: number; minimumChargePence: number };
 }
 
 /**
@@ -306,7 +308,7 @@ function assembleTotals(lineItems: PricedLine[], ctx: TotalsContext): PricedTota
   // The structural cost buckets, when switched on: added before the cap and the rounding so those
   // govern the total that includes them. Off, this block is skipped and the price is unchanged.
   let priceBuckets: PriceBuckets | undefined;
-  if (settings.decomposedPricingEnabled) {
+  if (settings.decomposedPricingEnabled && !ctx.emergencyRate) {
     const structural = computeStructuralBuckets(
       {
         attendanceFeePence: settings.attendanceFeePence,
@@ -341,7 +343,7 @@ function assembleTotals(lineItems: PricedLine[], ctx: TotalsContext): PricedTota
 
   // The returning-customer cap, on the total: 15% above what they paid before, scaled by the lines.
   let returningCapTriggered = false;
-  if (signals.isReturningCustomer && signals.previousAvgPricePence > 0) {
+  if (!ctx.emergencyRate && signals.isReturningCustomer && signals.previousAvgPricePence > 0) {
     const cap = roundToWholePounds(signals.previousAvgPricePence * lineItems.length * 1.15);
     if (finalPricePence > cap) {
       tally.adjustments.push(
@@ -353,7 +355,9 @@ function assembleTotals(lineItems: PricedLine[], ctx: TotalsContext): PricedTota
   }
 
   const beforeRounding = finalPricePence;
-  finalPricePence = roundToWholePounds(finalPricePence);
+  finalPricePence = ctx.emergencyRate
+    ? Math.max(subtotalPence, ctx.emergencyRate.minimumChargePence) + totalMaterialsWithMarginPence
+    : roundToWholePounds(finalPricePence);
   if (finalPricePence !== beforeRounding) {
     tally.adjustments.push(
       `Whole-pounds rounding: ${formatPence(beforeRounding)} → ${formatPence(finalPricePence)}`,
@@ -661,7 +665,10 @@ export async function price(request: PriceRequest, deps: PriceDeps): Promise<Pri
 export type LabourBasis =
   /** The catalogue (or a fixed tier) set this price. A change of time is the diary's; the price holds. */
   | { kind: 'held'; basis: 'catalogue' | 'fixed_tier'; labourPence: number }
-  /** The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a minute. */
+  /**
+   * The engine priced this line at `pricedMinutes`; the line's time now is priced at the same rate a
+   * minute.
+   */
   | { kind: 'scaled'; pricedLabourPence: number; pricedMinutes: number }
   /** Nothing priced this line by its description: its time at the category's reference rate. */
   | { kind: 'reference' };
@@ -681,6 +688,7 @@ export interface RepriceLine {
 }
 
 export interface RepriceRequest {
+  emergencyRate?: { hourlyPence: number; minimumChargePence: number };
   lines: RepriceLine[];
   signals: ContextualSignals;
   /** The discount the engine's draft carried, so an edit does not drift from it. Still capped by the settings. */
@@ -721,6 +729,18 @@ export function reprice(request: RepriceRequest, settings: PricingSettings): Pri
       sku: line.sku ?? null,
       adjustmentPence: 0,
     };
+    if (request.emergencyRate) {
+      const labour = labourAtRate(line.timeEstimateMinutes, request.emergencyRate.hourlyPence);
+      return {
+        ...common,
+        priceBasis: 'scaled' as const,
+        referencePricePence: reference.calculatedReferencePence,
+        suggestedPricePence: labour,
+        guardedPricePence: labour,
+        floorPence: null,
+        ceilingPence: null,
+      };
+    }
     if (line.labour.kind === 'held') {
       return {
         ...common,
@@ -764,7 +784,10 @@ export function reprice(request: RepriceRequest, settings: PricingSettings): Pri
   return assembleTotals(lineItems, {
     settings,
     signals: request.signals,
-    discountPercent: Math.min(request.batchDiscountPercent, settings.maxBatchDiscountPercent),
+    discountPercent: request.emergencyRate
+      ? 0
+      : Math.min(request.batchDiscountPercent, settings.maxBatchDiscountPercent),
+    ...(request.emergencyRate ? { emergencyRate: request.emergencyRate } : {}),
     discountReasoning: request.batchDiscountReasoning ?? 'Several jobs in one visit.',
     visitCount: request.visitCount,
     travelDistanceMiles: request.travelDistanceMiles,
