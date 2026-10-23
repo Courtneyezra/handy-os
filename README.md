@@ -959,6 +959,9 @@ including its variables, retain their punctuation.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
   A call offer is a bubble of its own. At most one emoji, only a wave, a smile or a laugh where it is
   natural, and none in a serious message (ruling 264).
+- Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
+  on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
+  bubble causes the whole reply to be refused before staging.
 - Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
   video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still

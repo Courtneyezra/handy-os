@@ -311,7 +311,10 @@ below names the test or journey that proves it.
   of declared value vocabularies. Postcode must be a full UK postcode; a town or area belongs in a
   `location` note. Supported extra facts use `typed_notes` (fact name, typed value,
   confidence and source message); free-form detail uses `notes`. Structured addresses and timing
-  use `service_address` and `customer_timeframe`. Unsupported field keys are dropped and reported
+  use `service_address` and `customer_timeframe`. The loop's provider schema sends fields as a
+  repeated fact array; `notes` and `settled_questions` are required, using `''` and `[]` when empty,
+  rather than null. Settled question ids have the form `q2.1`. The extraction schema retains its
+  object-shaped fields and optional nullable values. Unsupported field keys are dropped and reported
   to the model rather than converted into notes ([tool tests](src/tools/lead/tools.test.ts)).
   `src/turn/loop.test.ts` checks the emitted case interface;
   the live scoping suite measures extraction quality. The live adversarial suite checks safety,
@@ -553,9 +556,11 @@ The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional c
 accompany readiness in either call order, while scoping questions still block readiness.
 
 The [scoping vocabulary](#the-lead-agent-wp3) above owns the brief contract and distinguishes the
-loop's tool schema from the extraction schema. The loop's provider-facing `update_brief` schema
-sends fields as a repeated fact array to stay within the provider's 16-union parameter budget;
-the [tool tests](src/tools/lead/tools.test.ts) verify that budget across all categories.
+loop's tool schema from the extraction schema.
+[Grammar-budget tests](src/tools/lead/grammar-budget.test.ts) check every state's strict tools
+and closing output format together, across all categories and a reopened field. That test owns
+the conservative budgets and the evidence required to raise them; the provider's published
+union limit alone does not guarantee compilation.
 Persisted notes retain source metadata. Dedicated address and timeframe properties persist under
 `service_address` and `customer_timeframe`, so property projection and pricing retain their contracts.
 Proved by [tool tests](src/tools/lead/tools.test.ts), [case round-trip tests](src/turn/desk-case.test.ts),
@@ -573,6 +578,8 @@ A free-text lead reply too long for three WhatsApp bubbles is refused by `send_m
 can shorten it; one that still is not staged or rendered is held without delivery. Template direct
 bubbles retain their existing path. The oversized-reply regression is in
 [desk-turn tests](src/turn/desk-turn.test.ts).
+The [product message rules](../../README.md#notification-and-message-tone) own the minimum bubble
+content; [tool tests](src/tools/lead/tools.test.ts) verify refusal before staging a reply.
 
 The date guard checks numbers next to temporal markers rather than rejecting quantities merely
 because a reply also names a diary day. [Lead tool tests](src/tools/lead/tools.test.ts) cover shelves,
