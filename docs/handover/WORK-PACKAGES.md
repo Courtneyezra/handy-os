@@ -63,16 +63,16 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../../README.md#notification-and-message-tone).
-- Operative-first bridge: `calls.create` to Ben from the pool number (until WP6 builds the pool, a configured pool setting with a stable number per job) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer sends the missed-call template.
-- Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, template message to open the WhatsApp window.
+- Operative-first bridge: `calls.create` to Ben from the pool number (until WP6 builds the pool, a configured pool setting with a stable number per job) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer follows the [missed-call delivery policy](../../packages/comms/README.md#the-call-first-flow-wp2).
+- Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, follow-up under the [product call policy](../../README.md#notification-and-message-tone).
 - Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
-- Missed inbound calls: voicemail, same transcript path, utility template naming the call (proposed as `missed_call_utility_v2` and `ben_missed_you_v2`; each sends only once approved in Twilio Content and by Meta and configured in `comms.approved_templates`); Lookup line type first, and an SMS template only when the number is not on WhatsApp (PRD requirement 4).
+- Missed inbound calls: voicemail and the same transcript path; delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2).
 
 **Where.** `packages/comms/src/call-bridge.ts` and neighbours, `apps/api/src/webhooks.ts`, `packages/desk`, `packages/agents/src/tools`.
 
 **Depends on.** WP0, WP1.
 
-**Done when.** V1 journey "call-first lead reaches chat scoping with a seeded brief" (in `packages/evals/v1/`, outside the signed catalogue) green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the template sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
+**Done when.** V1 journey "call-first lead reaches chat scoping with a seeded brief" (in `packages/evals/v1/`, outside the signed catalogue) green with recorded Twilio and Deepgram fixtures, including a timing assertion that the brief is seeded and the follow-up sent within two minutes of `call.ended` (simulated clock); the transcript-to-brief extraction has its own scoping fixtures in WP10; the recording notice is present in every bridged call test.
 
 ---
 

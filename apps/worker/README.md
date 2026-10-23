@@ -193,9 +193,10 @@ releases its wait and leaves the newer input to its desk turn. Re-entry skips be
 read. Ben already owning the conversation at the call's boundary remains allowed. Proved by
 `src/post-call.test.ts` (clear and uncertain reads interrupted by corrections or takeover).
 
-Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
-customer’s open window, and record the delivered channel on the case. The follow-up always goes once
-Ben has missed the call and its retry, in his first person, even when no callback slot is free. Proved by
+Ben’s missed-call follow-up and emergency advice use the gate and record the delivered channel on
+the case. Delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2),
+including the approval requirement outside the WhatsApp window. No free callback slot is required
+for the follow-up after Ben misses the call and its retry. Proved by
 `src/call-first.test.ts` (retry and emergency missed-call advice cases).
 
 Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;

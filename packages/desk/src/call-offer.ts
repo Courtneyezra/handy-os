@@ -25,9 +25,9 @@
  *                  offered again in this job unless they ask; an explicit matching time can book
  *                  a checked slot; without a named day only today's hidden slots can match,
  *                  and bare numbers cannot select an unseen slot; "now",
- *                  or a plain yes to an offer that included now, rings where a call can ring; any
- *                  other yes is asked when a call would suit; a time that cannot be booked goes
- *                  to Ben to arrange, so nobody is rung unexpectedly. The quote continues independently.
+ *                  or a plain yes to an offer that included now, rings where a call can ring; a yes
+ *                  to a named morning books its first free morning slot, otherwise asks when suits.
+ *                  A time that cannot be booked goes to Ben to arrange, so nobody is rung unexpectedly. The quote continues independently.
  *   No answer      one gentle call-only nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent

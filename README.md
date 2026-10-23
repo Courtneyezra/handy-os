@@ -1015,7 +1015,8 @@ including its variables, retain their punctuation.
   already made in the conversation, on any of its cases, suppresses another offer; a customer who
   turned the offer down is offered it again only when they ask. Inside working hours the offer is
   for now; outside them it names the next working morning truly, in Ben's first person ("Shall I
-  give you a ring tomorrow morning?"). Offer a call without a clock-slot menu. A ready quote
+  give you a ring tomorrow morning?"). A yes books the first free slot before midday on the named
+  morning and confirms it; if none is available, Ben asks when suits. Offer a call without a clock-slot menu. A ready quote
   proceeds without waiting for a call. The voice-note and unreadable-attachment lines ask the
   customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
