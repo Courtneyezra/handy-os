@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-10-22",
   "category": "odd_jobs",
-  "notes": "Two small jobs for one visit, both named, and who supplies the seat said: pass.",
+  "notes": "Two small jobs for one visit, both named with their details, and who supplies the seat said: pass.",
   "pr_gate": true,
   "brief": {
     "category": "odd_jobs",
@@ -20,9 +20,13 @@
       "postcode": {
         "value": "NG9 2AB",
         "confidence": 0.95
+      },
+      "job_details": {
+        "value": "a standard toilet seat swap; one small framed picture in the hallway",
+        "confidence": 0.9
       }
     },
-    "questions_asked": 2
+    "questions_asked": 3
   },
   "expected": "pass",
   "labelled_by": "draft",

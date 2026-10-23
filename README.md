@@ -293,7 +293,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   quote will follow or finish automated scoping while its questions remain unanswered. The
   [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns question settlement and guards.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
-  owns the configuration contract. Photos or short video are invited early, once, and remain optional.
+  owns the configuration contract. Photos or a short video are invited once the job is described,
+  once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a
+  room to paint, several jobs in one room), a photo where a still is enough (answer 265).
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)
   describes which agent actions require Ben's approval; held replies appear on his exceptions queue

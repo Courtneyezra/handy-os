@@ -269,7 +269,9 @@ below names the test or journey that proves it.
   `flag_human` refuses `new_job` before `post_job`. Each job on an `odd_jobs` list is scoped from
   its own kind of work: the first category whose `job_match` the job's words fit puts its
   `list_fields` on the gate (`requiredFields` in @handy-os/domain), the case lists each job's fields
-  and what scoping still needs, and the case's question budget grows by one for each such job. The
+  and what scoping still needs, and the case's question budget grows by one for each such job. A
+  listed job no category matches needs the list's `job_details` (answer 265), so a list is never
+  complete on its jobs and materials alone. The
   job list is what the customer has described; it is never confirmed with "is that everything?"
   (the captain, 23 Oct 2026, superseding answer 187).
   With no approved services answer, `business_facts` returns `SERVICES_SCOPE` rather than the

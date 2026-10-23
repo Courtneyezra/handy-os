@@ -3,7 +3,7 @@
 # bubble, no "is that everything?", each job scoped before the postcode, no early quote promise).
 id: 02-three-jobs-doors-poles-painting
 title: Three jobs, doors, curtain poles and a room to paint
-rulings: [2, 3, 92, 167, 175, 264, captain-23oct]
+rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct]
 sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
 open_questions: [Q12]
 setup:
@@ -25,7 +25,7 @@ turns:
 - customer: ['I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7']
   media: []
   expect:
-    sample: ['Lovely, I can do all of that in one visit.', 'Have you got the doors, poles and paint already?']
+    sample: ['Lovely, I can do all of that in one visit.', 'Have you got the doors, poles and paint already?', 'If you can send a quick video talking me through the room, that''s best for pricing it.']
     checks: [one_reply, single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
 - customer: ['yes I have the stuff']
   media:

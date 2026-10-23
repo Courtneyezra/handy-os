@@ -1,7 +1,7 @@
 {
-  "version": 4,
+  "version": 5,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11: the first ten job categories and their required fields are written with Ben). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs (version 3) holds several small jobs for one visit and everyday work no other category names, such as a toilet seat or a picture to hang. Version 4 scopes each job on an odd_jobs list against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting; version 5 asks the details of a listed job no kind matches (other_job_fields). A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -448,6 +448,7 @@
       "label": "Small jobs for one visit: a list of small tasks, or one no other category names",
       "job_category": "general_fixing",
       "scope_each_job": true,
+      "other_job_fields": ["job_details"],
       "fields": [
         {
           "key": "job_type",
@@ -458,6 +459,12 @@
         {
           "key": "customer_supplies_materials",
           "label": "Whether the customer supplies the parts or items being fitted",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "job_details",
+          "label": "For each task no other category covers: what it involves, such as its size, where it goes and what it fixes to",
           "evidence": "answer",
           "min_confidence": 0.7
         }

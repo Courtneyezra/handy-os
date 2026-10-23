@@ -313,7 +313,8 @@ describe('the gate on a list of jobs', () => {
       {
         id: 'odd_jobs',
         scopeEachJob: true,
-        fields: [field('job_type'), field('customer_supplies_materials')],
+        otherJobFields: ['job_details'],
+        fields: [field('job_type'), field('customer_supplies_materials'), field('job_details')],
       },
     ],
   };
@@ -346,6 +347,7 @@ describe('the gate on a list of jobs', () => {
     const result = gate(LIST, listed({}));
     expect(result.reason).toBe('fields_missing');
     expect(result.missing.map((m) => m.key)).toEqual([
+      'job_details',
       'door_type',
       'existing_frames',
       'wall_type',
@@ -358,13 +360,28 @@ describe('the gate on a list of jobs', () => {
       wall_type: { value: 'brick', confidence: 0.8 },
       paint_surfaces: { value: 'walls and ceiling', confidence: 0.9 },
     });
-    expect(gate(LIST, scoped)).toMatchObject({ verdict: 'pass', reason: 'fields_met' });
-    // A job of no kind of its own needs only the list's fields.
+    // The picture has no kind of its own, so the list needs its details (the captain, 23 Oct 2026).
+    expect(gate(LIST, scoped).missing.map((m) => m.key)).toEqual(['job_details']);
+    const detailed = {
+      ...scoped,
+      fields: { ...scoped.fields, job_details: { value: 'one small frame', confidence: 0.9 } },
+    };
+    expect(gate(LIST, detailed)).toMatchObject({ verdict: 'pass', reason: 'fields_met' });
+    // Every job of a kind of its own: no details asked beside each kind's fields.
+    const kinds = {
+      ...scoped,
+      fields: {
+        ...scoped.fields,
+        job_type: { value: 'fit door; fit curtain pole; paint room', confidence: 0.95 },
+      },
+    };
+    expect(gate(LIST, kinds)).toMatchObject({ verdict: 'pass', reason: 'fields_met' });
+    // A job of no kind of its own needs the list's fields and its details.
     const picture = {
       ...listed({}),
       fields: { ...listed({}).fields, job_type: { value: 'hang picture', confidence: 0.95 } },
     };
-    expect(gate(LIST, picture).verdict).toBe('pass');
+    expect(gate(LIST, picture).missing.map((m) => m.key)).toEqual(['job_details']);
   });
 
   it('gives a list one more question for each job scoped against its own kind of work', () => {

@@ -49,10 +49,12 @@ describe('the extraction schema', () => {
       'room_size',
     ]);
     expect(Object.keys(extractionSchema('odd_jobs', 'fit door').shape.fields.shape)).toContain('door_type');
+    // A list that names no job of a kind of its own needs its jobs' details.
     expect(Object.keys(extractionSchema('odd_jobs').shape.fields.shape)).toEqual([
       'postcode',
       'job_type',
       'customer_supplies_materials',
+      'job_details',
     ]);
   });
 

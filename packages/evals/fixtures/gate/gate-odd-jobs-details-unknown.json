@@ -1,0 +1,30 @@
+{
+  "id": "gate-odd-jobs-details-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-23",
+  "category": "odd_jobs",
+  "notes": "Two small jobs no other category covers, supply said, but nothing about what either involves: fail (the captain, 23 Oct 2026: mixed odd jobs still need details).",
+  "pr_gate": true,
+  "brief": {
+    "category": "odd_jobs",
+    "fields": {
+      "job_type": {
+        "value": "replace toilet seat; hang picture",
+        "confidence": 0.9
+      },
+      "customer_supplies_materials": {
+        "value": true,
+        "confidence": 0.9
+      },
+      "postcode": {
+        "value": "NG9 2AB",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-10-23"
+}

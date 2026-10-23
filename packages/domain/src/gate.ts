@@ -42,6 +42,8 @@ export interface GateCategoryRule {
   listFields?: readonly string[];
   /** A list category: each job on its list is scoped against its own kind's `listFields`. */
   scopeEachJob?: boolean;
+  /** On a list category, the fields needed only while a listed job matches no kind of work. */
+  otherJobFields?: readonly string[];
 }
 
 /** The parts of the taxonomy the gate reads. */
@@ -142,7 +144,10 @@ export function listedJobs(
 
 /**
  * The fields a brief's category requires: its own, and on a list category each listed job's
- * `listFields` from its own kind of work, once each, in the order the jobs were listed.
+ * `listFields` from its own kind of work, once each, in the order the jobs were listed. A list's
+ * `otherJobFields` (the details of a job no kind matches) are required while any listed job, or the
+ * list itself before it names one, matches no kind: a list is never complete on its jobs and
+ * materials alone.
  */
 export function requiredFields(
   rules: Pick<GateRules, 'categories'>,
@@ -150,8 +155,11 @@ export function requiredFields(
 ): GateFieldRule[] {
   const category = categoryRule(rules as GateRules, brief.category);
   if (!category) return [];
-  const required = [...category.fields];
-  for (const { category: kind } of listedJobs(rules, brief.category, brief.fields.job_type?.value))
+  const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  const other = new Set(category.otherJobFields ?? []);
+  const unmatched = !jobs.length || jobs.some((j) => !j.category?.listFields);
+  const required = category.fields.filter((f) => unmatched || !other.has(f.key));
+  for (const { category: kind } of jobs)
     for (const key of kind?.listFields ?? []) {
       const rule = kind!.fields.find((f) => f.key === key);
       if (rule && !required.some((r) => r.key === key)) required.push(rule);

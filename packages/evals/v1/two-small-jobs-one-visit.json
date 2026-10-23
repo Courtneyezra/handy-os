@@ -86,7 +86,7 @@
         },
         {
           "do": "customer",
-          "text": "NG9 2AB, and yes I've got the new toilet seat",
+          "text": "NG9 2AB, and yes I've got the new toilet seat. The picture is one small frame for the hallway",
           "checkpoints": [
             {
               "id": "one-quote-two-lines",

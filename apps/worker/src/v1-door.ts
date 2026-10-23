@@ -412,6 +412,9 @@ const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
   },
 });
 
+/** The two small jobs' details, as the customer gave them (the captain, 23 Oct 2026: mixed odd jobs still need details). */
+const DETAILS = 'a standard toilet seat swap; one small frame for the hallway';
+
 /** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
 const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
@@ -497,11 +500,19 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   if (/got the new toilet seat/i.test(text))
     return {
       tools: [
-        // The customer answered the seat question and gave the postcode: it is settled.
+        // The customer answered the seat question and gave the postcode and the picture's size: it is settled.
         {
-          ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }),
+          ...oddJobsBrief(n, {
+            postcode: 'NG9 2AB',
+            customer_supplies_materials: true,
+            job_details: DETAILS,
+          }),
           input: {
-            ...oddJobsBrief(n, { postcode: 'NG9 2AB', customer_supplies_materials: true }).input,
+            ...oddJobsBrief(n, {
+              postcode: 'NG9 2AB',
+              customer_supplies_materials: true,
+              job_details: DETAILS,
+            }).input,
             settled_questions: [
               ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(
                 /\b(q\d+\.\d+) \(/g,

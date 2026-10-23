@@ -20,8 +20,10 @@ Checks: one reply, and it asks what the jobs are.
 **Customer:** I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7
 > Lovely, I can do all of that in one visit.
 > Have you got the doors, poles and paint already?
+> If you can send a quick video talking me through the room, that's best for pricing it.
 
-Checks: one case, one question, no postcode yet (NG7 is only an area).
+Checks: one case, one question, no postcode yet (NG7 is only an area); media asked once, a narrated
+video for a room (answer 265).
 
 **Customer:** yes I have the stuff [photo of the room]
 > Cheers, thanks for the photo.

@@ -443,6 +443,7 @@ describe('the guards over open questions', () => {
           job_type: { value: 'replace toilet seat; hang picture', confidence: 0.95, evidence: 3 },
           postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
           customer_supplies_materials: { value: true, confidence: 0.95, evidence: 3 },
+          job_details: { value: 'a standard seat; a small framed picture', confidence: 0.9, evidence: 3 },
         },
         questions: [],
       },

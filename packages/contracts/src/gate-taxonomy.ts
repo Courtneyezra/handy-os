@@ -14,7 +14,9 @@
  * without a category and handed to Ben to ask whether we do it. Since version 4 each job on its list
  * is scoped against its own kind of work: the first category whose `job_match` the job's words fit
  * puts its `list_fields` on the gate (three doors, two curtain poles and a room to paint need what
- * a door, a pole and a room each need). A job no category matches needs only the list's own fields.
+ * a door, a pole and a room each need). Since version 5 a job no category matches needs the list's
+ * `other_job_fields` (its details), so a list is never complete on its jobs and materials alone
+ * (the captain, 23 Oct 2026: "For mixed odd jobs wes till need details if possible").
  *
  * The file is snake_case like the fixtures; the parsed value is the shape the gate in
  * @handy-os/domain reads (`GateRules`). `GateBrief` is the brief as the gate reads it, the shape a
@@ -70,6 +72,8 @@ const GateCategory = z
     list_fields: z.array(slug).min(1).optional(),
     /** A list category: each job on its list is scoped against its own kind's `list_fields`. */
     scope_each_job: z.boolean().optional(),
+    /** On a list category, the fields needed only while a listed job matches no kind of work. */
+    other_job_fields: z.array(slug).min(1).optional(),
     fields: z.array(GateField).min(1).max(20),
   })
   .refine((c) => new Set(c.fields.map((f) => f.key)).size === c.fields.length, {
@@ -85,12 +89,20 @@ const GateCategory = z
     (c) => (c.list_fields ?? []).every((key) => key !== 'job_type' && c.fields.some((f) => f.key === key)),
     { message: 'a list field is one of the category’s own fields, never job_type' },
   )
+  .refine(
+    (c) =>
+      !c.other_job_fields ||
+      (c.scope_each_job &&
+        c.other_job_fields.every((key) => key !== 'job_type' && c.fields.some((f) => f.key === key))),
+    { message: 'other_job_fields are a list category’s own fields, never job_type' },
+  )
   .transform((c) => ({
     id: c.id,
     label: c.label,
     jobCategory: c.job_category,
     ...(c.job_match ? { jobMatch: c.job_match, listFields: c.list_fields! } : {}),
     ...(c.scope_each_job ? { scopeEachJob: true } : {}),
+    ...(c.other_job_fields ? { otherJobFields: c.other_job_fields } : {}),
     fields: c.fields,
   }));
 

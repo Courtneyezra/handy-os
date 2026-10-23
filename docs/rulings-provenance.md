@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 264 answers, the highest being 264, as at 23 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `9cba47d8e4b8293031eac06d4f38883b112c4bee24776680bbff4b374fdcc2a0`          |
+| States of itself            | 265 answers, the highest being 265, as at 23 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `f00384dd1157bc6e13656944b4338411955572f42f2dc2326d79f9b8680abc31`          |
 
 ## Is the copy current?
 
@@ -27,8 +27,8 @@ pnpm evals:list -- --rulings-source /path/to/comms-expected-behaviour.md
 
 It prints `STALE` and exits 1 when the live record has moved on.
 
-Answer 264 (23 Oct 2026) was added to this copy from the captain's words as firstmate relayed them,
-ahead of the live record.
+Answers 264 and 265 (23 Oct 2026) were added to this copy from the captain's words as firstmate
+relayed them, ahead of the live record.
 
 ## Classification pass
 
