@@ -1,7 +1,7 @@
 /**
  * The quote agent's settings (WP5), typed rows in `settings` under `quoting.<name>`:
  *
- *   quoting.flex_tiers   the date tiers and their discounts; the repository's `flex-tiers.json` when unset
+ *   quoting.flex_tiers   the date tiers, discounts and premium; the repository's `flex-tiers.json` when unset
  *   quoting.rate_card    the rate card a handyman with none of his own is paid at
  *   quoting.drafter      who drafts a scoped job's quote: `quote_agent` (WP5, priced by the rules
  *                        below, no model in the price), or `engine` (the estimator and pricing engine).
@@ -15,8 +15,8 @@
  *                        (call C3a): labour by the hour and the least an emergency is charged.
  *                        no default; emergency quoting requires a configured rate
  *
- * A row that does not hold a valid value is ignored and the default stands, as with the pricing
- * settings.
+ * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
+ * an absent or invalid emergency rate leaves emergency quoting unavailable.
  */
 import { randomUUID } from 'node:crypto';
 import { FLEX_TIERS, JOB_CATEGORIES, type Actor } from '@handy-os/contracts';

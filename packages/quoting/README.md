@@ -266,8 +266,9 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
   handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
-  `keptTierPrice`: the tier's discount on its recorded basis (see date tiers below), or its stored price when every
-  line is kept. Proved by `src/decide-quote-lines.test.ts` and the journey
+  `keptTierPrice`: the tier's discount or premium on its recorded basis (see date tiers below), or its
+  stored price when every line is kept. Emergency charges instead follow the recorded attendance
+  rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
@@ -302,7 +303,8 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   Date-only refreshes preserve every stored tier price, discount and basis, changing only days.
   Duration edits and both reissues first filter inherited days through the scheduling resolver,
   then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
-  day in each tier's horizon through `suggest_slots`, including packed work and booked halves.
+  day in each non-Priority tier's horizon through `suggest_slots`, including packed work and booked
+  halves; Priority reads live diary capacity on the quote page.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
   status, including after a newer held edit is declined. Pending refreshes, including those queued

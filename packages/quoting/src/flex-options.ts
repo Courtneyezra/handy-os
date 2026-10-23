@@ -1,8 +1,9 @@
 /**
  * The date tiers a version offers, as the price writer stores them on `quote_versions.flex_options`
  * (WP5, PRD requirement 21): for each tier its rule from config, its total and deposit at the tier's
- * discount, and the days `suggest_slots` gave with their route reason. Computed here, from config and
- * the version's own total, so the discount is deterministic and no model touches it. This is what
+ * discount or premium, and the non-Priority days `suggest_slots` gave with their route reason.
+ * Priority's days come from live diary capacity on the quote page. Computed here, from config and
+ * the version's own total, so tier pricing is deterministic and no model touches it. This is what
  * the customer's date choice (WP7) reads: the tier's price to charge, the deposit to take, the days
  * to offer and who picks the day. Proved by `agent-quote.test.ts`.
  */
