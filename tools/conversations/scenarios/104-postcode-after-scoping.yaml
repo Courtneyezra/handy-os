@@ -17,13 +17,14 @@ turns:
 - customer: [About 2 metres. It's a bay window actually]
   media: []
   expect:
-    sample: ['Ah, a bay, thanks.', 'If it''s easier to talk it through, I can give you a quick ring now.', 'Otherwise, could you send a photo of the window and the wall above it? It helps me see what I''m fixing into.']
-    checks: [asks_photo, call_offered, no_postcode_ask]
+    sample: ['Ah, a bay, thanks.', 'Fancy a quick call?']
+    # Ruling 266: the call offer goes on its own; photos only once it is turned down or left.
+    checks: [no_photo_ask, call_offered, no_postcode_ask]
 - customer: ['Can''t really, I''m at work']
   media: []
   expect:
     sample: [No problem at all., 'Is the pole made for a bay, with the bendy joints, or a straight one?']
-    checks: [no_photo_ask, asks_question, no_postcode_ask]
+    checks: [asks_question, no_postcode_ask]
 - customer: [Yes it's a bay pole with the joints]
   media: []
   expect:

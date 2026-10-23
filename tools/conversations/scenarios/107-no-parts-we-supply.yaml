@@ -17,8 +17,9 @@ turns:
 - customer: ['I haven''t got one, can you get one?']
   media: []
   expect:
-    sample: ['Yep, I can supply one.', 'If it''s easier to talk it through, I can give you a quick ring now.', 'Otherwise, could you send a photo of the old fan? It helps me match the size.']
-    checks: [asks_photo, call_offered, no_price, routes_to_open_case]
+    sample: ['Yep, I can supply one.', 'Fancy a quick call?']
+    # Ruling 266: the call offer goes on its own; photos only once it is turned down or left.
+    checks: [no_photo_ask, call_offered, no_price, routes_to_open_case]
 - customer: []
   media:
   - {kind: photo, describe: round white extractor fan high on a tiled bathroom wall}

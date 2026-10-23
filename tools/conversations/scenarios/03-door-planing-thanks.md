@@ -1,5 +1,7 @@
 # Golden conversation 3: one door to plane after new carpets, then a thanks
 
+**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call ("Fancy a quick call?") in place of the photo ask, and no other turn offers one: ruling 266 (call first) supersedes the call clause of 264 this scenario was written under. Turn 4 no longer forbids a photo ask, which may follow a call left unanswered.
+
 The captain's conversation on the local messaging bench, 23 Oct 2026 (+447700900702, an Ofcom drama
 number). The customer's words are the captain's, with one more answer where Ben now asks. On the
 bench Ben promised the quote on "How much?" while the door type was open, took "a normal door" as an

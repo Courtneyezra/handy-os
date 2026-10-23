@@ -1,4 +1,6 @@
-# Golden conversation 8: Customer hesitates over a photo
+# Golden conversation 108 (drafted as 08): Customer hesitates over a photo
+
+**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, and a new turn 3 ("I'd rather just text if that's ok") turns it down, so the photo is asked there, once: ruling 266 has photos follow only once the call is turned down or left. The hesitation and the rest follow as before.
 
 Ben asks once for a photo or short video; the customer hesitates and Ben carries on without it, never asking again.
 

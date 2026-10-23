@@ -22,6 +22,7 @@ import {
 } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
+  APPROVED_TEMPLATES,
   BUSINESS_HEADER,
   DESK_INBOUND_TOPIC,
   JOB_CATEGORIES,
@@ -109,6 +110,10 @@ const locatePostcode = (postcode: string) =>
 const PHOTO = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const hex = (n: number) => randomBytes(n).toString('hex');
+
+/** An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send records. */
+const templateName = (contentId: string): string =>
+  Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ?? contentId;
 
 export interface TranscriptLine {
   at: string;
@@ -593,15 +598,22 @@ async function preparePlay(
     const mine = sent.filter((m) => m.to === phone || m.to === `whatsapp:${phone}`);
     const replies: Reply[] = [];
     for (const m of mine) {
-      const [row] = await database.admin<{ lines: Reply['lines']; template_id: string | null }>(
-        'select lines, template_id from turns where business_id=$1 and delivery_id=$2',
+      // A WhatsApp reply's bubbles go as messages of their own, each a receipt on the one turn row.
+      const [row] = await database.admin<{
+        id: string;
+        lines: Reply['lines'];
+        template_id: string | null;
+      }>(
+        `select id, lines, template_id from turns where business_id=$1
+           and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
       replies.push({
         body: m.body,
         channel: m.channel,
         lines: row?.lines ?? [],
-        template: row?.template_id ?? null,
+        template: row?.template_id ? templateName(row.template_id) : null,
+        turnId: row?.id ?? m.id,
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }

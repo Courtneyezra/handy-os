@@ -1,4 +1,4 @@
-# Golden conversation 9: Photo first, then a video and a second job
+# Golden conversation 109 (drafted as 09): Photo first, then a video and a second job
 
 A photo with no words opens the enquiry; a video adds a second job. One light detail each, nothing asked that the media already answers.
 

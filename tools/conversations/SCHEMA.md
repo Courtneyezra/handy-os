@@ -142,8 +142,8 @@ exit code and the run's status) until the captain answers and the line is remove
 ## Check vocabulary (the runner implements these; add new ones only with a definition here)
 
 A _reply_ is everything the business sent the customer while the turn was being answered. A _bubble_
-is one paragraph of a reply: the desk renders the bubbles it writes as paragraphs of one WhatsApp
-message, so a reply of two sends with two paragraphs each is four bubbles.
+is one paragraph of it: on WhatsApp the desk sends each bubble of a reply as a message of its own, one
+outbound turn with a receipt per bubble, so bubbles are counted across all the turn's sends.
 
 | check                                                                | passes when                                                                                                                       |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -182,7 +182,8 @@ message, so a reply of two sends with two paragraphs each is four bubbles.
 
 How each is read off the reply and the database:
 
-- `max_bubbles`, `one_reply`, `silent`: bubbles as above; `one_reply` is exactly one send.
+- `max_bubbles`, `one_reply`, `silent`: bubbles as above; `one_reply` is exactly one outbound turn,
+  whose WhatsApp bubbles may go as several sends.
 - `first_person_ben`: "Ben" followed by will, 'll, would, can, is, to and the like, or "to/ask/tell
   Ben", or "the team" / "our team".
 - `asks_*`, `no_*_ask`: a sentence ending in a question mark, or a "could you send / send me / let me

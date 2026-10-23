@@ -1,4 +1,6 @@
-# Golden conversation 7: Customer hasn't got the parts
+# Golden conversation 107 (drafted as 07): Customer hasn't got the parts
+
+**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left.
 
 Ben offers to supply the part; a price question before the quote gets no figure.
 

@@ -1,4 +1,4 @@
-# Golden conversation 6: Customer corrects themselves
+# Golden conversation 106 (drafted as 06): Customer corrects themselves
 
 A correction before any quote is ordinary scoping and gets a reply; after a quote is sent it becomes a revision.
 

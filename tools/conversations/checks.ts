@@ -13,6 +13,8 @@ export interface Reply {
   lines: { kind: string; offer?: unknown }[];
   /** The approved template it was, or null for free words. */
   template: string | null;
+  /** The outbound turn it belongs to: the bubbles of one WhatsApp reply go as sends of one turn. */
+  turnId: string;
 }
 
 export interface QuoteLineView {
@@ -72,7 +74,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know)\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know|^tell me)\b/i.test(
     sentence,
   );
 
@@ -132,8 +134,10 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       const n = o.replies.reduce((sum, r) => sum + bubblesOf(r.body).length, 0);
       return result(n <= check.n, `${n} bubbles`);
     }
-    case 'one_reply':
-      return result(o.replies.length === 1, `${o.replies.length} sends`);
+    case 'one_reply': {
+      const n = new Set(o.replies.map((r) => r.turnId)).size;
+      return result(n === 1, `${n} replies in ${o.replies.length} sends`);
+    }
     case 'max_questions':
       return fromJourney({ maxQuestions: check.n });
     case 'says_any':

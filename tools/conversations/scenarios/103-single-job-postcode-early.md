@@ -1,4 +1,6 @@
-# Golden conversation 3: One job, postcode in the first message
+# Golden conversation 103 (drafted as 03): One job, postcode in the first message
+
+**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left.
 
 A single clear job with the postcode given up front: the postcode is never asked again.
 

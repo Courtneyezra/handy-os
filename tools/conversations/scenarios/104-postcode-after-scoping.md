@@ -1,4 +1,6 @@
-# Golden conversation 4: Postcode asked only once the job is scoped
+# Golden conversation 104 (drafted as 04): Postcode asked only once the job is scoped
+
+**Changed in the tuning loop (24 Oct 2026):** Turn 2 now offers the call alone, with no photo ask beside it: ruling 266 has photos follow only once the call is turned down or left. So turn 3's "Can't really, I'm at work" turns the call down, and a photo ask there is no longer forbidden.
 
 No postcode in the chat, so Ben asks for it after the job is scoped, and needs a full one before a quote starts.
 

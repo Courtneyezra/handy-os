@@ -10,7 +10,13 @@ import { categoryOf } from './history';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
-  replies: replies.map((body) => ({ body, channel: 'whatsapp', lines: [], template: null })),
+  replies: replies.map((body, i) => ({
+    body,
+    channel: 'whatsapp',
+    lines: [],
+    template: null,
+    turnId: `t${i}`,
+  })),
   openCases: 1,
   quoteVersions: 0,
   currentQuote: null,
@@ -37,6 +43,13 @@ describe('the check vocabulary', () => {
     expect(passes('max_bubbles:2', o)).toBe(false);
     expect(passes('one_reply', o)).toBe(false);
     expect(passes('one_reply', seen(['Hi']))).toBe(true);
+    // A WhatsApp reply's bubbles go as sends of their own: one reply, however many sends.
+    const bubbles = seen(['Lovely, thanks.', 'Fancy a quick call?']);
+    bubbles.replies[1]!.turnId = bubbles.replies[0]!.turnId;
+    expect(evaluate(parseCheck('one_reply'), bubbles)).toMatchObject({
+      pass: true,
+      detail: '1 replies in 2 sends',
+    });
     expect(passes('silent', seen([]))).toBe(true);
   });
 
@@ -199,6 +212,7 @@ describe('the check vocabulary', () => {
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
     expect(passes('max_questions:1', seen(['Is it brick? And how big is the TV?']))).toBe(false);
     expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
+    expect(passes('asks_question', seen(["Tell me what the few things are, and I'll price it."]))).toBe(true);
     expect(
       passes('says_any:"insured|public liability"', seen(["Yes, I've got public liability cover."])),
     ).toBe(true);

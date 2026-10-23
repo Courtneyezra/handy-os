@@ -1,5 +1,7 @@
 # Golden conversation 2: three jobs, doors, curtain poles and a room to paint
 
+**Changed in the tuning loop (24 Oct 2026):** Turn 3 now offers the call on its own ("Fancy a quick call?") in place of the parts question and the video ask, and no other turn offers one: ruling 266 (call first) supersedes the call clause of 264 this scenario was written under.
+
 The local bench conversation of 23 Oct 2026, replayed with invented details. **Not reviewed by the
 captain**: it holds the rules that conversation broke. Reply 2 lost its only question to a second
 bubble; replies 4 and 5 asked "is that everything?" and the postcode before anything about the jobs

@@ -76,7 +76,9 @@ A summary table on stdout, and `eval-results/conversations-<time>-<id>/`:
 - `report.md`: per scenario and path, every turn with what the customer said, each bubble Ben sent,
   the judge's score and reason, and each check with pass or fail and what decided it;
 - `report.json`: the same, with each path's full transcript;
-- `calls.json`: every model call, its role, model and cost, and any error.
+- `calls.json`: every model call, its role, model and cost, and any error; after each round of the lead
+  agent's tool loop, a `lead.trace` entry with the refusals its previous tools got, the tools it asked
+  for and its closing answer.
 
 The report is written before the first scenario and after each one. The exit code is 0 when every
 scenario passed or waits on the captain (`pending_captain`, not played), 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,

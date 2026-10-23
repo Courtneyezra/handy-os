@@ -1,4 +1,4 @@
-# Golden conversation 2: A bare hello
+# Golden conversation 102 (drafted as 02): A bare hello
 
 A greeting with nothing else gets Ben's greeting back, opens no case and goes to nobody; the enquiry after it opens one case.
 

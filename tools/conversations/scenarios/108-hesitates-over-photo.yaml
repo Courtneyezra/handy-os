@@ -17,8 +17,14 @@ turns:
 - customer: [uPVC]
   media: []
   expect:
-    sample: [Thanks., 'If it''s easier to talk it through, I can give you a quick ring now.', 'Otherwise, could you send a quick photo of the door, or a short video of it catching? It helps me price it right.']
-    checks: [asks_photo, call_offered]
+    sample: [Thanks., 'Fancy a quick call?']
+    # Ruling 266: the call offer goes on its own; the photo is asked once the call is turned down.
+    checks: [no_photo_ask, call_offered]
+- customer: ['I''d rather just text if that''s ok']
+  media: []
+  expect:
+    sample: ['No worries at all.', 'If you can send a quick video of the door catching, that''s best for pricing it.']
+    checks: [asks_photo, no_call_offer]
 - customer: ['Do I have to? Not great with my phone']
   media: []
   expect:
