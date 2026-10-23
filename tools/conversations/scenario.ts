@@ -1,9 +1,8 @@
 /**
  * The golden conversations' machine format (./SCHEMA.md): the YAML a scenario is written in, read
  * into typed turns and checks. A check outside the vocabulary is refused when the file is read, so a
- * typo never reads as a check that passed. What the format can say but the runner cannot play yet
- * (a prior case on record, a web form, most business-side events) is read, kept and reported as not
- * playable, never silently skipped.
+ * typo never reads as a check that passed. Unsupported setups and turns are reported as not
+ * runnable or incomplete, never silently skipped; ./SCHEMA.md owns the supported paths.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

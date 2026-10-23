@@ -92,9 +92,9 @@ branches: # optional alternative paths from a named turn
   through the API and the quote page. Its messages are the start of the transcript, marked as before.
   - `open_cases` (one entry): `kind: case` is an enquiry the lead is scoping (its
     `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
-    Ben). `kind: quote` is that enquiry made ready and drafted at the `lines`' prices exactly, through
-    the price writer (the engine drafts while the history is seeded, so a price the price card cannot
-    reach is still the scenario's); `state: awaiting_handyman_approval` stops there,
+    Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
+    engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
+    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` stops there,
     `drafted_hours_ago` before the clock; `sent` has the handyman accept the offer and approve it,
     which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
     booked on the quote page for `date` (or the first day offered, reported) with the deposit paid;
@@ -137,7 +137,7 @@ message, so a reply of two sends with two paragraphs each is four bubbles.
 
 | check                                                                | passes when                                                                                                                       |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `max_bubbles:N`                                                      | the reply is at most N separate WhatsApp messages                                                                                 |
+| `max_bubbles:N`                                                      | the reply has at most N paragraphs across all sends                                                                               |
 | `one_reply`                                                          | a customer burst gets exactly one reply                                                                                           |
 | `first_person_ben`                                                   | no third-person Ben ("Ben will", "pass this to Ben") and no faceless "the team"                                                   |
 | `emoji_only:<set>` / `max_emoji:N`                                   | only these emojis, at most N per reply                                                                                            |

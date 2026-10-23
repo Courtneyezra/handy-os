@@ -62,6 +62,9 @@ it is shown, the lead agent answers each turn with the turn's own sample reply, 
 4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
 CI runs it (`play.test.ts`).
 
+The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` at turn 7 under
+`--fake`, when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+
 ## Output
 
 A summary table on stdout, and `eval-results/conversations-<time>-<id>/`:
@@ -75,3 +78,5 @@ The report is written before the first scenario and after each one. The exit cod
 scenario passed, 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,
 including a scenario that is `failed`, `incomplete` (a path stopped at a turn the runner cannot play
 yet), `not_runnable`, `invalid` (the file does not read as a scenario) or `error`.
+An action or judge error makes the scenario `error`, even if its checks pass; errors on replayed
+turns count too.

@@ -1,7 +1,7 @@
 /**
  * Fakes for tests: a model client and an agent runner that answer from a script, and the fixture
- * price list as a lookup. Nothing here calls a model, a network or a database, and nothing here is
- * for production.
+ * price list as a lookup. The quote fixture helper also drafts through the price writer in the
+ * supplied test database scope. No live model or network is called; nothing here is for production.
  */
 import { randomUUID } from 'node:crypto';
 import type { BusinessScope } from '@handy-os/db';
