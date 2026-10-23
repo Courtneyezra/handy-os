@@ -97,7 +97,10 @@ branches: # optional alternative paths from a named turn
     prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` stops there,
     `drafted_hours_ago` before the clock; `sent` has the handyman accept the offer and approve it,
     which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
-    booked on the quote page for `date` (or the first day offered, reported) with the deposit paid;
+    booked on the quote page using the full-price Pick a Day tier when available, otherwise the
+    page's dates, with the deposit paid. It uses `date` when offered, otherwise the first offered day
+    on or after the setup clock (or the first offered day if none is that late), reporting any
+    substitution;
     `state: done` was booked a month before, worked (on his way, arrived, task photos, done), signed
     off and paid. A job's enquiry carries an invented street address with its postcode.
   - `handyman_claimed`: the handyman takes the conversation when he accepts the job, as the build
