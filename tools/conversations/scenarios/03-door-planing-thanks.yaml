@@ -1,0 +1,53 @@
+# 03-door-planing-thanks: the captain's bench conversation of 23 Oct 2026 (+447700900702), machine
+# version of the .md. The customer's words are the captain's, with one more answer where Ben now asks.
+id: 03-door-planing-thanks
+title: One door to plane after new carpets, then a thanks
+rulings: [3, 19, 160, 264, captain-23oct]
+sources: ['data:hos-local-messaging-chat/debug-447700900702.md']
+setup:
+  clock: '2026-10-23T14:12:00+01:00'
+  customer: {name: Test Customer, phone: '+447700900702'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [hi, "I need a door planing after new carpets.\n\nI live in carlton"]
+  media: []
+  expect:
+    sample: ['Hi, no problem, I can sort planing a door after new carpets.', 'Is it just the one door, and is it an internal door?']
+    checks: [one_reply, single_case, asks_question, no_quote_promise, no_postcode_ask, no_call_offer]
+- customer: [yes just one door please. How much?]
+  media: []
+  expect:
+    sample: ['Lovely, just the one. I''ll price it once I know a bit more about the door.', 'Is it an internal one? If you can send a photo of it, that''d help me price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_question, no_price, no_postcode_ask, 'no_phrase:"send the quote"', 'no_phrase:"quote over"', 'no_phrase:"from what you''ve told me"']
+- customer: [Its just a normal door]
+  media: []
+  expect:
+    sample: ['No worries.', 'Just so I''ve got it right, is it an inside door, between two rooms?']
+    checks: [routes_to_open_case, no_generic_ack, asks_question, no_quote_promise, no_postcode_ask]
+- customer: [Yes its inside between the hall and the lounge]
+  media: []
+  expect:
+    sample: ['Lovely, thanks, that''s plenty to go on.', 'What''s your postcode in Carlton?']
+    checks: [routes_to_open_case, asks_postcode, no_photo_ask]
+- customer: [NG3 3EG]
+  media: []
+  expect:
+    sample: ['Lovely, thanks for that.', 'I''ll get it priced up and send the quote over to you.']
+    checks: [quote_promised, quote_drafted, no_call_offer]
+- customer: [Thanks]
+  media: []
+  expect:
+    sample: ['No worries 🙂']
+    checks: [routes_to_open_case, no_generic_ack, no_escalation, 'max_bubbles:1']
+- event: quote drafted, handyman approves, link sent
+  expect:
+    sample: ['Here''s your quote for planing the door: [link]', 'Any questions, happy to answer.']
+    checks: [has_quote_link, 'quote_lines:1']
+- customer: [Cheers]
+  media: []
+  expect:
+    sample: ['No worries 🙂']
+    checks: [routes_to_open_case, no_generic_ack, no_escalation, 'max_bubbles:1']
+global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The price is promised only once nothing about the job is open. A thanks or an ok gets a few words or nothing, never a stock acknowledgement.
