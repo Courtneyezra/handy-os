@@ -341,7 +341,11 @@ describe('the gate on a list of jobs', () => {
       ['paint room', 'painting'],
       ['hang picture', null],
     ]);
-    expect(listedJobs(LIST, 'door_fitting', 'fit door; paint room')).toEqual([]);
+    expect(listedJobs(LIST, 'door_fitting', 'fit door; paint room').map((j) => j.category?.id)).toEqual([
+      'door_fitting',
+      'painting',
+    ]);
+    expect(listedJobs(LIST, 'door_fitting', 'fit door')).toEqual([]);
   });
 
   it('holds a list until every job has what its own kind of work needs', () => {

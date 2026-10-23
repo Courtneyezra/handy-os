@@ -23,7 +23,7 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
-import { invalidatedJobFields, type GateBriefInput } from '@handy-os/domain';
+import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
 import { scopingQuestionsIn } from '../tools/lead/tools';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
@@ -266,11 +266,16 @@ export function recordLeadBrief(
   since = file.facts.length,
 ): string[] {
   const refused: string[] = [];
-  const keepJobHistory = GATE_TAXONOMY.categories.some(
-    (c) =>
-      c.scopeEachJob &&
-      (c.id === brief.category || file.facts.some((f) => f.key === 'category' && f.value === c.id)),
-  );
+  const category =
+    brief.category ?? customerVisibleFacts(file).findLast((f) => f.key === 'category')?.value ?? null;
+  const keepJobHistory =
+    listedJobs(GATE_TAXONOMY, category, brief.fields.job_type?.value).length > 0 ||
+    file.facts.some((f) => f.key === 'job_type' && listedJobs(GATE_TAXONOMY, category, f.value).length > 0) ||
+    GATE_TAXONOMY.categories.some(
+      (c) =>
+        c.scopeEachJob &&
+        (c.id === brief.category || file.facts.some((f) => f.key === 'category' && f.value === c.id)),
+    );
   for (const id of brief.settledQuestions ?? []) {
     const question = RE_QUESTION_ID.exec(id);
     const turnId = question ? turnIdOf(Number(question[1])) : null;

@@ -131,25 +131,24 @@ export function listedJobs(
   jobType: unknown,
 ): ListedJob[] {
   const list = categoryRule(rules as GateRules, category);
-  if (!list?.scopeEachJob || typeof jobType !== 'string') return [];
-  return jobType
+  if (!list || typeof jobType !== 'string') return [];
+  const jobs = jobType
     .split(';')
     .map((job) => job.trim())
-    .filter(Boolean)
-    .map((job, index, jobs) => ({
-      job,
-      position: index + 1,
-      occurrence:
-        jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
-      category:
-        rules.categories.find(
-          (c) => c.id === 'painting' && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
-        ) ??
-        rules.categories.find(
-          (c) => c.id !== list.id && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job),
-        ) ??
-        null,
-    }));
+    .filter(Boolean);
+  if (!list.scopeEachJob && jobs.length < 2) return [];
+  return jobs.map((job, index, jobs) => ({
+    job,
+    position: index + 1,
+    occurrence:
+      jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
+    category:
+      rules.categories.find(
+        (c) => c.id === 'painting' && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
+      ) ??
+      rules.categories.find((c) => !c.scopeEachJob && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job)) ??
+      null,
+  }));
 }
 
 export function jobFieldKey(key: string, job: string, occurrence = 1): string {
@@ -171,8 +170,14 @@ export function invalidatedJobFields(
       after.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length <
       before.filter((j) => j.job.toLowerCase() === job.toLowerCase()).length,
   );
-  return Object.keys(brief.fields).filter((key) =>
-    uncertain.some((j) => key.endsWith(jobFieldKey('', j.job, j.occurrence))),
+  const category = categoryRule(rules as GateRules, brief.category);
+  const unscoped =
+    !before.length && after.length && !category?.scopeEachJob
+      ? (category?.fields.filter((f) => f.key !== 'job_type').map((f) => f.key) ?? [])
+      : [];
+  return Object.keys(brief.fields).filter(
+    (key) =>
+      unscoped.includes(key) || uncertain.some((j) => key.endsWith(jobFieldKey('', j.job, j.occurrence))),
   );
 }
 
@@ -205,10 +210,13 @@ function fieldsForBrief(
   const category = categoryRule(rules as GateRules, brief.category);
   if (!category) return [];
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
-  const other = new Set(category.otherJobFields ?? []);
-  const fields = category.fields.filter((f) => !jobs.length || !other.has(f.key));
+  const list = jobs.length ? (rules.categories.find((c) => c.scopeEachJob) ?? category) : category;
+  const other = new Set(list.otherJobFields ?? []);
+  const fields = list.fields.filter(
+    (f) => !jobs.length || (list.scopeEachJob ? !other.has(f.key) : f.key === 'job_type'),
+  );
   for (const { job, position, occurrence, category: kind } of jobs) {
-    const source = kind?.listFields ? kind.fields : category.fields.filter((f) => other.has(f.key));
+    const source = kind?.listFields ? kind.fields : list.fields.filter((f) => other.has(f.key));
     for (const rule of source) {
       if (
         rule.key === 'job_type' ||
