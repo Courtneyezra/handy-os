@@ -337,17 +337,17 @@ The pricing-strategy calls of 22 Oct 2026 (all (a)) retire pricing by segment fo
 segments tried to guess, that different customers value different things, is sold instead as
 priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `packages/contracts`):
 
-| Option           | Launch price         | Time | Where the price came from                      |
-| ---------------- | -------------------- | ---- | ---------------------------------------------- |
-| `photo_report`   | £15                  | 15m  | a draft for the captain's review               |
-| `tenant_liaison` | £25                  | 15m  | the old app's tenant liaison and access charge |
-| `arrival_window` | £30 + 6% of the work | 0m   | the old app's firm-slot premium                |
-| `key_collection` | £25                  | 30m  | a draft for the captain's review               |
+The [settings schema and `DEFAULT_SERVICE_OPTIONS`](src/quote-agent-settings.ts) own the
+available options, default prices, labels and minutes. Their legacy-price provenance and draft
+status are recorded in [pricing provenance](../../docs/pricing-provenance.md#the-service-options).
+Priority dates remain a [date tier](#the-quote-agents-draft-wp5), rather than an additional option.
+Contract account rate cards for landlords and agencies remain future work.
 
 - **One price, for everyone.** The prices are the `quoting.service_options` setting
   (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
   changes, and an option switched off is not offered). An option's price is its fixed amount plus
-  its percentage of what the work the customer keeps comes to at their date tier
+  its percentage of what the work the customer keeps comes to at their date tier, including VAT
+  and Priority's premium
   (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
   account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
   work and options for a returning and a new customer.
@@ -368,8 +368,9 @@ priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `pack
   Every other entry is padded with zeros so each keeps one effect per line. The work's own lines,
   its total and `pricing.factorBasis` are untouched, so `replayPriceFactors` still prices the work
   as it stood.
-- **Never discounted.** A date tier's discount is on the work only. The options are priced after
-  it and charged as priced (`recordedQuoteChoices.charge` in `apps/api`).
+- **Charged after the tier.** A date tier's discount or Priority premium is on the work only.
+  The options are priced on that charged work and carry no further tier adjustment
+  (`recordedQuoteChoices.charge` in `apps/api`).
 - **Carried with the job.** An option line is an answered line, so extra work carries it forward
   at its agreed charge, like any other. A lapsed quote issued again (`reissueQuote`) is the work
   issued again: options chosen before it lapsed are left behind, and the new version offers them
@@ -377,9 +378,8 @@ priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `pack
   baseline the handyman's time steps measure from.
 - **How the handyman is paid for each (call C5a: Handy's card sets the price, his own card sets his
   pay).** An option pays his own card's hourly rate on its minutes, like any line kept (`payOf`):
-  the photo report's 15 minutes, tenant liaison's 15 and key collection's 30. The arrival window takes
-  no time on site, so it adds nothing to his pay: the premium is Handy's for committing his diary
-  to a window. Each option is a task of his booking, the window's with no minutes.
+  the minutes come from the option's configured rule. An option with no minutes adds nothing to
+  his pay. Each option is a task of his booking, including one with no minutes.
 
 ## The materials database
 

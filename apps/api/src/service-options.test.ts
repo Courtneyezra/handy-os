@@ -120,6 +120,9 @@ async function pay(payUrl: string) {
 }
 const currentOf = (fixture: QuoteFixture) =>
   withBusiness(t.db, business, async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!);
+/** Pick a Day begins after the dates reserved for Priority. */
+const pickADayOf = (view: QuotePageView) =>
+  view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
 const doorOf = (view: QuotePageView) => view.quote!.lines.find((l) => /back door/.test(l.description))!.key;
 /** The arrival window's price on work that comes to `work`: £30 and 6% of it. */
 const windowOn = (work: number) => 3_000 + Math.round((work * 600) / 10_000);
@@ -192,7 +195,7 @@ describe('the priced service options', () => {
     try {
       const view = await page(fixture.token);
       expect(view.serviceOptions?.map((o) => o.option)).not.toContain('key_collection');
-      const day = view.dates[0]!;
+      const day = pickADayOf(view);
       for (const [action, body] of [
         ['price', { options: ['key_collection'] }],
         [
@@ -224,7 +227,7 @@ describe('the priced service options', () => {
     const options = ['arrival_window', 'photo_report'];
     const work = await price(fixture.token, { declined: [door] });
     const expected = await price(fixture.token, { declined: [door], options });
-    const day = view.dates[0]!;
+    const day = pickADayOf(view);
     const choice = {
       day: day.day,
       slot: day.slots[0],
@@ -353,12 +356,12 @@ describe('the priced service options', () => {
       t.db,
       business,
       fixture,
-      { flex: [{ date: view.dates[0]!.day, routeReason: 'Already nearby that morning' }] },
+      { flex: [{ date: pickADayOf(view).day, routeReason: 'Already nearby that morning' }] },
       NOW,
     );
     const started = await post(path('checkout', fixture.token), {
       tier: 'flex',
-      days: [view.dates[0]!.day],
+      days: [pickADayOf(view).day],
       paymentOption: 'deposit_then_balance',
       options: ['key_collection'],
     });
@@ -403,7 +406,7 @@ describe('the priced service options', () => {
   it('leaves the options chosen behind when a lapsed quote is issued again, and offers them afresh', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);
-    const day = view.dates[0]!;
+    const day = pickADayOf(view);
     const started = await post(path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],

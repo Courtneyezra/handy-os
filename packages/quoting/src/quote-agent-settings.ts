@@ -158,12 +158,7 @@ export const ServiceOptionsConfigSchema = z.partialRecord(z.enum(SERVICE_OPTIONS
 export type ServiceOptionRuleConfig = z.infer<typeof ServiceOptionRuleSchema>;
 export type ServiceOptionsConfig = Record<(typeof SERVICE_OPTIONS)[number], ServiceOptionRuleConfig>;
 
-/**
- * The launch prices. Tenant liaison is the old app's +£25 for arranging access, and the arrival
- * window its firm-slot premium (£30 plus 6% of the work). The photo report and key collection had
- * no price in the old app: theirs are drafts for the captain's review, at about Handy's own card
- * for the time they take. Time on site is what each asks of the handyman; the window asks none.
- */
+/** Launch defaults; source-price provenance and draft status: docs/pricing-provenance.md. */
 export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
   photo_report: {
     enabled: true,
