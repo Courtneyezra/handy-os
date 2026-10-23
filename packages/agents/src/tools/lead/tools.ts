@@ -261,13 +261,8 @@ export function caseQuestionBudget(
 }
 
 /**
- * What the gate still needs about the job itself, the postcode aside: every field the category
- * requires and, on a list, each listed job's own (`requiredFields` in @handy-os/domain). Empty with
- * no category yet, once Ben has marked the case scoped, and while the quoter's questions hold it.
- */
-/**
  * Whether a field's evidence is words alone: its message carries no photo or video. Undefined when
- * it names no message on the thread, which the gate reads as it always has (`wordsOnly` in
+ * no evidence message number is supplied, which the gate reads as it always has (`wordsOnly` in
  * @handy-os/domain's gate: a photo field from words needs an explicit answer).
  */
 export function wordsOnlyOf(
@@ -278,6 +273,11 @@ export function wordsOnlyOf(
   return !thread.some((m) => m.n === evidence && m.media.length > 0);
 }
 
+/**
+ * What the gate still needs about the job itself, the postcode aside: every field the category
+ * requires and, on a list, each listed job's own (`requiredFields` in @handy-os/domain). Empty with
+ * no category yet, once Ben has marked the case scoped, and while the quoter's questions hold it.
+ */
 export function scopingStillNeeded(
   leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
 ): GateMissingField[] {
