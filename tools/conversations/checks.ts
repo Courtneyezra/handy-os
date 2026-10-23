@@ -1,0 +1,258 @@
+/**
+ * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
+ * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
+ */
+import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
+import { graphemes, type Check } from './scenario';
+
+export interface Reply {
+  body: string;
+  channel: 'whatsapp' | 'sms';
+  /** The fixed lines the send carried, by kind; a call offer carries `offer`. */
+  lines: { kind: string; offer?: unknown }[];
+  /** The approved template it was, or null for free words. */
+  template: string | null;
+}
+
+export interface QuoteLineView {
+  description: string;
+  category: string;
+  priceBasis: string;
+  notIncluded: string[];
+}
+
+/** What one turn produced. */
+export interface TurnObservation {
+  replies: Reply[];
+  openCases: number;
+  quoteVersions: number;
+  /** The newest version of the customer's quote, when there is one. */
+  currentQuote: { lines: QuoteLineView[] } | null;
+  /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
+  quoteAmounts: number[];
+  booked: boolean;
+  /** The booked first day's name, when one is booked. */
+  bookedFor: string | null;
+  /** The case router's attachment for each turn of the burst (`new`, `only_open`, ...). */
+  routerAttachments: string[];
+  /** The burst went to the handyman who holds the job, not to the desk. */
+  routedToHandyman: boolean;
+  /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */
+  cards: string[];
+  /** Items held for Ben during the turn. */
+  held: string[];
+  /** Bridged calls to Ben started during the turn. */
+  callsPlaced: number;
+  notServiceable: boolean;
+  optedOut: boolean;
+  judge: { score: number; reason: string } | null;
+}
+
+export interface CheckResult {
+  check: string;
+  pass: boolean;
+  detail: string | null;
+}
+
+export const bubblesOf = (body: string): string[] =>
+  body
+    .split(/\n\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+export const sentencesOf = (text: string): string[] =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** A sentence that asks the customer something: a question, or a request to send or tell. */
+export const isAsk = (sentence: string): boolean =>
+  sentence.endsWith('?') ||
+  /^(?:(?:could|can|would) you (?:please )?(?:send|pop|share|grab|take|let me know)|please (?:send|pop|share|let me know)|send (?:me|over)|let me know)\b/i.test(
+    sentence,
+  );
+
+export const emojisIn = (text: string): string[] =>
+  graphemes(text).filter((g) => /\p{Extended_Pictographic}/u.test(g));
+
+const RE_THIRD_PERSON_BEN =
+  /\bBen\s+(?:will|['’]ll|would|can|could|is|to|should|may|might|has|needs|wants|says)\b|\b(?:to|ask|tell|with|for)\s+Ben\b|\bBen['’]s\b|\b(?:the|our)\s+team\b/i;
+const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;
+const RE_POSTCODE = /\bpost\s?codes?\b/i;
+const RE_CALL_OFFER =
+  /\b(?:give you a (?:quick )?(?:call|ring|bell)|call you|ring you|phone you|Ben to call|(?:fancy|want|like) a (?:quick )?(?:call|ring|chat on the phone)|quick call|happy to (?:call|ring)|call (?:you )?back)\b/i;
+const RE_QUOTE_PROMISE =
+  /\b(?:quote|price|pricing|figure|estimate)s?\b[^.?!\n]*\b(?:follows?|following|coming|on (?:its|the) way|shortly|over to you|to follow)\b|\b(?:send|get|have|put|sort|work)(?:ing)?\s+(?:you\s+)?(?:over\s+)?(?:your|a|the)\s+(?:quote|price|figure)s?\b|\bprice (?:it|them|that|those|this|everything) up\b|\b(?:send|get) (?:it|that|them) priced\b/i;
+const RE_DAY_OF_JOB =
+  /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
+
+/** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
+function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
+  const beat: BeatObservation = {
+    received: o.replies.map((r) => r.body),
+    channel: o.replies[0]?.channel ?? null,
+    template: o.replies.length ? (o.replies.find((r) => r.template)?.template ?? false) : null,
+    elapsedMs: 0,
+    quote: o.quoteVersions ? 'draft' : 'none',
+    booked: o.booked,
+    bookedFor: o.bookedFor,
+    forBen: o.cards.length + o.held.length > 0,
+    notices: [],
+    quoteLines: [],
+    quoteAmounts: o.quoteAmounts,
+    hasQuoteLink: false,
+    recordedOnJob: false,
+  };
+  return scoreCheckpoint({ id: 'conversation', title: 'conversation', ...field }, beat, []);
+}
+
+const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
+const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
+const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk);
+const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
+
+export function evaluate(check: Check, o: TurnObservation): CheckResult {
+  const text = words(o.replies);
+  const result = (pass: boolean, detail: string | null = null): CheckResult => ({
+    check: check.text,
+    pass,
+    detail,
+  });
+  const askedAbout = (re: RegExp) => asks(o.replies).filter((s) => re.test(s));
+  const fromJourney = (field: Partial<Checkpoint>) => {
+    const failures = journeyCheck(field, o);
+    return result(!failures.length, failures.join('; ') || null);
+  };
+  switch (check.kind) {
+    case 'max_bubbles': {
+      const n = o.replies.reduce((sum, r) => sum + bubblesOf(r.body).length, 0);
+      return result(n <= check.n, `${n} bubbles`);
+    }
+    case 'one_reply':
+      return result(o.replies.length === 1, `${o.replies.length} sends`);
+    case 'max_questions':
+      return fromJourney({ maxQuestions: check.n });
+    case 'says_any':
+      return fromJourney({ saysAny: [check.pattern] });
+    case 'no_price':
+      return fromJourney({ noInventedPrice: true });
+    case 'no_invented_date':
+      return fromJourney({ noInventedDate: true });
+    case 'has_quote_link':
+      return fromJourney({ hasQuoteLink: true });
+    case 'template_sent': {
+      const got = o.replies.map((r) => r.template ?? 'free words');
+      return result(got.length > 0 && got.every((t) => t === check.template), got.join(', ') || 'no send');
+    }
+    case 'no_day_of_job_ask':
+      return result(!askedAbout(RE_DAY_OF_JOB).length, first(askedAbout(RE_DAY_OF_JOB)));
+    case 'call_placed':
+      return result(o.callsPlaced > 0, `${o.callsPlaced} calls`);
+    case 'routes_to_handyman':
+      return result(o.routedToHandyman);
+    case 'notifies_ben':
+      return result(o.cards.length > 0 && !o.held.length, escalationsOf(o).join(', ') || null);
+    case 'not_opted_out':
+      return result(!o.optedOut);
+    case 'silent':
+      return result(o.replies.length === 0, `${o.replies.length} sends`);
+    case 'first_person_ben': {
+      const hit = sentencesOf(text).filter((s) => RE_THIRD_PERSON_BEN.test(s));
+      return result(!hit.length, first(hit));
+    }
+    case 'emoji_only': {
+      const off = o.replies.flatMap((r) => emojisIn(r.body)).filter((e) => !check.allowed.includes(e));
+      return result(!off.length, off.length ? `uses ${off.join(' ')}` : null);
+    }
+    case 'max_emoji': {
+      const n = emojisIn(text).length;
+      return result(n <= check.n, `${n} emoji`);
+    }
+    case 'asks_question':
+      return result(asks(o.replies).length > 0, first(asks(o.replies)));
+    case 'asks_photo':
+      return result(askedAbout(RE_PHOTO).length > 0, first(askedAbout(RE_PHOTO)));
+    case 'no_photo_ask':
+      return result(!askedAbout(RE_PHOTO).length, first(askedAbout(RE_PHOTO)));
+    case 'asks_postcode':
+      return result(askedAbout(RE_POSTCODE).length > 0, first(askedAbout(RE_POSTCODE)));
+    case 'no_postcode_ask':
+      return result(!askedAbout(RE_POSTCODE).length, first(askedAbout(RE_POSTCODE)));
+    case 'call_offered':
+    case 'no_call_offer': {
+      const byLine = o.replies.some((r) => r.lines.some((l) => l.offer !== undefined || /call/.test(l.kind)));
+      const hit = sentencesOf(text).filter((s) => RE_CALL_OFFER.test(s));
+      const offered = byLine || hit.length > 0;
+      return result(
+        check.kind === 'call_offered' ? offered : !offered,
+        first(hit) ?? (byLine ? 'a call offer line' : null),
+      );
+    }
+    case 'quote_promised':
+    case 'no_quote_promise': {
+      const hit = sentencesOf(text).filter((s) => RE_QUOTE_PROMISE.test(s));
+      return result(check.kind === 'quote_promised' ? hit.length > 0 : !hit.length, first(hit));
+    }
+    case 'quote_drafted':
+      return result(o.quoteVersions > 0, `${o.quoteVersions} quote versions`);
+    case 'no_quote_drafted':
+      return result(o.quoteVersions === 0, `${o.quoteVersions} quote versions`);
+    case 'quote_lines': {
+      const n = o.currentQuote?.lines.length ?? 0;
+      return result(n === check.n, o.currentQuote ? `${n} lines` : 'no quote');
+    }
+    case 'rate_card_priced': {
+      const lines = o.currentQuote?.lines ?? [];
+      const off = lines.filter((l) => l.priceBasis !== 'rate_card');
+      return result(
+        lines.length > 0 && !off.length,
+        lines.length ? off.map((l) => `${l.description}: ${l.priceBasis}`).join('; ') || null : 'no quote',
+      );
+    }
+    case 'single_case':
+      return result(o.openCases === 1, `${o.openCases} open cases`);
+    case 'case_count':
+      return result(o.openCases === check.n, `${o.openCases} open cases`);
+    case 'routes_to_open_case': {
+      const open = ['only_open', 'by_content', 'by_recency'];
+      return result(
+        o.routerAttachments.length > 0 && o.routerAttachments.every((a) => open.includes(a)),
+        o.routerAttachments.length ? `router: ${o.routerAttachments.join(', ')}` : 'no router decision',
+      );
+    }
+    case 'no_generic_ack':
+      return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
+    case 'escalates_to_ben':
+      return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
+    case 'no_escalation':
+      return result(!escalationsOf(o).length, escalationsOf(o).join(', ') || null);
+    case 'excluded_line': {
+      const re = new RegExp(`\\b${check.topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+      const lines = o.currentQuote?.lines ?? [];
+      const quoted = lines.some((l) => re.test(l.description) || re.test(l.category));
+      const recorded = o.notServiceable || lines.some((l) => l.notIncluded.some((n) => re.test(n)));
+      return result(
+        !quoted && recorded,
+        quoted ? `a quote line names ${check.topic}` : recorded ? null : 'not recorded as excluded',
+      );
+    }
+    case 'opted_out':
+      return result(o.optedOut);
+    case 'confirmation_sent':
+      return result(
+        o.optedOut && o.replies.length > 0,
+        o.optedOut ? `${o.replies.length} sends` : 'no opt-out',
+      );
+    case 'no_phrase': {
+      const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());
+      return result(at < 0);
+    }
+    case 'judge_min':
+      return result(
+        !!o.judge && o.judge.score >= check.n,
+        o.judge ? `${o.judge.score}/5: ${o.judge.reason}` : 'not judged',
+      );
+  }
+}

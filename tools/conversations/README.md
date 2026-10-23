@@ -1,0 +1,74 @@
+# Golden conversations
+
+Examples of how a customer conversation should go, written as scenarios ([the format](SCHEMA.md)),
+played automatically through the production desk path and checked reply by reply. They exist so the
+desk's messaging can be iterated against expected flows instead of found wanting by hand.
+
+```sh
+pnpm conversations --fake                     # every scenario, scripted models: no spend
+pnpm conversations --only 01                  # live models, scenario 01, £1.50 cap
+pnpm conversations --dir <scenarios> --only 01,07 --max-run-gbp 1
+```
+
+`scenarios/` holds the scenarios that live in the repository; `--dir` plays another directory of
+them. `--only` takes ids or their number prefixes, comma separated.
+
+## What is real and what is fake
+
+Each path of a scenario (the main path and each branch) is played on its own private PostgreSQL with
+the production migrations, RLS and the application role, seeded with the dev seed
+(`seedTestBusinesses`).
+
+- **Real:** a signed Twilio webhook into the API (`createApp`), channel intake, the worker's desk with
+  the production flags (`PRODUCTION_DESK_FLAGS`: the case router, the holding reply and the lead
+  agent), the communication classifier, the queue's handlers including the quote agent and the
+  handyman notifier, the eleven guards and the one outbound gate, the media import through the real
+  Twilio media provider, and the handyman's offer and quote-approval routes.
+- **Fake:** Twilio send and media download, voice, Stripe, documents and object storage (local
+  recorders), the vision model (each photo's description is the scenario's `describe`), postcode
+  coordinates (a small table of Nottingham postcodes; any other is unplaced, as production is without
+  `HANDY_POSTCODE_LOCATIONS`), and the clock, which starts at `setup.clock` and moves only as the
+  conversation does.
+- **The fixture handyman** is the seed's, given every job category as a skill, a 30-mile Nottingham
+  radius and weekday hours, so the matcher offers a scoped job to someone the runner can approve as.
+  These scenarios test the messaging, not the matching.
+- **Not running:** the durable workflow runtime (the lead agent's nudges), voice note transcription
+  (none exists), web forms and email. What a scenario needs from these is reported as not playable
+  ([SCHEMA.md](SCHEMA.md#how-the-runner-plays-it)).
+
+## Models and spend
+
+A live run uses the production model layer as the environment configures it: `OPENROUTER_API_KEY`,
+or `HANDY_MODELS_DIRECT=1` with `ANTHROPIC_API_KEY`. `--credentials <file>` loads only those two keys
+from an env file of mode 0600; nothing else in the file enters the process, and no key is printed or
+written.
+
+- Every call, each round of the lead agent's tool loop included, is booked on `beginGuard` before
+  the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's
+  24-hour cap and run lock. A spent cap, an unpriced call or a missing meter stops the run. An
+  unusable model answer does not: it is product behaviour a scenario may need to see.
+- The run is refused before anything is driven when the messaging budget the captain approved (£25
+  from 23 Oct 2026; `MESSAGING_BUDGET` in `spend.ts`) has less left than the run's cap. It counts these
+  runs and the local messaging bench on the machine's guard ledger.
+- The guard refuses a run projected (30p per path played) over its cap: narrow it with `--only`.
+- The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the
+  scenario's `judge` text and the turn's sample reply, with a one-line reason.
+
+`--fake` runs the same path with scripted models: the case router carries a message on the open case
+it is shown, the lead agent answers each turn with the turn's own sample reply, and the judge gives
+4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
+CI runs it (`play.test.ts`).
+
+## Output
+
+A summary table on stdout, and `eval-results/conversations-<time>-<id>/`:
+
+- `report.md`: per scenario and path, every turn with what the customer said, each bubble Ben sent,
+  the judge's score and reason, and each check with pass or fail and what decided it;
+- `report.json`: the same, with each path's full transcript;
+- `calls.json`: every model call, its role, model and cost, and any error.
+
+The report is written before the first scenario and after each one. The exit code is 0 when every
+scenario passed, 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,
+including a scenario that is `failed`, `incomplete` (a path stopped at a turn the runner cannot play
+yet), `not_runnable`, `invalid` (the file does not read as a scenario) or `error`.

@@ -1,0 +1,254 @@
+/** The runner end to end on a private real PostgreSQL, with scripted models only: no live call. */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import {
+  CASE_ROUTER_SYSTEM,
+  EXTRACTION_SYSTEM,
+  QUOTE_AGENT_SYSTEM,
+  emptyRecord,
+  resetSpendMeterForTests,
+} from '@handy-os/agents';
+import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { createFakeModel } from '@handy-os/quoting/testing';
+import { leadScript, leadSend, metered } from '../v1/scripted-production';
+import { conversationsMain } from './cli';
+import { caseReading, FAKE_JUDGE } from './fake';
+import { JUDGE_SYSTEM } from './judge';
+import type { RunReport } from './report';
+
+const base = join(process.cwd(), 'eval-results', 'conversations-tests');
+mkdirSync(base, { recursive: true });
+const dirs: string[] = [];
+afterEach(() => {
+  resetSpendMeterForTests();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const place = (name: string) => {
+  const dir = mkdtempSync(join(base, `${name}-`));
+  dirs.push(dir);
+  return dir;
+};
+const reportIn = (root: string): { json: RunReport; md: string } => {
+  const run = JSON.parse(readFileSync(join(root, 'last.json'), 'utf8')) as { dir: string };
+  return {
+    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport,
+    md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
+  };
+};
+/** The run's own directory, from the line the runner prints last. */
+const logInto = (root: string) => (line: string) => {
+  const dir = /^Report: (.+)\/report\.md$/.exec(line)?.[1];
+  if (dir) writeFileSync(join(root, 'last.json'), JSON.stringify({ dir }));
+};
+
+it('plays scenario 01 with --fake through the webhook, the production desk and the media path', async () => {
+  const root = place('fake');
+  const exit = await conversationsMain(['--fake', '--only', '01'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json, md } = reportIn(root);
+  expect(json.mode).toBe('fake');
+  const [scenario] = json.scenarios;
+  expect(scenario!.id).toBe('01-two-jobs-has-parts');
+  // Scripted models draft no quote, so the scenario cannot pass; the run says so.
+  expect(json.status).toBe('failed');
+  expect(exit).toBe(1);
+  expect(scenario!.paths.map((p) => p.name)).toEqual(['main', 'branch from turn 3: no photo']);
+  const [main, branch] = scenario!.paths;
+  expect(main!.error).toBeNull();
+  expect(main!.turns).toHaveLength(7);
+  const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
+  // A bare hello gets the case router's fixed greeting, and no case is opened for it.
+  expect(main!.turns[0]!.replies).toEqual(['Hi, how can I help?']);
+  // The burst of two messages is read as one turn and answered once, on one case.
+  expect(check(2, 'one_reply')?.pass).toBe(true);
+  expect(check(2, 'single_case')?.pass).toBe(true);
+  expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
+  expect(check(3, 'asks_photo')?.pass).toBe(true);
+  expect(check(4, 'max_questions:1')?.pass).toBe(true);
+  expect(check(5, 'asks_postcode')?.pass).toBe(true);
+  // Every reply is judged, and the global checks apply to it.
+  expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
+  expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
+  // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
+  expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
+  expect(main!.turns[6]!.error).toMatch(/no open offer/);
+  // The branch plays the first three turns again on a fresh database, then its own.
+  expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
+    [1, true, false],
+    [2, true, false],
+    [3, true, false],
+    [4, false, true],
+    [5, false, true],
+  ]);
+  // The full transcript, with the photos as the scenario described them.
+  expect(
+    main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
+  ).toBe(true);
+  expect(md).toContain('| 01-two-jobs-has-parts | failed |');
+  expect(md).toContain('> Hi, how can I help?');
+}, 300_000);
+
+it('drafts a quote, has the handyman approve it and checks the link the customer is sent', async () => {
+  const root = place('quote');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '90-one-shelf.yaml'),
+    `id: 90-one-shelf
+title: One shelf, quoted and approved
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900124' }
+turns:
+  - customer: ['Can you put up one small shelf? Plasterboard wall, I have the shelf, NG1 1AA']
+    media: [{ kind: photo, describe: 'A bare plasterboard wall above a desk.' }]
+    expect:
+      checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1]
+  - action: handyman_approves_quote
+    expect:
+      checks: [one_reply, has_quote_link, quote_lines:1]
+global_checks: [first_person_ben, judge_min:4]
+judge: Friendly.
+`,
+  );
+  const said = (value: unknown) => ({ value, confidence: 0.95, evidence_message: 1 });
+  const quoting = createFakeModel();
+  let leadSaw = '';
+  const fake = new FakeModelClient({
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM
+        ? caseReading(call.user)
+        : call.system === JUDGE_SYSTEM
+          ? FAKE_JUDGE
+          : routerReading(),
+    // The lead agent records the shelf's brief and calls it ready, so the quote agent drafts it.
+    lead: leadScript((opening) => {
+      leadSaw = opening;
+      return [
+        {
+          name: 'update_brief',
+          input: {
+            category: 'shelving',
+            fields: {
+              job_type: said('Hang one small shelf'),
+              shelf_count: said('1'),
+              wall_type: said('plasterboard'),
+              customer_supplies_shelves: said('yes'),
+              postcode: said('NG1 1AA'),
+            },
+          },
+        },
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend("Lovely, that's everything. I'll get your price over shortly."),
+      ];
+    }),
+    composer: () => composerWrites('Thanks for the details.'),
+    specialist: (call) => {
+      // The lead agent's brief, read from the conversation: the shelf, as the customer said it.
+      if (call.system === EXTRACTION_SYSTEM) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'shelving' };
+        const stated = (value: unknown) => ({ value, basis: 'said', message: 1 });
+        return {
+          statements: [
+            { message: 1, fact: 'put up one small shelf', kind: 'job_detail', recorded_as: 'job_type' },
+          ],
+          fields: {
+            postcode: stated('NG1 1AA'),
+            job_type: stated('put up one small shelf'),
+            shelf_count: stated(1),
+            wall_type: stated('plasterboard'),
+            customer_supplies_shelves: stated(true),
+          },
+          flags: [],
+          counts: [],
+          terms: [],
+        };
+      }
+      // The job list the customer asked for.
+      if (call.user.startsWith('Customer:'))
+        return {
+          lines: [
+            {
+              title: 'Put up one small shelf',
+              category: 'shelving',
+              qty: 1,
+              detail: null,
+              assumptions: ['The wall takes plasterboard fixings'],
+              notIncluded: [],
+            },
+          ],
+          missing: [],
+        };
+      if (call.system === QUOTE_AGENT_SYSTEM)
+        return {
+          lines: [
+            {
+              line_key: null,
+              description: 'Put up one customer-supplied shelf',
+              hours: 0.5,
+              materials: [],
+              confidence: 0.8,
+              assumptions: ['The wall takes plasterboard fixings'],
+              category: 'shelving',
+              not_included: [],
+              scope_steps: ['Mark and drill the fixings', 'Fit the shelf level', 'Clear away'],
+            },
+          ],
+          open_questions: [],
+          no_catalogue_match: [],
+          explanation: 'We will put up your shelf on the plasterboard wall.',
+          headline: 'Your shelf, up and level',
+          job_top_line: 'One shelf put up',
+        };
+      return { category: null };
+    },
+  });
+  const client = metered(fake, async (call) => {
+    // Quoting's public fake answers the engine's own requests, parsed with the requested schema.
+    if (
+      call.role === 'specialist' &&
+      call.system !== QUOTE_AGENT_SYSTEM &&
+      call.system !== EXTRACTION_SYSTEM &&
+      !call.user.startsWith('Customer:')
+    )
+      for (const task of ['price_lines', 'polish_description', 'proposal_summary'] as const) {
+        const candidate = await quoting.structured({
+          task,
+          system: call.system,
+          user: call.user,
+          schema: call.schema,
+          maxTokens: call.maxTokens ?? 4000,
+          temperature: 0,
+        });
+        const fit = call.schema.safeParse(candidate);
+        if (fit.success)
+          return {
+            output: fit.data,
+            record: emptyRecord(call.role, call.model, call.effort, 0),
+            refused: false,
+            error: null,
+          };
+      }
+    return fake.structured(call);
+  });
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    client,
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const [first, second] = json.scenarios[0]!.paths[0]!.turns;
+  const failed = [first!, second!].flatMap((t) => t.checks.filter((c) => !c.pass));
+  expect({ failed, errors: [first!.error, second!.error] }).toEqual({ failed: [], errors: [null, null] });
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
+  // The photo reached the lead agent as the scenario described it, through the media path.
+  expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
+  expect(second!.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
+  expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
+}, 300_000);

@@ -1,0 +1,122 @@
+/**
+ * Every model call the conversations make, booked on the run's spend guard before the next can
+ * start: the structured calls and each round of the lead agent's tool loop (`step`). Unlike the
+ * quality runner's `guardedClient`, an unusable answer does not stop the run: a router reading cut
+ * short is product behaviour a scenario must be able to see. A spent cap, an unpriced call or a
+ * missing meter does stop it, and every call after that is refused before it is made.
+ *
+ * The messaging budget the captain approved is counted here too, off the machine's guard ledger.
+ */
+import {
+  spendSince,
+  withProviderSpendGuard,
+  type AgentStepCall,
+  type AgentStepResult,
+  type ModelClient,
+  type StructuredCall,
+  type StructuredResult,
+} from '@handy-os/agents';
+import { readLedger, type SpendGuard } from '@handy-os/evals';
+
+/** The guard ledger's kind for a conversation run. */
+export const CONVERSATIONS_KIND = 'golden-conversations';
+
+/**
+ * The live-model budget for messaging iteration the captain approved on 23 Oct 2026 (£25, replacing
+ * the £10 left of the earlier one), and the runs that draw on it: these conversations and the local
+ * messaging bench, from that day.
+ */
+export const MESSAGING_BUDGET = {
+  pence: 2500,
+  since: '2026-10-23T00:00:00Z',
+  kinds: [CONVERSATIONS_KIND, 'local-messaging-bench'],
+} as const;
+
+/** What the runs that draw on the messaging budget have booked on the machine's ledger since it began. */
+export function messagingSpentPence(dir: string, budget: typeof MESSAGING_BUDGET = MESSAGING_BUDGET): number {
+  const lines = readLedger(dir);
+  const runs = new Set(
+    lines
+      .filter((l) => l.t === 'start' && (budget.kinds as readonly string[]).includes(l.kind))
+      .map((l) => l.runId),
+  );
+  const from = Date.parse(budget.since);
+  return lines.reduce(
+    (sum, l) =>
+      l.t === 'spend' && runs.has(l.runId) && Date.parse(l.at) >= from && Number.isFinite(l.pence)
+        ? sum + l.pence
+        : sum,
+    0,
+  );
+}
+
+export interface CallRecord {
+  at: string;
+  role: string;
+  model: string;
+  costPence?: number | null;
+  error?: string | null;
+}
+
+export function guardedClient(
+  inner: ModelClient,
+  guard: SpendGuard,
+  keep: (record: CallRecord) => void,
+): ModelClient & { stopped: () => string | null } {
+  let failed: string | null = null;
+  const stopped = () => failed ?? guard.add(0).stop;
+  const guarded = async <R extends { error: string | null }>(
+    call: { role: string; model: string },
+    run: () => Promise<R>,
+  ): Promise<R> => {
+    const refuse = stopped();
+    if (refuse) throw new Error(`conversation spend stopped: ${refuse}`);
+    const cursor = spendSince()?.cursor ?? 0;
+    let pending = false;
+    try {
+      const result = await withProviderSpendGuard(
+        {
+          before: () => {
+            if (pending) failed ??= 'an unaccounted provider request';
+            const stop = stopped();
+            if (stop) throw new Error(`conversation spend stopped: ${stop}`);
+            pending = true;
+          },
+          after: (measured) => {
+            pending = false;
+            guard.add(measured.costPence ?? 0);
+            if (measured.costPence === null) failed ??= 'an unpriced model call';
+            keep({
+              at: new Date().toISOString(),
+              role: call.role,
+              model: measured.model,
+              costPence: measured.costPence,
+            });
+          },
+        },
+        run,
+      );
+      if (result.error)
+        keep({ at: new Date().toISOString(), role: call.role, model: call.model, error: result.error });
+      return result;
+    } catch (error) {
+      keep({ at: new Date().toISOString(), role: call.role, model: call.model, error: String(error) });
+      throw error;
+    } finally {
+      const measured = spendSince(cursor);
+      if (!measured) failed ??= 'no spend meter';
+      else if (pending || measured.total.unpricedCalls) failed ??= 'an unpriced model call';
+    }
+  };
+  return {
+    stopped,
+    structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
+      guarded(call, () => inner.structured(call)),
+    ...(inner.step
+      ? {
+          step: <T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> =>
+            guarded(call, () => inner.step!(call)),
+        }
+      : {}),
+  };
+}
