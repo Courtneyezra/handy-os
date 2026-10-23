@@ -64,6 +64,7 @@ import {
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
+  allocateBucketsToLines,
   replayPriceFactors,
   type PriceFactorBasis,
   nextReissue,
@@ -2130,6 +2131,25 @@ async function priceEdit(
   if (preservedLines.length) {
     const originals = new Map(preservedLines.map((line) => [line.lineKey, line]));
     const priced = new Map(totals.lineItems.map((line) => [line.lineId, line]));
+    if (record.emergencyRate && toPrice.length) {
+      const credit = Math.min(
+        totals.subtotalPence,
+        Math.max(
+          0,
+          preservedLines
+            .filter((line) => line.status !== 'declined')
+            .reduce((sum, line) => sum + line.adjustmentPence, 0),
+        ),
+      );
+      const shares = allocateBucketsToLines(
+        credit,
+        totals.lineItems.map((line) => line.guardedPricePence),
+      );
+      totals.lineItems.forEach((line, i) => {
+        line.adjustmentPence -= shares[i]!;
+      });
+      totals.finalPricePence -= credit;
+    }
     const extraTotal = toPrice.length ? totals.finalPricePence : 0;
     totals.lineItems = plan.lines.map((line) => {
       const old = originals.get(line.facts.lineKey);

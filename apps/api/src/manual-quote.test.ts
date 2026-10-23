@@ -6,6 +6,7 @@ import {
   BUSINESS_HEADER,
   ManualQuotePreview,
   QuoteCheckoutStarted,
+  QuoteChoicePrice,
   QuotePageView,
   QUOTE_PAGE_ROUTES,
   systemActor,
@@ -26,6 +27,10 @@ import { memoryObjectStore, startDraftOfferChain } from '@handy-os/orchestration
 import { addTestJob } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
+  decideQuoteLines,
+  decideHeldQuote,
+  createQuoteLink,
+  loadQuoteVersion,
   previewQuoteEdit,
   loadQuoteForJob,
   previewManualQuote,
@@ -576,4 +581,185 @@ it('plays the scripted V1 manual quote journey through production routes, the of
     },
   };
   expect(await playJourney(door, journey!)).toEqual({ id: journey!.id, pending: null, failures: [] });
+});
+
+it('keeps the emergency minimum once through time edits, added lines and accepted extra work', async () => {
+  const jobId = await newJob();
+  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await setQuotingSetting(
+      scope,
+      'quoting.emergency_rate',
+      { version: 3, hourlyPence: 9000, minimumChargePence: 9000 },
+      systemActor('test'),
+    );
+    const id = randomUUID();
+    await scope.tx
+      .insert(schema.assignments)
+      .values({ id, businessId: scope.businessId, jobId, contractorPartyId: handyman, role: 'lead' });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { jobId, contractorPartyId: handyman, role: 'lead' },
+      jobId,
+      idempotencyKey: `test:assignment:${id}`,
+    });
+  });
+  const edit = {
+    lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } }],
+  };
+  const preview = await previewManualQuote(t.db, seeded.first, {
+    jobId,
+    byPartyId: seeded.first.parties.operator,
+    emergency: true,
+    edit,
+  });
+  expect(preview.totalPence).toBe(9000);
+  const sent = await startManualQuote(t.db, seeded.first, {
+    jobId,
+    byPartyId: seeded.first.parties.operator,
+    emergency: true,
+    edit,
+    previewKey: preview.previewKey,
+  });
+  const changed = await approveOrEditQuote(t.db, seeded.first, {
+    versionId: sent.versionId,
+    byPartyId: handyman,
+    edit: { lines: [{ lineKey: 'leak', minutes: 60 }] },
+  });
+  const load = (id: string) => withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, id));
+  expect((await load(changed.versionId))!.totalPence).toBe(9000);
+  const approved = await decideHeldQuote(t.db, seeded.first, {
+    versionId: changed.versionId,
+    byPartyId: seeded.first.parties.operator,
+    decision: 'approve',
+  });
+  const short = await approveOrEditQuote(t.db, seeded.first, {
+    versionId: approved.versionId,
+    byPartyId: seeded.first.parties.operator,
+    edit: { lines: [{ lineKey: 'leak', minutes: 30 }] },
+  });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    decideQuoteLines(scope, { versionId: short.versionId, declined: [], by: systemActor('test') }),
+  );
+  const extra = await approveOrEditQuote(t.db, seeded.first, {
+    versionId: short.versionId,
+    byPartyId: seeded.first.parties.operator,
+    kind: 'extra_work',
+    edit: {
+      lines: [{ lineKey: 'extra', add: { title: 'Secure pipe', category: 'plumbing_minor', minutes: 30 } }],
+    },
+  });
+  const offered = (await load(extra.versionId))!;
+  expect(offered.totalPence).toBe(9000);
+  expect(offered.lines.map((line) => [line.labourPence, line.adjustmentPence])).toEqual([
+    [4500, 4500],
+    [4500, -4500],
+  ]);
+});
+
+it('charges the emergency minimum when the customer declines a line, from preview through checkout', async () => {
+  const jobId = await newJob();
+  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await setQuotingSetting(
+      scope,
+      'quoting.emergency_rate',
+      { version: 4, hourlyPence: 9000, minimumChargePence: 9000 },
+      systemActor('test'),
+    );
+    const id = randomUUID();
+    await scope.tx
+      .insert(schema.assignments)
+      .values({ id, businessId: scope.businessId, jobId, contractorPartyId: handyman, role: 'lead' });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { jobId, contractorPartyId: handyman, role: 'lead' },
+      jobId,
+      idempotencyKey: `test:assignment:${id}`,
+    });
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId: seeded.first.propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:address:${jobId}`,
+      jobId,
+    });
+  });
+  const input = {
+    jobId,
+    byPartyId: seeded.first.parties.operator,
+    emergency: true,
+    edit: {
+      lines: ['leak', 'pipe'].map((lineKey) => ({
+        lineKey,
+        add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 },
+      })),
+    },
+  };
+  const preview = await previewManualQuote(t.db, seeded.first, input);
+  expect(preview.totalPence).toBe(9000);
+  expect(preview.lines.map((line) => line.amountPence)).toEqual([4500, 4500]);
+  const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
+  await approveOrEditQuote(t.db, seeded.first, { versionId: sent.versionId, byPartyId: handyman });
+  const link = await withBusiness(t.db, seeded.first, (scope) =>
+    createQuoteLink(scope, { quoteId: sent.quoteId, by: systemActor('test') }),
+  );
+  const payments = createFakePaymentProvider({ now: () => NOW });
+  const api = app(handyman, {
+    quotePage: {
+      payments,
+      documents: createFakeDocumentStore(),
+      notices: { providers: createFakeProviders(), now: () => NOW },
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: ORIGIN,
+      webBaseUrl: 'https://app.example.invalid',
+    },
+  });
+  const post = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown) =>
+    api.fetch(
+      new Request(ORIGIN + QUOTE_PAGE_ROUTES[route].replace(':token', link.token), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+  const pricedResponse = await post('price', { declined: ['pipe'] });
+  expect(pricedResponse.status).toBe(200);
+  const priced = QuoteChoicePrice.parse(await pricedResponse.json());
+  expect(priced.totalPence).toBe(9000);
+  const day = priced.dates![0]!;
+  const checkout = await post('checkout', {
+    declined: ['pipe'],
+    day: day.day,
+    slot: day.slots[0],
+    paymentOption: 'deposit_then_balance',
+  });
+  expect(checkout.status).toBe(200);
+  const started = QuoteCheckoutStarted.parse(await checkout.json());
+  expect(started.amountPence).toBe(priced.deposit.duePence);
+  const reference = started.payUrl.split('/').at(-1)!;
+  payments.settlePayment(reference, NOW);
+  const webhook = payments.webhookFor(reference, SECRET, NOW);
+  const settled = await api.fetch(
+    new Request(`${ORIGIN}/webhooks/payments/${seeded.first.businessId}`, {
+      method: 'POST',
+      body: webhook.rawBody,
+      headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
+    }),
+  );
+  expect(await settled.json()).toEqual({ ok: true, outcome: 'booked' });
+  const invoices = await t.admin<{ total_gross_pence: number }>(
+    'select total_gross_pence from invoices where job_id = $1',
+    [jobId],
+  );
+  expect(invoices[0]!.total_gross_pence).toBe(9000);
 });

@@ -768,3 +768,27 @@ describe('a quote with no date tiers', () => {
     ]);
   });
 });
+
+it('reconciles selected emergency labour before both null and date-tier charges', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+    const version = {
+      ...current,
+      pricing: {
+        ...current.pricing,
+        emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
+      },
+      lines: current.lines
+        .slice(0, 2)
+        .map((line) => ({ ...line, minutes: 30, labourPence: 4500, materialsPence: 0, adjustmentPence: 0 })),
+    };
+    for (const tier of [null, 'pick_a_day', 'flex', 'priority'] as const) {
+      for (const accepted of [version.lines.map((line) => line.lineKey), [version.lines[0]!.lineKey]]) {
+        const result = await recordedQuoteChoices.charge(scope, version, { accepted, tier });
+        expect(result.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
+        expect(result).toMatchObject({ discountPence: 0, premiumPence: 0 });
+      }
+    }
+  });
+});

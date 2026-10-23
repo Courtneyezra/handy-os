@@ -23,10 +23,11 @@ import {
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import type { TierPremium } from '@handy-os/domain';
+import { foldDeltaIntoLines, labourAtRate, type TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
   decideQuoteLines,
+  EmergencyRateSchema,
   flexOptionsOf,
   keptTierPrice,
   loadFlexConfig,
@@ -159,15 +160,34 @@ export const recordedQuoteChoices: QuoteChoices = {
       days: option.days.map((day) => ({ date: day.date, routeReason: day.routeReason, ...slotOf(day.slot) })),
     })),
   charge: async (scope, version, { accepted, tier }) => {
-    const lines = pricedLinesOfQuote(keptLines(version, accepted));
+    const kept = keptLines(version, accepted);
+    const rate = EmergencyRateSchema.safeParse(version.pricing.emergencyRate);
+    const labour = rate.success ? kept.map((line) => labourAtRate(line.minutes, rate.data.hourlyPence)) : [];
+    const topUp = rate.success
+      ? foldDeltaIntoLines(Math.max(0, rate.data.minimumChargePence - sumPence(labour)), labour)
+      : [];
+    const lines = pricedLinesOfQuote(
+      rate.success
+        ? kept.map((line, i) => ({ ...line, labourPence: labour[i]!, adjustmentPence: topUp[i]! }))
+        : kept,
+    );
     if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
     const options = flexOptionsOf(version.flexOptions);
     const option = options?.tiers.find((o) => o.tier === tier);
     if (!options || !option) throw new TierUnavailableError(tier);
+    if (rate.success) return { lines, discountPence: 0, premiumPence: 0 };
     const base = sumPence(lines.map((line) => line.grossPence));
-    const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+    const labourPence = sumPence(
+      lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence),
+    );
     const { roundToWholePounds } = await loadFlexConfig(scope);
-    const { discountPence, premiumPence } = keptTierPrice(options, option, base, labour, roundToWholePounds);
+    const { discountPence, premiumPence } = keptTierPrice(
+      options,
+      option,
+      base,
+      labourPence,
+      roundToWholePounds,
+    );
     if (premiumPence > 0) {
       // The premium is on labour: shared over the labour lines, or every line where none is labour.
       const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
