@@ -81,20 +81,51 @@ branches: # optional alternative paths from a named turn
 - **A burst.** The messages of one `customer` list arrive two seconds apart, inside the desk's quiet
   window, so the desk reads them as one burst. The next turn starts a minute after the last reply.
 - **The clock** starts at `setup.clock` for every component and moves only as the conversation does:
-  the quiet window, the desk's and the queue's due work, a note's clock change, an event's time.
+  the quiet window, the desk's and the queue's due work, a note's clock change, an event's time. A
+  job queued for "now" by code that reads the wall clock is due now on this clock.
 - **Media.** Each `media` item arrives on the burst's last message as a WhatsApp attachment through
   the real media path. Photos and videos are described from `describe`. A voice note arrives as
   audio; nothing transcribes voice notes today, so its `describe` is not handed in.
+- **Setup is built, not faked.** What `setup` puts on record is built before `setup.clock`, on the
+  same database, the way the product builds it: the earlier messages arrive through the webhook and
+  the desk with scripted models (no spend), and the handyman's, Ben's and the customer's steps go
+  through the API and the quote page. Its messages are the start of the transcript, marked as before.
+  - `open_cases` (one entry): `kind: case` is an enquiry the lead is scoping (its
+    `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
+    Ben). `kind: quote` is that enquiry made ready and drafted at the `lines`' prices exactly, through
+    the price writer (the engine drafts while the history is seeded, so a price the price card cannot
+    reach is still the scenario's); `state: awaiting_handyman_approval` stops there,
+    `drafted_hours_ago` before the clock; `sent` has the handyman accept the offer and approve it,
+    which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
+    booked on the quote page for `date` (or the first day offered, reported) with the deposit paid;
+    `state: done` was booked a month before, worked (on his way, arrived, task photos, done), signed
+    off and paid. A job's enquiry carries an invented street address with its postcode.
+  - `handyman_claimed`: the handyman takes the conversation when he accepts the job, as the build
+    does. `false` with a quote or a job gives it back to the desk, as the rulings have it.
+  - `consent: {marketing: opted_out, since}`: the customer's number carries a marketing stop from then.
+  - `diary: {free: [days]}`: the handyman's next six weeks are typed in as holidays but those days.
+  - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
+    on WhatsApp unless a turn says otherwise.
+  - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a
+    production `HANDY_POSTCODE_LOCATIONS` would place them. Any other postcode is unplaced, which
+    sends the enquiry to Ben.
 - **Events the runner plays:**
-  - `... handyman approves ... link sent`: the matched handyman accepts the offer and approves the
-    current draft as it is, through the API, which sends the customer the quote link.
+  - `... handyman approves ... link sent`: the matched handyman accepts the offer (when it is still
+    open) and approves the newest draft as it is, through the API, which sends the customer the link.
+  - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
+    number.
+  - `Ben replies ...`: Ben's own message, the turn's `sample`, through the desk's human reply path.
+  - `the handyman replies ...`: his message from the app, the turn's `sample`, through the API.
+  - `Ben lifts the stop ...`: through the API, naming every address the stop is on.
+  - `Ben releases the held question ...`: Ben closes the customer's held card from his queue.
   - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
     queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
 - **Not playable yet**, and reported as such rather than skipped:
-  - a scenario with `open_cases`, `handyman_claimed: true`, `setup.form`, `setup.consent`,
-    `setup.diary`, or a channel other than WhatsApp and SMS: `not_runnable`;
-  - any other event, a turn on another channel, or a note that is not a forward clock change: the
-    path stops at that turn, the turns before it are reported, and the scenario is `incomplete`.
+  - a setup this runner cannot build (more than one prior case, a prior case in a state not listed
+    above, a channel other than WhatsApp, SMS and the web form): `not_runnable`;
+  - any other event (phone calls today), a turn on another channel, or a note that is not a forward
+    clock change: the path stops at that turn, the turns before it are reported, and the scenario is
+    `incomplete`.
 - **`global_checks`** apply to every turn that got a reply in the desk's own words.
 - **The judge** scores every such reply 1 to 5, with the scenario's `judge` text and the turn's `sample`.
 

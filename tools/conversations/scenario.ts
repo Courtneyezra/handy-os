@@ -136,7 +136,15 @@ type Media = { kind: (typeof MEDIA_KINDS)[number]; describe: string };
 
 /** The channels a customer turn can arrive on in this runner. Others are kept and reported as not playable. */
 export const PLAYABLE_CHANNELS = ['whatsapp', 'sms'] as const;
-export const ACTIONS = ['handyman_approves_quote'] as const;
+/** What a business-side event is, read from its words. The replies' words are the turn's sample. */
+export const ACTIONS = [
+  'handyman_approves_quote',
+  'web_form_submitted',
+  'ben_replies',
+  'handyman_replies',
+  'ben_lifts_stop',
+  'ben_releases_held',
+] as const;
 
 export type Turn =
   | {
@@ -160,7 +168,16 @@ const UNITS: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86
 export function readEvent(
   event: string,
 ): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | null {
-  if (/\bhandyman approves\b.*\blink sent\b/i.test(event)) return { action: 'handyman_approves_quote' };
+  const said: [RegExp, (typeof ACTIONS)[number]][] = [
+    [/\bhandyman approves\b.*\blink sent\b/i, 'handyman_approves_quote'],
+    [/^web form submitted\b/i, 'web_form_submitted'],
+    [/^Ben replies\b/i, 'ben_replies'],
+    [/\bhandyman replies\b/i, 'handyman_replies'],
+    [/^Ben lifts the stop\b/i, 'ben_lifts_stop'],
+    [/^Ben releases the held\b/i, 'ben_releases_held'],
+  ];
+  const action = said.find(([re]) => re.test(event.trim()))?.[1];
+  if (action) return { action };
   const passing = /^(\d+) (?:more )?(minute|hour|day)s? pass/i.exec(event.trim());
   if (passing) return { advanceMs: Number(passing[1]) * UNITS[passing[2]!.toLowerCase()]! };
   return null;
@@ -253,14 +270,14 @@ export const ScenarioFile = z
 export type Scenario = z.infer<typeof ScenarioFile>;
 
 /** Why the runner cannot play a scenario at all yet; null when it can. */
-export function notRunnable(s: Scenario): string | null {
-  const why: string[] = [];
-  if (s.setup.open_cases.length) why.push('a prior case on record (setup.open_cases)');
-  if (s.setup.handyman_claimed) why.push('a job a handyman holds (setup.handyman_claimed)');
-  if (s.setup.channel && !(PLAYABLE_CHANNELS as readonly string[]).includes(s.setup.channel))
+export function notRunnable(s: Scenario, unbuildable: (s: Scenario) => string[] = () => []): string | null {
+  const why = unbuildable(s);
+  if (
+    s.setup.channel &&
+    !(PLAYABLE_CHANNELS as readonly string[]).includes(s.setup.channel) &&
+    s.setup.channel !== 'webform'
+  )
     why.push(`the ${s.setup.channel} channel`);
-  for (const key of ['form', 'consent', 'diary'] as const)
-    if (s.setup[key] !== undefined) why.push(`setup.${key}`);
   return why.length ? `not playable yet: ${why.join(', ')}` : null;
 }
 

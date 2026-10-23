@@ -71,6 +71,7 @@ describe('the check vocabulary', () => {
       passes('asks_postcode', seen(["Perfect, that's everything on the jobs.\n\nWhat's your postcode?"])),
     ).toBe(true);
     expect(passes('asks_postcode', seen(['Thanks, I have your postcode now.']))).toBe(false);
+    expect(passes('asks_postcode', seen(['Just send over the postcode when you can.']))).toBe(true);
     expect(passes('asks_question', seen(['Lovely, thanks.']))).toBe(false);
   });
 

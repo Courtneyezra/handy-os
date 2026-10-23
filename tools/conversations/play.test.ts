@@ -252,3 +252,72 @@ judge: Friendly.
   expect(second!.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
   expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
 }, 300_000);
+
+it('builds what the customer already has before the first turn: a quote sent, a booked job its handyman holds', async () => {
+  const root = place('setup');
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  writeFileSync(
+    join(scenarios, '91-question-about-quote.yaml'),
+    `id: 91-question-about-quote
+title: A question about a quote already sent
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900125' }
+  open_cases:
+    - kind: quote
+      state: sent
+      job: replace kitchen mixer tap; regrout shower
+      postcode: NG9 2AB
+      lines:
+        - { title: Replace kitchen mixer tap, price: '£145.00' }
+        - { title: Regrout bottom three rows of shower tiles, price: '£120.00' }
+turns:
+  - customer: ['How much was the tap bit on its own?']
+    expect:
+      sample: ['The tap line is £145.00.']
+      checks: [one_reply, 'says_any:"£145.00"', no_price, single_case]
+judge: Friendly.
+`,
+  );
+  writeFileSync(
+    join(scenarios, '92-handyman-holds-job.yaml'),
+    `id: 92-handyman-holds-job
+title: A booked job the handyman holds
+setup:
+  clock: '2026-10-26T10:00:00+00:00'
+  customer: { name: 'Test Customer', phone: '+447700900126' }
+  open_cases:
+    - { kind: job, state: booked, date: '2026-10-28', job: fit a new back door lock, postcode: NG7 4AA }
+  handyman_claimed: true
+turns:
+  - customer: ['Is he still coming on Wednesday?']
+    expect:
+      checks: [silent, routes_to_handyman]
+judge: Friendly.
+`,
+  );
+  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json, md } = reportIn(root);
+  const [quote, booked] = json.scenarios;
+  expect(quote!.paths[0]!.setup).toEqual([
+    'a quote sent: Replace kitchen mixer tap £145.00; Regrout bottom three rows of shower tiles £120.00',
+    'the conversation is with the desk, not the handyman (handyman_claimed: false)',
+  ]);
+  // The earlier messages are the start of the transcript, the quote link among them.
+  const before = quote!.paths[0]!.transcript.filter((l) => l.history);
+  expect(before.some((l) => l.from === 'ben' && /\/q\/[A-Za-z0-9_-]+/.test(l.text))).toBe(true);
+  expect(quote!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
+  expect(booked!.paths[0]!.setup).toEqual([
+    'a job booked for 2026-10-28 with the deposit paid: Fit a new back door lock',
+    'the handyman holds the conversation',
+  ]);
+  expect(booked!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
+  expect(md).toContain('On record before the first turn:');
+}, 300_000);

@@ -6,6 +6,7 @@ import type { ModelClient } from '@handy-os/agents';
 import { evaluate, type CheckResult } from './checks';
 import { openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
 import { judgeReply } from './judge';
+import { unbuildable } from './history';
 import { notRunnable, type Check, type Scenario, type Turn } from './scenario';
 
 export interface TurnResult {
@@ -29,6 +30,8 @@ export interface PathResult {
   error: string | null;
   /** The turn the path stopped at because the runner cannot play it yet, and why. */
   unplayable: string | null;
+  /** What the setup put on record before the scenario's clock. */
+  setup: string[];
 }
 
 export type ScenarioStatus =
@@ -96,17 +99,25 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     judge: { mean: null, min: null },
     spentPence: 0,
   };
-  const blocked = notRunnable(s);
+  const blocked = notRunnable(s, unbuildable);
   if (blocked) return { ...result, status: 'not_runnable', reason: blocked };
   for (const path of pathsOf(s)) {
     if (hooks.client.stopped()) break;
     hooks.log?.(`${s.id}: ${path.name}`);
-    const out: PathResult = { name: path.name, turns: [], transcript: [], error: null, unplayable: null };
+    const out: PathResult = {
+      name: path.name,
+      turns: [],
+      transcript: [],
+      error: null,
+      unplayable: null,
+      setup: [],
+    };
     result.paths.push(out);
     let play: Play | null = null;
     try {
       play = await openPlay(s, hooks.client);
       hooks.onPlay?.(play);
+      out.setup = [...play.setupNotes];
       for (const [i, turn] of path.turns.entries()) {
         if (hooks.client.stopped()) break;
         const replayed = i < path.replayed;

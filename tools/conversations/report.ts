@@ -55,7 +55,13 @@ export function markdown(report: RunReport): string {
     out.push('', `## ${s.id}: ${s.title}`, '', `**${s.status}**${s.reason ? `: ${s.reason}` : ''}`);
     for (const path of s.paths) {
       out.push('', `### ${path.name}`);
+      if (path.setup.length)
+        out.push('', 'On record before the first turn:', ...path.setup.map((n) => `- ${n}`));
+      const history = path.transcript.filter((l) => l.history);
+      if (history.length)
+        out.push('', ...history.map((l) => `> *${l.from}, before:* ${l.text.replace(/\n+/g, ' / ')}`));
       if (path.error) out.push('', `Stopped: ${path.error}`);
+      if (path.unplayable) out.push('', `Stopped at a turn not playable yet: ${path.unplayable}`);
       for (const t of path.turns) {
         out.push('', `**Turn ${t.n}${t.replayed ? ' (replayed)' : ''}**`, '');
         if (t.action) out.push(`- *[${t.action}]*`);

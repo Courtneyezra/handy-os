@@ -26,15 +26,18 @@ the production migrations, RLS and the application role, seeded with the dev see
   Twilio media provider, and the handyman's offer and quote-approval routes.
 - **Fake:** Twilio send and media download, voice, Stripe, documents and object storage (local
   recorders), the vision model (each photo's description is the scenario's `describe`), postcode
-  coordinates (a small table of Nottingham postcodes; any other is unplaced, as production is without
-  `HANDY_POSTCODE_LOCATIONS`), and the clock, which starts at `setup.clock` and moves only as the
-  conversation does.
+  coordinates (Nottingham's districts and two nearby, as a production `HANDY_POSTCODE_LOCATIONS`
+  would place them), and the clock, which moves only as the conversation does.
+- **What the customer already has** (`setup`: an open case, a quote drafted, sent or expired, a booked
+  or finished job, a claimed job, an old marketing stop, a diary with few free days, a web form) is
+  built before the scenario's clock through the same webhook, desk, API and quote page, with
+  scripted models, so it costs nothing ([how](SCHEMA.md#how-the-runner-plays-it)). The report lists
+  what was built and shows those earlier messages before the first turn.
 - **The fixture handyman** is the seed's, given every job category as a skill, a 30-mile Nottingham
   radius and weekday hours, so the matcher offers a scoped job to someone the runner can approve as.
   These scenarios test the messaging, not the matching.
 - **Not running:** the durable workflow runtime (the lead agent's nudges), voice note transcription
-  (none exists), web forms and email. What a scenario needs from these is reported as not playable
-  ([SCHEMA.md](SCHEMA.md#how-the-runner-plays-it)).
+  (none exists), phone calls and email. What a scenario needs from these is reported as not playable.
 
 ## Models and spend
 
@@ -50,7 +53,7 @@ written.
 - The run is refused before anything is driven when the messaging budget the captain approved (£25
   from 23 Oct 2026; `MESSAGING_BUDGET` in `spend.ts`) has less left than the run's cap. It counts these
   runs and the local messaging bench on the machine's guard ledger.
-- The guard refuses a run projected (30p per path played) over its cap: narrow it with `--only`.
+- The guard refuses a run projected (20p per path played; the local bench measured about 2p a turn) over its cap: narrow it with `--only`.
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the
   scenario's `judge` text and the turn's sample reply, with a one-line reason.
 

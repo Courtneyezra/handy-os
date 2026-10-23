@@ -70,7 +70,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /^(?:(?:could|can|would) you (?:please )?(?:send|pop|share|grab|take|let me know)|please (?:send|pop|share|let me know)|send (?:me|over)|let me know)\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know)\b/i.test(
     sentence,
   );
 

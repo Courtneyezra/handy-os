@@ -19,6 +19,7 @@ import {
   type SpendFlags,
 } from '@handy-os/evals';
 import { scriptedClient } from './fake';
+import { unbuildable } from './history';
 import type { Play } from './harness';
 import { markdown, summaryTable, type RunReport } from './report';
 import { runScenario, pathsOf } from './run';
@@ -34,7 +35,7 @@ import {
 /** The default hard cap on one run, in pounds. */
 export const DEFAULT_RUN_CAP_GBP = 1.5;
 /** The estimate a live run is refused on before it starts: one play of a scenario's path. */
-export const PROJECTED_PENCE_PER_PLAY = 30;
+export const PROJECTED_PENCE_PER_PLAY = 20;
 const CREDENTIAL_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY'];
 
 /** Load only the model keys from a 0600 env file; nothing else in it enters the process. */
@@ -143,7 +144,9 @@ export async function conversationsMain(
       `messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`,
     );
   }
-  const plays = scenarios.filter((s) => !notRunnable(s)).reduce((n, s) => n + pathsOf(s).length, 0);
+  const plays = scenarios
+    .filter((s) => !notRunnable(s, unbuildable))
+    .reduce((n, s) => n + pathsOf(s).length, 0);
   const guard = beginGuard({
     runId,
     kind: CONVERSATIONS_KIND,

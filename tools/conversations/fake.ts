@@ -1,7 +1,8 @@
 /**
  * `--fake`: scripted models, so the runner itself is exercised with no live call. The case router
  * carries a message on the open case it is shown, the lead agent answers each turn with the turn's
- * own sample reply, and the judge gives every reply 4/5. What it tests is the runner's path through
+ * own sample reply (reading the quote first when it names a price), and the judge gives every reply
+ * 4/5. What it tests is the runner's path through
  * the desk, the database and the checks, not the desk's wording.
  */
 import { CASE_ROUTER_SYSTEM, type ModelClient } from '@handy-os/agents';
@@ -37,7 +38,11 @@ export function scriptedClient(): {
         : call.system === JUDGE_SYSTEM
           ? FAKE_JUDGE
           : routerReading(),
-    lead: leadScript(() => [leadSend(sample.join('\n\n') || 'Thanks, noted.')]),
+    // A figure is sent only once the case's own quote has been read on the turn (the lead's guard).
+    lead: leadScript(() => [
+      ...(sample.some((b) => b.includes('£')) ? [{ name: 'read_quote', input: { quote_ref: null } }] : []),
+      leadSend(sample.join('\n\n') || 'Thanks, noted.'),
+    ]),
     // The lead agent's brief: no job category is read, so nothing is drafted.
     specialist: () => ({ category: null }),
     composer: () => composerWrites('Thanks for your message.'),
