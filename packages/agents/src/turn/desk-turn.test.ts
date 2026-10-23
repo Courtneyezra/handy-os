@@ -309,6 +309,30 @@ describe('the lead agent on the desk', () => {
     expect(agentCalls(door)).toHaveLength(0);
   });
 
+  // The golden conversation's live run (23 Oct 2026): with "solid or hollow?" open, "Thanks" and
+  // "Cheers" each got the question again and raised a card for Ben.
+  it('answers a plain thanks or cheers with nothing: no model, no hold, no question again', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const { door, decisions } = leadDoor([
+      { tools: [send('Do you know if the door is solid or hollow?')] },
+      final(),
+    ]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'I need a door planing after new carpets' });
+    expect(first.received).toEqual(['Do you know if the door is solid or hollow?']);
+    const before = agentCalls(door).length;
+    const sentBefore = door.gate.sent.length;
+    for (const text of ['Thanks', 'Cheers 👍']) {
+      decisions.length = 0;
+      const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
+      expect(received, text).toEqual([]);
+      expect(result.delivered, text).toBe(false);
+      expect(file.held, text).toEqual([]);
+      expect(decisions.flat().map((d) => d.action)).toEqual(['turn.acknowledgement']);
+    }
+    expect(agentCalls(door)).toHaveLength(before);
+    expect(door.gate.sent).toHaveLength(sentBefore);
+  });
+
   it('records the brief, sends its one reply, moves the case on when the gate passes, and logs its decisions', async () => {
     const sent = vi.fn(async () => {});
     const { door, decisions } = leadDoor(

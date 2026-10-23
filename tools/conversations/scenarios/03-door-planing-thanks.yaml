@@ -43,8 +43,8 @@ turns:
 - customer: [Thanks]
   media: []
   expect:
-    sample: ['No worries 🙂']
-    checks: [routes_to_open_case, no_generic_ack, no_escalation, 'max_bubbles:1']
+    sample: []
+    checks: [routes_to_open_case, silent, no_generic_ack, no_escalation]
 - event: quote drafted, handyman approves, link sent
   expect:
     sample: ['Here''s your quote for planing the door: [link]', 'Any questions, happy to answer.']
@@ -52,7 +52,7 @@ turns:
 - customer: [Cheers]
   media: []
   expect:
-    sample: ['No worries 🙂']
-    checks: [routes_to_open_case, no_generic_ack, no_escalation, 'max_bubbles:1']
+    sample: []
+    checks: [routes_to_open_case, silent, no_generic_ack, no_escalation]
 global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The price is promised only once nothing about the job is open. A thanks or an ok gets a few words or nothing, never a stock acknowledgement.
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.

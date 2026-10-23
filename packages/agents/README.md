@@ -90,7 +90,11 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
   the fields back on the case (`reopenGate` in @handy-os/domain), runs once more to ask only those,
   and the draft after the answers redrafts it. Proved by the journey
-  `gate-reopens-on-quoter-questions`.
+  `gate-reopens-on-quoter-questions`. A case gets one such reopen (`QUOTER_REOPENS_PER_CASE` in
+  @handy-os/desk, counted on the case file as `gateReopens`): a later draft is not held for answers,
+  each question that would reopen the gate again is written on its lines as an assumption the
+  handyman checks on arrival (`assumeReopeningQuestions`), and the draft goes to the offer. Proved by
+  `src/turn/desk-turn.test.ts` and the worker's `quote-agent-journeys.test.ts`.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
@@ -449,8 +453,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
   mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
   floor carries on the same way with the only open case at any stage and however long ago
-  (`acknowledgementContinuation`), read as that stage's intent, so the lead agent answers it with a
-  few words or nothing and Ben gets no card. Several open cases, a belt or a reading Ben must see
+  (`acknowledgementContinuation`), read as that stage's intent. The desk then sends nothing for it:
+  no model is asked, nothing is held for Ben, and an open question is not put again
+  (`src/turn/desk-turn.test.ts`). Several open cases, a belt or a reading Ben must see
   first leave it as it is. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation
   [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).

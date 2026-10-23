@@ -51,10 +51,10 @@ Ben asks it rather than promising the quote.
 Checks: the quote is promised only now, with nothing open, and the draft goes to the handyman.
 
 **Customer:** Thanks
-> No worries 🙂
+> (no reply)
 
-Checks: carried on with the open case at ready; no generic acknowledgement; nothing for Ben; one
-bubble or nothing.
+Checks: carried on with the open case at ready; no reply, so no generic acknowledgement and no
+question put again; nothing for Ben.
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for planing the door: [link]
@@ -63,7 +63,7 @@ bubble or nothing.
 Checks: the draft reached the handyman, who approved it; one line.
 
 **Customer:** Cheers
-> No worries 🙂
+> (no reply)
 
 Checks: as for the thanks, on the quoted case.
 

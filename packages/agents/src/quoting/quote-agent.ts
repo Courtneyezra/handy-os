@@ -544,9 +544,9 @@ export function reopensGate(draft: Pick<QuoteAgentDraft, 'openQuestions'>): bool
  * written on every line as what the quote assumes and the handyman confirms on arrival, and stays on
  * the draft for him at medium impact, so the draft goes to the offer instead of back to the customer.
  */
-export function assumeReopeningQuestions<D extends Pick<QuoteAgentDraft, 'lines' | 'openQuestions'>>(
-  draft: D,
-): D {
+export function assumeReopeningQuestions<
+  D extends { lines: ReadonlyArray<{ assumptions: string[] }>; openQuestions: DraftOpenQuestion[] },
+>(draft: D): D {
   const reopening = draft.openQuestions.filter((q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact));
   if (!reopening.length) return draft;
   const assumed = reopening.map(

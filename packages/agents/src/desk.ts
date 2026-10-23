@@ -247,7 +247,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
-import { safetyEmergencyIn } from './router/case/belts';
+import { plainAcknowledgement, safetyEmergencyIn } from './router/case/belts';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
@@ -1443,6 +1443,27 @@ export class Desk implements DeskLike {
         }
       }
 
+      // A plain thanks or ok needs no reply: no model is asked, nothing is held for Ben, and an open
+      // question is not put again, since it is still on their screen (the golden conversation's
+      // live run, 23 Oct 2026: "Thanks" and "Cheers" each got the question again and a card).
+      if (plainAcknowledgement(turn.body, turn.media.length) && !turn.unopened?.length) {
+        await this.recordLeadDecisions(
+          ctx,
+          file,
+          { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+          [
+            {
+              action: 'turn.acknowledgement',
+              tool: null,
+              arguments: {},
+              autonomy: 'auto',
+              rationale: 'a plain thanks or ok needs no reply',
+              step: 1,
+            },
+          ],
+        );
+        return this.nothing(file, party.personId, runId, calls, 'a plain acknowledgement needs no reply');
+      }
       if (turn.media.some((m) => !m.description))
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
