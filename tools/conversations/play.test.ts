@@ -75,7 +75,10 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
   expect(main!.turns[0]!.replies).toEqual(['Hi, how can I help?']);
   // The burst of two messages is read as one turn and answered once, on one case.
-  expect(check(2, 'one_reply')?.pass).toBe(true);
+  expect(main!.turns[1]!.replies).toEqual([
+    'No worries, I can sort both of those in one visit.',
+    'Have you already got the TV bracket and the Ring doorbell?',
+  ]);
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
   expect(check(3, 'asks_photo')?.pass).toBe(true);
@@ -283,11 +286,11 @@ setup:
   open_cases:
     - kind: quote
       state: sent
-      job: replace kitchen mixer tap; regrout shower
+      job: replace kitchen mixer tap; mount tv
       postcode: NG9 2AB
       lines:
         - { title: Replace kitchen mixer tap, price: '£145.00' }
-        - { title: Regrout bottom three rows of shower tiles, price: '£120.00' }
+        - { title: Mount TV on wall, price: '£120.00' }
 turns:
   - customer: ['How much was the tap bit on its own?']
     expect:
@@ -321,15 +324,17 @@ judge: Friendly.
   const { json, md } = reportIn(root);
   const [quote, booked] = json.scenarios;
   expect(quote!.paths[0]!.setup).toEqual([
-    'a quote sent: Replace kitchen mixer tap £145.00; Regrout bottom three rows of shower tiles £120.00',
+    'a quote sent: Replace kitchen mixer tap £145.00; Mount TV on wall £120.00',
     'the conversation is with the desk, not the handyman (handyman_claimed: false)',
   ]);
   // The earlier messages are the start of the transcript, the quote link among them.
   const before = quote!.paths[0]!.transcript.filter((l) => l.history);
   expect(before.some((l) => l.from === 'ben' && /\/q\/[A-Za-z0-9_-]+/.test(l.text))).toBe(true);
   expect(quote!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);
+  expect(booked!.paths[0]!.error).toBeNull();
   expect(booked!.paths[0]!.setup).toEqual([
-    'a job booked for 2026-10-28 with the deposit paid: Fit a new back door lock',
+    '2026-10-28 was not offered; booked 2026-10-26 instead',
+    'a job booked for 2026-10-26 with the deposit paid: Fit a new back door lock',
     'the handyman holds the conversation',
   ]);
   expect(booked!.paths[0]!.turns[0]!.checks.filter((c) => !c.pass)).toEqual([]);

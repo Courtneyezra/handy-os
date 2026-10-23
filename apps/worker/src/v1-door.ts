@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The door the V1 journeys are played through.
  *
@@ -412,9 +413,6 @@ const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
   },
 });
 
-/** The two small jobs' details, as the customer gave them (the captain, 23 Oct 2026: mixed odd jobs still need details). */
-const DETAILS = 'a standard toilet seat swap; one small frame for the hallway';
-
 /** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
 const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   const last = messages.at(-1);
@@ -505,13 +503,15 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ...oddJobsBrief(n, {
             postcode: 'NG9 2AB',
             customer_supplies_materials: true,
-            job_details: DETAILS,
+            [jobFieldKey('job_details', 'replace toilet seat')]: 'a standard toilet seat swap',
+            [jobFieldKey('job_details', 'hang picture')]: 'one small frame for the hallway',
           }),
           input: {
             ...oddJobsBrief(n, {
               postcode: 'NG9 2AB',
               customer_supplies_materials: true,
-              job_details: DETAILS,
+              [jobFieldKey('job_details', 'replace toilet seat')]: 'a standard toilet seat swap',
+              [jobFieldKey('job_details', 'hang picture')]: 'one small frame for the hallway',
             }).input,
             settled_questions: [
               ...(/questions the customer has not answered yet: (.*)/.exec(opening)?.[1] ?? '').matchAll(

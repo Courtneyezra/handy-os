@@ -27,7 +27,7 @@
  */
 import { GATE_TAXONOMY, type LeadTool } from '@handy-os/contracts';
 import { RE_FIGURE, type ModelCallRecord } from '@handy-os/desk';
-import { requiredFields } from '@handy-os/domain';
+import { acceptedFields } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
 import type { CallContext, ModelClient } from '../models/shape';
@@ -149,12 +149,8 @@ const labelOf = (field: { key: string; label: string }) =>
 
 type TaxonomyField = (typeof GATE_TAXONOMY.categories)[number]['fields'][number];
 
-/**
- * The fields an extraction under a category reads: the category's own and, on a list (odd_jobs),
- * the fields each listed job's own kind of work needs (`requiredFields` in @handy-os/domain).
- */
 export function extractionFields(category: string, jobType: unknown = null): TaxonomyField[] {
-  return requiredFields(GATE_TAXONOMY, {
+  return acceptedFields(GATE_TAXONOMY, {
     category,
     fields: { job_type: { value: jobType, confidence: 1 } },
   }) as TaxonomyField[];

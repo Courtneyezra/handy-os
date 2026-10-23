@@ -371,10 +371,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
       fields: { job_type: { value: job, confidence: 1 } },
     })
       .filter((f) => !['job_type', 'customer_supplies_materials'].includes(f.key))
-      .map((f) => {
-        const values = GATE_TAXONOMY.categories.flatMap((c) => c.fields).find((x) => x.key === f.key)?.values;
-        return [f.key, said(values?.[0] ?? 'as the customer described')];
-      }),
+      .map((f) => [f.key, said(f.values?.[0] ?? 'as the customer described')]),
   );
   const step = (lead: SeedStep['lead']): SeedStep => ({
     lead,
@@ -610,6 +607,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         day: day.day,
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
         ...(pickADay ? { tier: pickADay.tier } : {}),
       }),
       'checkout',

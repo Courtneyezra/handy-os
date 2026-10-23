@@ -1,4 +1,4 @@
-import { jobFieldKey } from '@handy-os/domain';
+import { jobFieldKey, listedJobs } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -424,7 +424,7 @@ const updateBrief: LeadToolDef<{
   category: string | null;
   fields: {
     key: string;
-    job?: string | null;
+    job?: number | null;
     value: BriefValue;
     confidence: number;
     evidence_message: number;
@@ -439,7 +439,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts with job set to that exact job_type entry; use null for shared fields. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts with job set to its one-based position in job_type; use 0 for shared fields. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -466,7 +466,7 @@ const updateBrief: LeadToolDef<{
       fields: z.array(
         z.strictObject({
           key: z.string(),
-          job: z.string().nullable().optional(),
+          job: z.number().int().min(0).nullable().optional(),
           value: z.union([z.string(), z.number(), z.boolean()]),
           confidence: z.number(),
           evidence_message: z.number().int(),
@@ -514,7 +514,13 @@ const updateBrief: LeadToolDef<{
     const jobType =
       args.fields.find((f) => f.key === 'job_type')?.value ?? ctx.leadCase.brief.fields.job_type?.value;
     const rules = categoryFields(category, jobType);
-    args.fields = args.fields.map((f) => (f.job ? { ...f, key: jobFieldKey(f.key, f.job) } : f));
+    const jobs = listedJobs(GATE_TAXONOMY, category, jobType);
+    if (args.fields.some((f) => f.job != null && f.job !== 0 && !jobs[f.job - 1]))
+      return refuse('job must name a position on the current job_type list');
+    args.fields = args.fields.map((f) => {
+      const job = f.job == null || f.job === 0 ? null : jobs[f.job - 1]!;
+      return job ? { ...f, key: jobFieldKey(f.key, job.job, job.occurrence) } : f;
+    });
     // A value outside the ones the taxonomy lists for a field is not that field.
     const unlisted = (key: string, value: BriefValue) =>
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;

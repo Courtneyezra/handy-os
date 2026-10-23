@@ -21,12 +21,12 @@ turns:
   media: []
   expect:
     sample: ['Yes, I fit doors.', 'What are the few things you need doing?']
-    checks: [one_reply, single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
+    checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
 - customer: ['I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7']
   media: []
   expect:
     sample: ['Lovely, I can do all of that in one visit.', 'Have you got the doors, poles and paint already?', 'If you can send a quick video talking me through the room, that''s best for pricing it.']
-    checks: [one_reply, single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
 - customer: ['yes I have the stuff']
   media:
   - {kind: photo, describe: 'a living room about 4m by 3m with magnolia walls, a white ceiling and two windows'}

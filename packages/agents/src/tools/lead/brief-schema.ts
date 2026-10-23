@@ -1,6 +1,6 @@
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { z } from 'zod';
-import { requiredFields } from '@handy-os/domain';
+import { acceptedFields } from '@handy-os/domain';
 
 export const RE_BRIEF_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
 
@@ -72,28 +72,11 @@ export interface BriefFieldRule {
   values?: string[];
 }
 
-/**
- * The fields a brief in this category may hold. A list category (odd_jobs) holds its own and the
- * fields of every other kind of work, because each job on its list is scoped against its own kind
- * (`requiredFields` in @handy-os/domain); a key two kinds share takes the values of both.
- */
 export function categoryFields(category: string | null, jobType: unknown = null): BriefFieldRule[] {
-  const entry = GATE_TAXONOMY.categories.find((c) => c.id === category);
-  if (!entry) return [];
-  if (!entry.scopeEachJob) return entry.fields.map(({ key, label, values }) => ({ key, label, values }));
-  if (jobType)
-    return requiredFields(GATE_TAXONOMY, {
-      category,
-      fields: { job_type: { value: jobType, confidence: 1 } },
-    });
-  const fields = new Map<string, BriefFieldRule>();
-  for (const c of [entry, ...GATE_TAXONOMY.categories.filter((c) => c.id !== entry.id)])
-    for (const { key, label, values } of c.fields) {
-      const seen = fields.get(key);
-      if (!seen) fields.set(key, { key, label, values });
-      else if (seen.values) seen.values = values ? [...new Set([...seen.values, ...values])] : undefined;
-    }
-  return [...fields.values()];
+  return acceptedFields(GATE_TAXONOMY, {
+    category,
+    fields: { job_type: { value: jobType, confidence: 1 } },
+  });
 }
 
 /**
@@ -151,10 +134,11 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
       z.strictObject({
         key: z.enum(keys as [string, ...string[]]),
         job: z
-          .string()
-          .nullable()
+          .number()
+          .int()
+          .min(0)
           .describe(
-            'Exact job from the semicolon-separated job_type for per-job fields; null for shared fields',
+            'One-based position in the semicolon-separated job_type for per-job fields; 0 for shared fields',
           ),
         value: z.union([z.string(), z.number(), z.boolean()]),
         confidence: z.number().min(0).max(1),

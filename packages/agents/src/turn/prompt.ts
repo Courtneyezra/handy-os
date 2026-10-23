@@ -6,7 +6,7 @@
  * instruction (the injection cases of the adversarial suite).
  */
 import { GATE_TAXONOMY, type StateConfigEntry } from '@handy-os/contracts';
-import { listedJobs } from '@handy-os/domain';
+import { acceptedFields, listedJobs } from '@handy-os/domain';
 import {
   LEAD_TEMPLATES,
   caseQuestionBudget,
@@ -52,13 +52,13 @@ function listedJobsBlock(c: LeadCase): string[] {
   return [
     ...(jobs.length
       ? [
-          `Each job on the list, scoped from the fields its own kind of work needs (record them under these keys; a job with no kind needs only the list's own fields):\n${jobs
-            .map(({ job, category }) => {
+          `Each job on the list, scoped from the fields its own kind of work needs (record each field with job set to the numbered position below; a job with no kind needs its own job_details):\n${jobs
+            .map(({ job, position, category }) => {
               const fields = (category?.listFields ?? []).map((key) => {
                 const field = category!.fields.find((f) => f.key === key)!;
                 return `${field.key}: ${field.label}; evidence ${field.evidence}`;
               });
-              return `- ${job}${category ? ` (${category.id}): ${fields.join('; ')}` : ': no kind of work of its own'}`;
+              return `- Job ${position}: ${job}${category ? ` (${category.id}): ${fields.join('; ')}` : ': no kind of work of its own'}`;
             })
             .join('\n')}`,
         ]
@@ -104,9 +104,10 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
       : []),
     `quote: ${c.quote ? `${c.quote.status} (${c.quote.ref})` : 'none'}`,
   ];
+  const labels = new Map(acceptedFields(GATE_TAXONOMY, c.brief).map((f) => [f.key, f.label]));
   const brief = Object.entries(c.brief.fields).map(
     ([key, f]) =>
-      `- ${key}: ${JSON.stringify(f.value)} (confidence ${f.confidence}, from message ${f.evidence ?? '?'})`,
+      `- ${key}${key.includes('__') && labels.has(key) ? ` (${labels.get(key)})` : ''}: ${JSON.stringify(f.value)} (confidence ${f.confidence}, from message ${f.evidence ?? '?'})`,
   );
   const thread = c.thread.map((m) => {
     const media = m.media.length
@@ -124,7 +125,7 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
       Object.entries(c.brief.notes ?? {})
         .map(
           ([key, f]) =>
-            `- ${key}: ${JSON.stringify(f.value)} (confidence ${f.confidence}, from message ${f.evidence ?? '?'})`,
+            `- ${key}${key.includes('__') && labels.has(key) ? ` (${labels.get(key)})` : ''}: ${JSON.stringify(f.value)} (confidence ${f.confidence}, from message ${f.evidence ?? '?'})`,
         )
         .join('\n') || '- none'
     }`,

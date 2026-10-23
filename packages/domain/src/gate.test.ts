@@ -428,6 +428,21 @@ describe('the gate on a list of jobs', () => {
     ]);
   });
 
+  it('requires separate evidence for repeated identical jobs', () => {
+    const brief = listed({
+      job_type: { value: 'hang picture; hang picture', confidence: 1 },
+      [jobFieldKey('job_details', 'hang picture')]: { value: 'small frame', confidence: 1 },
+    });
+    expect(gate(LIST, brief).missing.map((f) => f.key)).toEqual([
+      jobFieldKey('job_details', 'hang picture', 2),
+    ]);
+    brief.fields = {
+      ...brief.fields,
+      [jobFieldKey('job_details', 'hang picture', 2)]: { value: 'large frame', confidence: 1 },
+    };
+    expect(gate(LIST, brief).verdict).toBe('pass');
+  });
+
   it('gives a list one more question for each job scoped against its own kind of work', () => {
     expect(questionBudgetOf(LIST, listed({}))).toBe(8);
     expect(gate(LIST, listed({})).questionsRemaining).toBe(6);

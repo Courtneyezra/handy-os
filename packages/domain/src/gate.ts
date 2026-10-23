@@ -31,6 +31,7 @@ export interface GateFieldRule {
   label: string;
   evidence: GateEvidence;
   minConfidence: number;
+  values?: string[];
 }
 
 export interface GateCategoryRule {
@@ -115,6 +116,8 @@ export function categoryRule(rules: GateRules, category: string | null): GateCat
 /** One job on a list category's job_type, and the category whose kind of work it is, if any. */
 export interface ListedJob {
   job: string;
+  position: number;
+  occurrence: number;
   category: GateCategoryRule | null;
 }
 
@@ -133,8 +136,11 @@ export function listedJobs(
     .split(';')
     .map((job) => job.trim())
     .filter(Boolean)
-    .map((job) => ({
+    .map((job, index, jobs) => ({
       job,
+      position: index + 1,
+      occurrence:
+        jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
       category:
         rules.categories.find(
           (c) => c.id !== list.id && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job),
@@ -142,11 +148,11 @@ export function listedJobs(
     }));
 }
 
-export function jobFieldKey(key: string, job: string): string {
+export function jobFieldKey(key: string, job: string, occurrence = 1): string {
   let id = 14695981039346656037n;
   for (const c of job.trim().toLowerCase())
     id = BigInt.asUintN(64, (id ^ BigInt(c.codePointAt(0)!)) * 1099511628211n);
-  return `${key}__${id.toString(16)}`;
+  return `${key}__${id.toString(16)}${occurrence > 1 ? `_${occurrence}` : ''}`;
 }
 
 /**
@@ -160,19 +166,42 @@ export function requiredFields(
   rules: Pick<GateRules, 'categories'>,
   brief: Pick<GateBriefInput, 'category' | 'fields'>,
 ): GateFieldRule[] {
+  return fieldsForBrief(rules, brief, true);
+}
+
+export function acceptedFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+): GateFieldRule[] {
+  return fieldsForBrief(rules, brief, false);
+}
+
+function fieldsForBrief(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  requiredOnly: boolean,
+): GateFieldRule[] {
   const category = categoryRule(rules as GateRules, brief.category);
   if (!category) return [];
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
   const other = new Set(category.otherJobFields ?? []);
-  const required = category.fields.filter((f) => !jobs.length || !other.has(f.key));
-  for (const { job, category: kind } of jobs) {
-    const source = kind?.listFields ? kind.fields : category.fields;
-    for (const key of kind?.listFields ?? category.otherJobFields ?? []) {
-      const rule = source.find((f) => f.key === key);
-      if (rule) required.push({ ...rule, key: jobFieldKey(key, job), label: `${job}: ${rule.label}` });
+  const fields = category.fields.filter((f) => !jobs.length || !other.has(f.key));
+  for (const { job, position, occurrence, category: kind } of jobs) {
+    const source = kind?.listFields ? kind.fields : category.fields.filter((f) => other.has(f.key));
+    for (const rule of source) {
+      if (
+        rule.key === 'job_type' ||
+        (requiredOnly && kind?.listFields && !kind.listFields.includes(rule.key))
+      )
+        continue;
+      fields.push({
+        ...rule,
+        key: jobFieldKey(rule.key, job, occurrence),
+        label: `Job ${position} (${job}): ${rule.label}`,
+      });
     }
   }
-  return required;
+  return fields;
 }
 
 /**

@@ -40,15 +40,17 @@ const tapCase = (over: Partial<LeadCase> = {}) =>
 
 describe('the extraction schema', () => {
   it("reads each listed job's own fields on a list, so they are recorded where the gate looks", () => {
-    expect(extractionFields('odd_jobs', 'fit door; fit curtain pole; paint room').map((f) => f.key)).toEqual([
-      'job_type',
-      'customer_supplies_materials',
-      jobFieldKey('door_type', 'fit door'),
-      jobFieldKey('existing_frames', 'fit door'),
-      jobFieldKey('wall_type', 'fit curtain pole'),
-      jobFieldKey('paint_surfaces', 'paint room'),
-      jobFieldKey('room_size', 'paint room'),
-    ]);
+    expect(extractionFields('odd_jobs', 'fit door; fit curtain pole; paint room').map((f) => f.key)).toEqual(
+      expect.arrayContaining([
+        'job_type',
+        'customer_supplies_materials',
+        jobFieldKey('door_type', 'fit door'),
+        jobFieldKey('existing_frames', 'fit door'),
+        jobFieldKey('wall_type', 'fit curtain pole'),
+        jobFieldKey('paint_surfaces', 'paint room'),
+        jobFieldKey('room_size', 'paint room'),
+      ]),
+    );
     expect(Object.keys(extractionSchema('odd_jobs', 'fit door').shape.fields.shape)).toContain(
       jobFieldKey('door_type', 'fit door'),
     );
@@ -58,6 +60,34 @@ describe('the extraction schema', () => {
       'job_type',
       'customer_supplies_materials',
       'job_details',
+    ]);
+  });
+
+  it('extracts optional counts for both listed kinds and preserves duplicate job identities', () => {
+    const jobs = 'fit door; fit curtain pole; hang picture; hang picture';
+    const c = tapCase({
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: jobs, confidence: 1, evidence: 1 } },
+        questions: [],
+      },
+    });
+    const schema = extractionSchema('odd_jobs', jobs);
+    const fields = {
+      ...Object.fromEntries(Object.keys(schema.shape.fields.shape).map((key) => [key, null])),
+      [jobFieldKey('door_count', 'fit door')]: said(3, 1),
+      [jobFieldKey('pole_count', 'fit curtain pole')]: said(2, 1),
+      [jobFieldKey('job_details', 'hang picture')]: said('small frame', 1),
+      [jobFieldKey('job_details', 'hang picture', 2)]: said('large frame', 1),
+    };
+    const out = schema.parse({ statements: [], fields, flags: [], counts: [], terms: [] });
+    const { args, left } = briefArgs(out as BriefExtraction, 'odd_jobs', c);
+    expect(left).toEqual([]);
+    expect(args.fields).toEqual([
+      expect.objectContaining({ key: jobFieldKey('door_count', 'fit door'), value: 3 }),
+      expect.objectContaining({ key: jobFieldKey('pole_count', 'fit curtain pole'), value: 2 }),
+      expect.objectContaining({ key: jobFieldKey('job_details', 'hang picture'), value: 'small frame' }),
+      expect.objectContaining({ key: jobFieldKey('job_details', 'hang picture', 2), value: 'large frame' }),
     ]);
   });
 

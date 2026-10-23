@@ -186,6 +186,7 @@ it("reads a list's per-job fields back as fields, and a value the taxonomy does 
       fields: {
         job_type: { value: 'fit door; paint room', confidence: 0.95, evidence: 1 },
         [jobFieldKey('door_type', 'fit door')]: { value: 'internal', confidence: 0.9, evidence: 1 },
+        [jobFieldKey('door_count', 'fit door')]: { value: 3, confidence: 0.9, evidence: 1 },
       },
       notes: { wall_type: { value: 'wallpaper', confidence: 0.9, evidence: 1 } },
     },
@@ -195,6 +196,7 @@ it("reads a list's per-job fields back as fields, and a value the taxonomy does 
   );
   const brief = leadBriefOf(file, byTurn);
   expect(brief.fields[jobFieldKey('door_type', 'fit door')]).toMatchObject({ value: 'internal' });
+  expect(brief.fields[jobFieldKey('door_count', 'fit door')]).toMatchObject({ value: '3' });
   expect(brief.fields).not.toHaveProperty('wall_type');
   expect(brief.notes?.wall_type).toMatchObject({ value: 'wallpaper' });
 });

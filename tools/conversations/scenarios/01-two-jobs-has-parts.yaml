@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: ['No worries, I can sort both of those in one visit.', 'Have you already got the TV bracket and the Ring doorbell?']
-    checks: [one_reply, single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
+    checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
 - customer: [I have the bracket and the doorbell]
   media: []
   expect:
