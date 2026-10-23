@@ -1918,7 +1918,7 @@ export const ManualQuoteStartView = z.object({
   materials: z.array(z.object({ skuCode: z.string(), name: z.string() })),
   receipts: z.array(z.object({ documentId: id, createdAt: z.iso.datetime() })),
   /** The rate an emergency is priced at, shown to Ben where he prices one. */
-  emergencyRate: EmergencyRate,
+  emergencyRate: EmergencyRate.nullable(),
 });
 
 /**

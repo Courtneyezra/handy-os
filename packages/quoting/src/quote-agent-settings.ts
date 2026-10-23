@@ -13,7 +13,7 @@
  *                        it changes; the rest keep `DEFAULT_PRICE_FACTORS`, the launch set
  *   quoting.emergency_rate  the published emergency attendance rate Ben's emergency quote is priced at
  *                        (call C3a): labour by the hour and the least an emergency is charged.
- *                        `DEFAULT_EMERGENCY_RATE` when unset
+ *                        no default; emergency quoting requires a configured rate
  *
  * A row that does not hold a valid value is ignored and the default stands, as with the pricing
  * settings.
@@ -301,13 +301,6 @@ export const EmergencyRateSchema = z.strictObject({
 });
 export type EmergencyRateSetting = z.infer<typeof EmergencyRateSchema>;
 
-/** An invented placeholder until the business publishes its own with the quoting.emergency_rate setting. */
-export const DEFAULT_EMERGENCY_RATE: EmergencyRateSetting = {
-  version: 1,
-  hourlyPence: 9_000,
-  minimumChargePence: 9_000,
-};
-
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -353,8 +346,8 @@ export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFacto
 export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> =>
   (await read(scope, 'quoting.price_card')) ?? DEFAULT_PRICE_CARD;
 
-export const loadEmergencyRate = async (scope: BusinessScope): Promise<EmergencyRateSetting> =>
-  (await read(scope, 'quoting.emergency_rate')) ?? DEFAULT_EMERGENCY_RATE;
+export const loadEmergencyRate = async (scope: BusinessScope): Promise<EmergencyRateSetting | null> =>
+  read(scope, 'quoting.emergency_rate');
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

@@ -151,3 +151,15 @@ it('keeps the manual builder closed to a handyman without operator authority', a
   await screen.findByText('There is nothing at this address');
   expect(view.calls.map((c) => c.path)).toEqual(['/v1/me']);
 });
+
+it('disables emergency quoting until a business rate is configured', async () => {
+  renderApp({
+    at: `/desk/jobs/${work.jobId}/manual-quote`,
+    answers: {
+      ...base,
+      ...answer('deskManualQuote', { ...start, emergencyRate: null }, params),
+    },
+  });
+  expect(await screen.findByText('Set the emergency attendance rate in settings first')).toBeVisible();
+  expect(screen.getByLabelText('Price as an emergency')).toBeDisabled();
+});

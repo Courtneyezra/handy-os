@@ -154,8 +154,19 @@ it('prices an emergency at the published attendance rate, never a multiplier, an
   const api = app();
   const start = await api.fetch(request('deskManualQuote', jobId));
   expect((await start.json()) as Record<string, unknown>).toMatchObject({
-    emergencyRate: { version: 1, hourlyPence: 9000, minimumChargePence: 9000 },
+    emergencyRate: null,
   });
+  for (const route of ['deskManualQuotePreview', 'deskManualQuoteSend'] as const) {
+    const response = await api.fetch(
+      request(route, jobId, {
+        ...inputs,
+        emergency: true,
+        ...(route === 'deskManualQuoteSend' ? { previewKey: 'a'.repeat(64) } : {}),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain('Set the emergency attendance rate in settings first');
+  }
   // The business publishes its own rate: £84 an hour, at least £120.
   await withBusiness(t.db, seeded.first, (scope) =>
     setQuotingSetting(
@@ -213,6 +224,24 @@ it('prices an emergency at the published attendance rate, never a multiplier, an
     signals: { urgency: 'emergency' },
   });
   expect(version.lines[0]).toMatchObject({ priceBasis: 'scaled', aiLabourPence: 16_800 });
+  await approveOrEditQuote(t.db, seeded.first, {
+    versionId: version.id,
+    byPartyId: seeded.first.parties.operator,
+    edit: {
+      lines: [
+        { lineKey: 'leak', minutes: 30 },
+        { lineKey: 'extra', add: { title: 'Secure pipe', category: 'plumbing_minor', minutes: 30 } },
+      ],
+    },
+  });
+  const edited = await withBusiness(
+    t.db,
+    seeded.first,
+    async (scope) => (await loadQuoteForJob(scope, jobId))!.current!,
+  );
+  expect(edited.totalPence).toBe(12_000);
+  expect(edited.lines.map((line) => line.labourPence)).toEqual([4200, 4200]);
+  expect(edited.lines.reduce((sum, line) => sum + line.adjustmentPence, 0)).toBe(3600);
 });
 
 it('checks operator permission at the route and writer and keeps jobs in their business', async () => {

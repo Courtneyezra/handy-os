@@ -110,11 +110,11 @@ Receipt costs still require an existing uploaded receipt and are flagged for Ben
 
 A genuine emergency (ruling 256) stays with Ben's bridged call. When he prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
-(`quoting.emergency_rate`: an hourly rate and the least an emergency is charged, topped up on the
-first line; `DEFAULT_EMERGENCY_RATE`, an invented placeholder, when unset), never a multiplier he
-picks (call C3a). The builder shows the rate. The lines keep it as their rate a minute
-(`priceBasis: scaled`), so an edited time is priced at it again, and the version records the rate
-as `pricing.emergencyRate`.
+(`quoting.emergency_rate`: an hourly rate and a job-level minimum). There is no default:
+until the business configures its rate, preview and send refuse with “Set the emergency attendance
+rate in settings first”, and the builder disables the emergency option. Category guardrails do not
+change emergency labour. Every edit, including added lines, uses the recorded `pricing.emergencyRate`;
+the job minimum is an adjustment, never part of a line's scalable rate.
 
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.

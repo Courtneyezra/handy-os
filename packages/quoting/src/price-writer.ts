@@ -64,7 +64,6 @@ import {
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
-  labourAtRate,
   replayPriceFactors,
   type PriceFactorBasis,
   nextReissue,
@@ -132,7 +131,7 @@ import {
   PriceCardSchema,
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
-  type EmergencyRateSetting,
+  EmergencyRateSchema,
 } from './quote-agent-settings';
 import { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
 import {
@@ -203,6 +202,7 @@ export class QuoteEditRejectedError extends Error {
 
 /** What a version remembers of how it was priced, so an edit prices under the same conditions. */
 const PricingRecord = z.looseObject({
+  emergencyRate: EmergencyRateSchema.optional(),
   signals: z
     .object({
       urgency: z.enum(['standard', 'priority', 'emergency']),
@@ -1554,27 +1554,6 @@ async function manualJob(scope: BusinessScope, jobId: string) {
   return job;
 }
 
-/**
- * Each line's labour at the published emergency attendance rate (call C3a), the least an emergency is
- * charged topped up on the first line: a rate the business publishes, never a multiplier Ben picks.
- * The lines keep it as their rate a minute, so an edited time is priced at it again.
- */
-function atEmergencyRate(plan: EditPlan, rate: EmergencyRateSetting): void {
-  const labour = plan.lines.map((line) => labourAtRate(line.reprice.timeEstimateMinutes, rate.hourlyPence));
-  const short = Math.max(0, rate.minimumChargePence - labour.reduce((sum, pence) => sum + pence, 0));
-  if (labour.length) labour[0]! += short;
-  plan.lines.forEach((line, i) => {
-    line.reprice.labour = {
-      kind: 'scaled',
-      pricedLabourPence: labour[i]!,
-      pricedMinutes: line.reprice.timeEstimateMinutes,
-      atRate: true,
-    };
-    line.facts.aiLabourPence = labour[i]!;
-  });
-}
-
-/** An emergency is priced as one: the guardrails give it the emergency ceiling. */
 const EMERGENCY_SIGNALS: ContextualSignals = { ...STANDARD_SIGNALS, urgency: 'emergency' };
 
 async function priceManual(
@@ -1611,12 +1590,25 @@ async function priceManual(
     line.facts.checkReason = null;
   }
   const emergencyRate = emergency ? await loadEmergencyRate(scope) : null;
-  if (emergencyRate) atEmergencyRate(plan, emergencyRate);
+  if (emergency && !emergencyRate)
+    throw new QuoteEditRejectedError(['Set the emergency attendance rate in settings first']);
   const signals = emergencyRate ? EMERGENCY_SIGNALS : STANDARD_SIGNALS;
   const totals = reprice(
-    { lines: plan.lines.map((l) => l.reprice), signals, batchDiscountPercent: 0 },
+    {
+      lines: plan.lines.map((l) => l.reprice),
+      signals,
+      batchDiscountPercent: 0,
+      ...(emergencyRate ? { emergencyRate } : {}),
+    },
     settings,
   );
+  if (emergencyRate) {
+    for (const line of plan.lines) {
+      line.facts.aiLabourPence = totals.lineItems.find(
+        (priced) => priced.lineId === line.reprice.lineId,
+      )!.guardedPricePence;
+    }
+  }
   const depositPence = depositFor(
     totals.finalPricePence,
     totals.totalMaterialsWithMarginPence,
@@ -2110,6 +2102,20 @@ async function priceEdit(
           {
             lines: pricingLines.map((l) => l.reprice),
             signals: record.signals,
+            ...(record.emergencyRate
+              ? {
+                  emergencyRate: {
+                    ...record.emergencyRate,
+                    minimumChargePence: Math.max(
+                      0,
+                      record.emergencyRate.minimumChargePence -
+                        preservedLines
+                          .filter((line) => line.status !== 'declined')
+                          .reduce((sum, line) => sum + line.labourPence + line.adjustmentPence, 0),
+                    ),
+                  },
+                }
+              : {}),
             batchDiscountPercent,
             ...(record.batchDiscountReasoning
               ? { batchDiscountReasoning: record.batchDiscountReasoning }

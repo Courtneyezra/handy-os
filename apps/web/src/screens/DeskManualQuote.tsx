@@ -91,6 +91,7 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
           <input
             type="checkbox"
             checked={emergency}
+            disabled={!catalogue.emergencyRate}
             onChange={(e) => {
               setEmergency(e.target.checked);
               setReview(null);
@@ -101,9 +102,15 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
           <span>Price as an emergency</span>
         </label>
         <p className="hs-tiny hs-mut">
-          Emergency attendance rate: {formatPence(catalogue.emergencyRate.hourlyPence)} an hour, at least{' '}
-          {formatPence(catalogue.emergencyRate.minimumChargePence)}. The business publishes it; every line's
-          labour is priced at it.
+          {catalogue.emergencyRate ? (
+            <>
+              Emergency attendance rate: {formatPence(catalogue.emergencyRate.hourlyPence)} an hour, at least{' '}
+              {formatPence(catalogue.emergencyRate.minimumChargePence)}. The business publishes it; every
+              line's labour is priced at it.
+            </>
+          ) : (
+            'Set the emergency attendance rate in settings first'
+          )}
         </p>
       </fieldset>
       <fieldset className="hs-card hs-stack" disabled={locked || !!review}>
