@@ -98,7 +98,7 @@ it('forwards a configured model-layer route for imported WhatsApp photos and vid
     };
   });
   const pass = await workDeskQueue(t.db, seeded.first, {
-    providers: createFakeProviders(),
+    providers: createFakeProviders(randomUUID()),
     now: () => NOW,
     quietMs: 0,
     media: { store, provider: { read: async (ref) => (ref === 'photo' ? image : video) } },
@@ -119,7 +119,7 @@ it('clears a previous media hold and its exception when the provider recovers, t
   const received = await arrive([{ contentType: image.contentType, ref: 'photo' }], '');
   await arrive([], 'My kitchen tap is dripping.', received.phone);
   const store = memoryObjectStore({ durability: 'stored' });
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   let available = false;
   const describe = vi.fn(async () =>
     available
@@ -243,7 +243,7 @@ it('clears a previous media hold and its exception when the provider recovers, t
 it('logs a missing provider, acknowledges received media, and escalates an unanswered review at its durable deadline once', async () => {
   const received = await arrive([{ contentType: image.contentType, ref: 'photo' }], 'My tap is dripping.');
   const store = memoryObjectStore({ durability: 'stored' });
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   const onFailure = vi.fn();
   const describe = createMediaDescriber({ env: {}, read: (path) => store.get(path), onFailure });
   const deps = {
@@ -320,7 +320,7 @@ it('stores a photo and video across one pending burst, binds both to its job, an
   );
   const store = memoryObjectStore({ durability: 'stored' });
   const provider = { read: vi.fn(async (ref: string) => (ref === 'photo' ? image : video)) };
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   const pass = await workDeskQueue(t.db, seeded.first, {
     providers,
     now: () => NOW,
@@ -375,7 +375,7 @@ it('stores a photo and video across one pending burst, binds both to its job, an
 
 it('offers text or a call when the download fails, without claiming to see the photo', async () => {
   const received = await arrive([{ contentType: image.contentType, ref: 'unavailable' }]);
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   const store = memoryObjectStore({ durability: 'stored' });
   await workDeskQueue(t.db, seeded.first, {
     providers,
@@ -407,7 +407,7 @@ it('offers text or a call when the download fails, without claiming to see the p
 it('keeps an unsupported voice note visible and sends the honest fallback once, including when it precedes text in the burst', async () => {
   const received = await arrive([{ contentType: 'audio/ogg', ref: 'unsupported' }]);
   await arrive([], 'This is about my tap.', received.phone);
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   const provider = { read: vi.fn(async () => image) };
   const deps = {
     providers,
@@ -444,7 +444,7 @@ it.each([
       text,
     );
     if (burst) await arrive([{ contentType: mediaType, ref: 'unsupported' }], '', received.phone);
-    const providers = createFakeProviders();
+    const providers = createFakeProviders(randomUUID());
     const notify = vi.fn(async () => {});
     const client = new FakeModelClient({
       router: () =>
@@ -512,7 +512,7 @@ it('copies media before routing an accepted job to its handyman and sends no des
     seeded.first.customerPhone,
   );
   const store = memoryObjectStore({ durability: 'stored' });
-  const providers = createFakeProviders();
+  const providers = createFakeProviders(randomUUID());
   const pass = await workDeskQueue(t.db, seeded.first, {
     providers,
     now: () => NOW,
