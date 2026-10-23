@@ -236,8 +236,18 @@ async function readRoute(
           ? acknowledgementContinuation(input.openCases)
           : null))
       : null;
+  // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
+  // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
+  const shown =
+    customer &&
+    input.channel === 'whatsapp' &&
+    !input.openCases.length &&
+    input.mediaCount > 0 &&
+    !input.text.trim() &&
+    !forBen &&
+    urgency === 'none';
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
-  const beltDecided = customer && (forBen || greeting || acknowledgement || !!continuing);
+  const beltDecided = customer && (forBen || greeting || acknowledgement || !!continuing || shown);
   const toHuman = confidence < floor && !beltDecided;
   // More work while the only open case is still being scoped is that case's: every job a customer
   // lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026). "Some jobs"
@@ -249,15 +259,19 @@ async function readRoute(
     intent === 'new_enquiry' &&
     input.channel === 'whatsapp' &&
     !input.openCases.some((c) => c.ref === reading?.case_id)
-      ? scopingContinuation(input.openCases, input.at)
+      ? scopingContinuation(input.openCases, input.at, { scopedToo: false })
       : null;
   // A continuation is the case's own business at its stage: the enquiry until it is quoted.
-  const routed: RouterIntent = continuing ? (STAGE_INTENT[continuing.stage] ?? 'new_enquiry') : intent;
+  const routed: RouterIntent = continuing
+    ? (STAGE_INTENT[continuing.stage] ?? 'new_enquiry')
+    : shown && intent === 'unclear'
+      ? 'new_enquiry'
+      : intent;
   const carriedOn = continuing ?? addedWork;
   const attached = carriedOn
     ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
     : attachCase({
-        intent: toHuman ? 'unclear' : intent,
+        intent: toHuman ? 'unclear' : routed,
         readCaseId: reading?.case_id ?? null,
         text: input.text,
         openCases: input.openCases,

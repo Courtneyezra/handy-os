@@ -199,7 +199,7 @@ describe('SMS and email are not conversational', () => {
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
     expect(reply!.body).toBe(
-      `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
+      `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
     );
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     const card = open.find(
@@ -244,7 +244,7 @@ describe('SMS and email are not conversational', () => {
     expect(routedCalls(client)).toEqual([]);
     const sent = providers.email.sent.filter((m) => m.to === address);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text).toMatch(/we handle enquiries on WhatsApp at/);
+    expect(sent[0]!.text).toMatch(/I'm on WhatsApp at/);
     expect(sent[0]!.inReplyTo).toBe(`<${emailId}@mail.example.invalid>`);
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(open.some((item) => item.conversationId === arrived.conversationId)).toBe(true);
@@ -820,7 +820,7 @@ it('holds SMS on a live job before routing to its handyman', async () => {
       .slice(count)
       .map((m) => m.body),
   ).toEqual([
-    `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
+    `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
   ]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
