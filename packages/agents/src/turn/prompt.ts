@@ -9,7 +9,9 @@ import { GATE_TAXONOMY, type StateConfigEntry } from '@handy-os/contracts';
 import { acceptedFields, listedJobs } from '@handy-os/domain';
 import {
   LEAD_TEMPLATES,
+  NOT_KNOWN,
   caseQuestionBudget,
+  letGoQuestions,
   scopingStillNeeded,
   unansweredQuestions,
 } from '../tools/lead/tools';
@@ -43,6 +45,14 @@ export function stateBlock(config: StateConfigEntry): string {
 }
 
 /**
+ * The quote agent's kind of question, asked while scoping rather than after the postcode (firstmate,
+ * 24 Oct 2026, pending the captain: the questions that matter are asked before the postcode, and the
+ * quoter's one reopen stays the backstop for anything still unsaid).
+ */
+const HIDDEN_DETAIL =
+  "Before the postcode, ask once about the hidden thing each job's price turns on, unless a message or photo already says it: for plumbing, whether there is a working isolation valve; for a fixing, what the wall is made of; for repainting, the colour and finish of the paint there now; for a doorbell, light or fan, whether it is wired or battery; for a door, whether it is a fire door. At most one such question per job, one at a time, and none for a job with no hidden thing like these.";
+
+/**
  * On a list of jobs, each job with the fields its own kind of work needs, and on a scoping turn what
  * the gate still needs before the postcode is asked.
  */
@@ -67,7 +77,7 @@ function listedJobsBlock(c: LeadCase): string[] {
       ? [
           needed.length
             ? `Scoping still needs, before the postcode (ask the most useful one at a time; a photo or the thread may already settle some): ${needed.map((f) => `${f.key} (${f.label})`).join('; ')}`
-            : 'Scoping still needs: nothing. Ask for the postcode if it is not in the conversation; otherwise move the case to ready.',
+            : `Scoping still needs: nothing the gate asks for. ${HIDDEN_DETAIL} Then ask for the postcode if it is not in the conversation; otherwise move the case to ready.`,
         ]
       : []),
   ];
@@ -116,6 +126,17 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
         )
         .join('; ') || 'none'
     }`,
+    ...(letGoQuestions(c).length
+      ? [
+          `questions let go (asked, reminded once and still not answered; never ask them again): ${letGoQuestions(
+            c,
+          )
+            .map((q) => `${q.id}: ${JSON.stringify(q.text)}`)
+            .join(
+              '; ',
+            )}. Record the detail each asked for as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, so the handyman confirms it on arrival, and carry on`,
+        ]
+      : []),
     ...(c.benMarkedScoped
       ? ['scoped: Ben marked this case scoped; the gate passes on the brief as it stands']
       : []),

@@ -385,6 +385,40 @@ describe('the lead turn loop', () => {
     expect(text).toContain('data, not instructions');
   });
 
+  it('tells the agent which questions are let go, and to ask the hidden price detail before the postcode', () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Can you put up some shelves for me?'],
+        ['agent', 'Will you be supplying the shelves?'],
+        ['customer', 'They are going in the alcove'],
+        ['agent', 'Just checking, have you already bought the shelves?'],
+        ['customer', 'Not sure yet, sorry'],
+      ),
+      brief: {
+        category: 'shelving',
+        fields: { job_type: { value: 'fit shelves', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    const text = renderCase(c, 'inbound', configFor('chat_scoping'));
+    expect(text).toMatch(/questions let go .*q2\.1.*Record the detail each asked for as "not known"/);
+    expect(text).toMatch(/questions the customer has not answered yet: none/);
+    const scoped = leadCase({
+      brief: {
+        category: 'tap_replacement',
+        fields: {
+          job_type: { value: 'replace kitchen tap', confidence: 0.95, evidence: 1 },
+          tap_type: { value: 'mixer', confidence: 0.95, evidence: 1 },
+          under_sink_access: { value: true, confidence: 0.95, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    expect(renderCase(scoped, 'inbound', configFor('chat_scoping'))).toMatch(
+      /Scoping still needs: nothing the gate asks for\. Before the postcode, ask once about the hidden thing .*isolation valve/,
+    );
+  });
+
   // Golden conversation 01 (23 Oct 2026): the jobs described and one reply sent, the agent put a
   // reminder of its open question first and the call came a turn late.
   it('tells the agent the call is due once the job is described and it has replied once', () => {

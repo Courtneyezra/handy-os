@@ -6,7 +6,7 @@
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
-import { runLeadTool, unansweredQuestions } from '.';
+import { letGoQuestions, runLeadTool, scopingStillNeeded, unansweredQuestions } from '.';
 import { askParts, sameAsk } from './questions';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadBrief, LeadCase } from './types';
@@ -241,7 +241,7 @@ describe('the questions still open', () => {
       }),
     );
     expect(questions).toEqual([
-      { id: 'q2.1', message: 2, text: 'Will you be supplying the shelves?', asked: 2 },
+      { id: 'q2.1', message: 2, text: 'Will you be supplying the shelves?', asked: 2, lastAsked: 4 },
     ]);
   });
 
@@ -460,9 +460,51 @@ describe('the guards over open questions', () => {
         { n: 7, from: 'customer', text: 'when can you come', at: null, media: [] },
       ],
     });
+    // Asked and reminded, then answered past: it is let go, never asked a third time (ruling 3).
+    expect(await send('Just checking again, are you supplying the new toilet seat?', reminded)).toMatch(
+      /was asked already/,
+    );
+  });
+
+  it('lets a question go once its reminder is answered past, and only then takes "not known"', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Can you put up some shelves for me?'],
+        ['agent', 'Will you be supplying the shelves?'],
+        ['customer', 'They are going in the alcove'],
+        ['agent', 'Just checking, have you already bought the shelves?'],
+      ),
+      brief: {
+        category: 'shelving',
+        fields: { job_type: { value: 'fit shelves', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    const notKnown = {
+      key: 'customer_supplies_shelves',
+      value: 'not known',
+      confidence: 0.9,
+      evidence_message: 3,
+    };
+    // Reminded but not yet answered past: still open, and not known is refused.
+    expect(unansweredQuestions(c)).toHaveLength(1);
     expect(
-      await send('Just checking again, are you supplying the new toilet seat?', reminded),
-    ).toBeUndefined();
+      (await runLeadTool('update_brief', { category: null, fields: [notKnown] }, ALL, toolContext(c)))
+        .refused,
+    ).toMatch(/recorded only for a detail you asked and reminded/);
+    c.thread.push({ n: 5, from: 'customer', text: 'Not sure yet, sorry', at: null, media: [] });
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c).map((q) => q.id)).toEqual(['q2.1']);
+    const ctx = toolContext(c);
+    const recorded = await runLeadTool(
+      'update_brief',
+      { category: null, fields: [{ ...notKnown, evidence_message: 5 }] },
+      ALL,
+      ctx,
+    );
+    expect(recorded.refused).toBeUndefined();
+    expect(ctx.leadCase.brief.fields.customer_supplies_shelves?.value).toBe('not known');
+    expect(scopingStillNeeded(ctx.leadCase).map((f) => f.key)).not.toContain('customer_supplies_shelves');
   });
 
   it('allows a fully scoped case to become ready after the bench reply-5 question', async () => {
@@ -585,8 +627,8 @@ describe('a price asked while scoping is open', () => {
 
   it('reads each part of a two-part question as a question of its own', () => {
     expect(unansweredQuestions(leadCase({ thread: door, brief }))).toEqual([
-      { id: 'q3.1', message: 3, text: 'Is it just the one door?', asked: 1 },
-      { id: 'q3.1b', message: 3, text: 'Is it an internal door?', asked: 1 },
+      { id: 'q3.1', message: 3, text: 'Is it just the one door?', asked: 1, lastAsked: 3 },
+      { id: 'q3.1b', message: 3, text: 'Is it an internal door?', asked: 1, lastAsked: 3 },
     ]);
     expect(askParts('Is it oak, and is it painted?')).toEqual(['Is it oak?', 'Is it painted?']);
     for (const one of [
@@ -607,7 +649,9 @@ describe('a price asked while scoping is open', () => {
       brief,
       settledQuestions: ['q2.2', 'q2.1'],
     });
-    expect(unansweredQuestions(c)).toEqual([{ id: 'q2.1b', message: 2, text: 'Is it internal?', asked: 1 }]);
+    expect(unansweredQuestions(c)).toEqual([
+      { id: 'q2.1b', message: 2, text: 'Is it internal?', asked: 1, lastAsked: 2 },
+    ]);
     const ctx = toolContext(c);
     const marked = await runLeadTool(
       'update_brief',

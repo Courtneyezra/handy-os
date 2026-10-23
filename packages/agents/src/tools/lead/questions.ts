@@ -27,6 +27,8 @@ export interface OpenQuestion {
   text: string;
   /** Times it has been put to the customer: 1, then one more for each reminder. */
   asked: number;
+  /** The message that last put it to them. */
+  lastAsked: number;
 }
 
 /** A reply that says it is coming back to something already asked. */
@@ -108,10 +110,33 @@ export function askParts(question: string): string[] {
 }
 
 /**
- * The questions still waiting on the customer, oldest first. `isInvitation` tells a call invitation
- * apart, which is the call offer's and never a scoping question.
+ * A question put once and reminded once that the customer has answered past since (the captain's
+ * rule via firstmate, 24 Oct 2026, under ruling 3: ask once, remind once, then let it go). It is no
+ * longer waiting: its detail is recorded as not known and the handyman confirms it on arrival.
+ */
+const letGo = (q: OpenQuestion, thread: LeadCase['thread']): boolean =>
+  q.asked >= 2 && thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
+
+/**
+ * The questions still waiting on the customer, oldest first: never one let go after its reminder.
+ * `isInvitation` tells a call invitation apart, which is the call offer's and never a scoping question.
  */
 export function openQuestionsOf(
+  c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
+  isInvitation: (q: string) => boolean,
+): OpenQuestion[] {
+  return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread));
+}
+
+/** The questions let go after their reminder went unanswered: their details are recorded as not known. */
+export function letGoQuestionsOf(
+  c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
+  isInvitation: (q: string) => boolean,
+): OpenQuestion[] {
+  return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread));
+}
+
+function askedQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string) => boolean,
 ): OpenQuestion[] {
@@ -128,10 +153,11 @@ export function openQuestionsOf(
           const again = open.find((q) => sameAsk(text, q.text, job));
           if (again) {
             again.asked++;
+            again.lastAsked = m.n;
             return;
           }
           const suffix = part === 0 ? '' : String.fromCharCode(97 + part);
-          open.push({ id: `q${m.n}.${i + 1}${suffix}`, message: m.n, text, asked: 1 });
+          open.push({ id: `q${m.n}.${i + 1}${suffix}`, message: m.n, text, asked: 1, lastAsked: m.n });
         });
       });
   }
