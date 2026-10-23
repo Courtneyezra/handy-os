@@ -157,6 +157,7 @@ describe('the lead agent on the desk', () => {
   it.each([
     'The leak started this afternoon.',
     'It began an hour ago.',
+    'It was dripping this afternoon.',
     'Since this morning.',
     'This afternoon the leak started.',
     'After work the door broke.',
@@ -200,6 +201,18 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     'Tomorrow morning would be good.',
+    'Tomorrow would be better because I was at work today.',
+    'Later please, I was busy.',
+    'Tonight would be ideal because it started this morning.',
+    'This evening please, it began earlier.',
+    'After work please because I was busy.',
+    'When I get home, since I was away.',
+    'In five minutes please because it started earlier.',
+    'At 3pm please because it began earlier.',
+    'Friday please because I was busy.',
+    'Another time, because I was busy.',
+    'Not now because I was busy.',
+
     'In an hour, when I get home.',
     'In five minutes.',
     'In five minutes if possible.',

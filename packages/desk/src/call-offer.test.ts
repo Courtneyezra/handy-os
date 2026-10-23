@@ -495,8 +495,21 @@ describe('what an answer says', () => {
     ['Yes please. In five minutes if possible.', false],
     ['Yes please. In an hour with whatever qualifier I add.', false],
     ['Yes please. Tomorrow once I am free.', false],
+    ['Yes please. Tomorrow would be better because I was at work today.', false],
+    ['Yes please. Later please, I was busy.', false],
+    ['Yes please. Tonight would be ideal because it started this morning.', false],
+    ['Yes please. This evening please, it began earlier.', false],
+    ['Yes please. After work please because I was busy.', false],
+    ['Yes please. When I get home, since I was away.', false],
+    ['Yes please. In five minutes please because it started earlier.', false],
+    ['Yes please. At 3pm please because it began earlier.', false],
+    ['Yes please. Friday please because I was busy.', false],
+    ['Yes please. Another time, because I was busy.', false],
+    ['Yes please. Not now because I was busy.', false],
+
     ['Yes please. The leak started this afternoon.', true],
     ['Yes please. It began an hour ago.', true],
+    ['Yes please. It was dripping this afternoon.', true],
     ['Yes please. Since this morning.', true],
   ])('reads timing and job history across the full answer: %s', (text, ring) => {
     const answer = readOfferAnswer(text, offer, { now: TUESDAY });
