@@ -989,7 +989,9 @@ it.each([
     const run = () =>
       workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
     await run();
-    const [card] = await cards(source.conversationId);
+    const card = (await cards(source.conversationId)).find(
+      (row) => row.recovery?.communicationReview?.requiresConfirmation,
+    );
     expect(card?.recovery?.communicationReview?.proposedKind).toBe('all_contact');
     at = new Date(at.getTime() + 10_000);
     const later = await receiveMessage(
@@ -1006,14 +1008,14 @@ it.each([
     );
     if (later.outcome !== 'recorded') throw new Error(later.outcome);
     const before = providers.messaging.sent.length;
-    const waiting = await run();
-    expect(waiting.turns.find((row) => row.turnId === later.turnId)?.outcome.outcome).toBe('waiting');
+    const continued = await run();
+    expect(continued.turns.find((row) => row.turnId === later.turnId)?.outcome.outcome).toBe('handled');
     expect(
       await t.admin(
         "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
         [later.turnId],
       ),
-    ).toEqual([{ status: 'pending' }]);
+    ).toEqual([{ status: 'delivered' }]);
     expect(providers.messaging.sent.length).toBe(before);
     let ownerRevision: string | undefined;
     if (transfer)
@@ -1041,12 +1043,9 @@ it.each([
     );
     if (transfer) expect(control.revision).toBe(ownerRevision);
     else expect(control.control).toBe(decision === 'decline_opt_out' ? 'desk' : 'human');
+    // The later input was already handled while Ben's review stayed open; resolving it must not replay it.
     const result = await run();
-    expect(
-      result.turns.some(
-        (row) => row.outcome.outcome === 'handled' && row.outcome.turnIds.includes(later.turnId),
-      ),
-    ).toBe(true);
+    expect(result.turns.some((row) => row.turnId === later.turnId)).toBe(false);
     expect(
       await t.admin(
         "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
@@ -1140,7 +1139,10 @@ it.each(['call_only', 'calls_allowed'] as const)(
         ),
     });
     await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-    const [card] = await cards(source.conversationId);
+    const card = (await cards(source.conversationId)).find(
+      (row) => row.recovery?.communicationReview?.requiresConfirmation,
+    );
+    expect(card?.recovery?.communicationReview?.proposedKind).toBe(kind);
     const decide = () =>
       request(resolvePath(card!.id), {
         resolution: 'confirm_opt_out',
