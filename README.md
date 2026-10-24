@@ -995,7 +995,7 @@ including its variables, retain their punctuation.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
-  the call path proceeds; an uncertain reading waits for Ben without changing consent. The fixed
+  the call path proceeds; uncertain readings follow the communication-review policy above. The fixed
   preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
   the person to send. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
@@ -1028,6 +1028,8 @@ including its variables, retain their punctuation.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
   words lead to arranging a callback. No call is offered on a bare greeting.
+  A routine offer is left when the next customer reply does not take it, so a later yes to a
+  scoping question does not accept that offer. An emergency offer remains open.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
