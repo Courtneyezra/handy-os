@@ -466,6 +466,40 @@ describe('the guards over open questions', () => {
     );
   });
 
+  it('records and settles an answer supplied after the reminder', async () => {
+    const ctx = toolContext(
+      leadCase({
+        thread: thread(
+          ['customer', 'Can you put up some shelves for me?'],
+          ['agent', 'Will you be supplying the shelves?'],
+          ['customer', 'They are going in the alcove'],
+          ['agent', 'Just checking, have you already bought the shelves?'],
+          ['customer', "Yes, I've bought them"],
+        ),
+        brief: {
+          category: 'shelving',
+          fields: { job_type: { value: 'fit shelves', confidence: 0.95, evidence: 1 } },
+          questions: [],
+        },
+      }),
+    );
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'customer_supplies_shelves', value: true, confidence: 0.95, evidence_message: 5 }],
+        settled_questions: ['q2.1'],
+      },
+      ALL,
+      ctx,
+    );
+    expect(result.refused).toBeUndefined();
+    expect(ctx.leadCase.brief.fields.customer_supplies_shelves?.value).toBe(true);
+    expect(ctx.leadCase.settledQuestions).toContain('q2.1');
+    expect(letGoQuestions(ctx.leadCase)).toEqual([]);
+    expect(unansweredQuestions(ctx.leadCase)).toEqual([]);
+  });
+
   it('lets a question go once its reminder is answered past, and only then takes "not known"', async () => {
     const c = leadCase({
       thread: thread(

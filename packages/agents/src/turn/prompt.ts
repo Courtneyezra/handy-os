@@ -128,13 +128,13 @@ export function renderCase(leadCase: LeadCase, trigger: LeadTrigger, config: Sta
     }`,
     ...(letGoQuestions(c).length
       ? [
-          `questions let go (asked, reminded once and still not answered; never ask them again): ${letGoQuestions(
+          `questions after a reminder (check the current reply for an answer before letting them go; never ask them again): ${letGoQuestions(
             c,
           )
             .map((q) => `${q.id}: ${JSON.stringify(q.text)}`)
             .join(
               '; ',
-            )}. Record the detail each asked for as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, so the handyman confirms it on arrival, and carry on`,
+            )}. If the reply answers one, record the supplied fact and its id in update_brief settled_questions. Only for a question the reply does not answer, record its detail as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, and settle its id so the handyman confirms it on arrival; then carry on`,
         ]
       : []),
     ...(c.benMarkedScoped

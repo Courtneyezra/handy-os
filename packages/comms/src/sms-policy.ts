@@ -30,6 +30,10 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.preference_confirmation',
     matches: (body: string) => Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === body),
   },
+  opt_out_confirmation: {
+    sender: 'system.opt_out_confirmation',
+    matches: (body: string) => body === PREFERENCE_CONFIRMATIONS.all_contact,
+  },
   inbound_holding: {
     sender: 'system.inbound_holding',
     matches: (body: string, address?: string) => !!address && inboundHoldingBody(address) === body,

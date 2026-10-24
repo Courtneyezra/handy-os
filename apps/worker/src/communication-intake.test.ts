@@ -131,23 +131,57 @@ it.each([
   "don't message me again",
   'stop texting me',
   'take me off your list',
-])('puts an unsure withdrawal to Ben before production routing, changing no consent: %s', async (text) => {
-  const source = await inbound('whatsapp', text);
-  await run(clientFor('none', 0.6), { caseRouter: true });
-  const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
-  // The captain's Q16: the opt-out is held for Ben, the conversation is not handed over, the rest is answered.
-  expect(reading?.blocked).toBe(false);
-  expect(await consents(source.partyId)).toEqual([]);
-  const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-    (row) => row.conversationId === source.conversationId,
-  );
-  expect(card?.context).toMatchObject({
-    recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
+])(
+  'puts an unsure withdrawal to Ben while production routing continues, changing no consent: %s',
+  async (text) => {
+    const source = await inbound('whatsapp', text);
+    await run(clientFor('none', 0.6), { caseRouter: true });
+    const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
+    // The captain's Q16: the opt-out is held for Ben, the conversation is not handed over, the rest is answered.
+    expect(reading?.blocked).toBe(false);
+    expect(await consents(source.partyId)).toEqual([]);
+    const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (row) => row.conversationId === source.conversationId && row.context.recovery?.communicationReview,
+    );
+    expect(card?.context).toMatchObject({
+      recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
+    });
+    const control = await withBusiness(db.db, business, (scope) =>
+      conversationControl(scope, source.conversationId),
+    );
+    expect(control.control).not.toBe('human');
+  },
+);
+
+it('answers the tap question while one uncertain opt-out review stays open', async () => {
+  const source = await inbound('whatsapp', 'Maybe stop messaging me. Can you fix my leaking tap?');
+  const client = new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: 'fix leaking tap', location: null, when: null },
+          }
+        : routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () =>
+      composerWrites('I can help with the leaking tap. Is it dripping from the spout or the base?'),
   });
-  const control = await withBusiness(db.db, business, (scope) =>
-    conversationControl(scope, source.conversationId),
+  const before = providers.messaging.sent.length;
+  await run(client, { caseRouter: true });
+  expect(providers.messaging.sent.slice(before)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ body: expect.stringContaining('leaking tap') })]),
   );
-  expect(control.control).not.toBe('human');
+  const reviews = (await withBusiness(db.db, business, listOpenExceptions)).filter(
+    (card) =>
+      card.conversationId === source.conversationId &&
+      card.context.recovery?.communicationReview?.requiresConfirmation,
+  );
+  expect(reviews).toHaveLength(1);
+  expect(await consents(source.partyId)).toEqual([]);
 });
 
 it.each(['sms', 'email', 'whatsapp'] as const)(
@@ -180,7 +214,7 @@ it.each(['sms', 'email', 'whatsapp'] as const)(
 );
 
 it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
-  'holds %s without consent or an early SMS holding reply',
+  'reviews %s without changing consent, holding only failed readings',
   async (mode) => {
     const source = await inbound('sms', 'Please check my contact preference.');
     const before = providers.messaging.sent.length;
@@ -195,9 +229,13 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
     });
     await run(client, { holdingReply: true, caseRouter: true });
     expect(await consents(source.partyId)).toEqual([]);
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(providers.messaging.sent.length).toBe(before + (mode === 'low' ? 1 : 0));
     const cards = await withBusiness(db.db, business, listOpenExceptions);
-    expect(cards.find((row) => row.conversationId === source.conversationId)?.context).toMatchObject({
+    expect(
+      cards.find(
+        (row) => row.conversationId === source.conversationId && row.context.recovery?.communicationReview,
+      )?.context,
+    ).toMatchObject({
       recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
     });
     const calls = client.calls.length;
@@ -427,11 +465,11 @@ it('classifies an attachment before media review can divert it', async () => {
   if (source.outcome !== 'recorded') throw new Error(source.outcome);
   const client = clientFor('call_only', 0.4);
   await run(client, { holdingReply: true, caseRouter: true });
-  expect(client.calls).toHaveLength(1);
+  expect(client.calls[0]?.role).toBe('router');
   expect(await consents(source.partyId)).toEqual([]);
   expect(
     (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) => card.conversationId === source.conversationId,
+      (card) => card.conversationId === source.conversationId && card.context.recovery?.communicationReview,
     )?.context,
   ).toMatchObject({ recovery: { communicationReview: { sourceTurnIds: [source.turnId], confidence: 0.4 } } });
 });

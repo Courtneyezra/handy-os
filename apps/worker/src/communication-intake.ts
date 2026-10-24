@@ -306,7 +306,7 @@ async function classifySingleCommunication(
 
 export async function classifyInboundCommunication(
   ...args: Parameters<typeof classifySingleCommunication>
-): Promise<boolean | 'review'> {
+): Promise<boolean> {
   const [db, context, turnId, deps] = args;
   const pending = await withBusiness(db, context, async (scope) => {
     await deps.claim.assertCurrent(scope);
@@ -348,29 +348,5 @@ export async function classifyInboundCommunication(
   for (const id of [...new Set(pending.length ? pending.map((row) => row.id) : [turnId])]) {
     if (await classifySingleCommunication(db, context, id, deps)) blocked = true;
   }
-  const review = await withBusiness(db, context, async (scope) => {
-    await deps.claim.assertCurrent(scope);
-    const rows = await scope.tx
-      .select({ context: schema.exceptions.context })
-      .from(schema.exceptions)
-      .innerJoin(
-        schema.turns,
-        and(
-          eq(schema.turns.businessId, schema.exceptions.businessId),
-          eq(schema.turns.conversationId, schema.exceptions.conversationId),
-        ),
-      )
-      .where(
-        and(
-          eq(schema.exceptions.businessId, scope.businessId),
-          eq(schema.turns.id, turnId),
-          isNull(schema.exceptions.resolvedAt),
-        ),
-      );
-    return rows.some((row) => {
-      const parsed = CommunicationRecovery.safeParse(row.context.recovery);
-      return parsed.success && parsed.data.communicationReview?.requiresConfirmation === true;
-    });
-  });
-  return review ? 'review' : blocked;
+  return blocked;
 }

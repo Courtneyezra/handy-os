@@ -593,7 +593,7 @@ const updateBrief: LeadToolDef<{
       jobType,
     );
     // Only an open question is settled; an id that names none is left out, and the result says so.
-    const open = unansweredQuestions(ctx.leadCase);
+    const open = [...unansweredQuestions(ctx.leadCase), ...letGoQuestions(ctx.leadCase)];
     const marked = [...new Set(args.settled_questions ?? [])];
     const settled = marked.filter((id) => open.some((q) => q.id === id));
     const unknown = marked.filter((id) => !settled.includes(id));

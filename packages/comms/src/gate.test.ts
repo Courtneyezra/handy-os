@@ -1328,6 +1328,25 @@ describe('which channel a message leaves by', () => {
     }
   });
 
+  it('delivers the exact opt-out confirmation by SMS', async () => {
+    const customer = await whatsappCustomer();
+    await receiveSms(customer.phone);
+    const result = await send(
+      await reply(customer.partyId, {
+        sender: 'system.opt_out_confirmation',
+        approver: systemActor('opt_out_confirmation'),
+        channel: 'sms',
+        body: "No problem, you won't hear from me again.",
+      }),
+    );
+    expect(result).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      channel: 'sms',
+      to: customer.phone,
+      body: "No problem, you won't hear from me again.",
+    });
+  });
+
   it('a landline does not authorize free-text SMS', async () => {
     const phone = landline();
     const partyId = await typedParty([{ kind: 'phone_e164', value: phone }]);
