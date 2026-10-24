@@ -1263,7 +1263,9 @@ describe('model communication boundary round 1', () => {
         expect(stored?.file.turns.find((turn) => turn.id === source.turnId)?.handledBy).toBeTruthy();
       } else expect(stored).toBeNull();
       const reviewCards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((row) => {
-        const recovery = CommunicationRecovery.safeParse(row.context.recovery);
+        const recovery = CommunicationRecovery.safeParse(
+          row.kind === 'held' ? row.context.recovery : undefined,
+        );
         return (
           row.conversationId === source.conversationId &&
           recovery.success &&

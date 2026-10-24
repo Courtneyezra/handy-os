@@ -142,7 +142,10 @@ it.each([
     expect(reading?.blocked).toBe(false);
     expect(await consents(source.partyId)).toEqual([]);
     const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (row) => row.conversationId === source.conversationId && row.context.recovery?.communicationReview,
+      (row) =>
+        row.conversationId === source.conversationId &&
+        row.kind === 'held' &&
+        row.context.recovery?.communicationReview,
     );
     expect(card?.context).toMatchObject({
       recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
@@ -179,6 +182,7 @@ it('answers the tap question while one uncertain opt-out review stays open', asy
   const reviews = (await withBusiness(db.db, business, listOpenExceptions)).filter(
     (card) =>
       card.conversationId === source.conversationId &&
+      card.kind === 'held' &&
       card.context.recovery?.communicationReview?.requiresConfirmation,
   );
   expect(reviews).toHaveLength(1);
@@ -234,7 +238,10 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
     const cards = await withBusiness(db.db, business, listOpenExceptions);
     expect(
       cards.find(
-        (row) => row.conversationId === source.conversationId && row.context.recovery?.communicationReview,
+        (row) =>
+          row.conversationId === source.conversationId &&
+          row.kind === 'held' &&
+          row.context.recovery?.communicationReview,
       )?.context,
     ).toMatchObject({
       recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
@@ -470,7 +477,10 @@ it('classifies an attachment before media review can divert it', async () => {
   expect(await consents(source.partyId)).toEqual([]);
   expect(
     (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) => card.conversationId === source.conversationId && card.context.recovery?.communicationReview,
+      (card) =>
+        card.conversationId === source.conversationId &&
+        card.kind === 'held' &&
+        card.context.recovery?.communicationReview,
     )?.context,
   ).toMatchObject({ recovery: { communicationReview: { sourceTurnIds: [source.turnId], confidence: 0.4 } } });
 });
