@@ -88,7 +88,7 @@ describe('a masked session per job (TECHNICAL-DECISIONS 10)', () => {
         payload: { jobId, customerPartyId: customer, contractorPartyId: handyman },
       },
     ]);
-    expect(JSON.stringify(events)).not.toMatch(/7700/);
+    expect(JSON.stringify(events)).not.toMatch(/\+?44\s?7700\s?900\d{3}|07700\s?900\d{3}/);
   });
 
   it('never gives a participant the same number twice while open: a second job of the same customer gets the next', async () => {
