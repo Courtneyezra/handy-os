@@ -127,20 +127,22 @@ export async function confirmPreference(
   // A stop's one line (Q15) goes though the stop itself handed the conversation to a person and
   // moved its contact revision; a channel preference waits on both, as before.
   const stop = input.consentScope === 'all' && input.consentKind === 'opt_out';
-  const guard = contactInputGuard(
-    claim,
-    {
-      partyId: input.partyId,
-      conversationId: input.turn.conversationId,
-      jobId: currentJobId,
-      seen: [turnId],
-      ...(stop ? {} : { contactRevision }),
-    },
-    true,
-  );
+  const guard = stop
+    ? (scope: BusinessScope) => claim.assertCurrent(scope)
+    : contactInputGuard(
+        claim,
+        {
+          partyId: input.partyId,
+          conversationId: input.turn.conversationId,
+          jobId: currentJobId,
+          seen: [turnId],
+          contactRevision,
+        },
+        true,
+      );
   const assertCurrent = async (scope: BusinessScope) => {
     await guard(scope);
-    if (currentJobId && scopeVersion !== null) {
+    if (!stop && currentJobId && scopeVersion !== null) {
       const [job] = await scope.tx
         .select({ scopeVersion: schema.jobs.scopeVersion })
         .from(schema.jobs)

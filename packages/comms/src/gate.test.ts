@@ -225,6 +225,35 @@ describe('delivery preconditions under the contact lock', () => {
     },
   );
 
+  it('delivers the fixed STOP acknowledgement when input arrives after planning', async () => {
+    const customer = await whatsappCustomer();
+    const message = await reply(customer.partyId, {
+      sender: 'system.opt_out_confirmation',
+      approver: systemActor('opt_out_confirmation'),
+      body: "No problem, you won't hear from me again.",
+    });
+    const db = afterPlan(async () => {
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${customer.phone}`,
+          to: `whatsapp:${seeded.first.businessPhone}`,
+          body: 'Thanks',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => NOW },
+      );
+    });
+    expect(await sendMessage(db, seeded.first, message, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'sent',
+    });
+    expect(wires(customer.phone)).toHaveLength(1);
+    expect(await send(message)).toMatchObject({ outcome: 'sent' });
+    expect(wires(customer.phone)).toHaveLength(1);
+  });
+
   it('blocks an unanswered send when an inbound turn commits after planning at the same timestamp', async () => {
     const customer = await whatsappCustomer();
     const original = await send(await reply(customer.partyId));

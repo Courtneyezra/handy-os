@@ -27,7 +27,7 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, partyActor, systemActor } from '@handy-os/contracts';
 import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -36,6 +36,7 @@ import {
   openEnquiryJob,
   createCaseFile,
   readCommunicationRecovery,
+  takeThread,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { workDeskQueue } from './desk-worker';
@@ -559,6 +560,36 @@ it('confirms a STOP with the one line, once, and sends nothing after it', async 
   await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
   await run(clientFor('none'), { holdingReply: true, caseRouter: true });
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
+});
+
+it.each(['whatsapp', 'sms'] as const)(
+  'sends the %s STOP acknowledgement once even after Thanks arrives before delivery',
+  async (channel) => {
+    const source = await inbound(channel, 'STOP');
+    await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+    await inbound(channel, 'Thanks', source.phone);
+    const before = providers.messaging.sent.length;
+    expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({ channel, body: "No problem, you won't hear from me again." }),
+    ]);
+  },
+);
+
+it('keeps an explicit human thread hold on the STOP acknowledgement', async () => {
+  const source = await inbound('whatsapp', 'STOP');
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  await inbound('whatsapp', 'Thanks', source.phone);
+  await withBusiness(db.db, business, (scope) =>
+    takeThread(scope, {
+      conversationId: source.conversationId,
+      by: partyActor(business.parties.operator),
+      idempotencyKey: `hold-stop:${source.turnId}`,
+    }),
+  );
+  const before = providers.messaging.sent.length;
+  expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'refused' });
+  expect(providers.messaging.sent.length).toBe(before);
 });
 
 async function flushConfirmation(

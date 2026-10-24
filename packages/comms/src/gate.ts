@@ -454,6 +454,10 @@ async function decide(
     (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
+  const stopConfirmation =
+    message.sender === 'system.opt_out_confirmation' &&
+    !message.template &&
+    message.body === PREFERENCE_CONFIRMATIONS.all_contact;
   const safety =
     (message.lines?.length ?? 0) > 0 &&
     message.lines!.every(
@@ -468,7 +472,7 @@ async function decide(
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
   let inboundSequence: number | undefined;
-  if (customerAutomated && !safety) {
+  if (customerAutomated && !safety && !stopConfirmation) {
     if (typeof message.preparedThrough === 'number') {
       if (!Number.isSafeInteger(message.preparedThrough) || message.preparedThrough < 0)
         return refuse('superseded', 'the preparation boundary is invalid');
