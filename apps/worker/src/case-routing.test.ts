@@ -288,8 +288,8 @@ describe('routing a message to a case', () => {
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "I can talk you through the next steps on the phone.",
-      "I can ring you right now to talk you through it. Shall I?",
+      'I can talk you through the next steps on the phone.',
+      'I can ring you right now to talk you through it. Shall I?',
     ]);
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;

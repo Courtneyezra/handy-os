@@ -1162,7 +1162,7 @@ whole catalogue is expected to pass.
 | `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
-| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)              |
+| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)             |
 | `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                         |
 | `knowledge-base-question`     | Approved words only                                                        |
 | `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal |

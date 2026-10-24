@@ -560,9 +560,7 @@ it.each([
   expect(gate.sent).toHaveLength(emergency ? 1 : 0);
   expect(result.decision).toBe(emergency ? 'none' : 'hold');
   if (emergency) {
-    expect(gate.sent[0]!.body).toContain(
-      'I can ring you right now to talk you through it. Shall I?',
-    );
+    expect(gate.sent[0]!.body).toContain('I can ring you right now to talk you through it. Shall I?');
     expect(file.callOffer).toMatchObject({ state: 'offered', emergency: true });
     const consent = inbound(
       file,

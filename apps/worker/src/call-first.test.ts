@@ -376,9 +376,10 @@ describe('production call-first', () => {
       openCaseFileOf(scope, emergency.partyId),
     ))!;
     const bridgeId = emergencyFile.file.callOffer!.bridgeId!;
-    expect(
-      emergencyFile.file.requests!.find((request) => request.turnId === consent.turnId),
-    ).toMatchObject({ outcome: 'action', evidenceId: bridgeId });
+    expect(emergencyFile.file.requests!.find((request) => request.turnId === consent.turnId)).toMatchObject({
+      outcome: 'action',
+      evidenceId: bridgeId,
+    });
     expect(voice.placed.length).toBe(before + 1);
     const rows = await t.admin<{ id: string; business_id: string }>(
       'select id,business_id from bridge_calls where business_id=$1 and id=$2',
