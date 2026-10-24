@@ -1,0 +1,43 @@
+# 105-several-jobs-one-visit (drafted as 05): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 105-several-jobs-one-visit
+title: Several jobs together (the captain's bench transcript)
+rulings: [2, 89, 167, 187, 3, captain-23oct, PRD-R9]
+sources: ['data:hos-multijob-one-visit/captain-transcript.md', 'v1:two-small-jobs-one-visit']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Lee Placeholder, phone: '+447700900105'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [hi]
+  media: []
+  expect:
+    sample: ["Hi, Ben here from Handy 👋", What can I help with?]
+    checks: [case_count:0, no_call_offer]
+- customer: [is it posible to get a quote for some jobs I have?]
+  media: []
+  expect:
+    sample: ["Course, happy to.", What jobs have you got?]
+    checks: [asks_question, no_call_offer, no_phrase:"from what you tell us"]
+- customer: [Ive got a toilet seat that needs change and a picture I want putting on the wall]
+  media: []
+  expect:
+    sample: ["No worries, I can do both in one visit.", Fancy a quick call?]
+    checks: [single_case, no_escalation, call_offered, no_phrase:"separate job", no_photo_ask, no_postcode_ask]
+- customer: [I want them doing together please]
+  media: []
+  expect:
+    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like me to bring one?"]
+    checks: [single_case, no_escalation, no_call_offer, no_generic_ack]
+- customer: ["NG9 2AB, and yes I've got the new toilet seat"]
+  media: []
+  expect:
+    sample: ["Lovely, thanks.", "How big is the picture, roughly?"]
+    checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1]
+- customer: ["About 60 by 80, it's quite heavy"]
+  media: []
+  expect:
+    sample: ["Cheers, that's everything I need.", I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_lines:2, single_case, quote_promised]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

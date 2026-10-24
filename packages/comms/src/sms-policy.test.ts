@@ -101,7 +101,7 @@ it.each(['immediate', 'callback'] as const)(
 
 it('words the holding reply without a promise to come back (the 18 Sep 2026 ruling)', () => {
   expect(inboundHoldingBody('+447700900123')).toBe(
-    'Thanks, we handle enquiries on WhatsApp at +447700900123; your message is with the team',
+    "Hi, it's Ben from Handy. I'm on WhatsApp at +447700900123, message me there and I'll get you sorted.",
   );
   expect(RE_COMES_BACK.test(INBOUND_HOLDING_COPY)).toBe(false);
 });

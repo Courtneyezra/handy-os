@@ -1,0 +1,34 @@
+# 150-change-of-details (drafted as 50): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 150-change-of-details
+title: Customer changes their details
+rulings: [253, 138, 46, 47, 220]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Beth Testerson, phone: '+447700900150'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-02'
+    job: put up three shelves
+    postcode: NG3 6AA
+    handyman: accepted
+  handyman_claimed: true
+turns:
+- customer: ['Can you use my new number from now on? It''s 07700 900456']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+- customer: ['Yes']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+- customer: ['Is the shelves job still on for Monday?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

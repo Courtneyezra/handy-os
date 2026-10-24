@@ -1,0 +1,23 @@
+# 141-chases-the-quote (drafted as 41): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 141-chases-the-quote
+title: '"Any news on my quote?"'
+rulings: [61, 114, 141, 165, 89, 164]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Lily Waiting, phone: '+447700900141'}
+  open_cases:
+  - kind: quote
+    state: awaiting_handyman_approval
+    job: replace two fence panels
+    postcode: NG16 2LP
+    drafted_hours_ago: 3
+  handyman_claimed: true
+turns:
+- customer: ['Any news on my quote?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

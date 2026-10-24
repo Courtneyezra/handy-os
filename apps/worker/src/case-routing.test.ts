@@ -199,7 +199,7 @@ describe('SMS and email are not conversational', () => {
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
     expect(reply!.body).toBe(
-      `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
+      `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
     );
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     const card = open.find(
@@ -244,7 +244,7 @@ describe('SMS and email are not conversational', () => {
     expect(routedCalls(client)).toEqual([]);
     const sent = providers.email.sent.filter((m) => m.to === address);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text).toMatch(/we handle enquiries on WhatsApp at/);
+    expect(sent[0]!.text).toMatch(/I'm on WhatsApp at/);
     expect(sent[0]!.inReplyTo).toBe(`<${emailId}@mail.example.invalid>`);
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(open.some((item) => item.conversationId === arrived.conversationId)).toBe(true);
@@ -282,13 +282,14 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
 
-  it("an escalated message gets the acknowledgement alone, and Ben's card, before any other reply", async () => {
+  it("a lock-out gets the emergency call offer and Ben's card before any model reply", async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Thanks, I've got your message and I'm looking at it now.",
+      'I can talk you through the next steps on the phone.',
+      'I can ring you right now to talk you through it. Shall I?',
     ]);
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
@@ -313,8 +314,10 @@ describe('routing a message to a case', () => {
     const client = models();
     const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
     await workDeskQueue(t.db, business, worker(client));
-    // The renderer may break the line into bubbles, each its own WhatsApp; the words are the fixed line's.
-    expect(words(sentTo(phone))).toBe(SAFETY_LINES.gas);
+    // The safety advice stays verbatim, followed by the approved emergency call offer.
+    expect(words(sentTo(phone))).toBe(
+      `${SAFETY_LINES.gas} I can ring you right now to talk you through it. Shall I?`,
+    );
     expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
@@ -405,7 +408,9 @@ describe('routing a message to a case', () => {
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
-    expect(words(sentTo(phone).slice(1))).toBe(SAFETY_LINES.gas);
+    expect(words(sentTo(phone).slice(1))).toBe(
+      `${SAFETY_LINES.gas} I can ring you right now to talk you through it. Shall I?`,
+    );
   });
 
   // The local messaging bench (22 Oct 2026): every follow-up to the case still being scoped was read
@@ -820,7 +825,7 @@ it('holds SMS on a live job before routing to its handyman', async () => {
       .slice(count)
       .map((m) => m.body),
   ).toEqual([
-    `Thanks, we handle enquiries on WhatsApp at ${business.businessPhone}; your message is with the team`,
+    `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
   ]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(

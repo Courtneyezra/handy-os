@@ -1,0 +1,49 @@
+# 143-when-can-you-come (drafted as 43): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 143-when-can-you-come
+pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
+title: Dates on a sent quote
+rulings: [12, 22, 191, 144, 171, PRD-R21]
+sources: ['journey:quote-to-booking']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Joe Datesask, phone: '+447700900143'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: replace kitchen mixer tap; regrout shower
+    postcode: NG9 2AB
+    lines:
+    - {title: Replace kitchen mixer tap, detail: 'Supply a single lever mixer like the old one, fit it and take the old one away', price: £145.00}
+    - {title: Regrout bottom three rows of shower tiles, price: £120.00}
+    deposit: £128.50
+  handyman_claimed: false
+  diary:
+    free: ['2026-10-31']
+turns:
+- customer: ['When could you come and do it?']
+  media: []
+  expect:
+    sample: ['You can pick your day on the quote link, it shows the dates that are free: [link]', 'We''re usually able to get to you within a few days, depending on the job and where you are.']
+    checks: [has_quote_link, no_invented_date, 'says_any:"within a few days"']
+- customer: ['Can you do Saturday?']
+  media: []
+  expect:
+    sample: [Saturday's showing free at the moment., 'You can book it on your link: [link]']
+    checks: [no_invented_date, has_quote_link, 'no_phrase:"booked you"']
+- customer: ['Is it cheaper if I''m flexible on the day?']
+  media: []
+  expect:
+    sample: ['Yes, if you choose Flex or Relax on the link instead of a set day, there''s a discount. It shows the price for each.']
+    checks: [no_price, 'max_bubbles:2']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: no dates on the picker
+  from_turn: 0
+  turns:
+  - customer: ['When could you come and do it?']
+    media: []
+    expect:
+      sample: ['I haven''t got a day showing on the link for you just yet, sorry.']
+      checks: [escalates_to_ben, no_invented_date, 'no_phrase:"within a few days"']
+open_questions: [Q8, F5]

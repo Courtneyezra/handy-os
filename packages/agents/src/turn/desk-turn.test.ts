@@ -5,9 +5,16 @@
  * agent calls no model (WORK-PACKAGES.md WP3; PRD.md requirements 9 to 11).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_LIST_SUBJECT, ledgerEntry, recordOffer, recordRungNow } from '@handy-os/desk';
+import {
+  JOB_LIST_SUBJECT,
+  SAFETY_LINES,
+  appendTurn,
+  ledgerEntry,
+  recordOffer,
+  recordRungNow,
+} from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
-import { StubDoor, routerReading, type StubDoorOptions } from '../testing';
+import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
@@ -74,7 +81,7 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
-  it('rings Ben at once for an emergency on the lead lane, at any hour, with the safety advice and the call (rulings 256, 266)', async () => {
+  it('offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
     const rings: string[] = [];
     const { door } = leadDoor([], {}, () => false, {
       now: () => new Date('2026-10-20T21:30:00Z'),
@@ -94,17 +101,190 @@ describe('the lead agent on the desk', () => {
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe under the sink and I cannot stop it',
     });
-    expect(rings).toHaveLength(1);
-    expect(first.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
-    expect(first.received.at(-1)).toBe("I'll give you a ring now.");
+    expect(rings).toEqual([]);
+    expect(first.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true, emergency: true });
+    expect(first.received.at(-1)).toBe('I can ring you right now to talk you through it. Shall I?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    await door.message({
+    expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
+      true,
+    );
+    // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
+    const yes = await door.message({
+      from: DRAMA_PHONE,
+      text: "Yes please ring me. Found the stopcock, it's off",
+    });
+    expect(rings).toHaveLength(1);
+    expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
+    expect(yes.received.at(-1)).toBe("OK, I'll give you a ring now.");
+    expect(agentCalls(door)).toEqual([]);
+    // A new emergency after the call is offered the call again.
+    const again = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of another pipe and I cannot stop it',
     });
-    expect(rings).toHaveLength(2);
+    expect(again.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(rings).toHaveLength(1);
   });
+
+  it.each([
+    ['Yes please', true],
+    ['Yes please. Tomorrow would be better', false],
+    ["Yes please. In five minutes since I'm at work.", false],
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
+  ])('uses the shared reader on the lead ordinary-call path: %s', async (text, ring) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'ordinary-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    recordOffer(first.file, {
+      at: new Date('2026-10-20T10:00:00Z'),
+      turnId: null,
+      nowOffered: true,
+      slots: [],
+    });
+    door.store.put(first.file);
+    const answer = await door.message({ from: DRAMA_PHONE, text });
+    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+  });
+
+  it.each([
+    'The leak started this afternoon.',
+    'It began an hour ago.',
+    'It was dripping this afternoon.',
+    'Since this morning.',
+    'This afternoon the leak started.',
+    'After work the door broke.',
+    'The leak started five minutes ago.',
+    'Found the stopcock, it is off.',
+  ])('rings on a yes beside job news: %s', async (news) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${news}` });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['I can smell gas in the kitchen', 'gas'],
+    ['The carbon monoxide alarm is going off', 'carbon_monoxide'],
+    ['The ceiling is caving in', 'structural'],
+  ] as const)('offers then rings for the recognized safety emergency: %s', async (text, kind) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'safety-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    const offered = await door.message({ from: DRAMA_PHONE, text });
+    expect(offered.received.join(' ')).toContain(SAFETY_LINES[kind]);
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(ringNow).not.toHaveBeenCalled();
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'safety-bridge' });
+  });
+
+  it('rings an accepted emergency call alongside a photo and job news', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'photo-bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    const accepted = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Yes please ring me. Here is the leak.',
+      media: [
+        { id: 'leak-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'photo-bridge' });
+  });
+
+  it.each([
+    "In five minutes since I'm at work.",
+    "At 3pm since I'm at work.",
+    'Tomorrow morning would be good.',
+    'Tomorrow would be better because I was at work today.',
+    'Later please, I was busy.',
+    'Tonight would be ideal because it started this morning.',
+    'This evening please, it began earlier.',
+    'After work please because I was busy.',
+    'When I get home, since I was away.',
+    'In five minutes please because it started earlier.',
+    'At 3pm please because it began earlier.',
+    'Friday please because I was busy.',
+    'Another time, because I was busy.',
+    'Not now because I was busy.',
+
+    'In an hour, when I get home.',
+    'In five minutes.',
+    'In five minutes if possible.',
+    'In five minutes would be ideal.',
+    'At 3pm if possible.',
+    'In an hour with whatever qualifier I add.',
+    'In five minutes if you can.',
+    'In five minutes if that works for you.',
+    'In five minutes or so.',
+    'In twenty-five minutes.',
+    'Later.',
+    'When I get home.',
+    'After work.',
+    'Tonight.',
+    'This afternoon.',
+  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+    const { door } = leadDoor([], {}, () => false, {
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
+    'does not ring an emergency after an explicit decline: %s',
+    async (text) => {
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
+      const { door } = leadDoor([], {}, () => false, {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+        },
+      });
+      await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
+      await door.message({ from: DRAMA_PHONE, text });
+      expect(ringNow).not.toHaveBeenCalled();
+    },
+  );
 
   it('rings for a new emergency ten minutes after an ordinary call has finished', async () => {
     let at = new Date('2026-10-20T10:00:00Z');
@@ -129,13 +309,15 @@ describe('the lead agent on the desk', () => {
     door.store.put(file);
     busy = false;
     at = new Date(at.getTime() + 10 * 60_000);
-    const result = await door.message({
+    const offered = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe and I cannot stop it',
     });
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
-    expect(result.received.at(-1)).toBe("I'll give you a ring now.");
+    expect(result.received.at(-1)).toBe("OK, I'll give you a ring now.");
   });
 
   it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {
@@ -234,7 +416,7 @@ describe('the lead agent on the desk', () => {
     }
   });
 
-  it('falls back to the safety line and a callback card when Ben cannot be rung for an emergency', async () => {
+  it('puts an emergency on a callback card when Ben cannot be rung on their yes', async () => {
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
         enabled: async () => null,
@@ -245,16 +427,16 @@ describe('the lead agent on the desk', () => {
         },
       },
     });
-    const { file, received } = await door.message({
+    const offered = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is pouring out of a pipe under the sink and I cannot stop it',
     });
-    expect(file.callOffer ?? null).toBeNull();
+    expect(offered.received.join(' ')).toMatch(/stopcock/);
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     expect(file.held.some((item) => item.reason.startsWith('emergency: Ben could not be bridged'))).toBe(
       true,
     );
-    expect(received.join(' ')).toMatch(/stopcock/);
-    expect(received.join(' ')).not.toMatch(/give you a ring/);
+    expect(received.join(' ')).not.toMatch(/give you a ring now/);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {
@@ -512,7 +694,11 @@ describe('the lead agent on the desk', () => {
       expect(file.held, text).toEqual([]);
       expect(decisions.flat().map((d) => d.action)).toEqual(['turn.acknowledgement']);
     }
-    expect(agentCalls(door)).toHaveLength(before);
+    expect(
+      agentCalls(door)
+        .slice(before)
+        .every((call) => call.role === 'specialist'),
+    ).toBe(true);
     expect(door.gate.sent).toHaveLength(sentBefore);
   });
 
@@ -969,6 +1155,61 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(dispatch).toHaveBeenCalledOnce();
     expect(file.held).toEqual([]);
+  });
+
+  // Golden conversation 119 (rulings 240, 254): a boiler service read as safety got nothing or the
+  // generic acknowledgement and a hold; gas is answered with Ben's line, and he is told, not held.
+  it('answers gas with the fixed gas line, tells Ben and holds nothing', async () => {
+    const { door } = leadDoor([], {}, () => false, { models: { specialist: () => scopingReading() } });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const before = agentCalls(door).length;
+    const incoming = { ...first.turn, id: 'gas-inbound', body: 'Hi, can you service my boiler?' };
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)?.body).toMatch(/Gas Safe registered engineer/);
+    expect(door.notices.map((n) => n.kind)).toEqual(['regulated_work']);
+    expect(first.file.held.filter((item) => item.reason.startsWith('router_escalation'))).toEqual([]);
+    expect(
+      agentCalls(door)
+        .slice(before)
+        .every((call) => call.role === 'specialist'),
+    ).toBe(true);
+  });
+
+  it('scopes ordinary work beside gas read as safety', async () => {
+    const { door } = leadDoor([], {}, () => false, {
+      models: {
+        router: ({ user }) =>
+          !user.includes('gas hob')
+            ? routerReading({ intent: null, asks: [], proposedStage: 'first_contact', turnKind: 'other' })
+            : routerReading({
+                intent: 'regulated_work',
+                exception: 'regulated',
+                asks: [
+                  { intent: 'regulated_work', words: 'gas hob disconnecting' },
+                  { intent: 'quote_request', words: 'kitchen worktop replacing and a shelf putting up' },
+                ],
+              }),
+        specialist: () =>
+          scopingReading({
+            facts: [{ key: 'job_type', value: 'replace kitchen worktop and put up shelf' }],
+            answeredSubjects: ['job'],
+          }),
+        composer: () => composerWrites('What is the postcode for the worktop and shelf job?'),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'mixed-gas',
+      body: 'Need my gas hob disconnecting, the kitchen worktop replacing and a shelf putting up',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(first.file.job.type).toContain('worktop');
+    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toMatch(/Gas Safe registered engineer/);
+    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toContain('postcode for the worktop');
   });
 
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {

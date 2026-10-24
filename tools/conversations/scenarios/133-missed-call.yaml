@@ -1,0 +1,23 @@
+# 133-missed-call (drafted as 33): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 133-missed-call
+title: Missed call, then WhatsApp
+rulings: [162, 259, PRD-R4]
+sources: ['v1:inbound-call-routed-to-assignee-then-missed-call-text']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Rosa Missedit, phone: '+447700900133'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- event: inbound call to the business number, unanswered; number is on WhatsApp
+  expect:
+    sender: template:missed_call_utility_v1
+    sample: ['Hi Rosa, sorry we missed your call to Handy Services just now. Reply here with what needs doing, or leave it with us and we will call you back.']
+    checks: ['template_sent:missed_call_utility_v1']
+- customer: ['Hi yeah I rang about a leaking gutter, it''s dripping at the corner']
+  media: []
+  expect:
+    sample: ['Hi, Ben here 👋 Sorry I missed you.', 'Is it leaking at a joint, or overflowing over the top?']
+    checks: [asks_question, no_call_offer, single_case]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

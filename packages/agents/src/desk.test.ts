@@ -6,6 +6,8 @@ import { boundedScope } from './testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  SAFETY_LINES,
+  OPT_OUT_HOLD,
   MEDIA_RECEIPT_TEXT,
   customerTurnUnanswered,
   coveredByReply,
@@ -39,6 +41,55 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
     },
   });
 }
+
+describe('communication at the desk boundary', () => {
+  it.each([
+    "Please don't send me any more messages",
+    'no more messages',
+    "don't message me again",
+    'stop texting me',
+    'take me off your list',
+  ])('holds an unsure withdrawal through either classification path: %s', async (text) => {
+    for (const intake of [false, true]) {
+      const verdict = { kind: 'none' as const, confidence: 0.6 };
+      const door = tapDoor(['What work do you need?'], {
+        ...(intake
+          ? {
+              readCommunication: async (_file, turn) => ({
+                verdict,
+                threshold: 0.9,
+                sourceTurnIds: [turn.id],
+              }),
+            }
+          : {}),
+        models: { router: () => routerReading({ communication: verdict }) },
+      });
+      const { result, file } = await door.message({ from: DRAMA_PHONE, text });
+      expect(result.delivered).toBe(false);
+      expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(true);
+      expect(door.gate.sent).toEqual([]);
+    }
+  });
+
+  it.each([false, true])('answers an unsure ordinary message with intake=%s', async (intake) => {
+    const verdict = { kind: 'none' as const, confidence: 0.6 };
+    const door = tapDoor(["Thanks. What's the postcode for the job?"], {
+      ...(intake
+        ? {
+            readCommunication: async (_file, turn) => ({
+              verdict,
+              threshold: 0.9,
+              sourceTurnIds: [turn.id],
+            }),
+          }
+        : {}),
+      models: { router: () => routerReading({ communication: verdict }) },
+    });
+    const { result, file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking' });
+    expect(result.delivered, JSON.stringify(result)).toBe(true);
+    expect(file.held.some((item) => item.reason.includes('confirm_opt_out'))).toBe(false);
+  });
+});
 
 describe('a conversational opening before quote intake', () => {
   it.each(['hi', 'hello', 'Hi!', 'Hello there 👋', 'Good morning', 'hey Ben'])(
@@ -939,6 +990,43 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.file.callOffer ?? null).toBeNull();
   });
 
+  it.each([
+    ['Yes please', true],
+    ['Yes please. Tomorrow would be better', false],
+    ["Yes please. In five minutes since I'm at work.", false],
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
+  ])('uses the shared timing decision for ordinary offers: %s', async (text, ring) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'timing-bridge' }));
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst({ ringNow }),
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    expect(offered.file.callOffer?.state).toBe('offered');
+    const answer = await door.message({ from: DRAMA_PHONE, text });
+    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+  });
+
+  it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'gas-bridge' }));
+    const door = offerDoor({ callOffer: callFirst({ ringNow }) });
+    const offered = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });
+    expect(offered.received.join(' ')).toContain(SAFETY_LINES.gas);
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(ringNow).not.toHaveBeenCalled();
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'gas-bridge' });
+  });
+
   it('gives electrical safety advice after the quote when a customer requests a callback', async () => {
     const door = offerDoor();
     const first = await door.message({
@@ -951,10 +1039,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       from: DRAMA_PHONE,
       text: 'Can you call me? There is a burnt socket sparking.',
     });
-    expect(next.received.join(' ')).toMatch(/Keep clear of the electrical danger and call an electrician/);
-    expect(
-      next.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
-    ).toBe(true);
+    expect(next.received.join(' ')).toContain(SAFETY_LINES.electrical);
+    expect(next.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
@@ -1017,11 +1103,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       const offer = second.file.callOffer!;
       offer.state = state;
       const history = [...offer.history];
-      const third = await door.message({
+      const offered = await door.message({
         from: DRAMA_PHONE,
         text: 'The flooding is not stopping',
       });
 
+      expect(rings).toHaveLength(0);
+      expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+      const third = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
       expect(rings).toHaveLength(1);
       expect(third.file.callOffer).toBe(offer);
       expect(third.file.callOffer).toMatchObject({
@@ -1031,12 +1120,12 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       });
       expect(offer.history.slice(0, history.length)).toEqual(history);
       expect(third.result.delivered).toBe(true);
-      expect(third.received.join(' ')).toMatch(/stopcock/);
-      expect(third.result.note).toBe('emergency bridged to Ben');
+      expect(offered.received.join(' ')).toMatch(/stopcock/);
+      expect(third.result.note).toContain('emergency bridged to Ben');
     },
   );
 
-  it('bridges a ceiling water leak immediately with stopcock advice', async () => {
+  it('offers a ceiling water leak the call, then bridges on consent', async () => {
     const rings: string[] = [];
     const door = offerDoor({
       callOffer: callFirst({
@@ -1046,11 +1135,13 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         },
       }),
     });
-    const { file, result, received } = await door.message({
+    const offered = await door.message({
       from: DRAMA_PHONE,
       text: 'Water is leaking through my ceiling and I cannot stop it',
     });
 
+    expect(rings).toHaveLength(0);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     expect(rings).toHaveLength(1);
     expect(file.callOffer).toMatchObject({
       state: 'taken',
@@ -1058,8 +1149,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       bridgeId: 'ceiling-leak-bridge',
     });
     expect(result.delivered).toBe(true);
-    expect(result.note).toBe('emergency bridged to Ben');
-    expect(received.join(' ')).toMatch(/stopcock/);
+    expect(result.note).toContain('emergency bridged to Ben');
+    expect(offered.received.join(' ')).toMatch(/stopcock/);
     expect(
       file
         .requests!.filter((request) => request.intent === 'quote_request')
@@ -1084,10 +1175,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         .some((request) => request.outcome === 'action'),
     ).toBe(false);
     expect(offer.state).toBe('offered');
+    expect(third.received.join(' ')).toMatch(/stopcock/);
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     expect(
-      third.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
+      accepted.file.held.some((item) =>
+        item.reason.startsWith('emergency: Ben could not be bridged immediately'),
+      ),
     ).toBe(true);
-    expect(third.received.join(' ')).toMatch(/stopcock.*I'll pick this up as soon as I can/);
+    expect(accepted.received.join(' ')).toContain("I'll pick this up as soon as I can");
   });
 
   it('waits while the customer is still listing what they want done', async () => {
@@ -1436,7 +1531,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
-  it('holds the offer answer for a person when the gas line is all the turn could send', async () => {
+  it('offers a gas safety emergency the call even beside an ordinary callback request', async () => {
     const door = offerDoor({
       models: {
         composer: ({ n, user }) =>
@@ -1454,7 +1549,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       text: 'Could you call me tomorrow instead? Also I can smell gas',
     });
 
-    expect(third.received.join(' ')).toMatch(/Gas Safe/);
+    expect(third.received.join(' ')).toContain(SAFETY_LINES.gas);
+    expect(third.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
     expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
   });

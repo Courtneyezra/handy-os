@@ -173,7 +173,14 @@ export async function benMissed(
     const rung = held.file.callOffer?.history.find(
       (event) => event.event === 'rung_now' && event.detail === `bridge ${originalId}`,
     );
-    const turn = held.file.turns.find((turn) => turn.id === rung?.turnId);
+    const offer = held.file.callOffer;
+    const offeredIndex = held.file.turns.findIndex((turn) => turn.id === offer?.offeredTurnId);
+    const rungIndex = held.file.turns.findIndex((turn) => turn.id === rung?.turnId);
+    // The ring belongs to the consent turn; the emergency report preceded its outbound offer.
+    const turn =
+      offer?.emergency && offeredIndex >= 0 && rungIndex > offeredIndex
+        ? held.file.turns.slice(0, offeredIndex).findLast((turn) => turn.direction === 'inbound')
+        : held.file.turns[rungIndex];
     return turn ? emergencySafetyAdvice(turn.body) : null;
   });
   const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at));

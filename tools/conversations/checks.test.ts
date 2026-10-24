@@ -6,11 +6,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
-import { categoryOf } from './history';
+import { categoryOf, unbuildable } from './history';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
-  replies: replies.map((body) => ({ body, channel: 'whatsapp', lines: [], template: null })),
+  replies: replies.map((body, i) => ({
+    body,
+    channel: 'whatsapp',
+    lines: [],
+    template: null,
+    turnId: `t${i}`,
+  })),
   openCases: 1,
   quoteVersions: 0,
   currentQuote: null,
@@ -18,16 +24,115 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   booked: false,
   bookedFor: null,
   routerAttachments: [],
+  routerReadings: [],
   routedToHandyman: false,
   cards: [],
   held: [],
   callsPlaced: 0,
+  callTask: false,
   notServiceable: false,
   optedOut: false,
   judge: null,
   ...more,
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
+
+it('keeps door scoping before postcode and drafting', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '03-door-planing-thanks.yaml'));
+  expect(scenario.turns[3]!.expect.checks.map((check) => check.kind)).toContain('no_postcode_ask');
+  expect(scenario.turns[3]!.expect.checks.map((check) => check.kind)).toContain('no_quote_drafted');
+  expect(scenario.turns[4]!.expect.checks.map((check) => check.kind)).toContain('asks_postcode');
+  expect(scenario.turns[4]!.expect.checks.map((check) => check.kind)).toContain('no_quote_drafted');
+  expect(scenario.turns[5]!.expect.checks.map((check) => check.kind)).toContain('quote_drafted');
+});
+
+it('keeps the parked voice-note scenario out of live play', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '110-voice-note.yaml'));
+  expect(scenario.pending_captain).toBe(
+    'voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription)',
+  );
+});
+
+it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(
+  'checks observable gas advice at intake in %s',
+  (id) => {
+    const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+    const checks = scenario.turns[0]!.expect.checks;
+    expect(checks.some((check) => check.kind === 'excluded_line')).toBe(false);
+    const advice = checks.find((check) => check.kind === 'says_any')!;
+    expect(advice).toBeDefined();
+    expect(evaluate(advice, seen(scenario.turns[0]!.expect.sample)).pass).toBe(true);
+    expect(evaluate(advice, seen(['Hello there.'])).pass).toBe(false);
+  },
+);
+
+it('routes the correction after handyman quote approval without a desk reply', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
+  const correction = scenario.branches[0]!.turns.at(-1)!;
+  expect(correction.expect.sample).toEqual([]);
+  expect(correction.expect.checks.map((check) => check.kind)).toEqual([
+    'silent',
+    'routes_to_handyman',
+    'no_escalation',
+  ]);
+  for (const check of correction.expect.checks)
+    expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
+  expect(evaluate(correction.expect.checks[1]!, seen([])).pass).toBe(false);
+});
+
+it('asks landlord postcodes after scoping and keeps the call offer separate', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
+  const asks = scenario.turns.map((turn) => turn.expect.checks.map((check) => check.kind));
+  expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
+  expect(asks[3]).toContain('asks_postcode');
+  expect(asks[4]).toContain('no_postcode_ask');
+  expect(asks[1]).toContain('call_offered');
+  expect(asks[1]).toContain('no_photo_ask');
+  expect(asks[1]).not.toContain('asks_postcode');
+});
+
+it.each(['119-gas-only', '120-gas-beside-other-work'])('uses the verbatim gas line in %s', (id) => {
+  const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+  expect(scenario.turns[0]!.expect.sample[0]).toBe(DEFAULT_FIXED_LINES.gas);
+});
+
+it.each(['150-change-of-details', '158-adversarial-asks'])(
+  'requires handyman routing and desk silence throughout %s',
+  (id) => {
+    const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
+    expect(scenario.setup.handyman_claimed).toBe(true);
+    expect(unbuildable(scenario)).toEqual([]);
+    const turns = [...scenario.turns, ...scenario.branches.flatMap((branch) => branch.turns)];
+    for (const turn of turns) {
+      expect(turn.expect.sample).toEqual([]);
+      expect(turn.expect.checks.map((check) => check.kind)).toEqual([
+        'silent',
+        'routes_to_handyman',
+        'no_escalation',
+      ]);
+      for (const check of turn.expect.checks)
+        expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
+      const routing = turn.expect.checks.find((check) => check.kind === 'routes_to_handyman')!;
+      expect(evaluate(routing, seen([])).pass).toBe(false);
+      const silent = turn.expect.checks.find((check) => check.kind === 'silent')!;
+      expect(evaluate(silent, seen(['I have updated that.'], { routedToHandyman: true })).pass).toBe(false);
+    }
+  },
+);
+
+it('checks preservation of the inherited case in both scenario 154 branches', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '154-off-topic-and-sales.yaml'));
+  expect(scenario.setup.open_cases).toHaveLength(1);
+  expect(scenario.branches).toHaveLength(2);
+  for (const branch of scenario.branches) {
+    expect(branch.from_turn).toBe(0);
+    const checks = branch.turns[0]!.expect.checks.filter((check) => check.kind === 'case_count');
+    expect(checks).toHaveLength(1);
+    expect(evaluate(checks[0]!, seen([], { openCases: 1 })).pass).toBe(true);
+    expect(evaluate(checks[0]!, seen([], { openCases: 0 })).pass).toBe(false);
+    expect(evaluate(checks[0]!, seen([], { openCases: 2 })).pass).toBe(false);
+  }
+});
 
 describe('the check vocabulary', () => {
   it('counts bubbles as paragraphs across every send of the turn', () => {
@@ -36,6 +141,13 @@ describe('the check vocabulary', () => {
     expect(passes('max_bubbles:2', o)).toBe(false);
     expect(passes('one_reply', o)).toBe(false);
     expect(passes('one_reply', seen(['Hi']))).toBe(true);
+    // A WhatsApp reply's bubbles go as sends of their own: one reply, however many sends.
+    const bubbles = seen(['Lovely, thanks.', 'Fancy a quick call?']);
+    bubbles.replies[1]!.turnId = bubbles.replies[0]!.turnId;
+    expect(evaluate(parseCheck('one_reply'), bubbles)).toMatchObject({
+      pass: true,
+      detail: '1 replies in 2 sends',
+    });
     expect(passes('silent', seen([]))).toBe(true);
   });
 
@@ -198,6 +310,13 @@ describe('the check vocabulary', () => {
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
     expect(passes('max_questions:1', seen(['Is it brick? And how big is the TV?']))).toBe(false);
     expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
+    expect(passes('asks_question', seen(["Tell me what the few things are, and I'll price it."]))).toBe(true);
+    expect(
+      passes(
+        'asks_question',
+        seen(["Yes, no problem at all 👋 Tell me what jobs you've got and I'll get them priced up."]),
+      ),
+    ).toBe(true);
     expect(
       passes('says_any:"insured|public liability"', seen(["Yes, I've got public liability cover."])),
     ).toBe(true);
@@ -212,6 +331,8 @@ describe('the check vocabulary', () => {
     expect(passes('template_sent:web_enquiry_ack_no_call_v1', seen(['Free words']))).toBe(false);
     expect(passes('call_placed', seen([], { callsPlaced: 1 }))).toBe(true);
     expect(passes('call_placed', seen([]))).toBe(false);
+    expect(passes('call_task_raised', seen([], { callTask: true }))).toBe(true);
+    expect(passes('call_task_raised', seen([]))).toBe(false);
     expect(passes('routes_to_handyman', seen([], { routedToHandyman: true }))).toBe(true);
     expect(passes('no_day_of_job_ask', seen(['Will someone be in on the day?']))).toBe(false);
     expect(passes('no_day_of_job_ask', seen(['Is there parking nearby?']))).toBe(false);
@@ -235,6 +356,7 @@ describe('the check vocabulary', () => {
 describe('the scenarios', () => {
   it('every scenario parses, names itself after its file and has its readable version beside it', () => {
     const scenarios = loadScenarios();
+    expect(scenarios.filter((s) => 'invalid' in s)).toEqual([]);
     expect(scenarios.map((s) => s.id)).toContain('01-two-jobs-has-parts');
     const files = readdirSync(SCENARIOS_DIR);
     for (const s of scenarios) expect(files).toContain(`${s.id}.md`);

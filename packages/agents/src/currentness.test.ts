@@ -42,9 +42,9 @@ function quoted(text: string) {
   file.job.quoteRef = 'quote-history';
   return file;
 }
-function inbound(file: CaseFile, body: string) {
+function inbound(file: CaseFile, body: string, at = '2026-10-15T10:01:00Z') {
   const result = appendTurn(file, {
-    at: '2026-10-15T10:01:00Z',
+    at,
     channel: 'whatsapp',
     direction: 'inbound',
     partyId: file.parties[0]!.personId,
@@ -516,7 +516,7 @@ it.each([
   const gate = new RecordingGate();
   let reviewed = '';
   let rings = 0;
-  const result = await new Desk({
+  const desk = new Desk({
     client: new FakeModelClient({
       router: () =>
         routerReading({
@@ -550,14 +550,26 @@ it.each([
           },
         }
       : {}),
-  }).handleTurn(file, turn, { pickerOnly: picker });
+  });
+  const result = await desk.handleTurn(file, turn, { pickerOnly: picker });
   expect(reviewed).toBe(turn.id);
   expect(file.scopeReviewTurnId).toBe(turn.id);
   expect(file.job.quoteRef).toBe('quote-history');
   expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(true);
   expect(rings).toBe(0);
-  expect(gate.sent).toHaveLength(0);
-  expect(result.decision).toBe('hold');
+  expect(gate.sent).toHaveLength(emergency ? 1 : 0);
+  expect(result.decision).toBe(emergency ? 'none' : 'hold');
+  if (emergency) {
+    expect(gate.sent[0]!.body).toContain('I can ring you right now to talk you through it. Shall I?');
+    expect(file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    const consent = inbound(
+      file,
+      'Yes please',
+      new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+    );
+    await desk.handleTurn(file, consent);
+    expect(rings).toBe(1);
+  }
 });
 
 it('classifies consent and records sourced withdrawal review under human control without sends', async () => {

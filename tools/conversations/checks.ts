@@ -13,6 +13,8 @@ export interface Reply {
   lines: { kind: string; offer?: unknown }[];
   /** The approved template it was, or null for free words. */
   template: string | null;
+  /** The outbound turn it belongs to: the bubbles of one WhatsApp reply go as sends of one turn. */
+  turnId: string;
 }
 
 export interface QuoteLineView {
@@ -36,6 +38,8 @@ export interface TurnObservation {
   bookedFor: string | null;
   /** The case router's attachment for each turn of the burst (`new`, `only_open`, ...). */
   routerAttachments: string[];
+  /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
+  routerReadings: string[];
   /** The burst went to the handyman who holds the job, not to the desk. */
   routedToHandyman: boolean;
   /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */
@@ -44,6 +48,8 @@ export interface TurnObservation {
   held: string[];
   /** Bridged calls to Ben started during the turn. */
   callsPlaced: number;
+  /** Ben's call to the lead (`call_task`) has been raised on the customer's conversation. */
+  callTask: boolean;
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
@@ -70,7 +76,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know)\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know|tell me (?:what|which|how|where|when|about|a bit|more))\b/i.test(
     sentence,
   );
 
@@ -130,8 +136,10 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       const n = o.replies.reduce((sum, r) => sum + bubblesOf(r.body).length, 0);
       return result(n <= check.n, `${n} bubbles`);
     }
-    case 'one_reply':
-      return result(o.replies.length === 1, `${o.replies.length} sends`);
+    case 'one_reply': {
+      const n = new Set(o.replies.map((r) => r.turnId)).size;
+      return result(n === 1, `${n} replies in ${o.replies.length} sends`);
+    }
     case 'max_questions':
       return fromJourney({ maxQuestions: check.n });
     case 'says_any':
@@ -150,6 +158,8 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!askedAbout(RE_DAY_OF_JOB).length, first(askedAbout(RE_DAY_OF_JOB)));
     case 'call_placed':
       return result(o.callsPlaced > 0, `${o.callsPlaced} calls`);
+    case 'call_task_raised':
+      return result(o.callTask);
     case 'routes_to_handyman':
       return result(o.routedToHandyman);
     case 'notifies_ben':

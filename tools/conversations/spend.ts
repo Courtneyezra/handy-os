@@ -56,6 +56,21 @@ export interface CallRecord {
   model: string;
   costPence?: number | null;
   error?: string | null;
+  /** A lead round: the refusals its previous tools got, the tools it asked for, and its closing answer. */
+  trace?: { refused: string[]; tools: { name: string; input: unknown }[]; output: unknown };
+}
+
+/** What one round of the lead agent's loop did, for reading a turn back: no model's reasoning, no system prompt. */
+function traceOf(
+  call: AgentStepCall<unknown>,
+  result: AgentStepResult<unknown>,
+): NonNullable<CallRecord['trace']> {
+  const last = call.messages.at(-1);
+  return {
+    refused: last?.role === 'tool_results' ? last.results.filter((r) => r.isError).map((r) => r.content) : [],
+    tools: result.toolUses.map((use) => ({ name: use.name, input: use.input })),
+    output: result.output,
+  };
 }
 
 export function guardedClient(
@@ -114,8 +129,16 @@ export function guardedClient(
       guarded(call, () => inner.structured(call)),
     ...(inner.step
       ? {
-          step: <T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> =>
-            guarded(call, () => inner.step!(call)),
+          step: async <T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> => {
+            const result = await guarded(call, () => inner.step!(call));
+            keep({
+              at: new Date().toISOString(),
+              role: 'lead.trace',
+              model: call.model,
+              trace: traceOf(call as AgentStepCall<unknown>, result as AgentStepResult<unknown>),
+            });
+            return result;
+          },
         }
       : {}),
   };

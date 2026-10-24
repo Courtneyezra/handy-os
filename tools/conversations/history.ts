@@ -90,8 +90,14 @@ export function unbuildable(s: Scenario): string[] {
     if (!known) why.push(`open_cases.${i}: a ${read.data.kind} that is ${read.data.state ?? 'unstated'}`);
   }
   if (s.setup.open_cases.length > 1) why.push('more than one prior case');
-  if (s.setup.handyman_claimed && !s.setup.open_cases.some((c) => OpenCase.safeParse(c).data?.kind === 'job'))
-    why.push('a claimed handyman with no booked job to claim');
+  if (
+    s.setup.handyman_claimed &&
+    !s.setup.open_cases.some((c) => {
+      const kind = OpenCase.safeParse(c).data?.kind;
+      return kind === 'job' || kind === 'quote';
+    })
+  )
+    why.push('a claimed handyman with no accepted job or quote to claim');
   if (s.setup.consent !== undefined && !Consent.safeParse(s.setup.consent).success)
     why.push('a consent other than an old marketing stop');
   if (s.setup.diary !== undefined && !Diary.safeParse(s.setup.diary).success)
@@ -527,11 +533,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   const linesNote = lines
     .map((l) => `${l.title}${l.pricePence ? ` £${(l.pricePence / 100).toFixed(2)}` : ''}`)
     .join('; ');
-  if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
-    kit.note(`a quote drafted and waiting for the handyman to approve it: ${linesNote}`);
-    kit.moveTo(at);
-    return;
-  }
 
   // ---- the handyman takes the job and approves the quote: the link goes to the customer ---------
   const [offer] = await kit.admin<{ id: string; contractor_party_id: string }>(
@@ -543,6 +544,11 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     throw new Error('seeding: the offer went to a handyman the runner has no login for');
   await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
   await kit.settle();
+  if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
+    kit.note(`the handyman accepted the job; quote awaiting approval: ${linesNote}`);
+    kit.moveTo(at);
+    return;
+  }
   await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
   await kit.settle();
   const [link] = await kit.admin<{ body: string }>(

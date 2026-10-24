@@ -1,5 +1,5 @@
 /** The run's report: a summary table for the terminal, and the markdown and JSON kept in eval-results/. */
-import type { ScenarioResult } from './run';
+import { outsideGate, type ScenarioResult } from './run';
 
 export interface RunReport {
   runId: string;
@@ -13,6 +13,10 @@ export interface RunReport {
   scenarios: ScenarioResult[];
 }
 
+const pendingNote = (report: RunReport) => {
+  const n = report.scenarios.filter((s) => outsideGate(s.status)).length;
+  return n ? ` (${n} waiting on the captain, not played)` : '';
+};
 const pence = (p: number) => `${p.toFixed(2)}p`;
 const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n+/g, ' / ');
 
@@ -34,7 +38,7 @@ export function summaryTable(report: RunReport): string {
     widths.map((w) => '-'.repeat(w)).join('  '),
     ...rows.slice(1).map(line),
     '',
-    `${report.status}: ${report.scenarios.filter((s) => s.status === 'passed').length}/${report.scenarios.length} scenarios passed; spent ${pence(report.spentPence)} of a ${pence(report.capPence)} cap (${report.mode})`,
+    `${report.status}: ${report.scenarios.filter((s) => s.status === 'passed').length}/${report.scenarios.filter((s) => !outsideGate(s.status)).length} scenarios passed${pendingNote(report)}; spent ${pence(report.spentPence)} of a ${pence(report.capPence)} cap (${report.mode})`,
   ].join('\n');
 }
 
@@ -69,6 +73,7 @@ export function markdown(report: RunReport): string {
         if (!t.replies.length) out.push('- Ben: *(no reply)*');
         for (const r of t.replies)
           for (const bubble of r.split(/\n\s*\n/)) out.push(`> ${bubble.replace(/\n/g, ' ')}`);
+        if (t.router.length) out.push('', `Router: ${t.router.join('; ')}`);
         if (t.judge) out.push('', `Tone ${t.judge.score}/5: ${t.judge.reason}`);
         if (t.error) out.push('', `Error: ${t.error}`);
         if (t.checks.length)

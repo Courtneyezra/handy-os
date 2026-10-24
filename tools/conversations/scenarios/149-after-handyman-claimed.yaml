@@ -1,0 +1,29 @@
+# 149-after-handyman-claimed (drafted as 49): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 149-after-handyman-claimed
+title: Message after the handyman has the conversation
+rulings: [262, 115, 152, PRD-R11, PRD-R18, PRD-N6, PRD-N7]
+sources: ['v1:accepted-offer-contact-and-review', 'v1:handyman-messages-through-business-number']
+setup:
+  clock: '2026-10-27T11:00:00+00:00'
+  customer: {name: Ella Claimed, phone: '+447700900149'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-10-28'
+    job: fit a new back door lock
+    postcode: NG7 4AA
+    handyman: Dave (invented)
+  handyman_claimed: true
+turns:
+- customer: ['Hi, is Dave still coming at 10 tomorrow?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+- event: the handyman replies from his app
+  expect:
+    sender: handyman
+    sample: ['Yes, see you at 10 tomorrow.']
+    checks: []
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

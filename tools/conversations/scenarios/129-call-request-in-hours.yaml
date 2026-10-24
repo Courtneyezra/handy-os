@@ -1,0 +1,39 @@
+# 129-call-request-in-hours (drafted as 29): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 129-call-request-in-hours
+title: Customer asks for a call, in working hours
+rulings: [250, 252, 154, 255, captain-23oct, PRD-R6, PRD-R7]
+sources: ['journey:call-first']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Bea Ringme, phone: '+447700900129'}
+  open_cases:
+  - {kind: case, stage: chat_scoping, job: fit a new kitchen worktop, postcode: NG14 6AA}
+  handyman_claimed: false
+turns:
+- customer: [Can you give me a ring instead? Easier to explain]
+  media: []
+  expect:
+    sample: ["Course, ringing you now."]
+    checks: [call_placed, max_bubbles:1]
+- event: call ended; transcript says she will send photos of the worktop
+  expect:
+    sample: [Good to speak just now., Send those photos over whenever you get a chance and I'll get your price sorted.]
+    checks: [asks_photo, no_call_offer, no_price]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: Ben misses twice
+  from_turn: 1
+  turns:
+  - event: bridge unanswered by Ben, retried after 5 minutes, unanswered again
+    expect:
+      sample: ["Sorry, I'm on a job and couldn't get to the phone.", When's good for me to ring you back?]
+      checks: [asks_question, no_phrase:"within the hour"]
+- name: now doesn't suit
+  from_turn: 0
+  turns:
+  - customer: [Could you ring me at 3 instead?]
+    media: []
+    expect:
+      sample: ["No problem, I'll ring you at 3."]
+      checks: [says_any:"3", max_bubbles:1]

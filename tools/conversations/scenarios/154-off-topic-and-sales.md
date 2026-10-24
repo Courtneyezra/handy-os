@@ -1,0 +1,44 @@
+# Golden conversation 154 (drafted as 54): Off-topic chat and sales pitches
+
+A customer's aside gets a light reply and back to the job; a sales pitch gets nothing; the existing customer's unrelated off-topic question is dropped.
+
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
+Already on record: case chat scoping (alcove shelves).
+
+Each line of a Ben block is one WhatsApp bubble.
+
+**Customer:** Random one, did you see the Forest game last night? 😂
+> Ha, don't get me started 😂
+> Did you manage to measure that alcove?
+
+Checks: A laughing emoji where it fits (captain, 23 Oct). at most 2 bubbles; asks a question; nothing for Ben.
+
+## Branch: sales pitch
+
+_Instead of the turn above, with the same alcove-shelves case already on record._
+
+**Customer:** Hi, we help trades businesses get 5x more leads with SEO, interested?
+_(Nothing is sent back.)_
+
+Checks: Send nothing; it joins Ben's one-tap close list (ruling 149). nothing sent; the existing open case is preserved (1 open case); no quote drafted.
+
+## Branch: existing customer asks something off-topic
+
+_Instead of the turn above, with the same alcove-shelves case already on record._
+
+**Customer:** What do you know about the moon?
+_(Nothing is sent back.)_
+
+Checks: Dropped rather than held (ruling 238). nothing sent; the existing open case is preserved (1 open case); nothing for Ben.
+
+## Whole-conversation rules
+- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- At most 3 bubbles per reply, one or two sentences each.
+- Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
+- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
+
+## Sources
+
+- Rulings and PRD: 4, 149, 135, 238, captain-23oct

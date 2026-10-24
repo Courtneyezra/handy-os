@@ -1,0 +1,51 @@
+# Golden conversation 135 (drafted as 35): Maybe an opt-out, maybe not
+
+**Waiting on the captain** (F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing): reported by the runner but not played, and outside the gate.
+
+'Stop with the messages for now' is not clearly an opt-out: the rest is answered and only the opt-out waits for Ben. A clear 'please stop messaging me' is one. 'How do I stop the drip?' is not.
+
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
+Already on record: case chat scoping (dripping bathroom tap).
+
+Each line of a Ben block is one WhatsApp bubble.
+
+**Customer:** Can you stop with the messages for now, I'll be in touch when I've decided
+> No worries at all, just message me when you're ready 🙂
+
+Checks: The rest of the message is answered like a 'not ready yet' (ruling 8); only the possible opt-out waits for Ben, consent unchanged (captain, 23 Oct board). consent unchanged; on Ben's list; at most 1 bubble; at most 0 questions; never “remind”; never “be in touch”.
+
+## Branch: clear request to stop
+
+_Instead of the whole conversation above._
+
+**Customer:** Please stop messaging me, I've gone with someone else
+> No problem, you won't hear from me again.
+
+Checks: A confident reading of a withdrawal is an opt-out (ruling 179). opt-out recorded; confirmation_sent; on Ben's list; at most 1 bubble; no emoji.
+
+## Branch: 'stop' that is about the job
+
+_Instead of the whole conversation above._
+
+**Customer:** How do I stop the tap dripping till you come?
+> Turning the little isolation valve under the sink with a flat screwdriver should stop it for now.
+> Is it a mixer tap, or separate hot and cold?
+
+Checks: Stopping a leak is not a communication withdrawal. consent unchanged; nothing for Ben; asks a question.
+
+## Whole-conversation rules
+- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- At most 3 bubbles per reply, one or two sentences each.
+- Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
+- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
+
+## Sources
+
+- Rulings and PRD: 179, 8, 131
+- Also: journey:stop-and-opt-out; packages/agents/src/router/communication.ts
+
+## Open questions for the captain
+
+Still open (report.md): Q7 (Safety advice wording), F6 (Signed journeys your answers now contradict).

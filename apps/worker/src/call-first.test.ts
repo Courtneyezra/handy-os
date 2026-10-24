@@ -364,13 +364,22 @@ describe('production call-first', () => {
     });
     const before = voice.placed.length;
     await work(emergencyModels);
+    const offeredEmergency = (await withBusiness(t.db, seeded.first, (scope) =>
+      openCaseFileOf(scope, emergency.partyId),
+    ))!;
+    expect(offeredEmergency.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(offeredEmergency.file.callOffer!.bridgeId).toBeNull();
+    expect(voice.placed).toHaveLength(before);
+    const consent = await write(emergencyPhone, 'Yes please');
+    await work(emergencyModels);
     const emergencyFile = (await withBusiness(t.db, seeded.first, (scope) =>
       openCaseFileOf(scope, emergency.partyId),
     ))!;
     const bridgeId = emergencyFile.file.callOffer!.bridgeId!;
-    expect(emergencyFile.file.requests!.find((request) => request.turnId === emergency.turnId)).toMatchObject(
-      { outcome: 'action', evidenceId: bridgeId },
-    );
+    expect(emergencyFile.file.requests!.find((request) => request.turnId === consent.turnId)).toMatchObject({
+      outcome: 'action',
+      evidenceId: bridgeId,
+    });
     expect(voice.placed.length).toBe(before + 1);
     const rows = await t.admin<{ id: string; business_id: string }>(
       'select id,business_id from bridge_calls where business_id=$1 and id=$2',
@@ -400,7 +409,7 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
-  it('bridges an emergency to Ben immediately outside normal call-offer hours', async () => {
+  it('offers an emergency call outside normal hours and rings Ben only after consent', async () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
     try {
@@ -408,6 +417,16 @@ describe('production call-first', () => {
       const client = new FakeModelClient({ router: () => routerReading() });
       const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
       const before = voice.placed.length;
+      await work(client);
+      expect(voice.placed.slice(before)).toEqual([]);
+      expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+        'I can ring you right now to talk you through it. Shall I?',
+      );
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
+          .callOffer,
+      ).toMatchObject({ state: 'offered', emergency: true });
+      await write(phone, 'Yes please');
       await work(client);
       expect(voice.placed.slice(before)).toMatchObject([{ to: '+441632960811', from: '+447700900996' }]);
       expect(
@@ -594,8 +613,8 @@ describe('production call-first', () => {
       await write(phone, 'Sorry, missed you, can you call me later?');
       await work(client);
       const sent = providers.messaging.sent.filter((message) => message.to === phone);
-      expect(sent.at(-1)?.body).toContain("No problem, I'll give you a call back.");
-      expect((await read()).held.some((item) => item.exception === 'callback')).toBe(true);
+      expect(sent.at(-1)?.body).toBe('When would suit you for a quick call?');
+      expect((await read()).callOffer!.state).toBe('offered');
     },
   );
 
@@ -618,7 +637,15 @@ describe('production call-first', () => {
       await onAssigneeStatus(t.db, seeded.first, ordinaryId, miss, bridge);
       await benMissed(t.db, seeded.first, ordinaryId, noVoice, now);
 
+      const beforeOffer = voice.placed.length;
       await write(phone, 'The flooding is not stopping');
+      await work(client);
+      expect(voice.placed).toHaveLength(beforeOffer);
+      expect((await readFile())!.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+      expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+        'I can ring you right now to talk you through it. Shall I?',
+      );
+      await write(phone, 'Yes please');
       await work(client);
       const emergencyId = (await readFile())!.file.callOffer!.bridgeId!;
       expect(emergencyId).not.toBe(ordinaryId);

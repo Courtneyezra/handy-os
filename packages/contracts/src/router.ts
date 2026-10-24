@@ -57,12 +57,13 @@ export const ROUTER_LOW_CONFIDENCE_SETTING = 'router.low_confidence';
 
 /**
  * The one holding reply an SMS or an email gets (WORK-PACKAGES.md WP1; PRD.md requirement 4):
- * neither is a conversational channel in the first release. It promises no reply, under the 18 Sep
- * 2026 ruling that no desk line promises to come back. `{{whatsapp}}` is the business's own WhatsApp
- * number, as its sender identity holds it.
+ * neither is a conversational channel in the first release. In Ben's first person, as the captain
+ * approved it on the golden conversations (23 Oct 2026, Q22: "(a) As drafted"), with the number
+ * named so an email can use it too. `{{whatsapp}}` is the business's own WhatsApp number, as its
+ * sender identity holds it.
  */
 export const INBOUND_HOLDING_COPY =
-  'Thanks, we handle enquiries on WhatsApp at {{whatsapp}}; your message is with the team';
+  "Hi, it's Ben from Handy. I'm on WhatsApp at {{whatsapp}}, message me there and I'll get you sorted.";
 
 /** The holding reply with the business's WhatsApp number in it. */
 export function inboundHoldingBody(whatsappNumber: string): string {

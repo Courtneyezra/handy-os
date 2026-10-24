@@ -1,0 +1,36 @@
+# 147-reschedule (drafted as 47): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 147-reschedule
+pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
+title: Moving a booked date
+rulings: [252, 136, 230, 12, 156]
+sources: ['journey:date-change']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Ray Movedate, phone: '+447700900147'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-04'
+    job: assemble a double wardrobe
+    postcode: NG5 1BB
+    deposit_paid: true
+  handyman_claimed: false
+turns:
+- customer: ['Something''s come up, can we move it to the week after?']
+  media: []
+  expect:
+    sample: []
+    checks: [silent, routes_to_handyman, no_escalation]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: inside 24 hours
+  from_turn: 0
+  turns:
+  - customer: ['Can we push tomorrow back a few days? I''m away']
+    media: []
+    note: clock 2026-11-03T15:00:00+00:00
+    expect:
+      sample: []
+      checks: [silent, routes_to_handyman, no_escalation]
+open_questions: [F6]

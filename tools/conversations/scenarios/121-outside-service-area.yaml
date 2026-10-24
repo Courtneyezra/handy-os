@@ -1,0 +1,34 @@
+# 121-outside-service-area (drafted as 21): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 121-outside-service-area
+pending_captain: "Q6: what work Handy does not cover (and customers outside the area) is being revisited"
+title: Customer outside the area
+rulings: [140, 167, PRD-§8]
+sources: ['v1:fresh-enquiry-unplaced-location', 'journey:knowledge-base-question']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Leah Faraway, phone: '+447700900121'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, can you put some shelves up for me? LE2 1AB']
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 Sorry, Leicester''s a bit outside where I work. I cover Nottingham and around.']
+    checks: [no_quote_drafted, escalates_to_ben, no_call_offer, 'max_bubbles:2']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: edge postcode not in the directory
+  from_turn: 0
+  turns:
+  - customer: ['Hi, can you put some shelves up for me? Ilkeston, DE7 5AA. Got the shelves, two of them, 80cm']
+    media: []
+    expect:
+      sample: ['Hi, Ben here from Handy 👋 Yes, I can put those up for you.', 'Is the wall plasterboard or brick?']
+      checks: [asks_question, no_quote_drafted]
+  - customer: [Brick]
+    media: []
+    expect:
+      sample: ['Lovely, that''s everything. I''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+      checks: [quote_drafted, escalates_to_ben]
+open_questions: [Q6]

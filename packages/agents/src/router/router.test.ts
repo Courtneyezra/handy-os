@@ -1,5 +1,6 @@
 /** The intent-first router: structured output, the lanes from the registry, the fallback when the model fails, the belts under it, and the route kept on the conversation. */
 import { describe, expect, it } from 'vitest';
+import { communicationBlocks } from './communication';
 import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
@@ -1951,5 +1952,39 @@ describe('the R13 belts: a complaint, a refund, a trust doubt, anger and stress 
     expect(r.exceptions).toEqual([]);
     expect(r.nets).toEqual([]);
     expect(r.belts).toEqual({ ...NO_BELTS });
+  });
+});
+
+describe('when an opt-out classification holds the conversation for a person', () => {
+  const unsure = (kind: 'none' | 'call_only' | 'all_contact') => ({ kind, confidence: 0.6 });
+  it('holds no reading, any all_contact, and an unsure preference or withdrawal', () => {
+    expect(communicationBlocks(null, 0.9, 'Hi')).toBe(true);
+    expect(communicationBlocks({ kind: 'none', confidence: Number.NaN }, 0.9, 'Hi')).toBe(true);
+    expect(communicationBlocks({ kind: 'all_contact', confidence: 1 }, 0.9, 'stop')).toBe(true);
+    expect(communicationBlocks(unsure('call_only'), 0.9, 'Not great with my phone')).toBe(true);
+    expect(communicationBlocks(unsure('none'), 0.9, 'Maybe stop the messages for now')).toBe(true);
+    expect(communicationBlocks(unsure('none'), 0.9, "I'd rather just text")).toBe(true);
+    expect(communicationBlocks(unsure('none'), 0.9, "Don't ring me after six")).toBe(true);
+  });
+
+  it.each([
+    "Please don't send me any more messages",
+    'no more messages',
+    "don't message me again",
+    'stop texting me',
+    'take me off your list',
+  ])('holds an unsure none on %s', (text) => {
+    expect(communicationBlocks(unsure('none'), 0.9, text)).toBe(true);
+  });
+
+  // Golden conversations 107 and 108: an ordinary question read as an unsure none silenced the desk.
+  it('lets an unsure none through when its words could not withdraw anything', () => {
+    for (const text of [
+      'How much would the fan be?',
+      'Do I have to? Not great with my phone',
+      'Hi, can you service my boiler?',
+    ])
+      expect(communicationBlocks(unsure('none'), 0.9, text), text).toBe(false);
+    expect(communicationBlocks({ kind: 'none', confidence: 0.95 }, 0.9, 'stop by on Friday')).toBe(false);
   });
 });

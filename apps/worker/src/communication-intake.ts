@@ -2,6 +2,7 @@ import { newerCallPreference } from '@handy-os/identity';
 import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
   classifyCommunication,
+  communicationBlocks,
   communicationSchema,
   type CommunicationVerdict,
   type ModelClient,
@@ -188,7 +189,7 @@ async function classifySingleCommunication(
         input.turns.map((t) => `${t.id === turnId ? '>> ' : ''}${turnWords(t)}`).join('\n'),
       );
   const confident = read.verdict && read.verdict.confidence >= deps.threshold;
-  const blocked = !confident || read.verdict?.kind === 'all_contact';
+  const blocked = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));
   return withBusiness(db, context, async (scope) => {
     await guard(scope);
     const prior = await communicationOf(scope, turnId);

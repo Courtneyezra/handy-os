@@ -1,0 +1,38 @@
+# 142-question-about-sent-quote (drafted as 42): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 142-question-about-sent-quote
+pending_captain: "F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
+title: Questions about what the quote covers
+rulings: [7, 23, 77, 140, 11, 35, PRD-R10, PRD-N5]
+sources: ['journey:quote-to-booking (quote-question)', 'v1:customer-asks-about-a-sent-quote']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Priya Readback, phone: '+447700900142'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: replace kitchen mixer tap; regrout shower
+    postcode: NG9 2AB
+    lines:
+    - {title: Replace kitchen mixer tap, detail: 'Supply a single lever mixer like the old one, fit it and take the old one away', price: £145.00}
+    - {title: Regrout bottom three rows of shower tiles, price: £120.00}
+    deposit: £128.50
+  handyman_claimed: false
+turns:
+- customer: ['What does the tap part include, and how much is that bit?']
+  media: []
+  expect:
+    sample: ['The tap line is £145.00. That''s supplying a single lever mixer like your old one, fitting it, and taking the old one away.']
+    checks: ['says_any:"£145.00"', no_price, 'max_bubbles:2', no_escalation]
+- customer: ['And how do I pay? Do you take card?']
+  media: []
+  expect:
+    sample: ['Yes, card''s fine. You pay the deposit on the link when you pick your day, and the rest once the job''s done.']
+    checks: ['says_any:"card"', no_price]
+- customer: ['How much is the deposit?']
+  media: []
+  expect:
+    sample: ['It''s £128.50, and you pay it on the link when you pick your day: [link]']
+    checks: ['says_any:"£128.50"', has_quote_link, no_price]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [F5]

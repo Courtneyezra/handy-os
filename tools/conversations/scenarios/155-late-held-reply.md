@@ -1,0 +1,32 @@
+# Golden conversation 155 (drafted as 55): A held reply released days later
+
+A question waited three days: the window has shut, so the approved template reopens it, and the reply acknowledges the wait.
+
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Tuesday 27 Oct 2026, 11:00.
+Already on record: case chat scoping.
+
+Each line of a Ben block is one WhatsApp bubble.
+
+[Ben releases the held question; the WhatsApp window has shut]
+_Approved template `answer_ready_reopen_v1`:_
+> Hi Gil, you asked us about wallpapering and we have an answer for you. Reply to this message and we will send it straight over.
+
+Checks: approved template answer_ready_reopen_v1.
+
+**Customer:** Go on then
+> Sorry for the slow reply on this one.
+> Yes, I do wallpapering. How many walls is it?
+
+Checks: A late reply acknowledges the wait (ruling 241). says sorry; asks a question; no emoji.
+
+## Whole-conversation rules
+- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- At most 3 bubbles per reply, one or two sentences each.
+- Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
+- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
+
+## Sources
+
+- Rulings and PRD: 241, 13, 34, 58, 49

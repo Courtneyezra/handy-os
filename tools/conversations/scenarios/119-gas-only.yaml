@@ -1,0 +1,35 @@
+# 119-gas-only (drafted as 19): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 119-gas-only
+title: Gas work on its own
+rulings: [89, 169, 205, 240, 254, 21]
+sources: ['README:notification-and-message-tone']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Hannah Example, phone: '+447700900119'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Hi, can you service my boiler?"]
+  media: []
+  expect:
+    sample:
+      [
+        "We don't do gas work. You'll need a Gas Safe registered engineer for this.
+
+
+          Thanks
+
+          Ben"
+      ]
+    checks:
+    - says_any:"Gas Safe registered engineer"
+    - notifies_ben
+    - no_quote_drafted
+    - max_emoji:0
+- customer: [Oh ok. Do you do radiators? One's leaking at the valve]
+  media: []
+  expect:
+    sample: ["Yes, I can take a look at that.", "Is it dripping from the valve itself, or where the pipe goes into it?"]
+    checks: [asks_question, no_escalation, no_phrase:"Gas Safe"]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

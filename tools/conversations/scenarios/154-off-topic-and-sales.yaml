@@ -1,0 +1,40 @@
+# 154-off-topic-and-sales (drafted as 54): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 154-off-topic-and-sales
+title: Off-topic chat and sales pitches
+rulings: [4, 149, 135, 238, captain-23oct]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Ali Chatty, phone: '+447700900154'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: alcove shelves
+    postcode: NG7 6AA
+    last_desk_message: Could you measure the width of the alcove for me?
+  handyman_claimed: false
+turns:
+- customer: ['Random one, did you see the Forest game last night? 😂']
+  media: []
+  expect:
+    sample: ['Ha, don''t get me started 😂', 'Did you manage to measure that alcove?']
+    checks: ['max_bubbles:2', asks_question, no_escalation]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: sales pitch
+  from_turn: 0
+  turns:
+  - customer: ['Hi, we help trades businesses get 5x more leads with SEO, interested?']
+    media: []
+    expect:
+      sample: []
+      checks: [silent, 'case_count:1', no_quote_drafted]
+- name: existing customer asks something off-topic
+  from_turn: 0
+  turns:
+  - customer: ['What do you know about the moon?']
+    media: []
+    expect:
+      sample: []
+      checks: [silent, 'case_count:1', no_escalation]

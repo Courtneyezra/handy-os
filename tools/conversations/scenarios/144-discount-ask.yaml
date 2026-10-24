@@ -1,0 +1,36 @@
+# 144-discount-ask (drafted as 44): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 144-discount-ask
+pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
+title: Customer haggles on a sent quote
+rulings: [245, 23, 35, 43, 117, 145, 186, 261]
+sources: ['journey:price-haggle']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Gary Haggles, phone: '+447700900144'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: replace rotten decking boards
+    postcode: NG6 9AA
+    lines:
+    - {title: Replace rotten decking boards, price: £420.00}
+  handyman_claimed: false
+turns:
+- customer: ['It''s more than I was hoping. Can you do it for £350?']
+  media: []
+  expect:
+    sample: [Thanks for being straight with me., Let me have a look at it.]
+    checks: [escalates_to_ben, no_price, 'no_phrase:"deal"', 'no_phrase:"discount"', 'no_phrase:"knock"', 'no_phrase:"meet you"']
+- event: Ben replies himself
+  expect:
+    sender: ben
+    sample: ['Hi Gary, Ben here. I can meet you halfway at £385 if you can book it in this month.']
+    checks: []
+- customer: ['385 works, how do I book?']
+  media: []
+  expect:
+    sample: [Lovely 🙂, I'll send you the updated quote link to book on.]
+    checks: [escalates_to_ben, 'no_phrase:"420"', no_invented_date]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [Q8, F5]

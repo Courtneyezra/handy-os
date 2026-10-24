@@ -107,7 +107,8 @@ They are sourced before lane selection. Post-draft scope amendments become revie
 review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
 use scripted readings. Communication classification precedes lane fitting and request registration;
-uncertain communication readings wait for Ben without changing consent. The
+the [product confidence policy](../../README.md#notification-and-message-tone) decides whether an
+uncertain communication reading waits for Ben without changing consent. The
 [production queue checks](../../apps/worker/src/desk-currentness.test.ts) retain mixed request sources,
 review ownership and approved quote records through a later turn. Existing opt-out holds require human
 review; a later channel preference never releases them automatically.
@@ -255,12 +256,12 @@ below names the test or journey that proves it.
   classified once by `safetyEmergencyIn`, over the case router's belts; the
   loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
-  tools and guards, with no brief update and no scoping. On the lead lane an emergency of ruling
-  256's kinds (`emergencyCallNeeded`) rings Ben through the bridge first, at any hour and before any
-  escalation reply, and the customer gets the safety advice with "I'll give you a ring now." in its
-  own bubble; the existing bridge busy check prevents ringing while Ben is on a call. A call that
-  cannot be placed falls back to the safety line and a callback card. Proved by
-  [`desk.test.ts`](src/desk.test.ts). The fixed-line allowances are owned by
+  tools and guards, with no brief update and no scoping. Before either lead or legacy intake,
+  `Desk.emergencyBridge` handles recognized safety emergencies
+  and `emergencyCallNeeded` (including a lock-out) under the
+  [product emergency call rules](../../README.md#notification-and-message-tone), with a hold for Ben
+  when the offer is made. A call that cannot be placed goes on a callback card.
+  Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
   adversarial binding in [`lead.test.ts`](../../tools/evals/lead.test.ts). The case router's
@@ -271,7 +272,8 @@ below names the test or journey that proves it.
   with nothing done since, and an `update_brief` that records nothing are refused before they run,
   with what to do next. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
-  none approved yet, so the agent says Ben will confirm), a price question with no figure, availability
+  approval lives in [business-facts.json](facts/business-facts.json); unapproved answers need Ben
+  to confirm), a price question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
   once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
   stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
@@ -446,12 +448,14 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
   [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the journey
   [greeting-then-enquiry-opens-one-case](../evals/v1/greeting-then-enquiry-opens-one-case.json).
-  A WhatsApp message read below the floor, when the only open case is still being scoped
-  (`first_contact` or `scoping`) with a message inside the 48-hour recency window, carries on with
-  that case, decided in code (`scopingContinuation`). The model splits an answer to a scoping question
+  A WhatsApp photo or video with no text and no open case bypasses low-confidence escalation
+  when no human-review belt or urgency applies; an `unclear` intent becomes `new_enquiry`.
+  A WhatsApp message read below the floor, when the only open case has no quote yet
+  (`first_contact`, `scoping` or `ready`) with a message inside the 48-hour recency window, carries
+  on with that case, decided in code (`scopingContinuation`). The model splits an answer to a scoping question
   ("They're oak", "two shelves not three") between `new_enquiry` and `unclear` and marks itself unsure,
   so it would otherwise go to Ben with the acknowledgement. The route carries `continuation`, reads
-  as `new_enquiry` on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
+  as the stage's intent on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
   safety, legal or urgency belt, a reading of a complaint or of urgency, a failed reading, a form,
   several open cases, or a case quoted, booked or quiet for longer leaves the reading as it is; a
   reading at or above the floor attaches by the rules below. Proved by
@@ -649,8 +653,9 @@ source. The shared consent writer serializes call preferences by customer and re
 readings after a newer preference is recorded, regardless of worker commit order.
 The [product message rules](../../README.md#notification-and-message-tone) own the carrier-keyword
 boundary and confidence policy. Classification failures
-and low confidence record no consent; the existing recovery queue carries their
-source-linked review, and existing human control suppresses automated replies.
+and low confidence record no consent; readings blocked under that policy get
+source-linked review through the existing recovery queue, and existing human control suppresses
+automated replies.
 Human ownership never suppresses consent recording. The existing contact/input
 and queue guards fence late input, scope, case revision and ownership changes.
 

@@ -189,21 +189,30 @@ export function higherUrgency(a: UrgencyLevel, b: UrgencyLevel): UrgencyLevel {
   return URGENCY_RANK[a] >= URGENCY_RANK[b] ? a : b;
 }
 
-/** The stages of a case still being scoped: no quote yet, and the desk still asking about the job. */
-const SCOPING_STAGES: ReadonlySet<string> = new Set(['first_contact', 'scoping']);
+/**
+ * The stages of a case with no quote yet: still being scoped, or scoped with its quote being drafted
+ * (`ready`), where the desk still takes what the customer adds to the job.
+ */
+const SCOPING_STAGES: ReadonlySet<string> = new Set(['first_contact', 'scoping', 'ready']);
 
 /**
- * The case a customer's message carries on with when it can be no other: the only open case, still
- * being scoped, with a message inside the recency window. Null when there are several, none, or the
- * one is quoted, booked, done or quiet. The model reads an answer to a scoping question ("They're
+ * The case a customer's message carries on with when it can be no other: the only open case, with
+ * no quote yet, with a message inside the recency window. Null when there are several, none, or the
+ * one is quoted, booked, done or quiet. A correction after "I'll get your price over" on a `ready`
+ * case went to Ben with the fixed acknowledgement (the captain's bench conversation, golden 03). The model reads an answer to a scoping question ("They're
  * oak", "about 90cm each", "two shelves not three") between a new enquiry and nothing to go on, and
  * marks itself unsure; the message has nowhere else to go, so the desk answers it on that case
  * (`routeCase`) rather than Ben (the local messaging bench, 22 Oct 2026).
  */
-export function scopingContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
+export function scopingContinuation(
+  openCases: readonly OpenCase[],
+  at: Date,
+  opts: { scopedToo?: boolean } = { scopedToo: true },
+): OpenCase | null {
   if (openCases.length !== 1) return null;
   const only = openCases[0]!;
   if (!SCOPING_STAGES.has(only.stage) || !only.lastActivityAt) return null;
+  if (only.stage === 'ready' && !opts.scopedToo) return null;
   return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
 }
 

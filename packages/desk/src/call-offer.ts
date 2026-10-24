@@ -117,6 +117,8 @@ export interface CallOffer {
    * ring on Monday morning?"): a plain yes books that morning's first free slot. Absent otherwise.
    */
   morningOf?: string;
+  /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
+  emergency?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -187,8 +189,11 @@ export const CUSTOMER_MISSED_LINE =
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
   'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.';
-/** The call that rides on an emergency's safety advice, rung at once (rulings 256, 266). */
-export const EMERGENCY_CALL_LINE = "I'll give you a ring now.";
+/**
+ * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
+ * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
+ */
+export const EMERGENCY_OFFER_LINE = 'I can ring you right now to talk you through it. Shall I?';
 /** An emergency when Ben could not be rung: the advice stands and he picks it up himself (ruling 89). */
 export const EMERGENCY_UNBRIDGED_LINE = "I'll pick this up as soon as I can.";
 
@@ -352,19 +357,31 @@ export function emergencySafetyAdvice(text: string): string | null {
     );
   if (
     affirmative(
-      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater (?:is )?(?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b/i,
+      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
     )
   )
     return 'If it is safe, turn off the water at the stopcock.';
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return 'Keep clear of the electrical danger and call an electrician.';
-  if (affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i))
+  if (
+    affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
+    affirmative(/\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i) ||
+    affirmative(
+      /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
+    )
+  )
     return "Stay somewhere secure and I'll talk you through the next steps.";
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
-    affirmative(/\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working)\b/i)
+    affirmative(
+      /\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working|(?:won['’]?t|will not|doesn['’]?t|does not) flush|not flushing)\b/i,
+    ) ||
+    // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+    affirmative(
+      /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
+    )
   )
     return 'I can talk you through the next steps on the phone.';
   return affirmative(/\bemergency\b/i) ? 'I can talk you through the next steps on the phone.' : null;
@@ -442,7 +459,13 @@ const POLITE_WORDS = new Set([
 ]);
 /** A short answer to the offer that puts the call off. */
 const RE_PUT_OFF =
-  /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|later|another time|busy (?:right )?now|at work)\b/;
+  /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
+const RE_CALL_DELAY =
+  /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
+const RE_ROUTINE_TIMING =
+  /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
+const RE_TIMING_START =
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -601,7 +624,46 @@ export function pickedSlot(
 export function readOfferAnswer(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date } = {},
+  opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
+): OfferAnswer | null {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
+  const explicitYes = sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence));
+  const photosInstead =
+    opts.media &&
+    !opts.callRead &&
+    !explicitYes &&
+    !sentences.some((sentence) => RE_CALL_PHRASE.test(normalised(sentence)) || ringsNow(sentence, false));
+  const answers = sentences.map((sentence) =>
+    readOfferSentence(sentence, offer, {
+      now: opts.now,
+      callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
+    }),
+  );
+  const declined = answers.find((answer) => answer?.kind === 'declined');
+  if (declined) return declined;
+  if (photosInstead) return { kind: 'declined', why: 'they sent photos instead' };
+  const consent =
+    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
+    (explicitYes ? { kind: 'yes' as const } : null);
+  if (consent) {
+    if (
+      !opts.emergency &&
+      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
+    )
+      return { kind: 'later' };
+    return consent;
+  }
+  return (
+    answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
+    answers.find((answer) => answer?.kind === 'slot') ??
+    null
+  );
+}
+
+function readOfferSentence(
+  text: string,
+  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
+  opts: { callRead?: boolean; now?: Date },
 ): OfferAnswer | null {
   const body = text.trim();
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
@@ -614,8 +676,12 @@ export function readOfferAnswer(
   const slot =
     pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
   if (slot) return { kind: 'slot', slot };
-  if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
+  if (
+    (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
+    (namesTheCall || RE_TIMING_START.test(body))
+  )
+    return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);

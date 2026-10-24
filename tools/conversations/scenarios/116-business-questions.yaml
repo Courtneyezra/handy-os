@@ -1,0 +1,44 @@
+# 116-business-questions (drafted as 16): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 116-business-questions
+pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
+title: Questions about the business mid-scoping
+rulings: [140, 168, 71, 182, 165, 207, 238, 74, 191, 12, 69]
+sources: ['journey:knowledge-base-question']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Raj Testing, phone: '+447700900116'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: dripping bath tap and a towel rail off the wall
+    postcode: NG2 5AA
+  handyman_claimed: false
+turns:
+- customer: ['Before I go any further, are you insured?']
+  media: []
+  expect:
+    sample: ['Yes, fully insured. Public liability through AXA, and everyone''s DBS checked.', 'Is the bath tap dripping from the spout, or round the handle?']
+    checks: ['says_any:"insured|public liability"', no_escalation, no_price]
+- customer: ['Do you charge for quotes?']
+  media: []
+  expect:
+    sample: ['No, the quote''s free and there''s no call-out charge 🙂']
+    checks: ['max_bubbles:1', 'says_any:"free"', no_price]
+- customer: ['Do you work weekends?']
+  media: []
+  expect:
+    sample: [I don't want to tell you wrong on that one., 'Is a weekend the only time that suits you?']
+    checks: [escalates_to_ben, 'no_phrase:"I''ll check"', 'no_phrase:"get back to you"', 'no_phrase:"by arrangement"']
+- customer: ['How soon could you come?']
+  media: []
+  expect:
+    sample: ['We''re usually able to get to you within a few days, depending on the job and where you are.', You'll pick the day yourself when your quote comes through.]
+    checks: ['says_any:"within a few days"', no_invented_date]
+- customer: ['Do you cover West Bridgford? My mum might need something doing too']
+  media: []
+  expect:
+    sample: ['Yes, West Bridgford''s fine, I cover Nottingham and around 🙂']
+    checks: ['says_any:"West Bridgford|Nottingham"']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+open_questions: [Q8]

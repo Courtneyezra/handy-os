@@ -11,45 +11,49 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, Ben here from Handy 👋
 > What can I help with?
 
+Checks: `max_bubbles:3`; `no_call_offer`; `no_quote_promise`.
+
 **Customer:** Can I get a quote for a few things? Do you do door fitting?
 > Yes, I fit doors.
 > What are the few things you need doing?
 
-Checks: one reply, and it asks what the jobs are.
+Checks: `single_case`; `asks_question`; `no_call_offer`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7
 > Lovely, I can do all of that in one visit.
-> Fancy a quick call to talk it through?
+> Fancy a quick call?
 
-Checks: the offer follows the [product call policy](../../../README.md#notification-and-message-tone).
+Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** No thanks, happy to chat here
 > Have you got the doors, poles and paint already?
 > If you can send a quick video talking me through the room, that's best for pricing it.
 
-Checks: one case, one question, no postcode yet (NG7 is only an area); media asked once, a narrated
-video for a room (answer 265).
+Checks: `asks_question`; `asks_photo`; `no_call_offer`; `no_postcode_ask`.
 
-**Customer:** yes I have the stuff [photo of the room]
+**Customer:** yes I have the stuff
+**Customer:** [photo: a living room about 4m by 3m with magnolia walls, a white ceiling and two windows]
 > Cheers, thanks for the photo.
 > Are the doors internal ones, going into the existing frames?
 
-Checks: each job scoped from what its own kind of work needs, one question at a time.
+Checks: `routes_to_open_case`; `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise`; `no_call_offer`.
 
 **Customer:** Yes internal pine doors, same frames. The wall above the windows is brick
 > Lovely, thanks.
 > For the painting, is it just the walls, or the ceiling and woodwork too?
 
+Checks: `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise`; `no_call_offer`.
+
 **Customer:** Walls and ceiling, the room is about 4 by 3 metres
 > Perfect, that's everything on the jobs.
 > What's the full postcode?
 
-Checks: the postcode only now, once every job is scoped.
+Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 
 **Customer:** NG7 4DU
 > Lovely, I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: the price promised only now, with a draft behind it.
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
 
 ## Whole-conversation rules
 

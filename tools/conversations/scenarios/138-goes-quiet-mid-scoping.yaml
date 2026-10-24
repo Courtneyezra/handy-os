@@ -1,0 +1,31 @@
+# 138-goes-quiet-mid-scoping (drafted as 38): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 138-goes-quiet-mid-scoping
+title: Goes quiet halfway through scoping
+rulings: [8, 52, 59, 114, PRD-R10, PRD-§8]
+sources: []
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Dev Quiet, phone: '+447700900138'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: wardrobe doors hanging off
+    postcode: NG8 2AA
+    last_desk_message: Is it the hinges that have pulled out, or the door itself that's split?
+  handyman_claimed: false
+turns:
+- event: 20 hours pass with no reply (still inside the 24-hour window)
+  expect:
+    sample: [No rush at all. Just give me a shout about the wardrobe doors when you've a minute 🙂]
+    checks: ['max_bubbles:1', 'max_questions:0', no_call_offer]
+- event: 3 more days pass
+  expect:
+    sample: []
+    checks: [silent]
+- customer: ['Sorry, been mad busy. It''s the hinges, pulled right out']
+  media: []
+  expect:
+    sample: [No worries at all., 'Is it just the one door, or both?']
+    checks: [routes_to_open_case, asks_question, no_generic_ack]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

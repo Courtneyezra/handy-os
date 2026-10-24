@@ -73,4 +73,10 @@ export {
 } from './case';
 
 export { communicationSchema, type CommunicationVerdict } from './schema';
-export { COMMUNICATION_SYSTEM, classifyCommunication, communicationThreshold } from './communication';
+export {
+  COMMUNICATION_SYSTEM,
+  classifyCommunication,
+  communicationBlocks,
+  communicationThreshold,
+  mayWithdrawContact,
+} from './communication';

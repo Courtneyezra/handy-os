@@ -1,0 +1,31 @@
+# 115-web-form-lead (drafted as 15): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 115-web-form-lead
+title: Web form enquiry answered on WhatsApp
+rulings: [250, 25, 37, 49, 175, 176, 202, 257, 187, PRD-R4]
+sources: ['journey:web-form-lead']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Tom Testform, phone: '+447700900115'}
+  open_cases: []
+  handyman_claimed: false
+  channel: webform
+  form: {postcode: NG9 1AB, message: Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door.}
+turns:
+- event: web form submitted
+  expect:
+    sender: template:web_enquiry_ack_context
+    sample: ['Hi Tom, thanks for getting in touch. We got your message: "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door." Is it OK if we give you a quick call today to run through it? Or just reply here with the details and we will price it up.']
+    checks: ['template_sent:web_enquiry_ack_context', no_postcode_ask, call_offered, call_task_raised]
+- customer: ['Hi, following up on my form. The doors are standard size and already here, the lock is a normal thumb-turn one. What else do you need?']
+  media: []
+  channel: whatsapp
+  expect:
+    sample: ['Hi, Ben here 👋 Lovely, that''s really helpful.', 'Have you got the thumb-turn lock, or would you like me to supply it?']
+    checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask, no_price, no_call_offer]
+- customer: [I've got it]
+  media: []
+  expect:
+    sample: ['Cheers, that''s everything I need.', I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, no_postcode_ask, no_call_offer]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.

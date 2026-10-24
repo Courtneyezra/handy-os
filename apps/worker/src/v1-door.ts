@@ -2891,27 +2891,14 @@ export function createV1Door(
       const before = await caseState();
       play.refused = null;
       await act(beat, journey);
-      // An emergency rings Ben at once on the lead lane (rulings 256, 266). The door then ends his
-      // unanswered leg, and its miss follow-up, so the later journeys can ring him.
+      // An emergency is offered the call at once on the lead lane, at any hour, and Ben is rung on
+      // the customer's yes (ruling 256; the captain, 23 Oct 2026: "(a) Offer then ring"). This
+      // partial play has no yes, so nothing rings.
       if (journey.id === 'emergency-any-hour' && beat.do === 'customer' && /pouring/.test(beat.text ?? '')) {
-        const call = voice.placed.slice(voiceAt)[0];
-        if (!call || call.to !== BEN_PHONE || call.from !== MASKED_POOL)
-          throw new Error('the emergency did not ring Ben at once from the pool number');
-        const [open] = await admin<{ id: string }>(
-          `select id from bridge_calls where status = 'ringing_assignee' order by occurred_at desc limit 1`,
-        );
-        if (open) {
-          await onAssigneeStatus(
-            db,
-            business,
-            open.id,
-            { callStatus: 'no-answer', callSid: null, durationSeconds: null },
-            { ...bridge, now },
-          );
-          await admin(
-            `update queue.jobs set status = 'done' where status = 'pending' and type = 'call.ben_missed'`,
-          );
-        }
+        if (voice.placed.length > voiceAt)
+          throw new Error('the emergency rang Ben before the customer said yes');
+        const offered = providers.messaging.sent.slice(sentAt).some((m) => /ring you right now/.test(m.body));
+        if (!offered) throw new Error('the emergency was not offered a call with Ben now');
       }
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
         const call = voice.placed.slice(voiceAt)[0];

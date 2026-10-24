@@ -321,7 +321,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
   owns durable scheduling and recovery.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
-  safety advice and a call now, at any hour, with no arrival promise (`emergency-any-hour`, ruling 256).
+  see the [emergency call rules](#notification-and-message-tone).
   Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
   answered (`complaint`, ruling 247).
 - **Rules.** 82 and 93 (at most three bubbles, about 160 characters, one or two sentences), 92, 257,
@@ -985,7 +985,8 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score; uncertain readings wait for Ben without changing consent. A stop sent by
+  confidence score; uncertain readings wait for Ben without changing consent, except an unsure
+  `none` whose source has no potential contact-withdrawal or channel-preference wording. A stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
   `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement
@@ -1024,16 +1025,19 @@ including its variables, retain their punctuation.
   callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
   A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
-  Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
+  Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
+  words lead to arranging a callback. No call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
-- An emergency in eligible new-enquiry intake gets safety advice and attempts the recorded Ben
-  bridge immediately, at any hour, even with an existing call offer. Water leaks or flooding,
-  electrical danger, inability to secure the home, no water or the only toilet out of use are
-  emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
-  No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
+- An emergency in eligible new-enquiry intake gets safety advice and the offer of a call with Ben
+  now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
+  any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
+  danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
+  (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
+  of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
+  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in Ben's
   first person, even when no slots are free (a time then goes to Ben). A customer who misses Ben's
   call has the offer reopened, so the time they reply with is read as a callback time.
@@ -1158,7 +1162,7 @@ whole catalogue is expected to pass.
 | `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
-| `emergency-any-hour`          | Safety advice and a call now; an ordinary rush is not an emergency         |
+| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)             |
 | `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                         |
 | `knowledge-base-question`     | Approved words only                                                        |
 | `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal |

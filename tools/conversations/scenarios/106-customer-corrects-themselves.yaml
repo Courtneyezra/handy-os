@@ -1,0 +1,51 @@
+# 106-customer-corrects-themselves (drafted as 06): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+id: 106-customer-corrects-themselves
+title: Customer corrects themselves
+rulings: [202, 187, 243, 245, 167, PRD-R14]
+sources: ['v1:pre-quote-correction-gets-a-reply', 'v1:scoping-follow-ups-get-replies', 'journey:quote-revision']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Sam Invented, phone: '+447700900106'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [Can you put up three floating shelves in my living room?]
+  media: []
+  expect:
+    sample: ["Hi, Ben here from Handy 👋 Yes, I can put those up for you.", Have you got the shelves already?]
+    checks: [single_case, asks_question, no_call_offer, call_task_raised]
+- customer: ["Sorry, two shelves not three, and the wall is brick", And yes got them]
+  media: []
+  expect:
+    sample: ["No worries, two on brick then.", Fancy a quick call?]
+    checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_quote_drafted, call_offered, no_photo_ask, no_postcode_ask]
+- customer: ["No thanks, happy to text"]
+  media: []
+  expect:
+    sample: [No worries., "How long are the shelves, roughly?"]
+    checks: [asks_question, no_call_offer, no_postcode_ask]
+- customer: [90cm each]
+  media: []
+  expect:
+    sample: ["Lovely, that's everything on the job.", What's your postcode?]
+    checks: [asks_postcode]
+- customer: [NG3 5JR]
+  media: []
+  expect:
+    sample: [Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_lines:1, quote_promised]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: correction after the quote is sent
+  from_turn: 5
+  turns:
+  - event: quote drafted, handyman approves, link sent
+    expect:
+      sample: ["Here's your quote for the two shelves: [link]", "Any questions, happy to answer 🙂"]
+      checks: [has_quote_link]
+  - customer: ["Ah sorry, it's actually three shelves after all"]
+    media: []
+    expect:
+      sample: []
+      checks: [silent, routes_to_handyman, no_escalation]

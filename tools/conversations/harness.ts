@@ -22,6 +22,7 @@ import {
 } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
+  APPROVED_TEMPLATES,
   BUSINESS_HEADER,
   DESK_INBOUND_TOPIC,
   JOB_CATEGORIES,
@@ -109,6 +110,10 @@ const locatePostcode = (postcode: string) =>
 const PHOTO = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const hex = (n: number) => randomBytes(n).toString('hex');
+
+/** An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send records. */
+const templateName = (contentId: string): string =>
+  Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ?? contentId;
 
 export interface TranscriptLine {
   at: string;
@@ -593,15 +598,22 @@ async function preparePlay(
     const mine = sent.filter((m) => m.to === phone || m.to === `whatsapp:${phone}`);
     const replies: Reply[] = [];
     for (const m of mine) {
-      const [row] = await database.admin<{ lines: Reply['lines']; template_id: string | null }>(
-        'select lines, template_id from turns where business_id=$1 and delivery_id=$2',
+      // A WhatsApp reply's bubbles go as messages of their own, each a receipt on the one turn row.
+      const [row] = await database.admin<{
+        id: string;
+        lines: Reply['lines'];
+        template_id: string | null;
+      }>(
+        `select id, lines, template_id from turns where business_id=$1
+           and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
       replies.push({
         body: m.body,
         channel: m.channel,
         lines: row?.lines ?? [],
-        template: row?.template_id ?? null,
+        template: row?.template_id ? templateName(row.template_id) : null,
+        turnId: row?.id ?? m.id,
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
@@ -650,10 +662,12 @@ async function preparePlay(
         booked: false,
         bookedFor: null,
         routerAttachments: [],
+        routerReadings: [],
         routedToHandyman: routedOn,
         cards,
         held,
         callsPlaced,
+        callTask: false,
         notServiceable: false,
         optedOut: false,
       };
@@ -694,10 +708,24 @@ async function preparePlay(
       [b, partyId],
     );
     const routed = burst.length
-      ? await database.admin<{ attachment: string }>(
-          `select payload->'arguments'->>'attachment' as attachment from events
+      ? await database.admin<{ attachment: string; reading: string }>(
+          `select payload->'arguments'->>'attachment' as attachment,
+                  concat_ws(' ', payload->'arguments'->>'intent', payload->'arguments'->>'confidence',
+                    payload->'arguments'->>'attachment', payload->'arguments'->>'escalations') as reading
+             from events
             where business_id=$1 and type='router.decided' and subject_id = any($2::uuid[])
               and payload->'arguments' ? 'attachment'`,
+          [b, burst],
+        )
+      : [];
+    // The opt-out classifier's verdict on each message: a blocked one hands the conversation to a person.
+    const communication = burst.length
+      ? await database.admin<{ reading: string }>(
+          `select concat_ws(' ', 'communication', payload->'arguments'->>'kind', payload->'arguments'->>'confidence',
+                    case when (payload->'arguments'->>'blocked')::boolean then 'blocked' end) as reading
+             from events
+            where business_id=$1 and type in ('router.decided', 'agent.decided') and subject_id = any($2::uuid[])
+              and payload->>'action' = 'communication.classified'`,
           [b, burst],
         )
       : [];
@@ -711,6 +739,12 @@ async function preparePlay(
       `select count(*)::int as n from events
         where business_id=$1 and type='agent.decided' and payload->>'action'='transition.not_serviceable'
           and subject_id in (select id from case_files where business_id=$1 and party_id=$2)`,
+      [b, partyId],
+    );
+    const [callTask] = await database.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions
+        where business_id=$1 and reason='call_task'
+          and conversation_id in (select id from conversations where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
     const [optOut] = await database.admin<{ n: number }>(
@@ -744,10 +778,12 @@ async function preparePlay(
           })
         : null,
       routerAttachments: routed.map((r) => r.attachment),
+      routerReadings: [...communication, ...routed].map((r) => r.reading),
       routedToHandyman: routedOn,
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
       callsPlaced,
+      callTask: (callTask?.n ?? 0) > 0,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
     };
