@@ -945,6 +945,19 @@ describe('the sender registry: who may send what', () => {
     expect((await send(await reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe(
       'sent',
     );
+    // A stop hands the conversation to a person; its own one-line confirmation still goes (Q15).
+    expect(
+      (
+        await send(
+          await reply(customer.partyId, {
+            sender: 'system.opt_out_confirmation',
+            approver: systemActor('opt_out_confirmation'),
+            runId: 'run-stop',
+          }),
+          seeded.second,
+        )
+      ).outcome,
+    ).toBe('sent');
 
     await withBusiness(t.db, seeded.second, (scope) =>
       setConversationControl(scope, {
@@ -996,6 +1009,8 @@ describe('the sender registry: who may send what', () => {
     for (const [sender, approver] of [
       ['agent.desk', agentActor('desk')],
       ['system.notification', systemActor('notification')],
+      // The stop's confirmation passes a stop's hand-over, never a person holding the thread.
+      ['system.opt_out_confirmation', systemActor('opt_out_confirmation')],
     ] as const)
       expectRefused(
         await send(await reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),

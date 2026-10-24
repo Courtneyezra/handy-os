@@ -2894,6 +2894,15 @@ export function createV1Door(
       // An emergency is offered the call at once on the lead lane, at any hour, and Ben is rung on
       // the customer's yes (ruling 256; the captain, 23 Oct 2026: "(a) Offer then ring"). This
       // partial play has no yes, so nothing rings.
+      // A stop's one confirming line (the captain's Q15) is queued work, as the production worker runs it.
+      if (
+        journey.id === 'stop-and-opt-out' &&
+        beat.do === 'customer' &&
+        /stop messaging/i.test(beat.text ?? '')
+      ) {
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+      }
       if (journey.id === 'emergency-any-hour' && beat.do === 'customer' && /pouring/.test(beat.text ?? '')) {
         if (voice.placed.length > voiceAt)
           throw new Error('the emergency rang Ben before the customer said yes');

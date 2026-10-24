@@ -1186,10 +1186,16 @@ export class Desk implements DeskLike {
             ? await quoteToAmend()
             : null;
         if (quoteRef) await reviewAmendment(quoteRef, evidence !== 'explicit', evidence === 'clarify');
+        // An unsure reading holds only the opt-out for Ben and the rest of the message is answered
+        // (the captain, 23 Oct 2026, Q16: "(b) Reply to the rest of the message, hold only the
+        // opt-out"); its item is not a stop, so later turns and sends carry on. A failed reading
+        // holds the whole turn, as before.
         const item = this.holdFor(
           file,
           'opt_out',
-          `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
+          verdict
+            ? `confirm_opt_out:${turn.id}: perhaps a request to stop, held for Ben to confirm; no consent change recorded; the rest of the message is answered`
+            : `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
           { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
         );
         if (item)
@@ -1199,16 +1205,22 @@ export class Desk implements DeskLike {
             confidence: verdict?.confidence ?? null,
             threshold,
           };
-        return this.nothing(
-          file,
-          party.personId,
-          runId,
-          calls,
-          'confirm opt-out: uncertain or failed model reading; no consent change',
-          'hold',
-        );
+        if (!verdict)
+          return this.nothing(
+            file,
+            party.personId,
+            runId,
+            calls,
+            'confirm opt-out: failed model reading; no consent change',
+            'hold',
+          );
       }
-      if (preferenceCurrent && (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed')) {
+      // Only a sure reading changes anything: an unsure one was held for Ben above (Q16).
+      if (
+        confident &&
+        preferenceCurrent &&
+        (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed')
+      ) {
         if (priorCommunication) {
           for (const id of priorCommunication.sourceTurnIds) {
             const source = file.turns.find((candidate) => candidate.id === id);
@@ -1225,7 +1237,8 @@ export class Desk implements DeskLike {
           request.evidenceId = file.facts.findLast((fact) => fact.key === 'prefers_text')?.id ?? null;
         }
       }
-      if (verdict.kind === 'all_contact') optOut = { scope: 'all', keyword: turn.body, rule: 'phrase' };
+      if (confident && verdict.kind === 'all_contact')
+        optOut = { scope: 'all', keyword: turn.body, rule: 'phrase' };
     }
     if (classifiedRoute && this.deps.finishScopeRead) {
       const finished = await this.deps.finishScopeRead(file, turn, classifiedRoute);

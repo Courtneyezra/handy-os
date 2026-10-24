@@ -50,7 +50,9 @@ export async function recordClassifiedOptOut(
     });
     if (recorded.obsolete) continue;
     current = true;
-    if (input.kind !== 'all_contact' && recorded.recorded) {
+    // A preference is confirmed when it is newly recorded; a stop once, whoever recorded it first
+    // (the inbound STOP keyword records it before this reading does): the captain's Q15 line.
+    if (input.kind === 'all_contact' || recorded.recorded) {
       const contact = await conversationControl(scope, source.conversationId);
       const [job] = source.jobId
         ? await scope.tx

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { compose, modelLayer, type ModelClient } from '@handy-os/agents';
 import {
   conversationControl,
@@ -52,6 +52,7 @@ export async function confirmPreference(
       .select({
         turn: schema.turns,
         consentKind: schema.consents.kind,
+        consentScope: schema.consents.scope,
         address: schema.partyIdentifiers.value,
         partyId: schema.partyIdentifiers.partyId,
       })
@@ -69,7 +70,7 @@ export async function confirmPreference(
           eq(schema.consents.businessId, schema.turns.businessId),
           eq(schema.consents.id, consentId),
           eq(schema.consents.recordedFromTurnId, schema.turns.id),
-          eq(schema.consents.scope, 'call'),
+          inArray(schema.consents.scope, ['call', 'all']),
         ),
       )
       .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
@@ -123,6 +124,9 @@ export async function confirmPreference(
     );
   if (input.prior) return receipt(input.prior);
   const currentJobId = input.jobId;
+  // A stop's one line (Q15) goes though the stop itself handed the conversation to a person and
+  // moved its contact revision; a channel preference waits on both, as before.
+  const stop = input.consentScope === 'all' && input.consentKind === 'opt_out';
   const guard = contactInputGuard(
     claim,
     {
@@ -130,7 +134,7 @@ export async function confirmPreference(
       conversationId: input.turn.conversationId,
       jobId: currentJobId,
       seen: [turnId],
-      contactRevision,
+      ...(stop ? {} : { contactRevision }),
     },
     true,
   );
@@ -146,7 +150,8 @@ export async function confirmPreference(
   };
   try {
     await withBusiness(db, context, assertCurrent);
-    if (input.contact.control === 'human') return finish('blocked', `${input.contact.control}_control`);
+    if (input.contact.control === 'human' && !stop)
+      return finish('blocked', `${input.contact.control}_control`);
     const channel = input.turn.channel as ReplyChannel;
     const address = canonical(input.address);
     if (!address || !['whatsapp', 'sms', 'email'].includes(channel))
@@ -181,29 +186,34 @@ export async function confirmPreference(
     const turn = file.turns[0]!;
     turn.id = turnId;
     const party = file.parties[0]!;
-    party.prefersText = input.consentKind === 'opt_out';
+    party.prefersText = input.consentKind === 'opt_out' && !stop;
     const line: FixedLine = {
       kind: 'communication_preference',
-      text:
-        input.consentKind === 'opt_out'
+      text: stop
+        ? PREFERENCE_CONFIRMATIONS.all_contact
+        : input.consentKind === 'opt_out'
           ? PREFERENCE_CONFIRMATIONS.call_only
           : PREFERENCE_CONFIRMATIONS.calls_allowed,
       kbId: null,
     };
-    const composed = await compose(
-      {
-        file,
-        party,
-        turn,
-        route: { turnKind: 'other', subjects: [], exceptions: [] },
-        specialists: [],
-        fixedLines: [line],
-        channel,
-        now,
-      },
-      deps.client ?? modelLayer(),
-    );
-    if (composed.output?.reply !== line.text) return finish('blocked', 'composer_confirmation_failed');
+    // A stop's line goes as written with no model asked: a stop never waits on a model (only the
+    // keyword and the classifier read it). A channel preference's line goes through the composer.
+    if (!stop) {
+      const composed = await compose(
+        {
+          file,
+          party,
+          turn,
+          route: { turnKind: 'other', subjects: [], exceptions: [] },
+          specialists: [],
+          fixedLines: [line],
+          channel,
+          now,
+        },
+        deps.client ?? modelLayer(),
+      );
+      if (composed.output?.reply !== line.text) return finish('blocked', 'composer_confirmation_failed');
+    }
     const guards = runGuards({
       file,
       party,
@@ -225,16 +235,16 @@ export async function confirmPreference(
         db,
         context,
         {
-          sender: 'system.preference_confirmation',
+          sender: stop ? 'system.opt_out_confirmation' : 'system.preference_confirmation',
           preparedThrough: turnId,
-          approver: systemActor('preference_confirmation'),
+          approver: systemActor(stop ? 'opt_out_confirmation' : 'preference_confirmation'),
           toPartyId: input.partyId,
           channel,
           body: rendered.bubbles.map((bubble) => bubble.text).join('\n---\n'),
           lines: [line],
           idempotencyKey: key,
           runId: key,
-          contactRevision,
+          ...(stop ? {} : { contactRevision }),
           ...(currentJobId ? { jobId: currentJobId } : {}),
         },
         { ...deps.gate, now: () => now, assertCurrent },

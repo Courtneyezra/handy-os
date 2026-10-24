@@ -544,7 +544,7 @@ async function decide(
         purpose,
       });
   }
-  if (conversation?.control === 'human' && entry.kind !== 'person')
+  if (conversation?.control === 'human' && entry.kind !== 'person' && !entry.passesPersonControl)
     return refuse('person_in_control', 'a person has taken this customer over; nothing automated is sent', {
       purpose,
     });
@@ -1199,7 +1199,8 @@ async function mayDeliver(
       const contact = await conversationControl(scope, plan.conversationId);
       return (
         (await remainsUnanswered(scope, plan)) &&
-        (plan.entry.kind === 'person' || (contact.control !== 'human' && !contact.humanHoldsThread))
+        (plan.entry.kind === 'person' ||
+          ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread))
       );
     });
     return authorized;
@@ -1301,6 +1302,7 @@ async function contactMayDeliver(
     return false;
   if (
     contact.control === 'human' &&
+    !plan.entry.passesPersonControl &&
     (plan.entry.kind !== 'person' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
   )
     return false;
@@ -2176,7 +2178,8 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   for (const person of people) {
     const contact = await conversationOf(scope, person);
     if (contact) conversations.push(contact.conversationId);
-    if (contact?.control === 'human' && plan.entry.kind !== 'person') return false;
+    if (contact?.control === 'human' && plan.entry.kind !== 'person' && !plan.entry.passesPersonControl)
+      return false;
     if (await optOutBarring(scope, person, plan.entry.purpose, plan.entry)) return false;
   }
   const [newer] = await scope.tx
@@ -2193,7 +2196,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
             eq(events.type, 'turn.recorded'),
             sql<boolean>`${events.payload}->>'direction' = 'inbound'`,
           ),
-          and(inArray(events.subjectId, conversations), eq(events.type, 'conversation.control_changed')),
+          and(
+            sql<boolean>`${!plan.entry.passesPersonControl}`,
+            inArray(events.subjectId, conversations),
+            eq(events.type, 'conversation.control_changed'),
+          ),
         ),
       ),
     )

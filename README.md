@@ -983,9 +983,11 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - The quote link message ends "Any questions, happy to answer." (ruling 264).
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
+- A stop gets one line, "No problem, you won't hear from me again.", once, and then silence (journey
+  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score; uncertain readings wait for Ben without changing consent, except an unsure
+  confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
+  of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
   `none` whose source has no potential contact-withdrawal or channel-preference wording. A stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
@@ -1170,7 +1172,7 @@ whole catalogue is expected to pass.
 | `price-haggle`                | The desk names no new figure                                               |
 | `quote-revision`              | Added work replaces the quote when the revision is sent                    |
 | `returning-customer`          | Known, and the address is not spoken back                                  |
-| `stop-and-opt-out`            | Stop means silence                                                         |
+| `stop-and-opt-out`            | A stop gets one confirming line, then silence                              |
 | `booked-job-questions`        | Day, materials and payment are answered from the booking                   |
 
 ### Later phases, so the design leaves room

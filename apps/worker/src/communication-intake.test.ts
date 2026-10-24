@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { conversationControl, customerInputSequence } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -131,14 +131,23 @@ it.each([
   "don't message me again",
   'stop texting me',
   'take me off your list',
-])('holds an unsure withdrawal before production routing: %s', async (text) => {
+])('puts an unsure withdrawal to Ben before production routing, changing no consent: %s', async (text) => {
   const source = await inbound('whatsapp', text);
-  const before = providers.messaging.sent.length;
   await run(clientFor('none', 0.6), { caseRouter: true });
   const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
-  expect(reading?.blocked).toBe(true);
-  expect(providers.messaging.sent).toHaveLength(before);
+  // The captain's Q16: the opt-out is held for Ben, the conversation is not handed over, the rest is answered.
+  expect(reading?.blocked).toBe(false);
   expect(await consents(source.partyId)).toEqual([]);
+  const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+    (row) => row.conversationId === source.conversationId,
+  );
+  expect(card?.context).toMatchObject({
+    recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
+  });
+  const control = await withBusiness(db.db, business, (scope) =>
+    conversationControl(scope, source.conversationId),
+  );
+  expect(control.control).not.toBe('human');
 });
 
 it.each(['sms', 'email', 'whatsapp'] as const)(
@@ -497,6 +506,21 @@ it('preference confirmation uses composer and actual gate transport once', async
   expect(rows).toEqual([expect.objectContaining({ body: text, status: 'sent' })]);
   await run(client);
   expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(1);
+});
+
+// The captain, 23 Oct 2026, Q15: "(b) One line: 'No problem, you won't hear from me again.'", then silence.
+it('confirms a STOP with the one line, once, and sends nothing after it', async () => {
+  const source = await inbound('whatsapp', 'STOP');
+  const text = "No problem, you won't hear from me again.";
+  const before = providers.messaging.sent.length;
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
+  await flushConfirmation(source.turnId, new FakeModelClient({ composer: () => composerWrites(text) }));
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
+  // A later message gets nothing, and no second confirmation is queued.
+  await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
 });
 
 async function flushConfirmation(

@@ -1,6 +1,7 @@
 # Golden conversation 135 (drafted as 35): Maybe an opt-out, maybe not
 
-**Waiting on the captain** (F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing): reported by the runner but not played, and outside the gate.
+**Built in the tuning loop (24 Oct 2026): the captain's 23 Oct answers Q15 (one line after a stop, then silence) and Q16 (an unclear opt-out: reply to the rest, hold only the opt-out) supersede the older signed stop-and-opt-out journey's silence on the stop's own turn; that journey is updated and re-signed to match.**
+
 
 'Stop with the messages for now' is not clearly an opt-out: the rest is answered and only the opt-out waits for Ben. A clear 'please stop messaging me' is one. 'How do I stop the drip?' is not.
 

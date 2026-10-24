@@ -1,6 +1,5 @@
 # 135-uncertain-opt-out (drafted as 35): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 135-uncertain-opt-out
-pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
 title: Maybe an opt-out, maybe not
 rulings: [179, 8, 131]
 sources: ['journey:stop-and-opt-out', packages/agents/src/router/communication.ts]
@@ -38,4 +37,4 @@ branches:
     expect:
       sample: [Turning the little isolation valve under the sink with a flat screwdriver should stop it for now., 'Is it a mixer tap, or separate hot and cold?']
       checks: [not_opted_out, no_escalation, asks_question]
-open_questions: [Q7, F6]
+open_questions: [Q7]
