@@ -85,6 +85,16 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
+  // The final golden run (24 Oct 2026, 107): "Fancy a quick call?" went out twice in one reply.
+  it('says the call offer once in a reply', async () => {
+    const ctx = toolContext(callAsked());
+    await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+    const twice = 'Fancy a quick call?\n\nYes, I can bring a fan with me.\n\nFancy a quick call?';
+    expect((await runLeadTool('send_message', { text: twice, template: null }, ALL, ctx)).refused).toMatch(
+      /offered once/,
+    );
+  });
+
   it('refuses an empty template id without staging a reply', async () => {
     const ctx = toolContext();
     const result = await runLeadTool('send_message', { text: 'Just checking in.', template: '' }, ALL, ctx);

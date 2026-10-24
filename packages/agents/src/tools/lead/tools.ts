@@ -896,6 +896,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+    if (questions.filter((q) => isCallInvitation(q)).length > 1)
+      return refuse('the call is offered once in a reply: say the invitation in one bubble only');
     if (
       questions.some(
         (q) => isCallInvitation(q) && !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),

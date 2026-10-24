@@ -1447,6 +1447,11 @@ export class Desk implements DeskLike {
           now: this.now(),
         });
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
+        // A routine offer is answered by the reply that follows it: a reply that does not take it
+        // leaves it (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another
+        // question never rings Ben (the final golden run, 24 Oct 2026). An emergency's offer stands.
+        else if (!answer && !offer.emergency)
+          recordDeclined(offer, this.now(), 'left: the customer replied without taking the call', turn.id);
         else if (answer) {
           await this.recordLeadDecisions(
             ctx,
