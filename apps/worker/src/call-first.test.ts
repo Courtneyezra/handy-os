@@ -1262,16 +1262,14 @@ describe('model communication boundary round 1', () => {
       if (uncertain) {
         expect(stored?.file.turns.find((turn) => turn.id === source.turnId)?.handledBy).toBeTruthy();
       } else expect(stored).toBeNull();
-      const reviewCards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
-        (row) => {
-          const recovery = CommunicationRecovery.safeParse(row.context.recovery);
-          return (
-            row.conversationId === source.conversationId &&
-            recovery.success &&
-            recovery.data.communicationReview?.requiresConfirmation
-          );
-        },
-      );
+      const reviewCards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((row) => {
+        const recovery = CommunicationRecovery.safeParse(row.context.recovery);
+        return (
+          row.conversationId === source.conversationId &&
+          recovery.success &&
+          recovery.data.communicationReview?.requiresConfirmation
+        );
+      });
       expect(reviewCards).toHaveLength(1);
       const [reviewCard] = reviewCards;
       expect(reviewCard).toMatchObject({
