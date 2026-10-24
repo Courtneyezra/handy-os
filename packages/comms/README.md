@@ -19,6 +19,15 @@ customer reply since its source turn prevents sending and leaves the card open. 
 [`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the
 [worker guide](../../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3).
 
+## STOP confirmation delivery
+
+The [product communication policy](../../README.md#notification-and-message-tone) owns the STOP
+response. Its fixed line goes as `system.opt_out_confirmation`, registered for SMS as well as
+WhatsApp and email, without model composition. This sender alone bypasses the stop's consent
+and conversation-control barriers and newer-inbound staleness checks: a later ordinary reply does
+not cancel it. An explicit human thread hold still blocks it, and retry idempotency prevents a
+second send. See `apps/worker/src/communication-intake.test.ts` and `src/gate.test.ts`.
+
 ## Split WhatsApp replies
 
 Desk and call-bridge replies separated by internal bubble markers go as ordered WhatsApp

@@ -267,7 +267,7 @@ export function unansweredQuestions(
   return openQuestionsOf(leadCase, (q) => isCallInvitation(q));
 }
 
-/** The questions let go after a reminder went unanswered (`letGoQuestionsOf`). */
+/** Reminded questions to settle from the reply or let go as not known (`letGoQuestionsOf`). */
 export function letGoQuestions(
   leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
 ): OpenQuestion[] {

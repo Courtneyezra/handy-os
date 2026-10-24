@@ -290,9 +290,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   already hold it; no quote is drafted without it (ruling 264).
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
-  An unanswered question may be repeated only as an explicit reminder. The desk does not say the
-  quote will follow or finish automated scoping while its questions remain unanswered. The
-  [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns question settlement and guards.
+  The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
+  question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
   owns the configuration contract. Photos or a short video are invited once the job is described,
   once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a

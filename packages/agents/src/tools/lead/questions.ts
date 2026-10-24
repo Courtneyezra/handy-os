@@ -110,9 +110,9 @@ export function askParts(question: string): string[] {
 }
 
 /**
- * A question put once and reminded once that the customer has answered past since (the captain's
- * rule via firstmate, 24 Oct 2026, under ruling 3: ask once, remind once, then let it go). It is no
- * longer waiting: its detail is recorded as not known and the handyman confirms it on arrival.
+ * A reminded question with a later customer reply needs no further ask. The turn must check that
+ * reply before settling it: preserve a supplied answer, otherwise record not known for the
+ * handyman to confirm on arrival.
  */
 const letGo = (q: OpenQuestion, thread: LeadCase['thread']): boolean =>
   q.asked >= 2 && thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
@@ -128,7 +128,7 @@ export function openQuestionsOf(
   return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread));
 }
 
-/** The questions let go after their reminder went unanswered: their details are recorded as not known. */
+/** Reminded questions awaiting settlement from a later reply, which may supply the answer. */
 export function letGoQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string) => boolean,
