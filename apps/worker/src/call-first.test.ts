@@ -30,7 +30,7 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
+import { CommunicationRecovery, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1210,11 +1210,23 @@ describe('model communication boundary round 1', () => {
   );
 
   it.each(['low', 'configured', 'invalid', 'missing', 'failure', 'timeout'] as const)(
-    'holds a %s reading without consent mutation',
+    'reviews a %s reading without consent mutation',
     async (mode) => {
       const phone = `+447700900${n++}`;
       const source = await write(phone, 'Please check my contact preferences.');
+      const uncertain = mode === 'low' || mode === 'configured';
       const client = new FakeModelClient({
+        specialist: () =>
+          scopingReading({
+            facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+            answeredSubjects: ['job'],
+            assessment: {
+              ...boundedScope,
+              decision: 'ask_one_question',
+              unknowns: [{ key: 'tap-type', detail: 'mixer or separate taps', affects: ['duration'] }],
+            },
+          }),
+        composer: () => composerWrites('Is it a mixer tap or two separate taps?'),
         router: () => {
           if (mode === 'timeout') throw new Error('model request timed out');
           if (mode === 'failure') return { error: 'provider unavailable' };
@@ -1247,10 +1259,21 @@ describe('model communication boundary round 1', () => {
       const stored = (await withBusiness(t.db, seeded.first, (scope) =>
         openCaseFileOf(scope, source.partyId),
       ))!;
-      expect(stored).toBeNull();
-      const reviewCard = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
-        (row) => row.conversationId === source.conversationId,
-      );
+      if (uncertain) {
+        expect(stored?.file.turns.find((turn) => turn.id === source.turnId)?.handledBy).toBeTruthy();
+      } else expect(stored).toBeNull();
+      const reviewCards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((row) => {
+        const recovery = CommunicationRecovery.safeParse(
+          row.kind === 'held' ? row.context.recovery : undefined,
+        );
+        return (
+          row.conversationId === source.conversationId &&
+          recovery.success &&
+          recovery.data.communicationReview?.requiresConfirmation
+        );
+      });
+      expect(reviewCards).toHaveLength(1);
+      const [reviewCard] = reviewCards;
       expect(reviewCard).toMatchObject({
         reason: 'communication_unresolved_hold',
         context: {
@@ -1264,7 +1287,11 @@ describe('model communication boundary round 1', () => {
           },
         },
       });
-      expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
+      const sent = providers.messaging.sent.filter((message) => message.to === phone);
+      if (uncertain) {
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.body).toContain('Is it a mixer tap or two separate taps?');
+      } else expect(sent).toEqual([]);
     },
   );
 

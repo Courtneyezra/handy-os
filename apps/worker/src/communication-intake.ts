@@ -189,7 +189,15 @@ async function classifySingleCommunication(
         input.turns.map((t) => `${t.id === turnId ? '>> ' : ''}${turnWords(t)}`).join('\n'),
       );
   const confident = read.verdict && read.verdict.confidence >= deps.threshold;
-  const blocked = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));
+  // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
+  // puts it to Ben, and the desk answers the rest of the message (the captain, 23 Oct 2026, Q16).
+  const flagged = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));
+  const blocked =
+    flagged &&
+    (!read.verdict ||
+      !Number.isFinite(read.verdict.confidence) ||
+      (read.verdict.kind === 'all_contact' && !!confident));
+  const review = flagged && !blocked;
   return withBusiness(db, context, async (scope) => {
     await guard(scope);
     const prior = await communicationOf(scope, turnId);
@@ -214,7 +222,7 @@ async function classifySingleCommunication(
         await saveCaseFile(scope, stored, { by: actor, now: deps.now() });
       }
     }
-    if (blocked) {
+    if (blocked || review) {
       const pending = await scope.tx
         .select({ context: schema.exceptions.context })
         .from(schema.exceptions)
@@ -240,12 +248,13 @@ async function classifySingleCommunication(
               )
           : undefined;
 
-      await setConversationControl(scope, {
-        conversationId: input.row.conversationId,
-        control: 'human',
-        by: actor,
-        at: deps.now(),
-      });
+      if (blocked)
+        await setConversationControl(scope, {
+          conversationId: input.row.conversationId,
+          control: 'human',
+          by: actor,
+          at: deps.now(),
+        });
       const reviewControl = await conversationControl(scope, input.row.conversationId);
       await raiseCommunicationRecovery(scope, {
         conversationId: input.row.conversationId,
@@ -284,7 +293,9 @@ async function classifySingleCommunication(
       },
       rationale: blocked
         ? 'communication requires human review or all-contact suppression'
-        : 'communication classification accepted',
+        : review
+          ? 'an unsure withdrawal or preference is put to Ben; the rest of the message is answered'
+          : 'communication classification accepted',
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });
@@ -295,7 +306,7 @@ async function classifySingleCommunication(
 
 export async function classifyInboundCommunication(
   ...args: Parameters<typeof classifySingleCommunication>
-): Promise<boolean | 'review'> {
+): Promise<boolean> {
   const [db, context, turnId, deps] = args;
   const pending = await withBusiness(db, context, async (scope) => {
     await deps.claim.assertCurrent(scope);
@@ -337,29 +348,5 @@ export async function classifyInboundCommunication(
   for (const id of [...new Set(pending.length ? pending.map((row) => row.id) : [turnId])]) {
     if (await classifySingleCommunication(db, context, id, deps)) blocked = true;
   }
-  const review = await withBusiness(db, context, async (scope) => {
-    await deps.claim.assertCurrent(scope);
-    const rows = await scope.tx
-      .select({ context: schema.exceptions.context })
-      .from(schema.exceptions)
-      .innerJoin(
-        schema.turns,
-        and(
-          eq(schema.turns.businessId, schema.exceptions.businessId),
-          eq(schema.turns.conversationId, schema.exceptions.conversationId),
-        ),
-      )
-      .where(
-        and(
-          eq(schema.exceptions.businessId, scope.businessId),
-          eq(schema.turns.id, turnId),
-          isNull(schema.exceptions.resolvedAt),
-        ),
-      );
-    return rows.some((row) => {
-      const parsed = CommunicationRecovery.safeParse(row.context.recovery);
-      return parsed.success && parsed.data.communicationReview?.requiresConfirmation === true;
-    });
-  });
-  return review ? 'review' : blocked;
+  return blocked;
 }

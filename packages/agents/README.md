@@ -108,7 +108,7 @@ review semantics. The focused [currentness regressions](src/currentness.test.ts)
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
 use scripted readings. Communication classification precedes lane fitting and request registration;
 the [product confidence policy](../../README.md#notification-and-message-tone) decides whether an
-uncertain communication reading waits for Ben without changing consent. The
+uncertain communication reading needs review and whether the rest of the turn proceeds. The
 [production queue checks](../../apps/worker/src/desk-currentness.test.ts) retain mixed request sources,
 review ownership and approved quote records through a later turn. Existing opt-out holds require human
 review; a later channel preference never releases them automatically.
@@ -230,14 +230,21 @@ below names the test or journey that proves it.
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own) asked again only as a reminder, no
+  joined by "and" is a question of its own) asked again only once, as an explicit reminder.
+  On the next customer reply, the agent checks for an answer: it records a supplied fact and
+  settles the question, or records the unanswered detail as `not known` for the handyman to
+  confirm on arrival and settles it without asking again. `update_brief` accepts settlement
+  for both open questions and reminded questions with a later reply. There is no
   "the quote will follow" while one is open in scoping or while the gate still needs a field, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
   and a list-completion-only question on an older thread is never open; a compound question with
   a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
-  ruling 264); on WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
+  ruling 264) and the prompt's hidden price detail has been asked for each applicable job, unless
+  the thread or media already supplies it. This is a prompt instruction, not another readiness
+  gate; [`prompt.ts`](src/turn/prompt.ts)'s `HIDDEN_DETAIL` owns the job-specific questions.
+  On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two; a call offer first
   (ruling 266): never on the first reply unless the customer asked for one, not to a customer who has
   already spoken to a person, once a conversation unless they turned it down and ask again, in Ben's

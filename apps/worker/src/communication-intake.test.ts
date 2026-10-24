@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { conversationControl, customerInputSequence } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -27,7 +27,7 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { PREFERENCE_CONFIRMATIONS, systemActor } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, partyActor, systemActor } from '@handy-os/contracts';
 import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -36,6 +36,7 @@ import {
   openEnquiryJob,
   createCaseFile,
   readCommunicationRecovery,
+  takeThread,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { workDeskQueue } from './desk-worker';
@@ -131,13 +132,60 @@ it.each([
   "don't message me again",
   'stop texting me',
   'take me off your list',
-])('holds an unsure withdrawal before production routing: %s', async (text) => {
-  const source = await inbound('whatsapp', text);
+])(
+  'puts an unsure withdrawal to Ben while production routing continues, changing no consent: %s',
+  async (text) => {
+    const source = await inbound('whatsapp', text);
+    await run(clientFor('none', 0.6), { caseRouter: true });
+    const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
+    // The captain's Q16: the opt-out is held for Ben, the conversation is not handed over, the rest is answered.
+    expect(reading?.blocked).toBe(false);
+    expect(await consents(source.partyId)).toEqual([]);
+    const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (row) =>
+        row.conversationId === source.conversationId &&
+        row.kind === 'held' &&
+        row.context.recovery?.communicationReview,
+    );
+    expect(card?.context).toMatchObject({
+      recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
+    });
+    const control = await withBusiness(db.db, business, (scope) =>
+      conversationControl(scope, source.conversationId),
+    );
+    expect(control.control).not.toBe('human');
+  },
+);
+
+it('answers the tap question while one uncertain opt-out review stays open', async () => {
+  const source = await inbound('whatsapp', 'Maybe stop messaging me. Can you fix my leaking tap?');
+  const client = new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: 'fix leaking tap', location: null, when: null },
+          }
+        : routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () =>
+      composerWrites('I can help with the leaking tap. Is it dripping from the spout or the base?'),
+  });
   const before = providers.messaging.sent.length;
-  await run(clientFor('none', 0.6), { caseRouter: true });
-  const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
-  expect(reading?.blocked).toBe(true);
-  expect(providers.messaging.sent).toHaveLength(before);
+  await run(client, { caseRouter: true });
+  expect(providers.messaging.sent.slice(before)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ body: expect.stringContaining('leaking tap') })]),
+  );
+  const reviews = (await withBusiness(db.db, business, listOpenExceptions)).filter(
+    (card) =>
+      card.conversationId === source.conversationId &&
+      card.kind === 'held' &&
+      card.context.recovery?.communicationReview?.requiresConfirmation,
+  );
+  expect(reviews).toHaveLength(1);
   expect(await consents(source.partyId)).toEqual([]);
 });
 
@@ -171,7 +219,7 @@ it.each(['sms', 'email', 'whatsapp'] as const)(
 );
 
 it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
-  'holds %s without consent or an early SMS holding reply',
+  'reviews %s without changing consent, holding only failed readings',
   async (mode) => {
     const source = await inbound('sms', 'Please check my contact preference.');
     const before = providers.messaging.sent.length;
@@ -186,9 +234,16 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
     });
     await run(client, { holdingReply: true, caseRouter: true });
     expect(await consents(source.partyId)).toEqual([]);
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(providers.messaging.sent.length).toBe(before + (mode === 'low' ? 1 : 0));
     const cards = await withBusiness(db.db, business, listOpenExceptions);
-    expect(cards.find((row) => row.conversationId === source.conversationId)?.context).toMatchObject({
+    expect(
+      cards.find(
+        (row) =>
+          row.conversationId === source.conversationId &&
+          row.kind === 'held' &&
+          row.context.recovery?.communicationReview,
+      )?.context,
+    ).toMatchObject({
       recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
     });
     const calls = client.calls.length;
@@ -418,11 +473,14 @@ it('classifies an attachment before media review can divert it', async () => {
   if (source.outcome !== 'recorded') throw new Error(source.outcome);
   const client = clientFor('call_only', 0.4);
   await run(client, { holdingReply: true, caseRouter: true });
-  expect(client.calls).toHaveLength(1);
+  expect(client.calls[0]?.role).toBe('router');
   expect(await consents(source.partyId)).toEqual([]);
   expect(
     (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) => card.conversationId === source.conversationId,
+      (card) =>
+        card.conversationId === source.conversationId &&
+        card.kind === 'held' &&
+        card.context.recovery?.communicationReview,
     )?.context,
   ).toMatchObject({ recovery: { communicationReview: { sourceTurnIds: [source.turnId], confidence: 0.4 } } });
 });
@@ -497,6 +555,51 @@ it('preference confirmation uses composer and actual gate transport once', async
   expect(rows).toEqual([expect.objectContaining({ body: text, status: 'sent' })]);
   await run(client);
   expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(1);
+});
+
+// The captain, 23 Oct 2026, Q15: "(b) One line: 'No problem, you won't hear from me again.'", then silence.
+it('confirms a STOP with the one line, once, and sends nothing after it', async () => {
+  const source = await inbound('whatsapp', 'STOP');
+  const text = "No problem, you won't hear from me again.";
+  const before = providers.messaging.sent.length;
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
+  await flushConfirmation(source.turnId, new FakeModelClient({ composer: () => composerWrites(text) }));
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
+  // A later message gets nothing, and no second confirmation is queued.
+  await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
+});
+
+it.each(['whatsapp', 'sms'] as const)(
+  'sends the %s STOP acknowledgement once even after Thanks arrives before delivery',
+  async (channel) => {
+    const source = await inbound(channel, 'STOP');
+    await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+    await inbound(channel, 'Thanks', source.phone);
+    const before = providers.messaging.sent.length;
+    expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({ channel, body: "No problem, you won't hear from me again." }),
+    ]);
+  },
+);
+
+it('keeps an explicit human thread hold on the STOP acknowledgement', async () => {
+  const source = await inbound('whatsapp', 'STOP');
+  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  await inbound('whatsapp', 'Thanks', source.phone);
+  await withBusiness(db.db, business, (scope) =>
+    takeThread(scope, {
+      conversationId: source.conversationId,
+      by: partyActor(business.parties.operator),
+      idempotencyKey: `hold-stop:${source.turnId}`,
+    }),
+  );
+  const before = providers.messaging.sent.length;
+  expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'refused' });
+  expect(providers.messaging.sent.length).toBe(before);
 });
 
 async function flushConfirmation(

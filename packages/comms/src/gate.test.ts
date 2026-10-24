@@ -225,6 +225,35 @@ describe('delivery preconditions under the contact lock', () => {
     },
   );
 
+  it('delivers the fixed STOP acknowledgement when input arrives after planning', async () => {
+    const customer = await whatsappCustomer();
+    const message = await reply(customer.partyId, {
+      sender: 'system.opt_out_confirmation',
+      approver: systemActor('opt_out_confirmation'),
+      body: "No problem, you won't hear from me again.",
+    });
+    const db = afterPlan(async () => {
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${customer.phone}`,
+          to: `whatsapp:${seeded.first.businessPhone}`,
+          body: 'Thanks',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => NOW },
+      );
+    });
+    expect(await sendMessage(db, seeded.first, message, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'sent',
+    });
+    expect(wires(customer.phone)).toHaveLength(1);
+    expect(await send(message)).toMatchObject({ outcome: 'sent' });
+    expect(wires(customer.phone)).toHaveLength(1);
+  });
+
   it('blocks an unanswered send when an inbound turn commits after planning at the same timestamp', async () => {
     const customer = await whatsappCustomer();
     const original = await send(await reply(customer.partyId));
@@ -945,6 +974,19 @@ describe('the sender registry: who may send what', () => {
     expect((await send(await reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe(
       'sent',
     );
+    // A stop hands the conversation to a person; its own one-line confirmation still goes (Q15).
+    expect(
+      (
+        await send(
+          await reply(customer.partyId, {
+            sender: 'system.opt_out_confirmation',
+            approver: systemActor('opt_out_confirmation'),
+            runId: 'run-stop',
+          }),
+          seeded.second,
+        )
+      ).outcome,
+    ).toBe('sent');
 
     await withBusiness(t.db, seeded.second, (scope) =>
       setConversationControl(scope, {
@@ -996,6 +1038,8 @@ describe('the sender registry: who may send what', () => {
     for (const [sender, approver] of [
       ['agent.desk', agentActor('desk')],
       ['system.notification', systemActor('notification')],
+      // The stop's confirmation passes a stop's hand-over, never a person holding the thread.
+      ['system.opt_out_confirmation', systemActor('opt_out_confirmation')],
     ] as const)
       expectRefused(
         await send(await reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),
@@ -1311,6 +1355,25 @@ describe('which channel a message leaves by', () => {
       expect(reported).toMatchObject({ outcome: 'failed', turnId: sent.turnId });
       expect(providers.messaging.sent.slice(before).map((message) => message.channel)).toEqual(['whatsapp']);
     }
+  });
+
+  it('delivers the exact opt-out confirmation by SMS', async () => {
+    const customer = await whatsappCustomer();
+    await receiveSms(customer.phone);
+    const result = await send(
+      await reply(customer.partyId, {
+        sender: 'system.opt_out_confirmation',
+        approver: systemActor('opt_out_confirmation'),
+        channel: 'sms',
+        body: "No problem, you won't hear from me again.",
+      }),
+    );
+    expect(result).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      channel: 'sms',
+      to: customer.phone,
+      body: "No problem, you won't hear from me again.",
+    });
   });
 
   it('a landline does not authorize free-text SMS', async () => {

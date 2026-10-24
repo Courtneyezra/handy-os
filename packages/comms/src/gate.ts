@@ -454,6 +454,10 @@ async function decide(
     (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
+  const stopConfirmation =
+    message.sender === 'system.opt_out_confirmation' &&
+    !message.template &&
+    message.body === PREFERENCE_CONFIRMATIONS.all_contact;
   const safety =
     (message.lines?.length ?? 0) > 0 &&
     message.lines!.every(
@@ -468,7 +472,7 @@ async function decide(
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
   let inboundSequence: number | undefined;
-  if (customerAutomated && !safety) {
+  if (customerAutomated && !safety && !stopConfirmation) {
     if (typeof message.preparedThrough === 'number') {
       if (!Number.isSafeInteger(message.preparedThrough) || message.preparedThrough < 0)
         return refuse('superseded', 'the preparation boundary is invalid');
@@ -544,7 +548,7 @@ async function decide(
         purpose,
       });
   }
-  if (conversation?.control === 'human' && entry.kind !== 'person')
+  if (conversation?.control === 'human' && entry.kind !== 'person' && !entry.passesPersonControl)
     return refuse('person_in_control', 'a person has taken this customer over; nothing automated is sent', {
       purpose,
     });
@@ -1199,7 +1203,8 @@ async function mayDeliver(
       const contact = await conversationControl(scope, plan.conversationId);
       return (
         (await remainsUnanswered(scope, plan)) &&
-        (plan.entry.kind === 'person' || (contact.control !== 'human' && !contact.humanHoldsThread))
+        (plan.entry.kind === 'person' ||
+          ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread))
       );
     });
     return authorized;
@@ -1301,6 +1306,7 @@ async function contactMayDeliver(
     return false;
   if (
     contact.control === 'human' &&
+    !plan.entry.passesPersonControl &&
     (plan.entry.kind !== 'person' || (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
   )
     return false;
@@ -2176,7 +2182,8 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   for (const person of people) {
     const contact = await conversationOf(scope, person);
     if (contact) conversations.push(contact.conversationId);
-    if (contact?.control === 'human' && plan.entry.kind !== 'person') return false;
+    if (contact?.control === 'human' && plan.entry.kind !== 'person' && !plan.entry.passesPersonControl)
+      return false;
     if (await optOutBarring(scope, person, plan.entry.purpose, plan.entry)) return false;
   }
   const [newer] = await scope.tx
@@ -2193,7 +2200,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
             eq(events.type, 'turn.recorded'),
             sql<boolean>`${events.payload}->>'direction' = 'inbound'`,
           ),
-          and(inArray(events.subjectId, conversations), eq(events.type, 'conversation.control_changed')),
+          and(
+            sql<boolean>`${!plan.entry.passesPersonControl}`,
+            inArray(events.subjectId, conversations),
+            eq(events.type, 'conversation.control_changed'),
+          ),
         ),
       ),
     )

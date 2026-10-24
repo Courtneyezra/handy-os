@@ -47,7 +47,8 @@ release that authority. A held item released through another existing case opera
 projection on the durable save. Closing a recovery does not certify a provider delivery or that a
 customer received an answer; those require their own evidence. General recovery disposition does not resume automation; approved agent replies use the
 [worker’s follow-up schedule](../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3). STOP
-holds remain intentionally silent and are not projected as generic failures. A human-controlled
+holds are not projected as generic failures; their acknowledgement follows the
+[product communication policy](../README.md#notification-and-message-tone). A human-controlled
 conversation remains under human control throughout recovery.
 
 ## Verification
@@ -56,7 +57,7 @@ conversation remains under human control throughout recovery.
 isolated two-business PGlite databases. Scripted models, fake transport and blocked external HTTP are
 used throughout. It covers normal D1 exhaustion, public W4/W5 visibility, source/failure evidence,
 stable retry identity, business separation, required disposition, atomic recovery-write failure, release projection, named-approver authority, intentional
-STOP silence and retained human control. It asserts both final captured words (including deliberate
+STOP suppression after its acknowledgement and retained human control. It asserts both final captured words (including deliberate
 silence before recovery) and persisted turn/exception/case records. Human replies and dispositions
 in these tests are explicitly simulated; fake provider acceptance is asserted as `sent`, never real
 delivery or a field-confirmed human outcome. Web tests verify the visible card and disposition

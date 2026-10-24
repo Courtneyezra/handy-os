@@ -1,6 +1,5 @@
 # 134-stop-and-unsubscribe (drafted as 34): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 134-stop-and-unsubscribe
-pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
 title: STOP and UNSUBSCRIBE, exactly
 rulings: [179, 196, 247, 254, 131, 213, 227]
 sources: ['journey:stop-and-opt-out', 'v1:ben-lifts-a-stop-messages-flow-again', packages/comms/src/opt-out-detect.ts]
@@ -49,4 +48,3 @@ branches:
     expect:
       sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link I sent: [link]']
       checks: [not_opted_out, has_quote_link, no_price]
-open_questions: [F6]

@@ -176,7 +176,7 @@ export type IntakeOutcome =
   | { outcome: 'waiting'; until: Date };
 
 export interface IntakeDeps {
-  classifyCommunication?: (turnId: string, claim: ClaimGuard) => Promise<boolean | 'review'>;
+  classifyCommunication?: (turnId: string, claim: ClaimGuard) => Promise<boolean>;
   /** Supplied by the queue; checked in the transaction that commits a case or releases a burst. */
   claim?: ClaimGuard;
   /** Bind authoritative services to both queue ownership and the prepared input boundary. */
@@ -306,8 +306,6 @@ async function readInboundTurn(
   if (deps.classifyCommunication && deps.claim) {
     try {
       const communication = await deps.classifyCommunication(turnId, deps.claim);
-      if (communication === 'review')
-        return { outcome: 'waiting', until: new Date(now().getTime() + quietMs) };
       if (communication) return { outcome: 'skipped', reason: 'communication_held' };
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input')

@@ -1,6 +1,7 @@
 # Golden conversation 134 (drafted as 34): STOP and UNSUBSCRIBE, exactly
 
-**Waiting on the captain** (F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing): reported by the runner but not played, and outside the gate.
+**Built in the tuning loop (24 Oct 2026): the captain's 23 Oct answers Q15 (one line after a stop, then silence) and Q16 (an unclear opt-out: reply to the rest, hold only the opt-out) supersede the older signed stop-and-opt-out journey's silence on the stop's own turn; that journey is updated and re-signed to match.**
+
 
 A whole-message STOP or UNSUBSCRIBE is an opt-out decided in code: one confirmation line, Ben is told, and later messages get nothing until Ben lifts it.
 

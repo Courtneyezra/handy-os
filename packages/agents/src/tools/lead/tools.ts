@@ -42,7 +42,14 @@ import { gate, questionBudgetOf, transition as jobTransition, type GateMissingFi
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { FACT_TOPICS } from './business-facts';
-import { RE_QUOTE_PROMISE, RE_REMINDER, openQuestionsOf, sameAsk, type OpenQuestion } from './questions';
+import {
+  RE_QUOTE_PROMISE,
+  RE_REMINDER,
+  letGoQuestionsOf,
+  openQuestionsOf,
+  sameAsk,
+  type OpenQuestion,
+} from './questions';
 import {
   RE_BRIEF_POSTCODE,
   briefFieldKeys,
@@ -259,6 +266,16 @@ export function unansweredQuestions(
 ): OpenQuestion[] {
   return openQuestionsOf(leadCase, (q) => isCallInvitation(q));
 }
+
+/** Reminded questions to settle from the reply or let go as not known (`letGoQuestionsOf`). */
+export function letGoQuestions(
+  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
+): OpenQuestion[] {
+  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q));
+}
+
+/** A detail the customer did not give after one reminder: the gate takes it, the handyman confirms on arrival. */
+export const NOT_KNOWN = 'not known';
 
 const listed = (open: OpenQuestion[]) => open.map((q) => `${q.id} "${q.text}"`).join('; ');
 
@@ -562,7 +579,13 @@ const updateBrief: LeadToolDef<{
     });
     // A value outside the ones the taxonomy lists for a field is not that field.
     const unlisted = (key: string, value: BriefValue) =>
+      value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
+    // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist).
+    if (args.fields.some((f) => f.value === NOT_KNOWN) && !letGoQuestions(ctx.leadCase).length)
+      return refuse(
+        `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
+      );
     // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
     const allowed = briefFieldKeys(
       category,
@@ -570,7 +593,7 @@ const updateBrief: LeadToolDef<{
       jobType,
     );
     // Only an open question is settled; an id that names none is left out, and the result says so.
-    const open = unansweredQuestions(ctx.leadCase);
+    const open = [...unansweredQuestions(ctx.leadCase), ...letGoQuestions(ctx.leadCase)];
     const marked = [...new Set(args.settled_questions ?? [])];
     const settled = marked.filter((id) => open.some((q) => q.id === id));
     const unknown = marked.filter((id) => !settled.includes(id));
@@ -873,6 +896,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     const offer = ctx.effects.find((e) => e.kind === 'offer_call');
+    if (questions.filter((q) => isCallInvitation(q)).length > 1)
+      return refuse('the call is offered once in a reply: say the invitation in one bubble only');
     if (
       questions.some(
         (q) => isCallInvitation(q) && !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),

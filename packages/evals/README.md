@@ -388,7 +388,7 @@ The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emerg
 `goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
 from V1 files of the same id. Those files script the customer's words where the signed files give
 an AI-played `goal`. They play the selected stages in one thread, because the door cannot place
-a stage's `seed` (a sent quote, an earlier thread). The STOP, the silence after it, Ben's list and the
+a stage's `seed` (a sent quote, an earlier thread). The STOP acknowledgement, subsequent silence, Ben's list and the
 marketing STOP that does not silence a new enquiry are checked as signed. The checkpoints these doors
 cannot play as written:
 

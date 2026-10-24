@@ -49,26 +49,42 @@ describe('communication at the desk boundary', () => {
     "don't message me again",
     'stop texting me',
     'take me off your list',
-  ])('holds an unsure withdrawal through either classification path: %s', async (text) => {
-    for (const intake of [false, true]) {
-      const verdict = { kind: 'none' as const, confidence: 0.6 };
-      const door = tapDoor(['What work do you need?'], {
-        ...(intake
-          ? {
-              readCommunication: async (_file, turn) => ({
-                verdict,
-                threshold: 0.9,
-                sourceTurnIds: [turn.id],
-              }),
-            }
-          : {}),
-        models: { router: () => routerReading({ communication: verdict }) },
-      });
-      const { result, file } = await door.message({ from: DRAMA_PHONE, text });
-      expect(result.delivered).toBe(false);
-      expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(true);
-      expect(door.gate.sent).toEqual([]);
-    }
+  ])(
+    'holds only the opt-out of an unsure withdrawal for Ben and answers through either classification path: %s',
+    async (text) => {
+      for (const intake of [false, true]) {
+        const verdict = { kind: 'none' as const, confidence: 0.6 };
+        const door = tapDoor(['What work do you need?'], {
+          ...(intake
+            ? {
+                readCommunication: async (_file, turn) => ({
+                  verdict,
+                  threshold: 0.9,
+                  sourceTurnIds: [turn.id],
+                }),
+              }
+            : {}),
+          models: { router: () => routerReading({ communication: verdict }) },
+        });
+        const { result, file } = await door.message({ from: DRAMA_PHONE, text });
+        // The captain, 23 Oct 2026, Q16: "(b) Reply to the rest of the message, hold only the opt-out".
+        expect(file.held.some((item) => item.reason.startsWith('confirm_opt_out:'))).toBe(true);
+        // The held opt-out is not a stop: nothing silences the conversation or bars a send.
+        expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(false);
+        // The turn goes on past the held opt-out to an answer (this door's scripted words then meet its guards).
+        expect(result.note ?? '').not.toMatch(/opt-out/);
+      }
+    },
+  );
+
+  it('holds the whole turn on a failed reading', async () => {
+    const door = tapDoor(['What work do you need?'], {
+      models: { router: () => routerReading({ communication: null }) },
+    });
+    const { result, file } = await door.message({ from: DRAMA_PHONE, text: 'please stop messaging me' });
+    expect(result.delivered).toBe(false);
+    expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(true);
+    expect(door.gate.sent).toEqual([]);
   });
 
   it.each([false, true])('answers an unsure ordinary message with intake=%s', async (intake) => {

@@ -989,7 +989,9 @@ it.each([
     const run = () =>
       workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
     await run();
-    const [card] = await cards(source.conversationId);
+    const card = (await cards(source.conversationId)).find(
+      (row) => row.recovery?.communicationReview?.requiresConfirmation,
+    );
     expect(card?.recovery?.communicationReview?.proposedKind).toBe('all_contact');
     at = new Date(at.getTime() + 10_000);
     const later = await receiveMessage(
@@ -1006,14 +1008,14 @@ it.each([
     );
     if (later.outcome !== 'recorded') throw new Error(later.outcome);
     const before = providers.messaging.sent.length;
-    const waiting = await run();
-    expect(waiting.turns.find((row) => row.turnId === later.turnId)?.outcome.outcome).toBe('waiting');
+    const continued = await run();
+    expect(continued.turns.find((row) => row.turnId === later.turnId)?.outcome.outcome).toBe('handled');
     expect(
       await t.admin(
         "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
         [later.turnId],
       ),
-    ).toEqual([{ status: 'pending' }]);
+    ).toEqual([{ status: 'delivered' }]);
     expect(providers.messaging.sent.length).toBe(before);
     let ownerRevision: string | undefined;
     if (transfer)
@@ -1041,12 +1043,9 @@ it.each([
     );
     if (transfer) expect(control.revision).toBe(ownerRevision);
     else expect(control.control).toBe(decision === 'decline_opt_out' ? 'desk' : 'human');
+    // The later input was already handled while Ben's review stayed open; resolving it must not replay it.
     const result = await run();
-    expect(
-      result.turns.some(
-        (row) => row.outcome.outcome === 'handled' && row.outcome.turnIds.includes(later.turnId),
-      ),
-    ).toBe(true);
+    expect(result.turns.some((row) => row.turnId === later.turnId)).toBe(false);
     expect(
       await t.admin(
         "select status from event_outbox where event_id in (select id from events where subject_id=$1 and type='turn.recorded')",
@@ -1077,7 +1076,7 @@ it.each([
   },
 );
 
-it('source opt-out reviews retain eligible control until the last related review is declined', async () => {
+it('unsure source opt-out reviews never hand the conversation over, and declining them leaves it with the desk', async () => {
   at = new Date(T0.getTime() + 3_000_000);
   const source = await inbound('Please check whether I asked to stop.');
   const client = new FakeModelClient({
@@ -1115,7 +1114,8 @@ it('source opt-out reviews retain eligible control until the last related review
     const control = await withBusiness(t.db, business, (scope) =>
       conversationControl(scope, source.conversationId),
     );
-    expect(control.control).toBe(index === 0 ? 'human' : 'desk');
+    // The captain, 23 Oct 2026, Q16: an unsure reading only waits for Ben; the desk keeps the conversation.
+    expect(control.control, `after review ${index + 1}`).toBe('desk');
   }
   expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
     [],
@@ -1139,7 +1139,10 @@ it.each(['call_only', 'calls_allowed'] as const)(
         ),
     });
     await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-    const [card] = await cards(source.conversationId);
+    const card = (await cards(source.conversationId)).find(
+      (row) => row.recovery?.communicationReview?.requiresConfirmation,
+    );
+    expect(card?.recovery?.communicationReview?.proposedKind).toBe(kind);
     const decide = () =>
       request(resolvePath(card!.id), {
         resolution: 'confirm_opt_out',
@@ -1187,11 +1190,11 @@ it.each(['call_only', 'calls_allowed'] as const)(
       outcome: 'sent',
       reason: 'sent',
     });
-    expect(providers.messaging.sent.length).toBe(before + 1);
-    expect(providers.messaging.sent.at(-1)?.body).toBe(
+    // One confirmation; the desk may also answer the rest of the source message (the captain's Q16).
+    const line =
       kind === 'call_only'
         ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
-        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
-    );
+        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.';
+    expect(providers.messaging.sent.slice(before).filter((send) => send.body === line)).toHaveLength(1);
   },
 );

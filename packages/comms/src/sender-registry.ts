@@ -38,6 +38,11 @@ export interface SenderEntry {
   smsWhenWhatsAppFails?: true;
   /** Cutover collection never contacts a customer with any live opt-out. */
   respectsEveryOptOut?: true;
+  /**
+   * Goes while a stop has handed the conversation to a person (`control: human`); never past a
+   * person holding the thread. Only the stop's own one-line confirmation has it.
+   */
+  passesPersonControl?: true;
 }
 
 export const SENDER_REGISTRY = {
@@ -71,6 +76,19 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'preference_confirmation' },
     purpose: 'service_reply',
     kind: 'transactional',
+  },
+  /**
+   * The one line confirming a stop, once, to the address that asked: "No problem, you won't hear
+   * from me again." (the captain, 23 Oct 2026, Q15, superseding answer 179's silence for that one
+   * reply). It passes the stop it confirms; nothing else follows it.
+   */
+  'system.opt_out_confirmation': {
+    what: 'the one fixed line confirming a stop, sent once to the address that asked',
+    actor: { is: 'system', name: 'opt_out_confirmation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+    passesDoNotContact: true,
+    passesPersonControl: true,
   },
   'system.quote': {
     what: 'the link to a quote the handyman has approved, sent to the customer',

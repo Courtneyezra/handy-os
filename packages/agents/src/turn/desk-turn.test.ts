@@ -320,6 +320,56 @@ describe('the lead agent on the desk', () => {
     expect(result.received.at(-1)).toBe("OK, I'll give you a ring now.");
   });
 
+  // The final golden run (24 Oct 2026, 03-door-planing-thanks): the call offered, a reply that did
+  // not take it, a question about the door, and "Yes its inside..." rang Ben.
+  it('lets a routine offer lapse when the reply does not take it, so a later yes to another question rings nobody', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const rings: string[] = [];
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            send('Lovely, thanks.\n\nFancy a quick call?'),
+          ],
+        },
+        final(),
+        { tools: [send('Is it a door between two rooms inside the house?')] },
+        final(),
+        { tools: [send("Lovely, that's the door sorted. What's your postcode?")] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          acts: {
+            ringNow: async (_file, key) => {
+              rings.push(key);
+              return { ok: true, bridgeId: 'bridge' };
+            },
+            bookSlot: async () => ({ ok: true }),
+          },
+        },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'I need a door planing after new carpets' });
+    const offered = await door.message({ from: DRAMA_PHONE, text: 'Just the one door please' });
+    expect(offered.file.callOffer).toMatchObject({ state: 'offered' });
+    const left = await door.message({ from: DRAMA_PHONE, text: 'Its just a normal door' });
+    expect(left.file.callOffer).toMatchObject({ state: 'declined' });
+    const later = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Yes its inside between the hall and the lounge',
+    });
+    expect(rings).toEqual([]);
+    expect(later.received.join(' ')).not.toMatch(/give you a ring/);
+  });
+
   it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const offer = { name: 'offer_call', input: { when: 'now' } };

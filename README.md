@@ -290,9 +290,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   already hold it; no quote is drafted without it (ruling 264).
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
-  An unanswered question may be repeated only as an explicit reminder. The desk does not say the
-  quote will follow or finish automated scoping while its questions remain unanswered. The
-  [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns question settlement and guards.
+  The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
+  question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
   owns the configuration contract. Photos or a short video are invited once the job is described,
   once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a
@@ -983,9 +982,11 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - The quote link message ends "Any questions, happy to answer." (ruling 264).
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- Stop means silence (journey `stop-and-opt-out`). Only whole-message STOP and UNSUBSCRIBE bypass
+- A stop gets one line, "No problem, you won't hear from me again.", once, and then silence (journey
+  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score; uncertain readings wait for Ben without changing consent, except an unsure
+  confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
+  of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
   `none` whose source has no potential contact-withdrawal or channel-preference wording. A stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
@@ -994,7 +995,7 @@ including its variables, retain their punctuation.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
-  the call path proceeds; an uncertain reading waits for Ben without changing consent. The fixed
+  the call path proceeds; uncertain readings follow the communication-review policy above. The fixed
   preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
   the person to send. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
@@ -1027,6 +1028,8 @@ including its variables, retain their punctuation.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
   words lead to arranging a callback. No call is offered on a bare greeting.
+  A routine offer is left when the next customer reply does not take it, so a later yes to a
+  scoping question does not accept that offer. An emergency offer remains open.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
@@ -1170,7 +1173,7 @@ whole catalogue is expected to pass.
 | `price-haggle`                | The desk names no new figure                                               |
 | `quote-revision`              | Added work replaces the quote when the revision is sent                    |
 | `returning-customer`          | Known, and the address is not spoken back                                  |
-| `stop-and-opt-out`            | Stop means silence                                                         |
+| `stop-and-opt-out`            | A stop gets one confirming line, then silence                              |
 | `booked-job-questions`        | Day, materials and payment are answered from the booking                   |
 
 ### Later phases, so the design leaves room
