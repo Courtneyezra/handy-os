@@ -303,10 +303,13 @@ it.each([
   initial = false;
   const later = await desk.handleTurn(file, inbound(file, 'I need my kitchen tap repaired.'));
   expect(later.delivered).toBe(false);
-  expect(later.note).toContain('opt-out hold stands');
   expect(client.calls.length).toBeGreaterThan(calls);
   expect(file.held.find((item) => item.id === stop.id)).toBeDefined();
   expect(gate.asked).toHaveLength(0);
+  // A sure stop silences what follows; an unsure one only waits for Ben, and the next message is
+  // answered (the captain, 23 Oct 2026, Q16), here as far as this client's missing composer.
+  if (words.endsWith('unknown.')) expect(later.note).not.toContain('opt-out hold stands');
+  else expect(later.note).toContain('opt-out hold stands');
 });
 it('M2 keeps no-call across a later turn without that preference', async () => {
   const file = openedOn('I need my tap repaired. Text only please.', at.toISOString());

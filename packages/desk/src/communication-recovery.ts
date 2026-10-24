@@ -737,6 +737,15 @@ export async function resolveCommunicationRecovery(
       turnIds: review!.sourceTurnIds,
       at: input.at,
     });
+    // A stop Ben confirms from a review holds the conversation, as a sure stop does at intake: the
+    // review itself no longer hands it over (the captain, 23 Oct 2026, Q16).
+    if (current && confirmed.kind === 'all_contact' && input.row.conversationId)
+      await setConversationControl(scope, {
+        conversationId: input.row.conversationId,
+        control: 'human',
+        by: input.by,
+        at: input.at,
+      });
     if (current && confirmed.kind !== 'all_contact')
       for (const stored of await openCaseFilesOf(scope, confirmed.partyId, true)) {
         for (const id of review!.sourceTurnIds) {

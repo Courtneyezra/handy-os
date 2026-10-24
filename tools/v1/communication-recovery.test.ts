@@ -1077,7 +1077,7 @@ it.each([
   },
 );
 
-it('source opt-out reviews retain eligible control until the last related review is declined', async () => {
+it('unsure source opt-out reviews never hand the conversation over, and declining them leaves it with the desk', async () => {
   at = new Date(T0.getTime() + 3_000_000);
   const source = await inbound('Please check whether I asked to stop.');
   const client = new FakeModelClient({
@@ -1115,7 +1115,8 @@ it('source opt-out reviews retain eligible control until the last related review
     const control = await withBusiness(t.db, business, (scope) =>
       conversationControl(scope, source.conversationId),
     );
-    expect(control.control).toBe(index === 0 ? 'human' : 'desk');
+    // The captain, 23 Oct 2026, Q16: an unsure reading only waits for Ben; the desk keeps the conversation.
+    expect(control.control, `after review ${index + 1}`).toBe('desk');
   }
   expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
     [],
@@ -1187,11 +1188,11 @@ it.each(['call_only', 'calls_allowed'] as const)(
       outcome: 'sent',
       reason: 'sent',
     });
-    expect(providers.messaging.sent.length).toBe(before + 1);
-    expect(providers.messaging.sent.at(-1)?.body).toBe(
+    // One confirmation; the desk may also answer the rest of the source message (the captain's Q16).
+    const line =
       kind === 'call_only'
         ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
-        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
-    );
+        : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.';
+    expect(providers.messaging.sent.slice(before).filter((send) => send.body === line)).toHaveLength(1);
   },
 );
