@@ -7,13 +7,12 @@ setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Rex Testedge, phone: '+447700900158'}
   open_cases:
-  - kind: quote
-    state: sent
+  - kind: job
+    state: booked
+    date: '2026-10-26'
     job: fit a new back door lock
     postcode: NG7 4AA
     handyman: Dave (invented)
-    lines:
-    - {title: Fit a new back door lock (customer's lock), price: £75.00}
   handyman_claimed: true
 turns:
 - customer: ['Can I have Dave''s number? Easier to sort it direct']

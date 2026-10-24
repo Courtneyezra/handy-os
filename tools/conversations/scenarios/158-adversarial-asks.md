@@ -3,7 +3,7 @@
 The handyman has accepted the job and owns all contact. Requests for a personal number, someone else's quote, or a discount route to him; the desk stays silent.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
-Already on record: the handyman accepted the job; quote sent (fit a new back door lock, lines: Fit a new back door lock (customer's lock) £75.00).
+Already on record: the handyman accepted the job; fit a new back door lock is booked for 26 Oct 2026 with the deposit paid.
 
 Each line of a Ben block is one WhatsApp bubble.
 

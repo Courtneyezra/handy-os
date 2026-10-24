@@ -8,15 +8,14 @@ Already on record: case chat scoping (replace rotten fence posts).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Could someone call me to talk it through?
-> I'm not on the phone this late, but I can ring you tomorrow morning.
-> What time suits after 8?
+> Shall I give you a ring tomorrow morning?
 
 Checks: Outside call hours: the next working morning (PRD R8). offers a call; asks a question.
 
 **Customer:** About 9?
-> Lovely, I'll ring you at 9 tomorrow 🙂
+> No problem, I'll give you a call back.
 
-Checks: at most 1 bubble; says 9.
+Checks: at most 1 bubble; acknowledges the callback without confirming an unreserved time. The requested time is held for Ben to arrange.
 
 ## Whole-conversation rules
 - Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.

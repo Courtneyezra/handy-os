@@ -468,3 +468,16 @@ judge: Friendly.
     ],
   });
 }, 300_000);
+
+it('plays the out-of-hours callback and claimed-job adversarial scenarios', async () => {
+  const root = place('callback-handover');
+  const exit = await conversationsMain(['--fake', '--only', '130,158'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(json.scenarios).toHaveLength(2);
+  expect(json.scenarios.map((scenario) => scenario.status)).toEqual(['passed', 'passed']);
+  expect(exit).toBe(0);
+}, 180_000);
