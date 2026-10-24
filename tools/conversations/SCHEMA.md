@@ -101,8 +101,9 @@ exit code and the run's status) until the captain answers and the line is remove
     `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
     Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
     engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
-    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` stops there,
-    `drafted_hours_ago` before the clock; `sent` has the handyman accept the offer and approve it,
+    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` has the
+    handyman accept the offer and stops before quote approval, `drafted_hours_ago` before the clock;
+    `sent` also has him approve it,
     which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
     booked on the quote page using the full-price Pick a Day tier when available, otherwise the
     page's dates, with the deposit paid. It uses `date` when offered, otherwise the first offered day
