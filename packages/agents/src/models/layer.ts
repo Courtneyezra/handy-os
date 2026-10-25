@@ -24,7 +24,10 @@
  *   step         One round of the lead agent's tool loop (TECHNICAL-DECISIONS.md 5), on the same
  *                road as `structured`, with the same standby behind it. A text route with no step
  *                cannot run the lead agent, and says so in our shape rather than throwing.
- *   describe     A photo or video, in words, through an injected `ModelLayerRoutes.describe`
+ *   search       One web search for the lead agent's `web_search`, on the same road and standby:
+ *                Anthropic's search tool on the direct route, the gateway's web plugin with its
+ *                native engine (Anthropic's search, for a Claude model) through the gateway.
+ *   describe    A photo or video, in words, through an injected `ModelLayerRoutes.describe`
  *                (`models/media-description.ts`: Gemini, through the gateway by default).
  *                Without a route, description is refused and the turn is read without it.
  *                `docs/object-storage.md` owns production wiring and provider routing.
@@ -46,7 +49,12 @@
 import {
   emptyRecord,
   recordFromUsage,
+  searchSources,
+  SEARCH_SYSTEM,
   supportsEffort,
+  withSearchFee,
+  type SearchCall,
+  type SearchResult,
   type AgentMessage,
   type AgentStepCall,
   type AgentStepResult,
@@ -68,6 +76,7 @@ import { gatewayEnabled } from './gateway-switch';
 import { DIRECT_TEXT_KEY_ENV } from '@handy-os/contracts';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
+import { webSearchRequestsOf } from './cost';
 import { tracedDescribe, tracedStep, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
 
@@ -321,6 +330,89 @@ export class AnthropicModelClient implements ModelClient {
     }
   }
 
+  /**
+   * One web search on Anthropic's own search tool (`web_search_20250305`, the variant the desk's
+   * Haiku takes), capped at the call's searches, answered in a few sentences. The fee for each
+   * search it ran is metered beside its tokens and put on its record.
+   */
+  async search(call: SearchCall): Promise<SearchResult> {
+    const t0 = Date.now();
+    try {
+      const client = await this.get();
+      beforeProviderCall();
+      const res = await client.messages.create(
+        {
+          model: call.model,
+          max_tokens: 1500,
+          system: SEARCH_SYSTEM,
+          tools: [
+            {
+              type: 'web_search_20250305',
+              name: 'web_search',
+              max_uses: call.maxSearches,
+              user_location: { type: 'approximate', country: 'GB' },
+            },
+          ],
+          messages: [{ role: 'user', content: call.query }],
+          ...(supportsEffort(call.model) ? { output_config: { effort: 'low' as const } } : {}),
+        },
+        providerSpendGuardActive() ? { maxRetries: 0 } : undefined,
+      );
+      const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usageOf(res.usage);
+      const tokens = { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
+      const searches = webSearchRequestsOf(res.usage);
+      noteModelCall({
+        provider: 'anthropic',
+        model: call.model,
+        shape: 'web search',
+        usage: tokens,
+        webSearchRequests: searches,
+        response: res,
+      });
+      tell(this.balance, { source: 'anthropic', dry: false, detail: 'a direct call was paid for' });
+      const record = withSearchFee(
+        {
+          ...recordFromUsage(call.role, call.model, null, { ...tokens }, Date.now() - t0, call.context),
+          route: this.route,
+        },
+        searches,
+      );
+      const words: string[] = [];
+      const found: { title?: unknown; url?: unknown }[] = [];
+      for (const block of res.content) {
+        if (block.type === 'text') {
+          words.push(block.text);
+          for (const c of block.citations ?? []) if (c.type === 'web_search_result_location') found.push(c);
+        }
+      }
+      for (const block of res.content)
+        if (block.type === 'web_search_tool_result' && Array.isArray(block.content))
+          found.push(...block.content);
+      const answer = words.join('').trim() || null;
+      return {
+        answer,
+        sources: searchSources(found),
+        searches,
+        record,
+        error: answer ? null : `no answer came back (stop_reason ${res.stop_reason ?? 'none'})`,
+        ...(answer ? {} : { failure: 'output' as const }),
+      };
+    } catch (err) {
+      const { error, failure } = await this.caught(err);
+      return {
+        answer: null,
+        sources: [],
+        searches: 0,
+        record: {
+          ...emptyRecord(call.role, call.model, null, Date.now() - t0, call.context),
+          route: this.route,
+        },
+        error,
+        failure,
+      };
+    }
+  }
+
   /** A throw from the client, in one line and with where it came from. */
   private async caught(err: unknown): Promise<{ error: string; failure: 'provider' | 'output' }> {
     const thrown = (err as { message?: unknown } | null | undefined)?.message;
@@ -502,6 +594,18 @@ export class GatewayFirstClient implements ModelClient {
     };
   }
 
+  async search(call: SearchCall): Promise<SearchResult> {
+    const gateway = await this.route();
+    const out = gateway.search ? await gateway.search(call) : cannotSearch(call);
+    const standby = this.standbyFor(call.role, out);
+    if (!standby?.search) return out;
+    const fallback = await standby.search(call);
+    return {
+      ...fallback,
+      record: { ...fallback.record, durationMs: fallback.record.durationMs + (out.record?.durationMs ?? 0) },
+    };
+  }
+
   async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
     const gateway = await this.route();
     const out = gateway.step ? await gateway.step(call) : cannotRunToolLoop(call);
@@ -549,6 +653,20 @@ export function cannotRunToolLoop<T>(call: AgentStepCall<T>): AgentStepResult<T>
   };
 }
 
+export const NO_SEARCH = 'the text route cannot search the web';
+
+/** A search asked of a client that has none, in our shape. */
+export function cannotSearch(call: SearchCall): SearchResult {
+  return {
+    answer: null,
+    sources: [],
+    searches: 0,
+    record: emptyRecord(call.role, call.model, null, 0, call.context),
+    error: NO_SEARCH,
+    failure: 'provider',
+  };
+}
+
 // ---------------------------------------------------------------- the layer
 
 /** Our shape in, the route that serves it out. The only thing a call site holds. */
@@ -571,6 +689,9 @@ class TranslatingModelLayer implements ModelLayer {
   step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
     const text = this.text;
     return tracedStep(call, async () => (text.step ? text.step(call) : cannotRunToolLoop(call)));
+  }
+  async search(call: SearchCall): Promise<SearchResult> {
+    return this.text.search ? this.text.search(call) : cannotSearch(call);
   }
   describe(call: DescribeCall): Promise<DescribeResult> {
     const route = this.routes.describe;

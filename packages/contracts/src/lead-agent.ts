@@ -39,6 +39,8 @@ export const LEAD_TOOLS = [
   'propose_slots',
   'flag_human',
   'escalate',
+  'read_product_link',
+  'web_search',
 ] as const satisfies readonly AgentTool[];
 export type LeadTool = (typeof LEAD_TOOLS)[number];
 
@@ -60,6 +62,8 @@ export const LEAD_AUTONOMY_AT_LAUNCH: Readonly<Record<LeadTool, AutonomyLevel>> 
   propose_slots: 'auto',
   flag_human: 'auto',
   escalate: 'auto',
+  read_product_link: 'auto',
+  web_search: 'auto',
 };
 
 /**

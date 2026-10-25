@@ -47,7 +47,12 @@
 import {
   emptyRecord,
   recordFromUsage,
+  searchSources,
+  SEARCH_SYSTEM,
   supportsEffort,
+  withSearchFee,
+  type SearchCall,
+  type SearchResult,
   type AgentMessage,
   type AgentStepCall,
   type AgentStepResult,
@@ -59,7 +64,7 @@ import {
   type ModelClient,
   type ModelRoute,
 } from './shape';
-import { cacheWriteTtlOf } from './cost';
+import { cacheWriteTtlOf, webSearchRequestsOf } from './cost';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import type { ProviderToolDefinition } from './provider-tools';
 import { tell, type BalanceSink } from './balance';
@@ -238,6 +243,7 @@ export async function gatewayPost(
       model: meteredModel(parsed?.model, (body as { model?: unknown } | null)?.model),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
+      webSearchRequests: gatewaySearchesOf(body, parsed),
       cacheWriteTtl: cacheWriteTtlOf(body),
       response: parsed,
     });
@@ -271,10 +277,27 @@ export function meteredModel(reported: unknown, asked: unknown): string {
 /** What a gateway request is, for the spend meter: a tool loop, a schema's object, a photo or video's description. */
 export function gatewayCallShape(body: unknown): string {
   const request = body as { tools?: unknown; response_format?: { type?: unknown } | null } | null | undefined;
+  if (searchesWeb(body)) return 'web search';
   if (Array.isArray(request?.tools) && request.tools.length) return 'agent loop';
   if (request?.response_format?.type === 'json_schema') return 'structured';
   if (request?.response_format?.type === 'json_object') return 'media description';
   return 'other';
+}
+
+/** Whether a request has the gateway search the web (its `web` plugin). */
+function searchesWeb(body: unknown): boolean {
+  const plugins = (body as { plugins?: unknown } | null | undefined)?.plugins;
+  return Array.isArray(plugins) && plugins.some((p) => (p as { id?: unknown } | null)?.id === 'web');
+}
+
+/**
+ * The searches a gateway call is billed for: what its usage reports, and never fewer than one for a
+ * request that had the web plugin, because the native engine bills Anthropic's search fee whether
+ * or not the gateway passes its count back, and a meter that read none would let the cap be passed.
+ */
+export function gatewaySearchesOf(body: unknown, parsed: GatewayResponse): number {
+  if (!searchesWeb(body)) return 0;
+  return Math.max(1, webSearchRequestsOf(parsed?.usage));
 }
 
 /**
@@ -407,6 +430,21 @@ export function stepBody<T>(call: AgentStepCall<T>, slug: string): Record<string
     tools: gatewayTools(call.tools),
     tool_choice: call.toolChoice ?? 'auto',
     response_format: responseFormat(call.final),
+  };
+}
+
+/** One web search as the gateway takes it: the web plugin on its native engine, the data policy, low effort. */
+export function searchBody(call: SearchCall, slug: string): Record<string, unknown> {
+  return {
+    model: slug,
+    max_tokens: 1500,
+    provider: DATA_POLICY,
+    ...(supportsEffort(call.model) ? { reasoning: { effort: 'low' } } : {}),
+    plugins: [{ id: 'web', engine: 'native', max_results: Math.max(1, Math.min(5, call.maxSearches * 3)) }],
+    messages: [
+      { role: 'system', content: SEARCH_SYSTEM },
+      { role: 'user', content: call.query },
+    ],
   };
 }
 
@@ -587,6 +625,62 @@ export class GatewayModelClient implements ModelClient {
       return { toolUses: [], output: read.output, text, record, refused: false, error: null };
     } catch (error) {
       return { toolUses: [], output: null, text: null, ...this.failed(error, call, t0) };
+    }
+  }
+
+  /**
+   * One web search through the gateway's web plugin on its native engine, which for a Claude model
+   * is Anthropic's own search tool, capped at the call's searches, under the data policy. The pages
+   * come back as the answer's URL citations.
+   */
+  async search(call: SearchCall): Promise<SearchResult> {
+    const t0 = Date.now();
+    const slug = gatewaySlug(call.model);
+    if (!slug)
+      return {
+        answer: null,
+        sources: [],
+        searches: 0,
+        record: unanswered({ ...call, effort: 'low' }, t0),
+        error: `the gateway has no slug for ${call.model}`,
+        failure: 'provider',
+      };
+    const body = searchBody(call, slug);
+    try {
+      const res = await gatewayPost('/chat/completions', body, this.deps);
+      const searches = gatewaySearchesOf(body, res);
+      const record = withSearchFee(
+        { ...answeredRecord({ ...call, effort: 'low' }, res, t0), effort: null },
+        searches,
+      );
+      const message = res?.choices?.[0]?.message as
+        (GatewayMessage & { annotations?: unknown }) | null | undefined;
+      const content = message?.content;
+      const answer = typeof content === 'string' && content.trim() ? content.trim() : null;
+      const annotations = Array.isArray(message?.annotations) ? message.annotations : [];
+      const sources = searchSources(
+        annotations.map(
+          (a) => (a as { url_citation?: { url?: unknown; title?: unknown } } | null)?.url_citation ?? {},
+        ),
+      );
+      return {
+        answer,
+        sources,
+        searches,
+        record,
+        error: answer ? null : 'no answer came back',
+        ...(answer ? {} : { failure: 'output' as const }),
+      };
+    } catch (error) {
+      const failed = this.failed(error, { ...call, effort: 'low' }, t0);
+      return {
+        answer: null,
+        sources: [],
+        searches: 0,
+        record: failed.record,
+        error: failed.error,
+        ...(failed.failure ? { failure: failed.failure } : {}),
+      };
     }
   }
 

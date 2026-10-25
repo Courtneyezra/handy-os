@@ -22,6 +22,7 @@ packages' services and never a table.
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                               |
 | `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3) for brief extraction                                                      |
 | `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                               |
+| `src/product-links/`                                | The safe fetcher and the extractor behind `read_product_link`: a link a customer sent, read for its product facts; see [product links](#product-links)                                                                                                           |
 
 ## What runs, and what does not yet
 
@@ -220,7 +221,8 @@ below names the test or journey that proves it.
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
   `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
-  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool. Each refuses with a
+  `record_response`, `propose_slots`, `flag_human`, `escalate`, `read_product_link`, `web_search`;
+  no price tool. Each refuses with a
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third
   `send_message` on the turn adds to in order (a template is the whole reply on its own); nothing
   while a person holds the thread; outside
@@ -257,6 +259,11 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
+- **Product links.** `read_product_link` reads a page only from a link a customer sent on the
+  thread (`linksIn`), and `web_search` takes a query naming a product, never a postcode or contact
+  detail; each is capped a turn (`PRODUCT_LINK_READS_PER_TURN`, `WEB_SEARCHES_PER_TURN`), and what
+  each hands back is marked as the web's words. See [product links](#product-links). Proved by
+  [`web-tools.test.ts`](src/tools/lead/web-tools.test.ts).
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
   anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
@@ -390,6 +397,39 @@ below names the test or journey that proves it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
+
+## Product links
+
+A customer who sends a link to something they want assembled or fitted (flat-pack furniture, a TV
+bracket, a light, a door, a blind) has told us what the page says (the captain, 25 Oct 2026). While
+scoping, the lead agent reads it with `read_product_link` and searches the web with `web_search`
+for what the page does not answer, then asks only what the page cannot know. The state block adds
+the instruction (`PRODUCT_LINKS` in [`prompt.ts`](src/turn/prompt.ts)) where the tool is mounted.
+
+- **The fetch** ([`fetch.ts`](src/product-links/fetch.ts)) is server-side and http(s) only, on the
+  web's ports, with no credentials in the link. Every address the host resolves to must be public
+  ([`address.ts`](src/product-links/address.ts)), checked in the connection's own lookup so the
+  address checked is the one connected to. At most three redirects, each checked again; one
+  eight-second deadline; 2 MB read, counted after decompression; no cookie, credential or referrer
+  sent. Only HTML or text is read.
+- **The facts** ([`page.ts`](src/product-links/page.ts)) come from schema.org Product JSON-LD, then
+  OpenGraph and product meta tags, then the page's readable text trimmed to 4,000 characters: name,
+  brand, retailer, the retailer's price, dimensions, weight, assembly and fitting lines, what is in
+  the box, and instruction documents by title and address only.
+- **The words are data.** Page and search text reach the model only inside a tool result, marked as
+  the retailer's or the web's, never in the system prompt. Nothing of them reaches an event: the
+  decision log records neither tool, and the agent records the facts it uses with `update_brief`,
+  citing the customer's link message, where scoping facts already go. Whether we supply the item is
+  asked; the quote agent matches supplied items against the materials catalogue.
+- **The search** is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on
+  the router's Haiku. Direct, it is Anthropic's `web_search_20250305` tool; through the gateway, the
+  web plugin on its native engine, which is Anthropic's search for a Claude model, under
+  `DATA_POLICY`; the standby takes it when the gateway cannot be reached. Each call runs at most one
+  search. Its tokens and the $10-a-thousand search fee are on its record, on the turn's calls and on
+  the spend meter; a gateway call with the plugin is metered as at least one search.
+- **The runner** serves invented pages from `tools/conversations/fixtures/pages/` (`setup.pages`), so
+  no test fetches a retailer. Proved by [`product-links.test.ts`](src/product-links/product-links.test.ts),
+  [`search.test.ts`](src/models/search.test.ts) and the golden conversations 159 and 160.
 
 ## The case router (WP1)
 

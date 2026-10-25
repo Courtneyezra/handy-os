@@ -25,6 +25,7 @@ export * from './models/prewarm';
 export * from './models/provider-tools';
 export * from './models/spend-meter';
 export * from './models/traced';
+export * from './product-links';
 export * from './router';
 export * from './estimator-runner';
 export * from './job-coverage';

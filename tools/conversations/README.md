@@ -14,7 +14,8 @@ pnpm conversations --dir <scenarios> --only 01,07 --max-run-gbp 1
 them. 01 to 03 came from the captain's reviewed example and the bench; 102 to 158 are the drafted
 set the captain reviewed on 23 Oct 2026, numbered 100 on from their drafts (draft 22 is 122). Those
 whose expected words wait on an open captain question carry `pending_captain` and are reported but
-not played. `--only` takes ids or their number prefixes, comma separated.
+not played. 159 and 160 are a customer sending a product link, served from an invented page in
+`fixtures/pages/` (`setup.pages`). `--only` takes ids or their number prefixes, comma separated.
 
 ## What is real and what is fake
 

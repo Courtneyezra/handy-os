@@ -56,7 +56,7 @@ import {
 } from '@handy-os/contracts';
 import { SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
 import { z } from 'zod';
-import { LEAD_MODEL } from '../models/clients';
+import { LEAD_MODEL, SEARCH_MODEL } from '../models/clients';
 import type {
   AgentMessage,
   AgentToolResult,
@@ -302,6 +302,23 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   };
   const calls: ModelCallRecord[] = [];
   const toolCalls: LeadToolCall[] = [];
+  // A web search the caller did not wire is the model client's own, so its cost is the turn's.
+  const search = input.client.search?.bind(input.client);
+  if (!ctx.ports.webSearch && search)
+    ctx.ports = {
+      ...ctx.ports,
+      webSearch: async (query) => {
+        const found = await search({
+          role: 'lead',
+          model: SEARCH_MODEL,
+          query,
+          maxSearches: 1,
+          context: input.context,
+        });
+        calls.push(found.record);
+        return { answer: found.answer, sources: found.sources, error: found.error };
+      },
+    };
   const finish = (
     exit: LeadTurnExit,
     outcome: LeadTurnAnswer['outcome'],
