@@ -73,8 +73,8 @@ or off those steps, goes to Ben. On the job he flags extra work.
 ## Ben (operations)
 
 **Role and decisions.** Ben runs operations and does not do jobs himself. He works the exceptions
-queue: unassigned jobs, out-of-range quotes, complaints, and refunds up to £250. A refund up to £250
-is within his limit; a larger one is outside it. He recruits, vets and onboards handymen. He quality-checks completed-work photos and decides on rework.
+queue: unassigned jobs, out-of-range quotes, complaints, and refunds within the business limit
+(see the [refund authority policy](../packages/desk/README.md#escalations-failed-payments-anomalies-and-refund-reasons)). He recruits, vets and onboards handymen. He quality-checks completed-work photos and decides on rework.
 
 **Needs.**
 

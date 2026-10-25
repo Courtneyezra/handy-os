@@ -16,7 +16,7 @@ import {
   type JobCard,
   type JobStage,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, readSettingHistory, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   raiseComplaint,
   raiseCommunicationRecovery,
@@ -24,6 +24,7 @@ import {
   raiseException,
   raisePaidVersionReplaced,
   raiseRefund,
+  setRefundLimit,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -3363,8 +3364,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       source: 'default',
       lastChange: null,
     });
+    expect(setting(before, 'emoji')).toMatchObject({ source: 'code', edit: null });
     expect(setting(before, 'refund_limit')).toMatchObject({
-      source: 'code',
+      source: 'default',
+      edit: { pence: 25_000 },
       summary: 'Ben decides refunds up to £250 on a job',
     });
     expect(setting(before, 'price_card').facts).toContainEqual({
@@ -3414,6 +3417,208 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       summary: 'All of the materials and 35% of the labour; 3% off paid in full',
       lastChange: { by: 'The system', versions: 2 },
     });
+  });
+
+  it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {
+    const business = seeded.second;
+    const path = (id: string, preview = false) => `/v1/founder/settings/${id}${preview ? '/preview' : ''}`;
+    const post = (id: string, body: unknown, as: 'owner' | 'operator' = 'owner', preview = false) =>
+      ask(path(id, preview), { as, in: business, method: 'POST', body });
+    const card = {
+      hourlyPence: 5_000,
+      minimumChargePence: 6_000,
+      materialsMarkupPercent: 27,
+      emergency: null,
+    };
+
+    // Ben may not, and a setting that is not changed in the app is not found.
+    expect((await post('price_card', card, 'operator', true)).status).toBe(403);
+    expect((await post('voice', {}, 'owner', true)).status).toBe(404);
+    // The guardrails: a pound out of range, and Pick a Day kept at full price.
+    const tooLow = await post('price_card', { ...card, hourlyPence: 100 }, 'owner', true);
+    expect(tooLow.status).toBe(400);
+    expect(await tooLow.json()).toMatchObject({ error: 'refused' });
+    const before = await read('founderSettings', { as: 'owner', in: business });
+    const tiers = before.groups.flatMap((g) => g.settings).find((s) => s.id === 'date_options')!.edit as {
+      tiers: { tier: string; discountPercent: number }[];
+    };
+    const pickADay = await post(
+      'date_options',
+      { tiers: tiers.tiers.map((t) => (t.tier === 'pick_a_day' ? { ...t, discountPercent: 10 } : t)) },
+      'owner',
+      true,
+    );
+    expect(pickADay.status).toBe(400);
+    expect(await pickADay.json()).toMatchObject({ reason: 'Pick a Day stays at full price.' });
+
+    // The preview writes nothing and says what would change.
+    const previewed = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('price_card', card, 'owner', true)).json(),
+    );
+    expect(previewed.changes).toEqual([{ label: 'Hourly rate', before: '£45', after: '£50' }]);
+    expect(await read('founderSettings', { as: 'owner', in: business })).toEqual(before);
+
+    // A save must be the value previewed.
+    const stale = await post('price_card', {
+      edit: { ...card, hourlyPence: 5_500 },
+      previewKey: previewed.previewKey,
+    });
+    expect(stale.status).toBe(409);
+    const saved = await post('price_card', {
+      edit: card,
+      previewKey: previewed.previewKey,
+      reason: 'New rates for 2027',
+    });
+    expect(saved.status).toBe(200);
+    expect(API_ROUTES.founderSettingSave.response.parse(await saved.json())).toMatchObject({
+      id: 'price_card',
+      source: 'set',
+      summary: '£50 an hour, £60 minimum, 27% on materials',
+      lastChange: { by: 'Test Owner' },
+    });
+    // Its history keeps the reason; the old preview is spent.
+    const history = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'quoting.price_card'),
+    );
+    expect(history[0]).toMatchObject({
+      reason: 'New rates for 2027',
+      changedBy: partyActor(business.parties.owner),
+    });
+    expect((await post('price_card', { edit: card, previewKey: previewed.previewKey })).status).toBe(409);
+
+    // The refund limit is the business's: the founder's week and Ben's queue read it.
+    const limit = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('refund_limit', { pence: 40_000 }, 'owner', true)).json(),
+    );
+    expect(limit.changes).toEqual([{ label: 'Ben may refund on a job', before: '£250', after: '£400' }]);
+    expect(
+      (await post('refund_limit', { edit: { pence: 40_000 }, previewKey: limit.previewKey })).status,
+    ).toBe(200);
+    expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
+    expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
+  });
+
+  it('works emergency rates and every service option into price previews', async () => {
+    const business = seeded.second;
+    const settings = await read('founderSettings', { as: 'owner', in: business });
+    const values = settings.groups.flatMap((group) => group.settings);
+    const card = values.find((setting) => setting.id === 'price_card')!.edit as {
+      hourlyPence: number;
+      minimumChargePence: number;
+      materialsMarkupPercent: number;
+      emergency: null;
+    };
+    const preview = async (id: string, body: unknown) => {
+      const response = await ask(`/v1/founder/settings/${id}/preview`, {
+        as: 'owner',
+        in: business,
+        method: 'POST',
+        body,
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.founderSettingPreview.response.parse(await response.json());
+    };
+    for (const change of [
+      { hourlyPence: 6_000 },
+      { minimumChargePence: 20_000 },
+      { materialsMarkupPercent: 40 },
+    ]) {
+      const next = { ...card, ...change };
+      const result = await preview('price_card', next);
+      expect(result.quotes).toContainEqual({
+        title: 'Worked quote: two hours of labour and £40 of materials',
+        beforePence: Math.max(
+          card.hourlyPence * 2 + 4_000 * (1 + card.materialsMarkupPercent / 100),
+          card.minimumChargePence,
+        ),
+        afterPence: Math.max(
+          next.hourlyPence * 2 + 4_000 * (1 + next.materialsMarkupPercent / 100),
+          next.minimumChargePence,
+        ),
+      });
+    }
+    const emergency = await preview('price_card', {
+      ...card,
+      emergency: { hourlyPence: 8_000, minimumChargePence: 15_000 },
+    });
+    expect(emergency.quotes).toContainEqual({
+      title: 'Emergency attendance: 90 minutes of labour',
+      beforePence: Math.max(Math.round(card.hourlyPence * 1.5), card.minimumChargePence),
+      afterPence: 15_000,
+    });
+    const options = values.find((setting) => setting.id === 'service_options')!.edit as {
+      options: { option: string; enabled: boolean; fixedPence: number; percent: number }[];
+    };
+    const next = options.options.map((option) => ({ ...option, fixedPence: 4_000, percent: 10 }));
+    const services = await preview('service_options', { options: next });
+    expect(services.notes).toEqual([
+      'These are option prices added to the quote; disabled options are not offered. The new prices and offered options apply to every quote not yet booked, including quotes already sent.',
+    ]);
+    expect(services.quotes).toEqual(
+      options.options.map((option) => ({
+        title: `${option.option.replaceAll('_', ' ')} on a £240 quote`,
+        beforePence: option.fixedPence + Math.round((24_000 * option.percent) / 100),
+        afterPence: 6_400,
+      })),
+    );
+  });
+
+  it('previews refund limits with earlier refunds on each job only', async () => {
+    const business = seeded.second;
+    const jobId = fixtures.second.jobs.shelves;
+    const otherJobId = fixtures.second.jobs.gutter;
+    const now = Date.now();
+    await withBusiness(t.db, business, async (scope) => {
+      await setRefundLimit(scope, { pence: 40_000, by: systemActor('test') });
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: [pricedLine('general_repairs', 'labour', 50_000)],
+        paymentOption: 'pay_in_full',
+        by: systemActor('test'),
+      });
+      await recordCustomerPayment(scope, {
+        invoiceId: invoice.invoiceId,
+        amountPence: invoice.totalGrossPence,
+        provider: 'fake',
+        providerReference: randomUUID(),
+        receivedAt: new Date(now - 121 * 86_400_000),
+        by: systemActor('test'),
+      });
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 20_000,
+        by: systemActor('test'),
+        at: new Date(now - 120 * 86_400_000),
+        idempotencyKey: randomUUID(),
+      });
+      for (const job of [jobId, otherJobId]) {
+        await raiseRefund(scope, {
+          jobId: job,
+          subjectId: randomUUID(),
+          amountPence: 10_000,
+          by: systemActor('test'),
+          at: new Date(now - 86_400_000),
+        });
+      }
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 15_000,
+        by: systemActor('test'),
+        at: new Date(now),
+        idempotencyKey: randomUUID(),
+      });
+    });
+    const response = await ask('/v1/founder/settings/refund_limit/preview', {
+      as: 'owner',
+      in: business,
+      method: 'POST',
+      body: { pence: 25_000 },
+    });
+    expect(response.status).toBe(200);
+    const preview = API_ROUTES.founderSettingPreview.response.parse(await response.json());
+    expect(preview.notes).toEqual([
+      '1 of the 2 refunds asked for in the last 90 days would have come to you (0 would have at the current limit).',
+    ]);
   });
 
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {

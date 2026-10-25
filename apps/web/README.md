@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and settings,
+The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
@@ -242,7 +242,7 @@ tracker and the web form:
     screen is for.
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
   month against the one before. A figure this record cannot count says it is not available. A refund
-  that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
+  that takes the job past Ben's configured limit, or one Ben moved there, is listed there; paying it stays with
   the provider.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
@@ -253,19 +253,35 @@ last error and payload identifiers. It offers no retry action. The
 ## Founder settings
 
 The **Settings** tab (`/founder/settings`) is available to people with `settings.manage`
-(owner and admin). It is read only: expand a row to see its details, the planned signer for a
-future change, and the latest change's actor, time and total history count across its stored keys.
-Autonomy includes the `autonomy.level:*` family and its history. The page distinguishes stored
-values, defaults and controls still fixed in code; signer labels do not provide a sign-off flow.
-The [catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
-[Screen coverage](src/screens/FounderSettings.test.tsx) and
-[API coverage](../api/src/routes.test.ts) exercise the view and access checks.
+(owner and admin). Expand a row to see its details, signer, and latest change's actor, time and
+history count. Autonomy includes the `autonomy.level:*` family and its history. The page distinguishes
+stored values, defaults and controls still fixed in code. The
+[catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
 
-This is PR2 of the five-PR settings plan: PR1 (merged) supplied the registry, one writer and
-history; PR2 supplies this read-only tab. PR3 adds editing, preview and sign-off for price settings
-and Ben's refund limit. PR4 adds the agents' house rules and call rule with its £300 threshold,
-after messaging round 2 lands. PR5 adds cancellation terms, the founder-signed bot line, co-signing
-and knowledge-linked settings.
+Use **Change**, then **Preview**, to edit the price card (including emergency rates and materials
+markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
+refund limit. Review the effects, optionally give a reason, then select **Make it live**. Editing a
+value invalidates its preview; if another save changed the setting, preview again. Saved changes
+take effect without a pull request and enter the setting's history. Deposit and handyman pay share
+remain read only until co-signing is built; signer labels alone do not provide a sign-off flow.
+
+Price-card previews replay recent eligible quotes, using a worked quote when none can be replayed,
+and include an emergency labour example when an emergency rate is set. Date and service options
+use worked prices. Sent quotes retain their base price and date options; changed service options
+and their prices apply to every quote not yet booked, including sent quotes. Welcome-gift previews
+count recent quotes meeting the amount threshold, rather than simulating full eligibility. Refund
+previews compare requests from the last 90 days under each limit, including earlier refunds on each
+job; they describe what would have needed the founder.
+
+[Screen coverage](src/screens/FounderSettings.test.tsx) and
+[API coverage](../api/src/routes.test.ts) exercise the view, previews, saves and access checks.
+
+This is PR3 of the five-PR settings plan, covering price settings and Ben's refund limit. PR1 (#157)
+and PR2 (#161) are merged. PR4 adds the agents' house rules (voice, emoji, call offer, hours and work
+we cover) and the call rule with its £300 threshold, after messaging round 2 lands. PR5 adds the
+service-area map of postcode districts, cancellation terms and their generated line, the
+founder-signed bot line, co-sign controls in Ben's queue for hours, area, work we cover, deposit,
+cancellation and pay share, and knowledge-linked settings.
 
 ## Ben's call facts
 

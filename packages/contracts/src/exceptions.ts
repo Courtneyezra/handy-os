@@ -2,8 +2,9 @@
  * Ben's exceptions: the one queue of what needs a person, and nothing else.
  *
  * A lane raises one through `raiseException` (@handy-os/desk). The queue ranks by how much is at
- * stake, then by how long it has waited. A refund that would take a job's refunds past
- * `BEN_REFUND_LIMIT_PENCE` (£250) is the founder's: Ben sees it and does not decide it.
+ * stake, then by how long it has waited. A refund that would take a job's refunds past the business's
+ * refund limit (`policy.refund_limit_pence`, £250 until it sets one) is the founder's: Ben sees it and
+ * does not decide it.
  *
  * A payload and a context carry ids and state, never a person's words or a price the handyman must
  * not see. The customer's price stays on the quote; this record says that something needs a person.
@@ -315,15 +316,26 @@ export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
   (typeof EXCEPTION_CONTEXT)[K]
 >;
 
-/** Ben decides refunds on a job up to this, all of them together. Beyond it, the founder does. £250. */
+/**
+ * Ben decides refunds on a job up to this, all of them together, until the business sets its own
+ * limit (`policy.refund_limit_pence`, read by `readRefundLimit` in @handy-os/desk). Beyond it, the
+ * founder does. £250.
+ */
 export const BEN_REFUND_LIMIT_PENCE = 25_000;
+/** The most a business may let Ben refund on a job without the founder: £1,000. */
+export const MAX_REFUND_LIMIT_PENCE = 100_000;
+export const REFUND_LIMIT_SETTING = 'policy.refund_limit_pence';
 
 /**
- * Who decides a refund of this size, on a job that has had `refundedPence` back already. Past £250
- * on the job, the founder; Ben sees it labelled and does not decide.
+ * Who decides a refund of this size, on a job that has had `refundedPence` back already. Past the
+ * business's limit on the job, the founder; Ben sees it labelled and does not decide.
  */
-export function refundAssignee(amountPence: number, refundedPence = 0): ExceptionAssignee {
-  return refundedPence + amountPence > BEN_REFUND_LIMIT_PENCE ? 'founder' : 'desk';
+export function refundAssignee(
+  amountPence: number,
+  refundedPence = 0,
+  limitPence = BEN_REFUND_LIMIT_PENCE,
+): ExceptionAssignee {
+  return refundedPence + amountPence > limitPence ? 'founder' : 'desk';
 }
 
 /**

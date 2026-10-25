@@ -452,6 +452,7 @@ export async function setQuotingSetting<K extends QuotingSettingKey>(
   key: K,
   value: Value<K>,
   by: Actor,
+  reason?: string | null,
 ): Promise<{ changed: boolean }> {
   const parsed = QUOTING_SETTINGS[key].safeParse(value);
   if (!parsed.success)
@@ -465,6 +466,6 @@ export async function setQuotingSetting<K extends QuotingSettingKey>(
       "the materials markup is the business's one markup: set pricing.materials_margin_percent",
     );
   // The row keeps what was asked for, so the file's note and the tier order survive a round trip.
-  const { changed } = await writeSetting(scope, { key, value, by });
+  const { changed } = await writeSetting(scope, { key, value, by, reason });
   return { changed };
 }

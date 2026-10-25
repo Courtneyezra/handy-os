@@ -20,6 +20,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { readRefundLimit } from '@handy-os/desk';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
@@ -538,6 +539,7 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
     openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
   );
   return {
+    refundLimitPence: await readRefundLimit(scope),
     week: weekStatsThis,
     previousWeek: previousWeekStats,
     month: monthThis,

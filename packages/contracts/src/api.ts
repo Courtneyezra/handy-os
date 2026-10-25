@@ -754,6 +754,8 @@ export type ExceptionItem = z.infer<typeof ExceptionItem>;
  */
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
+  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  refundLimitPence: z.number().int().nonnegative().optional(),
   runningFine: z.number().int().nonnegative().optional(),
   leads: z
     .array(
@@ -1127,6 +1129,8 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
  */
 export const FounderView = z.object({
+  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  refundLimitPence: z.number().int().nonnegative().optional(),
   week: FounderWeek,
   previousWeek: FounderWeek,
   month: FounderMonth,
@@ -1159,10 +1163,93 @@ export const FounderSettingView = z.object({
   summary: z.string().min(1),
   /** The parts of it, label and value. */
   facts: z.array(z.object({ label: z.string().min(1), value: z.string().min(1) })),
+  /** Its value as the settings page edits it; null while it is not changed in the app. */
+  edit: z.unknown().nullable(),
   /** The latest change to any of its keys; null while nobody has changed it. */
   lastChange: z.object({ by: z.string().min(1), at, versions: z.number().int().nonnegative() }).nullable(),
 });
 export type FounderSettingView = z.infer<typeof FounderSettingView>;
+
+/**
+ * What the founder may change of each setting that can be changed in the app, in the words of the
+ * settings page, each held to its guardrails. A setting not here is shown and not changed yet.
+ */
+const pounds = (most: number) => z.number().int().min(0).max(most);
+export const FOUNDER_SETTING_EDITS = {
+  price_card: z.strictObject({
+    hourlyPence: z.number().int().min(2_500).max(15_000),
+    minimumChargePence: pounds(50_000),
+    materialsMarkupPercent: z.number().int().min(0).max(60),
+    emergency: z
+      .strictObject({
+        hourlyPence: z.number().int().min(2_500).max(30_000),
+        minimumChargePence: pounds(100_000),
+      })
+      .nullable(),
+  }),
+  date_options: z.strictObject({
+    tiers: z
+      .array(
+        z.strictObject({
+          tier: z.enum(FLEX_TIERS),
+          discountPercent: z.number().int().min(0).max(30),
+          premium: z
+            .strictObject({
+              labourPercent: z.number().int().min(0).max(50),
+              minPence: pounds(20_000),
+              maxPence: pounds(50_000),
+            })
+            .nullable(),
+        }),
+      )
+      .min(1),
+  }),
+  welcome_gift: z.strictObject({
+    enabled: z.boolean(),
+    minQuotePence: z.number().int().min(10_000).max(100_000),
+    maxMinutes: z.number().int().min(15).max(90),
+  }),
+  service_options: z.strictObject({
+    options: z
+      .array(
+        z.strictObject({
+          option: z.enum(SERVICE_OPTIONS),
+          enabled: z.boolean(),
+          fixedPence: pounds(20_000),
+          percent: z.number().int().min(0).max(20),
+        }),
+      )
+      .min(1),
+  }),
+  refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+} as const;
+export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
+export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<
+  (typeof FOUNDER_SETTING_EDITS)[K]
+>;
+export const isFounderSettingEditId = (id: string): id is FounderSettingEditId =>
+  Object.hasOwn(FOUNDER_SETTING_EDITS, id);
+
+/**
+ * What a change would do, worked out before it is made and with nothing written: each part before
+ * and after, recent quotes re-priced through the price rules where the change moves a price, and
+ * anything the founder should know. The key ties a save to this preview of this value.
+ */
+export const FounderSettingPreview = z.object({
+  previewKey: z.string().min(1),
+  changes: z.array(z.object({ label: z.string().min(1), before: z.string(), after: z.string() })),
+  quotes: z.array(
+    z.object({ title: z.string().min(1), beforePence: z.number().int(), afterPence: z.number().int() }),
+  ),
+  notes: z.array(z.string().min(1)),
+});
+export type FounderSettingPreview = z.infer<typeof FounderSettingPreview>;
+
+export const FounderSettingSave = z.object({
+  edit: z.unknown(),
+  previewKey: z.string().min(1),
+  reason: z.string().trim().max(500).optional(),
+});
 
 /** The founder's settings, read only: grouped as the settings page shows them. */
 export const FounderSettingsView = z.object({
@@ -2568,6 +2655,22 @@ export const API_ROUTES = {
     path: '/v1/founder/settings',
     anyOf: ['settings.manage'],
     response: FounderSettingsView,
+  },
+  /** What changing a setting to this would do, with nothing written. */
+  founderSettingPreview: {
+    path: '/v1/founder/settings/:settingId/preview',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: z.unknown(),
+    response: FounderSettingPreview,
+  },
+  /** Change a setting to the value just previewed. */
+  founderSettingSave: {
+    path: '/v1/founder/settings/:settingId',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: FounderSettingSave,
+    response: FounderSettingView,
   },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',

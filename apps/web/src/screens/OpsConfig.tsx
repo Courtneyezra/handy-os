@@ -1,7 +1,8 @@
 /**
  * The config the agents and the gate run on, read only: config is data in the repository, reviewed
- * like code (docs/handover/README.md, rule 7), so it is changed in a pull request, not here. A
- * section whose source is not on main yet names the work package that owns it.
+ * like code (docs/handover/README.md, rule 7), so it is changed in a pull request, not here, save the
+ * founder settings, which the founder changes on the settings page through a preview. A section whose
+ * source is not on main yet names the work package that owns it.
  */
 import type { OpsConfigSection } from '@handy-os/contracts';
 import { Chip } from '@handy-os/ui';
