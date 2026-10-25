@@ -533,6 +533,20 @@
       "when": 1792914772242,
       "tag": "0075_contractor_quote_skin",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1792914772243,
+      "tag": "0076_abandoned_sabretooth",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1792914772244,
+      "tag": "0077_guard_knowledge_base",
+      "breakpoints": true
     }
   ]
 }

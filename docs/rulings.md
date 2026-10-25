@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 23 Oct 2026, this record holds 266 answers, the highest being 266. A copy that does not
+AS AT 25 Oct 2026, this record holds 267 answers, the highest being 267. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1224,3 +1224,14 @@ has described every job they want done and is not still listing more, never in t
 has already rung or prefers text; a yes rings Ben through the bridge; a no or no answer goes on to photos in chat; the call
 is not offered again unless they ask. The rest of answer 264 (emojis, the postcode last, "Any questions, happy to answer")
 stands.
+
+**267. A knowledge base we can edit, read by the agents (builds answers 11, 168, 182 and 184).** Captain, 25 Oct 2026, asked
+whether the agents had a knowledge base or RAG and how best to plug one in: "Yes but we need to build the knowledge base we
+can edit." The recommended design his answer accepted: every approved entry goes into the agents' instructions (cached, so
+cheap); the agent names the entry a business fact came from, and a check confirms that entry exists and is approved before
+the message goes out; only approved entries reach the agents, drafts never do; RAG or vector search is not needed at this
+size. Ben writes and signs the entries on his desk, seeded by us (answer 11), as fully as possible (answer 168), signed by
+topic (answers 140, 182, 226, 249), the price-rise explanation among them (answer 184). Two further words of his, the same
+day: "Seed knowledge base from old conversations too, details stripped but we need to fact check it", then, reversing it,
+"We wouldnt seed this old conversation data as its not accurate." The seed is the business facts these rulings record and the
+old website's public copy only, and a seeded draft is approved only once its facts are checked.

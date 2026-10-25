@@ -46,7 +46,8 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
-import type { ModelCallRecord } from '@handy-os/desk';
+import type { ApprovedKnowledge, ModelCallRecord } from '@handy-os/desk';
+import { knowledgeReference } from '../tools/lead/business-facts';
 
 // ---------------------------------------------------------------- what the tools answer
 
@@ -157,6 +158,8 @@ export interface QuoteAgentInput {
   address: string | null;
   /** The tiers to suggest days for; all but Priority by default. */
   tiers?: readonly FlexTier[];
+  /** The knowledge base's approved entries, as a cached block of the instructions. A draft is never among them. */
+  knowledge?: readonly ApprovedKnowledge[];
 }
 
 export interface DraftLine {
@@ -444,7 +447,10 @@ export async function runQuoteAgent(
       role: 'specialist',
       model: QUOTE_MODEL,
       effort: 'medium',
-      system: QUOTE_AGENT_SYSTEM,
+      // The approved entries follow the stable instructions, under the same cache breakpoint.
+      system: input.knowledge?.length
+        ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
+        : QUOTE_AGENT_SYSTEM,
       user: userPrompt(input, catalogue, past, prior),
       schema: quoteAgentOutputSchema,
       maxTokens: 2000,

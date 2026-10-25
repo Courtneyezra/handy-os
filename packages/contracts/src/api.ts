@@ -16,6 +16,7 @@ import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
+import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -2531,6 +2532,8 @@ export const API_ROUTES = {
   ...OPS_THREAD_ROUTES,
   ...OPS_LADDER_ROUTES,
   ...OPS_INSIGHT_ROUTES,
+  // Ben's knowledge base (rulings 11, 182, 267).
+  ...KNOWLEDGE_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

@@ -18,6 +18,7 @@ import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
 import { FounderView } from './screens/FounderView';
 import { OpsConfig } from './screens/OpsConfig';
@@ -190,6 +191,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/handymen">
         <Gate me={me} route="deskHandymen">
           <DeskHandymen />
+        </Gate>
+      </Route>
+      <Route path="/desk/knowledge">
+        <Gate me={me} route="deskKnowledge">
+          <DeskKnowledge />
         </Gate>
       </Route>
       <Route path="/desk/item/:exceptionId">

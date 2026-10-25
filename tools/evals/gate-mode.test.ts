@@ -18,7 +18,8 @@ describe('the eval gate mode', () => {
       'packages/agents/src/router/prompt.ts',
       'packages/agents/src/turn/prompt.ts',
       'packages/agents/src/turn/state-config.json',
-      'packages/agents/facts/business-facts.json',
+      'packages/agents/src/tools/lead/business-facts.ts',
+      'packages/contracts/src/knowledge-base-seed.json',
       'packages/agents/src/models/layer.ts',
       'packages/evals/src/spend-guard.ts',
     ])

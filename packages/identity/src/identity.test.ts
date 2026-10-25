@@ -64,8 +64,22 @@ describe('roles and permissions as data', () => {
       'data.erase',
       'desk.reply',
       'desk.view_all',
+      'knowledge.approve',
+      'knowledge.approve_reserved',
+      'knowledge.edit',
       'threads.hold',
     ]);
+  });
+
+  it('any admin signs an ordinary knowledge entry; a reserved one is Ben’s and the founder’s (rulings 140, 226)', () => {
+    for (const role of ['owner', 'admin', 'operator'] as const) {
+      expect(can(principal(role), 'knowledge.edit'), role).toBe(true);
+      expect(can(principal(role), 'knowledge.approve'), role).toBe(true);
+    }
+    expect(can(principal('admin'), 'knowledge.approve_reserved')).toBe(false);
+    expect(can(principal('operator'), 'knowledge.approve_reserved')).toBe(true);
+    expect(can(principal('owner'), 'knowledge.approve_reserved')).toBe(true);
+    expect(can(principal('contractor'), 'knowledge.edit')).toBe(false);
   });
 
   it('a handyman has his own work and nothing of the office’s', () => {

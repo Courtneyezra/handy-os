@@ -41,6 +41,12 @@ export const CAPABILITIES = [
   'data.erase',
   /** Lift a person's all-contact stop, once every address it is on is named (ruling 131). */
   'contacts.lift_stop',
+  /** Write and retire knowledge-base entries: drafts, which never reach an agent until approved. */
+  'knowledge.edit',
+  /** Approve an entry on an ordinary topic, which any admin signs (rulings 140, 226). */
+  'knowledge.approve',
+  /** Approve an entry on a reserved topic, money, a guarantee, insurance or safety, or one the table does not name: Ben's (rulings 140, 249). */
+  'knowledge.approve_reserved',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -71,10 +77,12 @@ const STAFF: readonly Capability[] = [
   'threads.hold',
   'data.erase',
   'contacts.lift_stop',
+  'knowledge.edit',
+  'knowledge.approve',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  owner: ['business.manage', ...STAFF],
+  owner: ['business.manage', 'knowledge.approve_reserved', ...STAFF],
   admin: STAFF,
   operator: [
     'desk.view_all',
@@ -83,6 +91,9 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'threads.hold',
     'data.erase',
     'contacts.lift_stop',
+    'knowledge.edit',
+    'knowledge.approve',
+    'knowledge.approve_reserved',
   ],
   contractor: [
     'offers.respond',

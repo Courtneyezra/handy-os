@@ -21,12 +21,12 @@ export const routerScript = (call: { system: string }) =>
 
 /** The lead agent's rounds: `tools` on the customer's turn, then the closing answer once they have run. */
 export const leadScript =
-  (tools: (opening: string) => { name: string; input: Record<string, unknown> }[]) =>
-  ({ messages }: { messages?: AgentMessage[] }) => {
+  (tools: (opening: string, system: string) => { name: string; input: Record<string, unknown> }[]) =>
+  ({ messages, system }: { messages?: AgentMessage[]; system?: string }) => {
     if (messages?.at(-1)?.role === 'tool_results')
       return { final: { rationale: 'Answered the turn.', outcome: 'replied', declined: false } };
     const opening = messages?.[0]?.role === 'user' ? messages[0].text : '';
-    return { tools: tools(opening) };
+    return { tools: tools(opening, system ?? '') };
   };
 
 /** The lead agent's message to the customer. */

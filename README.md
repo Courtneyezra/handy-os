@@ -770,6 +770,9 @@ does not sit in Needs me.
   waited and how much is at stake.
 - **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
 
+Ben also edits the [knowledge base](packages/desk/README.md#the-knowledge-base) from the desk’s
+Knowledge base tab (`/desk/knowledge`).
+
 #### S11 — One exception
 
 [Prototype](docs/design/v1-screens.html#S11). Drawn for a quote outside the limits. A complaint uses the same shape: what happened, why it stopped, the options, on one screen.

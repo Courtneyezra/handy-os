@@ -17,6 +17,7 @@ import type {
   LeadTool,
   StateConfigEntry,
 } from '@handy-os/contracts';
+import type { ApprovedKnowledge } from '@handy-os/desk';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -167,7 +168,7 @@ export interface WebSearchAnswer {
   error: string | null;
 }
 
-/** One approved answer from the business facts file. */
+/** One approved answer from the knowledge base, as `business_facts` gives it. */
 export interface FactAnswer {
   key: string;
   answer: string;
@@ -182,13 +183,17 @@ export interface LeadPorts {
    * action stands at its launch level (`LAUNCH_AUTONOMY`).
    */
   autonomy?(action: LadderAction): Promise<AutonomyLevel> | AutonomyLevel;
-  /** Approved answers from the facts file on a topic. */
   escalate?(input: {
     target: EscalationTarget;
     reason: EscalationReason;
     note: string;
   }): Promise<{ ok: true } | { ok: false; reason: string }>;
-  facts(topic: string): Promise<FactAnswer[]> | FactAnswer[];
+  /**
+   * The knowledge base's approved entries, in their approved words (@handy-os/desk
+   * `approvedKnowledge`): read once a turn, for the instructions, `business_facts` and the citation
+   * check, with a live re-read at send acceptance. A draft is never among them.
+   */
+  knowledge(): Promise<ApprovedKnowledge[]> | ApprovedKnowledge[];
   /** A description of a photo or video on the thread. */
   analyseMedia?(
     mediaId: string,
@@ -266,6 +271,10 @@ export interface LeadToolState {
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;
+  /** The knowledge base as the turn read it: approved entries. */
+  knowledge?: ApprovedKnowledge[];
+  /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
+  cited?: string[];
 }
 
 export interface LeadToolContext {

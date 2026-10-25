@@ -7,6 +7,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
  */
 import {
   Desk,
+  kbReaderOf,
   modelLayer,
   communicationThreshold,
   type DeskDeps,
@@ -28,6 +29,7 @@ import {
   type CustomerMediaDeps,
 } from '@handy-os/comms';
 import {
+  approvedKnowledge,
   loadCaseFile,
   recordScopeAmendment,
   scopeReadPending,
@@ -127,6 +129,8 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
   // per medium per pass also bounds failure latency; the next inbound pass may retry a failed one.
   const descriptions = new Map<string, ReturnType<ModelLayer['describe']>>();
   return new Desk({
+    // The knowledge base's approved entries, the same ones the lead agent reads.
+    kb: kbReaderOf(() => withBusiness(db, context, approvedKnowledge)),
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,

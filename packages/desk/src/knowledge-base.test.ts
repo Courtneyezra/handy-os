@@ -1,0 +1,384 @@
+/**
+ * The knowledge base's store: a new entry is a draft no agent reads; approving it puts its words in
+ * front of the agents; an edit to an approved entry is a new draft beside the approved words, which
+ * the agents keep until the draft is approved; a seeded draft is approved only once its facts are
+ * checked; who signs is the topic's; a retired entry reaches no agent; each business reads its own;
+ * and the repository's seed loads once.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { KNOWLEDGE_BASE_SEED, systemActor, type KbSigner } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  approveKnowledgeEntry,
+  approvedKnowledge,
+  createKnowledgeEntry,
+  editKnowledgeEntry,
+  keyFor,
+  KnowledgeBaseRefusedError,
+  listKnowledgeBase,
+  loadKnowledgeBaseSeed,
+  knowledgeTokenValues,
+  markKnowledgeFactChecked,
+  retireKnowledgeEntry,
+} from './knowledge-base';
+
+const BEN = systemActor('ben_test');
+const anyone = () => true;
+const adminOnly = (signs: KbSigner) => signs === 'any_admin';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const inFirst = <T>(fn: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, seeded.first, fn);
+
+const refusal = (promise: Promise<unknown>) =>
+  promise.then(
+    () => null,
+    (error: unknown) => (error instanceof KnowledgeBaseRefusedError ? error.code : String(error)),
+  );
+
+describe('the knowledge base store', () => {
+  it('keeps a draft from the agents until it is approved, then hands them its words', async () => {
+    const entry = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          topic: 'hours',
+          question: 'Do you work Saturdays?',
+          words: 'We work Saturday mornings by arrangement.',
+        },
+        BEN,
+      ),
+    );
+    expect(entry).toMatchObject({ key: 'do_you_work_saturdays', status: 'draft', approved: null });
+    expect(entry.draft).toMatchObject({ version: 1, status: 'draft' });
+    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).not.toContain(entry.key);
+
+    const approved = await inFirst((scope) =>
+      approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone),
+    );
+    expect(approved).toMatchObject({ status: 'approved', draft: null });
+    expect(approved.approved).toMatchObject({ version: 1, approvedBy: BEN });
+    expect(await inFirst(approvedKnowledge)).toContainEqual({
+      versionId: approved.approved!.versionId,
+      key: entry.key,
+      topic: 'hours',
+      question: 'Do you work Saturdays?',
+      words: 'We work Saturday mornings by arrangement.',
+    });
+  });
+
+  it('keeps the approved words in front of the agents while an edit waits as a new draft', async () => {
+    const entry = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        {
+          topic: 'materials',
+          question: 'Do you take old parts away?',
+          words: 'We take the old parts away with us.',
+        },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
+    });
+    const edited = await inFirst((scope) =>
+      editKnowledgeEntry(scope, entry.id, { words: 'We take the old parts away at no charge.' }, BEN),
+    );
+    expect(edited.status).toBe('approved');
+    expect(edited.approved?.words).toBe('We take the old parts away with us.');
+    expect(edited.draft).toMatchObject({ version: 2, words: 'We take the old parts away at no charge.' });
+    const said = (await inFirst(approvedKnowledge)).find((e) => e.key === entry.key);
+    expect(said?.words).toBe('We take the old parts away with us.');
+
+    // A second edit rewrites the waiting draft rather than stacking another.
+    const again = await inFirst((scope) =>
+      editKnowledgeEntry(scope, entry.id, { words: 'We take the old parts away for free.' }, BEN),
+    );
+    expect(again.draft).toMatchObject({ version: 2, words: 'We take the old parts away for free.' });
+    expect(again.history).toHaveLength(2);
+
+    // The page showed the draft before it was rewritten: approving that version id is refused.
+    expect(
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, edited.draft!, BEN, anyone))),
+    ).toBe('stale_draft');
+
+    const reapproved = await inFirst((scope) =>
+      approveKnowledgeEntry(scope, entry.id, again.draft!, BEN, anyone),
+    );
+    expect(reapproved.approved).toMatchObject({ version: 2, words: 'We take the old parts away for free.' });
+    expect(reapproved.history.map((v) => [v.version, v.status])).toEqual([
+      [2, 'approved'],
+      [1, 'superseded'],
+    ]);
+    const now = (await inFirst(approvedKnowledge)).find((e) => e.key === entry.key);
+    expect(now?.words).toBe('We take the old parts away for free.');
+  });
+
+  it('publishes the question and words together only after approval', async () => {
+    const entry = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        {
+          topic: 'coverage',
+          question: 'Do you cover Beeston?',
+          words: 'Yes.',
+        },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
+    });
+    const edited = await inFirst((scope) =>
+      editKnowledgeEntry(scope, entry.id, { question: 'Do you cover London?' }, BEN),
+    );
+    expect(edited.draft).toMatchObject({ question: 'Do you cover London?', words: 'Yes.' });
+    expect((await inFirst(approvedKnowledge)).find((e) => e.key === entry.key)).toMatchObject({
+      question: 'Do you cover Beeston?',
+      words: 'Yes.',
+    });
+    const revised = await inFirst((scope) => editKnowledgeEntry(scope, entry.id, { words: 'No.' }, BEN));
+    expect(revised.draft).toMatchObject({ question: 'Do you cover London?', words: 'No.' });
+    const approved = await inFirst((scope) =>
+      approveKnowledgeEntry(scope, entry.id, revised.draft!, BEN, anyone),
+    );
+    expect(approved.history.find((v) => v.status === 'superseded')).toMatchObject({
+      question: 'Do you cover Beeston?',
+      words: 'Yes.',
+    });
+    expect((await inFirst(approvedKnowledge)).find((e) => e.key === entry.key)).toMatchObject({
+      question: 'Do you cover London?',
+      words: 'No.',
+    });
+  });
+
+  it('lets only the topic’s signer approve: a reserved topic is Ben’s', async () => {
+    const entry = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          topic: 'insurance',
+          question: 'What is your insurance excess?',
+          words: 'There is no excess for you to pay.',
+        },
+        BEN,
+      ),
+    );
+    expect(
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, adminOnly))),
+    ).toBe('not_signer');
+    const ordinary = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        { topic: 'coverage', question: 'Do you cover Ilkeston?', words: 'Yes.' },
+        BEN,
+      ),
+    );
+    await inFirst((scope) => approveKnowledgeEntry(scope, ordinary.id, ordinary.draft!, BEN, adminOnly));
+    // Once approved, the topic (and so who signs) is fixed.
+    expect(
+      await refusal(inFirst((scope) => editKnowledgeEntry(scope, ordinary.id, { topic: 'payment' }, BEN))),
+    ).toBe('topic_fixed');
+  });
+
+  it('refuses to approve a seeded draft until its facts are checked', async () => {
+    const entry = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          topic: 'guarantee',
+          question: 'How long is the guarantee?',
+          words: 'Twelve months.',
+          factCheck: 'needed',
+          source: 'the website',
+        },
+        BEN,
+      ),
+    );
+    expect(
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone))),
+    ).toBe('needs_fact_check');
+    const checked = await inFirst((scope) => markKnowledgeFactChecked(scope, entry.id, BEN));
+    expect(checked.factCheck).toBe('checked');
+    const approved = await inFirst((scope) =>
+      approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone),
+    );
+    expect(approved.status).toBe('approved');
+    expect(await refusal(inFirst((scope) => markKnowledgeFactChecked(scope, entry.id, BEN)))).toBe(
+      'not_for_fact_check',
+    );
+  });
+
+  it('takes a retired entry away from the agents', async () => {
+    const entry = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        {
+          topic: 'coverage',
+          question: 'Do you cover Long Eaton?',
+          words: 'Yes, we cover Long Eaton.',
+        },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
+    });
+    const retired = await inFirst((scope) => retireKnowledgeEntry(scope, entry.id, BEN));
+    expect(retired.status).toBe('retired');
+    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).not.toContain(entry.key);
+    expect(await refusal(inFirst((scope) => retireKnowledgeEntry(scope, entry.id, BEN)))).toBe(
+      'already_retired',
+    );
+  });
+
+  it('writes an event for each row it changes, carrying no words', async () => {
+    const entry = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          topic: 'other',
+          question: 'Do you wear shoe covers?',
+          words: 'We always wear shoe covers.',
+        },
+        BEN,
+      ),
+    );
+    const events = await inFirst((scope) =>
+      scope.tx
+        .select({ type: schema.events.type, payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.subjectId, entry.id))),
+    );
+    expect(events.map((e) => e.type)).toEqual(['knowledge_base_entry.created']);
+    expect(JSON.stringify(events)).not.toMatch(/shoe/i);
+  });
+
+  it('refuses a key already in use, and keeps each business to its own entries', async () => {
+    expect(
+      await refusal(
+        inFirst((scope) =>
+          createKnowledgeEntry(
+            scope,
+            { key: 'insurance', topic: 'insurance', question: 'Q?', words: 'A.' },
+            BEN,
+          ),
+        ),
+      ),
+    ).toBe('key_taken');
+    const second = await withBusiness(t.db, seeded.second, listKnowledgeBase);
+    expect(second.map((e) => e.question)).not.toContain('Do you work Saturdays?');
+  });
+
+  it('loads the repository seed once: every draft needs its facts checked, and only a ruling-signed entry is approved', async () => {
+    // The dev seed already wrote the repository seed: loading it over the seeded business adds nothing.
+    expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED))).toEqual({ added: 0 });
+    const rows = await withBusiness(t.db, seeded.second, listKnowledgeBase);
+    const fromSeed = rows.filter((r) => KNOWLEDGE_BASE_SEED.entries.some((e) => e.key === r.key));
+    expect(fromSeed).toHaveLength(KNOWLEDGE_BASE_SEED.entries.length);
+    for (const row of fromSeed) {
+      const item = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === row.key)!;
+      expect(row.status).toBe(item.approvedBy ? 'approved' : 'draft');
+      if (!item.approvedBy) expect(row.factCheck).toBe('needed');
+    }
+    expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual(['materials']);
+
+    // A new key in the seed is added once, as a draft needing a check; a second load adds nothing.
+    const grown = {
+      ...KNOWLEDGE_BASE_SEED,
+      entries: [
+        ...KNOWLEDGE_BASE_SEED.entries,
+        {
+          key: 'parking',
+          topic: 'other' as const,
+          question: 'Do you need parking?',
+          words: 'We need somewhere to park near the house.',
+          source: 'test',
+          factCheck: 'needed' as const,
+        },
+      ],
+    };
+    expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, grown))).toEqual({ added: 1 });
+    expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, grown))).toEqual({ added: 0 });
+    const parking = (await inFirst(listKnowledgeBase)).find((e) => e.key === 'parking');
+    expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
+  });
+
+  it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {
+    const at = new Date('2026-10-25T10:00:00Z');
+    const values = await inFirst((scope) => knowledgeTokenValues(scope, at));
+    expect(values).toMatchObject({
+      office_hours: 'Monday to Friday, 8am to 6pm',
+      reschedule_terms:
+        "free up to 24 hours before your booked day; inside 24 hours there's a £15 reschedule fee",
+      reissue_uplift: '5%',
+      insurance_cover: null,
+    });
+    const insured = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        { topic: 'insurance', question: 'Who insures you?', words: 'We are covered: {insurance_cover}.' },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
+    });
+    expect(insured.tokens).toEqual({ insurance_cover: null });
+    expect((await inFirst((scope) => approvedKnowledge(scope, at))).map((e) => e.key)).not.toContain(
+      insured.key,
+    );
+    await inFirst(async (scope) => {
+      await scope.tx.insert(schema.settings).values({
+        businessId: scope.businessId,
+        key: 'insurance.policy',
+        value: {
+          insurer: 'AXA',
+          validFrom: '2026-01-01',
+          validUntil: '2026-12-31',
+          limits: ['£2M public liability'],
+        },
+        changedBy: BEN,
+      });
+      const [row] = await scope.tx
+        .select({ id: schema.settings.id })
+        .from(schema.settings)
+        .where(
+          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'insurance.policy')),
+        );
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        actor: BEN,
+        subjectId: row!.id,
+        payload: { key: 'insurance.policy' },
+        idempotencyKey: `test:insurance:${row!.id}`,
+      });
+    });
+    const said = (await inFirst((scope) => approvedKnowledge(scope, at))).find((e) => e.key === insured.key);
+    expect(said?.words).toBe('We are covered: £2M public liability, underwritten by AXA.');
+    // A lapsed policy is claimed by no one.
+    const later = new Date('2027-02-01T10:00:00Z');
+    expect((await inFirst((scope) => approvedKnowledge(scope, later))).map((e) => e.key)).not.toContain(
+      insured.key,
+    );
+    expect(
+      await refusal(
+        inFirst((scope) =>
+          createKnowledgeEntry(scope, { topic: 'other', question: 'Fee?', words: 'It is {made_up}.' }, BEN),
+        ),
+      ),
+    ).toBe('unknown_token');
+  });
+
+  it('makes a key from the question', () => {
+    expect(keyFor('Are you insured?')).toBe('are_you_insured');
+    expect(keyFor('24 hour call-out?')).toBe('kb_24_hour_call_out');
+  });
+});

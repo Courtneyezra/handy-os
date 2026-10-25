@@ -27,7 +27,7 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { gate } from '@handy-os/domain';
-import { GATE_TAXONOMY, LEAD_STATES, type LeadState } from '@handy-os/contracts';
+import { GATE_TAXONOMY, KB_TOPICS, LEAD_STATES, type KbTopic, type LeadState } from '@handy-os/contracts';
 import {
   emptyTrial,
   type AdversarialFixture,
@@ -88,8 +88,13 @@ export function leadCaseOf(thread: LeadMessage[], state: string, setup: Partial<
 export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = {}): LeadPorts {
   return {
     escalate: async () => ({ ok: true }),
-    facts: (topic) =>
-      tools.businessFacts.facts.filter((f) => f.key === topic).map((f) => ({ key: f.key, answer: f.answer })),
+    // The recorded facts stand in for the knowledge base's approved entries, keyed by their topic.
+    knowledge: () =>
+      tools.businessFacts.facts.flatMap((f) =>
+        (KB_TOPICS as readonly string[]).includes(f.key)
+          ? [{ versionId: f.key, key: f.key, topic: f.key as KbTopic, question: f.question, words: f.answer }]
+          : [],
+      ),
     analyseMedia: async (mediaId) => {
       const item = tools.mediaAnalysis.items.find((i) => i.media === mediaId);
       return item ? { description: item.description, confidence: 'high' } : null;

@@ -1,12 +1,14 @@
 /**
  * `--fake`: scripted models, so the runner itself is exercised with no live call. The case router
  * carries a message on the open case it is shown, the lead agent answers each turn with the turn's
- * own sample reply (reading the quote first when it names a price), and the judge gives every reply
+ * own sample reply (reading the quote first when it names a price, citing a knowledge-base entry
+ * when it states a business fact), and the judge gives every reply
  * 4/5. What it tests is the runner's path through
  * the desk, the database and the checks, not the desk's wording.
  */
 import { CASE_ROUTER_SYSTEM, type ModelClient } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { RE_BUSINESS_CLAIM, isQuestion, sentencesOf } from '@handy-os/desk';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { JUDGE_SYSTEM } from './judge';
 import type { Turn } from './scenario';
@@ -25,12 +27,29 @@ export function caseReading(user: string) {
 
 export const FAKE_JUDGE = { score: 4, reason: 'scripted judge' };
 
+/**
+ * A sample that states a business fact cites an entry of the knowledge base the lead is shown, as the
+ * lead's guard asks (ruling 267): the one whose words are closest to the sample's. The citation is
+ * taken out before the customer reads it, so the words sent are the sample's.
+ */
+function cited(text: string, system: string): string {
+  const claims = sentencesOf(text).some((s) => !isQuestion(s) && RE_BUSINESS_CLAIM.test(s));
+  // The entry whose line shares the most words with the sample.
+  const words = new Set(text.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? []);
+  const best = Array.from(system.matchAll(/^\[kb:([a-z0-9_]+)\](.*)$/gm), (m) => ({
+    key: m[1]!,
+    shared: (m[2]!.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? []).filter((w) => words.has(w)).length,
+  })).sort((a, b) => b.shared - a.shared)[0];
+  return claims && best ? `${text} [kb:${best.key}]` : text;
+}
+
 export function scriptedClient(): {
   client: ModelClient;
   fake: FakeModelClient;
   beforeTurn: (turn: Turn) => void;
 } {
   let sample: string[] = [];
+  let escalateToBen = false;
   const fake = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -39,7 +58,15 @@ export function scriptedClient(): {
           ? FAKE_JUDGE
           : routerReading(),
     // A figure is sent only once the case's own quote has been read on the turn (the lead's guard).
-    lead: leadScript(() => [
+    lead: leadScript((_opening, system) => [
+      ...(escalateToBen
+        ? [
+            {
+              name: 'escalate',
+              input: { target: 'ben', reason: 'other', note: 'Scripted handoff to Ben.' },
+            },
+          ]
+        : []),
       ...(sample.some((b) => b.includes('£')) ? [{ name: 'read_quote', input: { quote_ref: null } }] : []),
       // A sample that offers the call makes the offer the lead's guard asks for (call first, ruling 266).
       ...(sample.some((b) => /^(?:Fancy a quick call|Shall I give you a ring now)\?$/.test(b.trim()))
@@ -47,11 +74,18 @@ export function scriptedClient(): {
         : sample.some((b) => /^Shall I give you a ring .*morning\?$/.test(b.trim()))
           ? [{ name: 'offer_call', input: { when: 'next_working_morning' } }]
           : []),
-      leadSend(sample.join('\n\n') || 'Thanks, noted.'),
+      leadSend(cited(sample.join('\n\n') || 'Thanks, noted.', system)),
     ]),
     // The lead agent's brief: no job category is read, so nothing is drafted.
     specialist: () => ({ category: null }),
     composer: () => composerWrites('Thanks for your message.'),
   });
-  return { client: metered(fake), fake, beforeTurn: (turn) => (sample = turn.expect.sample) };
+  return {
+    client: metered(fake),
+    fake,
+    beforeTurn: (turn) => {
+      sample = turn.expect.sample;
+      escalateToBen = turn.expect.checks.some((check) => check.kind === 'escalates_to_ben');
+    },
+  };
 }

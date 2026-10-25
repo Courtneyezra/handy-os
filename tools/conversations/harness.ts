@@ -46,6 +46,9 @@ import {
 import {
   CUSTOMER_TURN_QUIET_MS,
   allContactStops,
+  approveKnowledgeEntry,
+  listKnowledgeBase,
+  markKnowledgeFactChecked,
   checkPersonMessage,
   landPersonMessage,
   openCaseFileOf,
@@ -829,6 +832,35 @@ async function preparePlay(
 
   // ---- what the customer already has on record, built before the scenario's clock ----------------
   const notes: string[] = [];
+  // The knowledge base entries Ben has signed: the dev seed's drafts named here, checked and approved.
+  const signed = scenario.setup.knowledge_base?.approve ?? [];
+  const policy = scenario.setup.knowledge_base?.insurance_policy;
+  if (policy)
+    await setTestSetting(
+      database.db,
+      business,
+      'insurance.policy',
+      {
+        insurer: policy.insurer,
+        validFrom: policy.valid_from,
+        validUntil: policy.valid_until,
+        limits: policy.limits,
+      },
+      now(),
+    );
+  if (signed.length) {
+    const by = systemActor('conversations-setup');
+    await withBusiness(database.db, business, async (scope) => {
+      const entries = await listKnowledgeBase(scope);
+      for (const key of signed) {
+        const entry = entries.find((e) => e.key === key);
+        if (!entry?.draft) throw new Error(`setup: no seeded knowledge-base draft "${key}" to approve`);
+        if (entry.factCheck === 'needed') await markKnowledgeFactChecked(scope, entry.id, by);
+        await approveKnowledgeEntry(scope, entry.id, entry.draft, by, () => true);
+      }
+    });
+    notes.push(`knowledge base: approved ${signed.join(', ')}`);
+  }
   if (
     scenario.setup.open_cases.length ||
     scenario.setup.consent !== undefined ||

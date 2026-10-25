@@ -1,16 +1,22 @@
 /**
- * The business facts file (`packages/agents/facts/business-facts.json`): the answers the lead agent
- * may give about the business itself, insurance, coverage, guarantees, hours and payment terms
- * (PRD.md requirement 10). Data in the repository, reviewed like code (docs/handover/README.md
- * rule 7). Only an answer marked `approved` is ever handed to the model; the wording is an open
- * question (PRD.md section 11), so every answer starts unapproved and the agent says Ben will
- * confirm. The eval set beside it (`business-facts.eval.json`) names the topic each customer
- * question belongs to, and `tools.test.ts` holds the file to it.
+ * The knowledge base as the agents read it (rulings 11, 168, 182, 267): the business's approved
+ * answers about itself, written and signed on Ben's desk and kept by @handy-os/desk
+ * (`knowledge-base.ts`). It replaced the business facts file this module once read: there is one
+ * source, and only an approved entry, in its approved words, ever reaches a model. A draft never does.
+ *
+ * The instruction and send-acceptance contract is documented in packages/agents/README.md,
+ * “The knowledge base”. Citation markers stay in the text rather than a new tool field because
+ * the lead's request is at the provider's compiled-grammar limit.
+ *
+ * `business_facts` still answers a topic from the same entries (`approvedFacts`), with the same
+ * topics it always took. The eval set beside this module (`business-facts.eval.json`) names the
+ * topic each customer question belongs to, and `tools.test.ts` holds the repository seed to it.
  */
-import { z } from 'zod';
-import source from '../../../facts/business-facts.json' with { type: 'json' };
+import type { KbTopic } from '@handy-os/contracts';
+import type { ApprovedKnowledge } from '@handy-os/desk';
 import type { FactAnswer } from './types';
 
+/** The topics `business_facts` takes. Its schema is the provider's, so this list does not grow. */
 export const FACT_TOPICS = [
   'insurance',
   'coverage',
@@ -20,34 +26,49 @@ export const FACT_TOPICS = [
   'deposit_refund',
   'materials',
   'services',
-] as const;
+] as const satisfies readonly KbTopic[];
 export type FactTopic = (typeof FACT_TOPICS)[number];
 
-export const BusinessFactsFile = z.strictObject({
-  version: z.literal(1),
-  note: z.string().min(1),
-  facts: z.array(
-    z.strictObject({
-      key: z.string().regex(/^[a-z][a-z0-9_]*$/),
-      topic: z.enum(FACT_TOPICS),
-      answer: z.string().trim().min(1).max(400),
-      approved: z.boolean(),
-    }),
-  ),
-});
-export type BusinessFactsFile = z.infer<typeof BusinessFactsFile>;
-
-/**
- * The repository's facts file, checked against its schema. Imported rather than read, so the server
- * bundle carries it: a path relative to this module points nowhere once it is bundled.
- */
-export function loadBusinessFacts(): BusinessFactsFile {
-  return BusinessFactsFile.parse(source);
+export function approvedFacts(entries: readonly ApprovedKnowledge[], topic: string): FactAnswer[] {
+  return entries.filter((e) => e.topic === topic).map((e) => ({ key: e.key, answer: e.words }));
 }
 
-/** The approved answers on a topic: what `business_facts` hands the model. */
-export function approvedFacts(file: BusinessFactsFile, topic: string): FactAnswer[] {
-  return file.facts
-    .filter((f) => f.approved && f.topic === topic)
-    .map((f) => ({ key: f.key, answer: f.answer }));
+/**
+ * The knowledge base block of an agent's instructions. Stable for the same entries: ordered by key,
+ * resolved words determine its content, including changes to token values.
+ */
+export function knowledgeBlock(entries: readonly ApprovedKnowledge[]): string {
+  const shown = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  return [
+    'The knowledge base: the business’s approved answers about itself, the only source of a fact about the business (insurance, payment and the deposit, the area we cover, what we do and do not do, guarantees, how pricing works, booking). Say such a fact only as an entry below has it, in its approved words verbatim, in the "we" voice, and put the entry’s key in square brackets with kb: straight after the sentence that says it, written [kb:<key>] with the key from the list; the brackets are taken out before the customer sees the reply. A business question no entry answers: say you will check and come back to them, and flag_human with fact_not_approved; never guess.',
+    ...shown.map((e) => `[kb:${e.key}] ${e.question} ${e.words}`),
+  ].join('\n');
+}
+
+const RE_CITATION = /\s*\[kb:([a-z][a-z0-9_]{0,47})\]/gi;
+
+/** The keys a reply cites, each once, in order. */
+export function citationsIn(text: string): string[] {
+  return [...new Set(Array.from(text.matchAll(RE_CITATION), (m) => m[1]!.toLowerCase()))];
+}
+
+/** The reply as the customer reads it: every citation taken out, and the space it left. */
+export function withoutCitations(text: string): string {
+  return text
+    .replace(RE_CITATION, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * The knowledge base as a reference for an agent whose words are not sent by `send_message` (the
+ * quote agent's explanation): the approved entries only, to stay consistent with, and nothing to cite.
+ */
+export function knowledgeReference(entries: readonly ApprovedKnowledge[]): string {
+  const shown = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  return [
+    'What the business says of itself, approved: where your words touch the business (what the price includes, materials, guarantees), stay consistent with these and never add to them.',
+    ...shown.map((e) => `- ${e.question} ${e.words}`),
+  ].join('\n');
 }

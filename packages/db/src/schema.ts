@@ -97,6 +97,10 @@ import {
   SENDER_CHANNELS,
   SETTING_KINDS,
   SKU_KINDS,
+  KB_ENTRY_STATUSES,
+  KB_FACT_CHECKS,
+  KB_TOPICS,
+  KB_VERSION_STATUSES,
   MATERIAL_GROUPS,
   MATERIAL_SUPPLIERS,
   MATERIAL_IMPORT_SOURCES,
@@ -2020,6 +2024,98 @@ export const stateConfig = pgTable(
     check('state_config_tool_budget_check', sql`${t.toolBudget} between 1 and 20`),
     check('state_config_question_budget_check', sql`${t.questionBudget} between 0 and 20`),
     isActor('state_config_changed_by_check', t.changedBy),
+  ],
+);
+
+// ---------------------------------------------------------------- knowledge base
+
+/**
+ * The knowledge base (@handy-os/desk `knowledge-base.ts`; rulings 11, 182, 267): one row per question
+ * the business answers about itself. Its words are its versions; the entry carries what it answers,
+ * its topic (which decides who signs it) and whether the agents read it at all.
+ */
+export const knowledgeBaseEntries = pgTable(
+  'knowledge_base_entries',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The short id an agent cites for a fact it took from this entry. */
+    key: text('key').notNull(),
+    topic: text('topic', { enum: KB_TOPICS }).notNull(),
+    /** The customer's question the entry answers, as Ben wrote it. */
+    question: text('question').notNull(),
+    status: text('status', { enum: KB_ENTRY_STATUSES }).notNull(),
+    /** Where the entry came from: the rulings, the website, or the desk. */
+    source: text('source').notNull(),
+    /** A seeded draft's facts must be checked before it can be approved. */
+    factCheck: text('fact_check', { enum: KB_FACT_CHECKS }).notNull().default('not_needed'),
+    /** What to check: where the entry's sources disagree. */
+    factCheckNote: text('fact_check_note'),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    changedBy: text('changed_by').notNull(),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('knowledge_base_entries_key').on(t.businessId, t.key),
+    oneOf('knowledge_base_entries_topic_check', t.topic, KB_TOPICS),
+    oneOf('knowledge_base_entries_status_check', t.status, KB_ENTRY_STATUSES),
+    oneOf('knowledge_base_entries_fact_check_check', t.factCheck, KB_FACT_CHECKS),
+    // Approved words always passed their fact check, when they needed one.
+    check(
+      'knowledge_base_entries_checked_check',
+      sql`not (${t.status} = 'approved' and ${t.factCheck} = 'needed')`,
+    ),
+    check('knowledge_base_entries_key_check', sql`${t.key} ~ '^[a-z][a-z0-9_]{1,47}$'`),
+    isActor('knowledge_base_entries_created_by_check', t.createdBy),
+    isActor('knowledge_base_entries_changed_by_check', t.changedBy),
+  ],
+);
+
+/**
+ * One version of an entry's words. At most one draft waits and at most one is approved at a time;
+ * approving a draft supersedes the approved words, which stay as history.
+ */
+export const knowledgeBaseVersions = pgTable(
+  'knowledge_base_versions',
+  {
+    id: id(),
+    businessId: businessId(),
+    entryId: uuid('entry_id').notNull(),
+    /** From 1, in the order the versions were written. */
+    version: integer('version').notNull(),
+    question: text('question').notNull(),
+    words: text('words').notNull(),
+    status: text('status', { enum: KB_VERSION_STATUSES }).notNull(),
+    writtenBy: text('written_by').notNull(),
+    writtenAt: at('written_at').notNull().defaultNow(),
+    approvedBy: text('approved_by'),
+    approvedAt: at('approved_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'knowledge_base_versions_entry_fk',
+      [t.businessId, t.entryId],
+      [knowledgeBaseEntries.businessId, knowledgeBaseEntries.id],
+    ),
+    unique('knowledge_base_versions_version').on(t.businessId, t.entryId, t.version),
+    uniqueIndex('knowledge_base_versions_one_draft')
+      .on(t.businessId, t.entryId)
+      .where(sql`${t.status} = 'draft'`),
+    uniqueIndex('knowledge_base_versions_one_approved')
+      .on(t.businessId, t.entryId)
+      .where(sql`${t.status} = 'approved'`),
+    oneOf('knowledge_base_versions_status_check', t.status, KB_VERSION_STATUSES),
+    check('knowledge_base_versions_version_check', sql`${t.version} >= 1`),
+    isActor('knowledge_base_versions_written_by_check', t.writtenBy),
+    isActor('knowledge_base_versions_approved_by_check', t.approvedBy),
+    // A draft has no approver; approved words, current or superseded, always have one.
+    check(
+      'knowledge_base_versions_approval_check',
+      sql`(${t.status} = 'draft') = (${t.approvedBy} is null) and (${t.approvedBy} is null) = (${t.approvedAt} is null)`,
+    ),
   ],
 );
 

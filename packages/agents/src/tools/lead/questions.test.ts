@@ -193,7 +193,9 @@ describe('the questions still open', () => {
         expect(
           (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused,
         ).toMatch(/never ask whether that is everything/);
-      const ctx = toolContext(c, { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } });
+      const ctx = toolContext(c, {
+        ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },
+      });
       expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
       expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
     },
@@ -561,7 +563,7 @@ describe('the guards over open questions', () => {
     });
     const ctx = toolContext(c, {
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, lc) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -596,7 +598,7 @@ describe('the guards over open questions', () => {
     });
     const ctx = toolContext(c, {
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, lc) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -652,7 +654,7 @@ describe('a price asked while scoping is open', () => {
   const PROMISE =
     "Lovely, just the one door then. I'll get it priced up from what you've told me and send the quote over.\n\nIf you can send a photo of the door, that'd help me price it.";
   const gatePort = {
-    facts: () => [],
+    knowledge: () => [],
     gate: (b: LeadBrief, lc: LeadCase) => {
       const result = gate(GATE_TAXONOMY, { ...b, questionsAsked: lc.questionsAsked });
       return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };

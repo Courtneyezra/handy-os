@@ -29,7 +29,7 @@ const turn = (client: FakeModelClient, over: Partial<LeadTurnInput> = {}) =>
     leadCase: leadCase(),
     config: configFor('chat_scoping'),
     trigger: 'inbound',
-    ports: { facts: () => [] },
+    ports: { knowledge: () => [] },
     client,
     context,
     now: NOW,
@@ -262,7 +262,7 @@ describe('the lead turn loop', () => {
         const result = await turn(client, {
           leadCase: leadCase({ quote: { ref: 'q1', status: 'sent' } }),
           ports: {
-            facts: () => [],
+            knowledge: () => [],
             escalate: async () => {
               if (!succeeds) return { ok: false, reason: 'dispatch failed' };
               dispatched.push(target);
@@ -308,7 +308,9 @@ describe('the lead turn loop', () => {
       },
       { final: { rationale: 'recorded the side matters', outcome: 'replied', declined: false } },
     ]);
-    const result = await turn(client, { ports: { facts: () => [], escalate: async () => ({ ok: true }) } });
+    const result = await turn(client, {
+      ports: { knowledge: () => [], escalate: async () => ({ ok: true }) },
+    });
     expect(result.decisions.map((d) => d.arguments)).toEqual([
       { reason: 'customer_request' },
       { target: 'ben', reason: 'other' },
@@ -358,7 +360,7 @@ describe('the lead turn loop', () => {
         brief: { category: 'tap_replacement', fields: {}, questions: [] },
       }),
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         analyseMedia: async () => {
           described++;
           return { description: 'a chrome tap dripping at the spout', confidence: 'high' };
@@ -468,7 +470,7 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
 
 describe('a safety emergency', () => {
   const ports = (escalated: string[]) => ({
-    facts: () => [],
+    knowledge: () => [],
     escalate: async ({ target, reason }: { target: string; reason: string }) => {
       escalated.push(`${target}:${reason}`);
       return { ok: true as const };

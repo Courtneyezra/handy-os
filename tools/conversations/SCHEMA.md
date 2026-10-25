@@ -19,7 +19,7 @@ setup:
   customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only
   open_cases: [] # or prior cases/quotes this customer already has
   handyman_claimed: false
-  # optional, where a scenario needs them: channel (sms, webform), form, consent, diary
+  # optional, where a scenario needs them: channel (sms, webform), form, consent, diary, knowledge_base
 turns:
   - customer: ['Hi'] # one or more messages sent as a burst
     media: [] # e.g. [{kind: photo, describe: "plasterboard wall, TV-height"}]
@@ -118,6 +118,11 @@ exit code and the run's status) until the captain answers and the line is remove
   - `pages: {<link>: <file>.html}`: invented product pages, by the `https://<host>.invalid/` link the
     customer sends, from `fixtures/pages/`. The lead agent's turn reads one through the real
     extractor; any other link answers 404, and nothing reaches the network.
+  - `knowledge_base: {approve: [keys]}`: the dev seed's knowledge-base drafts with these keys are
+    fact-checked and approved before the first turn, as Ben would on his desk. Other entries keep
+    their [seeded state](../../packages/desk/README.md#the-knowledge-base).
+    `insurance_policy: {insurer, valid_from, valid_until, limits}` sets the insurance policy setting
+    the insurance entry's `{insurance_cover}` is filled from.
   - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
     on WhatsApp unless a turn says otherwise.
   - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a

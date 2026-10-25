@@ -65,7 +65,7 @@ function leadDoor(
     lead: {
       config: (state) => configs.get(state) ?? null,
       ports: () => ({
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, c) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -846,7 +846,7 @@ describe('the lead agent on the desk', () => {
       {
         onReady,
         ports: () => ({
-          facts: () => [],
+          knowledge: () => [],
           gate: (brief, c) => {
             const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
             return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -959,7 +959,7 @@ describe('the lead agent on the desk', () => {
           recorded.push(decision.kind === 'verdict' ? `gate.${decision.result.verdict}` : 'gate.reopen');
         },
         ports: () => ({
-          facts: () => [],
+          knowledge: () => [],
           gate: (brief, c) => {
             const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
             return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -1063,7 +1063,7 @@ describe('the lead agent on the desk', () => {
       {
         onReady,
         ports: (file) => ({
-          facts: () => [],
+          knowledge: () => [],
           gate: () => ({ pass: true, missing: [] }),
           transitionStage: async () => {
             file.stage = 'quoted';
@@ -1833,7 +1833,7 @@ describe('the lead agent on the desk', () => {
       [{ tools: [{ name: 'send_message', input: { text, template: null } }] }, final()],
       {
         ports: () => ({
-          facts: () => [],
+          knowledge: () => [],
           autonomy: (action) => (action === 'send_message' ? 'approve' : 'auto'),
         }),
       },
@@ -1862,7 +1862,7 @@ describe('the lead agent on the desk', () => {
       [{ tools: [{ name: 'transition', input: { to_stage: 'not_serviceable' } }] }, final('silent')],
       {
         ports: () => ({
-          facts: () => [],
+          knowledge: () => [],
           transitionStage,
           autonomy: () => 'auto',
         }),
@@ -1980,7 +1980,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     const { door, decisions } = leadDoor([{ tools: [scoped, ready, send(PROMISE)] }, final()], {
       recordGate: async (_file, _turn, decision) => void gates.push(decision),
       ports: () => ({
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, c) => {
           const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };

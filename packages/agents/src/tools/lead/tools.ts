@@ -26,6 +26,7 @@ import {
 import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
+  RE_BUSINESS_CLAIM,
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   asksForCall,
@@ -41,7 +42,7 @@ import {
 import { gate, questionBudgetOf, transition as jobTransition, type GateMissingField } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
-import { FACT_TOPICS } from './business-facts';
+import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -68,6 +69,32 @@ import type {
   ToolRun,
 } from './types';
 
+/**
+ * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
+ * Once read_quote has read that quote on the turn it is a fact of the quote, not of the business.
+ */
+const RE_QUOTE_CONTENT =
+  /\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\b|\b(?:price|quote|cost|figure|total|that|this|it|which)\s+(?:only |also |just )?(?:covers|includes|excludes|doesn'?t (?:cover|include)|does not (?:cover|include)|won'?t (?:cover|include)|will not (?:cover|include))\b/i;
+
+/** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
+function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
+  for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
+    const prefix = sentence
+      .slice(0, match.index)
+      .split(/[,;:?!]|\b(?:and|but|or)\b/i)
+      .at(-1)!
+      .trim();
+    if (
+      /^(?:(?:what|which|how)(?:\s+\w+){0,2}\s+)?(?:do|does|did|is|are|can|could|should|would|will|shall|have|has)\s*$/i.test(
+        prefix,
+      )
+    )
+      continue;
+    if (!(quoteRead && RE_QUOTE_CONTENT.test(match[0]))) return match[0];
+  }
+  return null;
+}
+
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
 
@@ -82,6 +109,11 @@ export async function ladderLevel(ctx: LeadToolContext, action: LadderAction): P
   const level = ctx.ports.autonomy ? await ctx.ports.autonomy(action) : launchAutonomy(action);
   levels[action] = level;
   return level;
+}
+
+/** The knowledge base as this turn read it, once: the approved entries. */
+export async function knowledgeFor(ctx: LeadToolContext) {
+  return (ctx.state.knowledge ??= await ctx.ports.knowledge());
 }
 
 /** The ladder action a reply is: a nudge's reply is a nudge, any other a message. */
@@ -781,7 +813,7 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
         'business_facts',
         'tell the customer you will check and come back to them, and flag_human with fact_not_approved',
       );
-    const answers = await ctx.ports.facts(args.topic);
+    const answers = approvedFacts(await knowledgeFor(ctx), args.topic);
     // Whether we do a job is not a fact to put off to Ben: everyday work in a home is ours.
     if (!answers.length && args.topic === 'services')
       return ok({
@@ -837,8 +869,49 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
+    // A business fact cites the approved entry it came from; the citation never reaches the customer.
+    const known = await knowledgeFor(ctx);
+    const cites = citationsIn(args.text);
+    const uncited = cites.find((key) => !known.some((entry) => entry.key === key));
+    if (uncited)
+      return refuse(
+        `[kb:${uncited}] is not an approved knowledge-base entry: cite only a key the knowledge base in your instructions lists, or say you will check and come back to them and flag_human with fact_not_approved`,
+      );
+    const citedKeys = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    if (citedKeys.length) {
+      const live = await ctx.ports.knowledge();
+      const stale = citedKeys.find((key) => {
+        const seen = known.find((entry) => entry.key === key);
+        return (
+          !seen ||
+          !live.some(
+            (entry) =>
+              entry.key === key &&
+              entry.versionId === seen.versionId &&
+              entry.topic === seen.topic &&
+              entry.question === seen.question &&
+              entry.words === seen.words,
+          )
+        );
+      });
+      if (stale) {
+        ctx.state.reply = null;
+        ctx.state.cited = [];
+        for (let i = ctx.effects.length - 1; i >= 0; i--)
+          if (ctx.effects[i]!.kind === 'reply') ctx.effects.splice(i, 1);
+        return refuse(
+          `[kb:${stale}] is no longer the approved knowledge-base version you read: leave the claim out and flag_human with fact_not_approved`,
+        );
+      }
+    }
+    if (cites.length && (await ladderLevel(ctx, 'business_facts')) === 'never')
+      return atNever(
+        'business_facts',
+        'leave the fact out, tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+      );
+    const written = withoutCitations(args.text);
     // A fixed safety line goes exactly as written.
-    const said = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
+    const said = isSafetyLine(written) ? written : asBubbles(written);
     if (!said) return refuse('a reply needs words');
     // A later call's bubbles follow the staged ones; a call that repeats the staged bubbles first
     // is the whole reply again, and replaces them.
@@ -878,7 +951,26 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
     );
     if (emoji) return refuse(emoji);
-    const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
+    const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    const approvedWords = cited
+      .map((key) => known.find((entry) => entry.key === key)!.words)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const unapproved = approvedWords.reduce(
+      (rest, words) =>
+        rest.replace(
+          new RegExp(
+            '(?<![a-zA-Z0-9_.,])' +
+              words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+              '(?![a-zA-Z0-9_]|[.,]\\d)' +
+              (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
+            'g',
+          ),
+          ' ',
+        ),
+      text.replace(/\s+/g, ' '),
+    );
+    const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(
@@ -977,7 +1069,24 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
+    // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
+    const claim = safety
+      ? null
+      : sentencesOf(unapproved)
+          .filter(
+            (sentence) =>
+              !/^we (?:don't|do not|can't|cannot) (?:do|take on|carry out) (?:gas work|asbestos(?: work| removal)?|electrical installation(?: work)?|regulated work|structural work|outside-home work|work outside (?:the|a) home)[.!]?$/i.test(
+                sentence.trim(),
+              ),
+          )
+          .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
+          .find(Boolean);
+    if (claim)
+      return refuse(
+        `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say you will check and come back to them, and flag_human with fact_not_approved`,
+      );
     ctx.state.reply = { text, template: null };
+    ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
     else ctx.effects[at] = { kind: 'reply', text, template: null };

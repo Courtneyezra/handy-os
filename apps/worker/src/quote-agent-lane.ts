@@ -30,7 +30,7 @@ import {
 } from '@handy-os/agents';
 import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { loadCaseFile, type CaseFile } from '@handy-os/desk';
+import { approvedKnowledge, loadCaseFile, type CaseFile } from '@handy-os/desk';
 import {
   distanceMiles,
   matchJob,
@@ -368,6 +368,7 @@ export async function draftWithQuoteAgent(
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,
+      knowledge: await withBusiness(db, context, approvedKnowledge),
     },
     quoteAgentTools(
       db,
