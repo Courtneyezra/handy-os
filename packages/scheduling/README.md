@@ -20,6 +20,12 @@ That function owns the split rules; each half holds at most four hours of work. 
 payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
+Date changes use the same `dayHalves` start, from the resolver's current working window on the
+booking's first day, for both the late-fee clock and the check that work has already started.
+An 08:00–17:00 afternoon starts at 13:00 UK time; a standard 09:00–18:00 afternoon starts at
+14:00. Morning and Full day use the morning start. Proved by `src/date-change.test.ts`;
+the [money guide](../money/README.md#the-balance-invoice) owns the fee and its invoice treatment.
+
 ## Ben's call to a new lead (`src/call-task.ts`)
 
 Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).

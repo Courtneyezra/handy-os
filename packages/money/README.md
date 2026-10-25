@@ -312,7 +312,8 @@ invoice collection and its stricter opt-out rules are owned by
   Accepted work that would take the invoice below what the customer has already paid is refused
   (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
   The handyman's pay follows the [quote's pay contract](../quoting/README.md#the-quote-agents-draft-wp5).
-- A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
+- A customer date change confirmed inside 24 elapsed hours of the
+  [booked UK slot start](../scheduling/README.md#working-days-and-capacity) adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
   Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
