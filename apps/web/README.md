@@ -38,7 +38,7 @@ tracker and the web form:
   review document. Empty notes are hidden. The edit limits and read-only rates are owned by
   [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
   With no customer photo or video he can open, a banner says he is quoting from the description and
-  offers **Ask for photos** (one fixed message per quote version; see
+  offers **Ask for photos** (successful asks are deduplicated per quote version; see
   [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
   to tick every assumption, or the line itself where it states none, before **Send quote** or
   **Ask Ben** is active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
@@ -177,9 +177,11 @@ tracker and the web form:
   [the port record](../../docs/quote-page-port/README.md).
   - A quote priced before the customer sent any photo or video shows **This price assumes** in the
     price column, with the kept jobs' assumptions, the line that a change on the day is agreed before
-    extra work, and **Add photos to confirm your price**, which opens the business's WhatsApp chat, a
-    text to its number, or an email to its inbox, as the API's `addPhotos` says. There is no upload
-    page: a customer who can message sends the photos in the chat.
+    extra work, and **Add photos to confirm your price**. This opens the business's WhatsApp chat
+    when the customer has a phone and business WhatsApp is configured; otherwise it opens the
+    business email inbox when the customer has email and a sender inbox is configured. With neither
+    route, the page says **Call us or reply to describe it.** There is no upload page or SMS photo
+    link. Media received after approval replaces the photo action with **Thanks, we have your photos.**
   - A first visit opens with the loading animation, then an eligible welcome gift offer before the
     quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.

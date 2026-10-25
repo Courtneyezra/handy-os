@@ -94,7 +94,13 @@ line, not one of the thread's quick replies. Inside her WhatsApp window it goes 
 window has shut it goes as the proposed utility template `quote_photos_request_v1`
 (`PROPOSED_TEMPLATES`, which needs Twilio approval and its ContentSid configured). Until then the gate
 refuses it and the ask is raised for Ben as a `message_unsent` card (`photo_request_window_shut`),
-once per job. Proved by `src/handyman-thread.test.ts`.
+once per job. A route that would use SMS uses customer email instead when available. An SMS-only
+route returns "The customer can't send photos by text. Quote from the description or call them."
+The shared gate blocks SMS for this ask, including immediate and later WhatsApp-to-SMS fallback.
+Ordinary provider failures retain the usual failure explanation. The shut-window path stays on the
+approved template or is held for Ben; it does not switch to email.
+Successful and uncertain sends retain their idempotency key; a definitive refusal or failure allows
+a fresh attempt. Proved by `src/handyman-thread.test.ts`.
 
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding

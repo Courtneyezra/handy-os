@@ -5,8 +5,8 @@
  * stage only when an event had said so before that week ended, so the week does not change once it
  * has closed. A figure this record cannot count is marked unavailable rather than guessed. Reviews
  * and rework are not on record. The refunds are the open ones with the founder: past £250 on the
- * job, or moved there by Ben. A quote counts as sent without media when the job's first approved
- * version went out before the customer had sent any photo or video.
+ * job, or moved there by Ben. The no-media cohort uses each job's first successful quote delivery,
+ * rather than approval, so failed sends and later versions do not inflate it.
  */
 import {
   CHANNELS,

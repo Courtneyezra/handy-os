@@ -376,10 +376,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   or pick another slot. A failed payment does not take the deposit twice. If the service address is
   missing, the page asks her to send it in the conversation before booking and paying; see the
   [address check](packages/desk/README.md#fresh-enquiry-projection).
-- **No photos.** A quote priced before she sent any photo or video leads its price with "This price
-  assumes" and the jobs' assumptions, says any change on the day is agreed with her before extra work,
-  and has "Add photos to confirm your price", which opens the business's WhatsApp chat (its text
-  number, or its inbox when she has only an email address). Once photos have come it thanks her instead.
+- **No photos.** See the [customer quote guide](apps/web/README.md) for the price assumptions
+  and contact options.
 - **Expired.** She has opened the quote and the lock has lapsed (rulings 142 and 153). The page says it
   has expired. Nothing is reissued on its own. If a reissue is asked for, it happens once and the price
   is five per cent higher. A quote that was never opened does not expire. A delay on our side holds the
@@ -519,11 +517,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
   comes back to him it is a new offer (S4).
 - **Waiting.** He has asked Ben for more time. The quote stays with Ben. The customer still sees the
   holding line. When Ben decides, the handyman is told and, if Ben approves, the quote goes to the customer.
-- **No photos.** With no photo or video from her that he can open, a banner says he is quoting from the
-  description, with "Ask for photos": one fixed message asking her to reply with photos or a short video
-  in the chat. Once her WhatsApp window has shut it goes as the approved utility template, or, until
-  that is configured, to Ben as a card. Every assumption, or the line itself where it states none, is
-  ticked before the quote can go.
+- **No photos.** See the [web app guide](apps/web/README.md) for the description-only review
+  and assumption checks.
 - **Further state.** At the last upward step the plus control is inactive and "Ask Ben" is on the task.
 - **Rules.** Ruling 261 (he changes inputs, the engine sets the price, Ben takes what is outside the
   limits). The captain's later decision replaces the plus-or-minus 25% band with fixed steps. The step
@@ -878,7 +873,9 @@ and each one is asked once.
   to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
   with the largest drop named. The same counts by channel. Handymen: the share of offers the first
   handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
-  no photos or video from the customer, how many things needed Ben. A "needs a ruling" card, and any refund above £250.
+  no photos or video from the customer, how many things needed Ben. The no-media rate counts each
+  job once, at its first successful quote delivery in the period, against customer media recorded by
+  that delivery; approvals and failed sends do not count. A "needs a ruling" card, and any refund above £250.
 - **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above £250 and record the decision.
 - **Empty.** A week with no enquiries shows zeros and the comparison, not a fake funnel.
 - **Loading.** The numbers are being counted. Last week's figures can stay up, labelled as last week, until this week is ready.

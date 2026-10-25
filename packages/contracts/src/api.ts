@@ -1222,9 +1222,8 @@ export const QuotePageView = z.object({
       /** Set with `withoutMedia`: true once the customer has sent a photo or video since. */
       mediaSince: z.boolean().optional(),
       /**
-       * Set with `withoutMedia`: where the customer sends photos. The business's WhatsApp, or its
-       * text number, for a customer with a phone; its email inbox for a customer with only an email
-       * address. Null when the business has no way in for that customer.
+       * Set with `withoutMedia`: a media-capable destination selected by the API.
+       * Null when no photo-capable route is configured for this customer.
        */
       addPhotos: z
         .object({ channel: z.enum(['whatsapp', 'email']), address: z.string().min(1) })
