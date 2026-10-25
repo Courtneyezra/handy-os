@@ -1,0 +1,165 @@
+/**
+ * The knowledge base routes (rulings 11, 182, 267): anyone at the desk reads the entries; staff write
+ * drafts; a seeded draft is approved only once its facts are checked; an admin signs an ordinary
+ * topic and only Ben (or the founder) a reserved one; an edit to an approved entry waits as a draft;
+ * a handyman reads and writes none of it.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  systemActor,
+  type ApiRouteKey,
+  type KnowledgeEntryView,
+} from '@handy-os/contracts';
+import { approvedKnowledge } from '@handy-os/desk';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { createApp } from '../app';
+import type { Auth } from '../auth';
+
+const NOW = new Date('2026-11-05T10:00:00Z');
+const ORIGIN = 'https://api.handy-os.example.invalid';
+const by = systemActor('test');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let auth: Auth;
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date(NOW.getTime() + 3_600_000),
+});
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    for (const [partyId, subject] of [
+      [seeded.first.parties.operator, 'user_ben'],
+      [seeded.first.parties.admin, 'user_admin'],
+      [seeded.first.parties.contractor, 'user_handy'],
+    ] as const)
+      await linkLogin(scope, { partyId, provider: 'clerk', subject, by });
+  });
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider({
+      operator: identity('user_ben'),
+      admin: identity('user_admin'),
+      handyman: identity('user_handy'),
+    }),
+    clerkWebhookSigningSecret: null,
+    now: () => NOW,
+  };
+}, 180_000);
+afterAll(() => t.close());
+
+const ask = (key: ApiRouteKey, as: string, params: Record<string, string> = {}, body?: unknown) => {
+  const route = API_ROUTES[key];
+  const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name]!);
+  const post = 'method' in route && route.method === 'POST';
+  return createApp({ auth }).request(`${ORIGIN}${path}`, {
+    method: post ? 'POST' : 'GET',
+    headers: {
+      authorization: `Bearer ${as}`,
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      ...(post ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+};
+
+const entry = async (res: Response): Promise<KnowledgeEntryView> => {
+  expect(res.status).toBe(200);
+  return API_ROUTES.deskKnowledge.response.shape.entries.element.parse(await res.json());
+};
+
+const seededEntry = async (key: string) => {
+  const res = await ask('deskKnowledge', 'operator');
+  const { entries } = API_ROUTES.deskKnowledge.response.parse(await res.json());
+  return entries.find((e) => e.key === key)!;
+};
+
+describe('the knowledge base routes', () => {
+  it('shows the desk the seeded drafts, each needing a fact check, and a handyman nothing', async () => {
+    const res = await ask('deskKnowledge', 'admin');
+    expect(res.status).toBe(200);
+    const { entries } = API_ROUTES.deskKnowledge.response.parse(await res.json());
+    expect(entries.find((e) => e.key === 'insurance')).toMatchObject({
+      status: 'draft',
+      signs: 'ben',
+      factCheck: 'needed',
+      approved: null,
+    });
+    expect(entries.find((e) => e.key === 'materials')).toMatchObject({ status: 'approved' });
+    expect(entries.find((e) => e.key === 'materials')!.approved!.approvedBy).toBe('Repository seed');
+    expect((await ask('deskKnowledge', 'handyman')).status).toBe(403);
+    expect(
+      (await ask('deskKnowledgeCreate', 'handyman', {}, { topic: 'other', question: 'Q?', words: 'A.' }))
+        .status,
+    ).toBe(403);
+  });
+
+  it('approves a seeded draft only once its facts are checked, and only by its topic’s signer', async () => {
+    const insurance = await seededEntry('insurance');
+    const approve = (as: string) =>
+      ask('deskKnowledgeApprove', as, { entryId: insurance.id }, { versionId: insurance.draft!.versionId });
+    expect((await approve('operator')).status).toBe(409);
+    const checked = await entry(await ask('deskKnowledgeFactCheck', 'admin', { entryId: insurance.id }));
+    expect(checked.factCheck).toBe('checked');
+    // Insurance is a reserved topic: an admin may not sign it; Ben may.
+    expect(await (await approve('admin')).json()).toEqual({ error: 'not_signer' });
+    const approved = await entry(await approve('operator'));
+    expect(approved).toMatchObject({ status: 'approved', draft: null });
+    expect(approved.approved?.approvedBy).toBeTruthy();
+    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).map((e) => e.key)).toContain(
+      'insurance',
+    );
+  });
+
+  it('lets an admin write and sign an ordinary entry, and keeps an edit as a draft until approved', async () => {
+    const made = await entry(
+      await ask(
+        'deskKnowledgeCreate',
+        'admin',
+        {},
+        { topic: 'coverage', question: 'Do you cover Ruddington?', words: 'Yes, we cover Ruddington.' },
+      ),
+    );
+    expect(made).toMatchObject({ key: 'do_you_cover_ruddington', status: 'draft', factCheck: 'not_needed' });
+    await entry(
+      await ask('deskKnowledgeApprove', 'admin', { entryId: made.id }, { versionId: made.draft!.versionId }),
+    );
+    const edited = await entry(
+      await ask('deskKnowledgeEdit', 'admin', { entryId: made.id }, { words: 'Yes, Ruddington is fine.' }),
+    );
+    expect(edited.approved?.words).toBe('Yes, we cover Ruddington.');
+    expect(edited.draft?.words).toBe('Yes, Ruddington is fine.');
+    const said = (await withBusiness(t.db, seeded.first, approvedKnowledge)).find((e) => e.key === made.key);
+    expect(said?.words).toBe('Yes, we cover Ruddington.');
+    // Approving words the page no longer shows is refused.
+    expect(
+      (await ask('deskKnowledgeApprove', 'admin', { entryId: made.id }, { versionId: made.draft!.versionId }))
+        .status,
+    ).toBe(409);
+    const retired = await entry(await ask('deskKnowledgeRetire', 'admin', { entryId: made.id }));
+    expect(retired.status).toBe('retired');
+    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).map((e) => e.key)).not.toContain(
+      made.key,
+    );
+  });
+
+  it('refuses a body the contract does not recognise and an unknown entry', async () => {
+    expect((await ask('deskKnowledgeEdit', 'admin', { entryId: crypto.randomUUID() }, {})).status).toBe(400);
+    expect(
+      (await ask('deskKnowledgeEdit', 'admin', { entryId: crypto.randomUUID() }, { words: 'x' })).status,
+    ).toBe(404);
+  });
+});

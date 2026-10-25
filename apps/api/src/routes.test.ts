@@ -336,6 +336,9 @@ describe('GET /v1/me', () => {
       'threads.hold',
       'data.erase',
       'contacts.lift_stop',
+      'knowledge.edit',
+      'knowledge.approve',
+      'knowledge.approve_reserved',
     ]);
   });
 });
