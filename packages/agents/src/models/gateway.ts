@@ -630,7 +630,8 @@ export class GatewayModelClient implements ModelClient {
 
   /**
    * One web search through the gateway's web plugin on its native engine, which for a Claude model
-   * is Anthropic's own search tool, capped at the call's searches, under the data policy. The pages
+   * is Anthropic's own search tool, under the data policy. `maxSearches` bounds requested results,
+   * not provider search uses, on this route. The pages
    * come back as the answer's URL citations.
    */
   async search(call: SearchCall): Promise<SearchResult> {

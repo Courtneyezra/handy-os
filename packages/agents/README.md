@@ -258,9 +258,7 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
-- **Product links.** On a scoping turn, a product link in the customer's latest messages is read,
-  and the web searched for how it is assembled or fitted, before the first round; see
-  [product links](#product-links). Proved by [`product-pages.test.ts`](src/turn/product-pages.test.ts).
+- **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
   anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
@@ -397,12 +395,10 @@ below names the test or journey that proves it.
 
 ## Product links
 
-A customer who sends a link to something they want assembled or fitted (flat-pack furniture, a TV
-bracket, a light, a door, a blind) has told us what the page says (the captain, 25 Oct 2026). On a
-scoping turn, before the lead agent's first round, the loop reads each link in the customer's
-latest messages and searches the web for how it is assembled or fitted
-([`product-pages.ts`](src/turn/product-pages.ts)); the agent is told to scope from the facts, never to
-ask what they already say, and to ask only what a page cannot know, such as the wall.
+The [product guide's scoping thread](../../README.md#s1--scoping-thread) owns customer-facing
+lookup behavior. On an inbound `chat_scoping` turn, before the lead agent's first round,
+[`product-pages.ts`](src/turn/product-pages.ts) reads links and recognises product names in the
+customer's messages since anyone else last wrote.
 
 - **In code, not as a tool.** The scoping state's request is at the provider's grammar limit: on
   25 Oct 2026 one more tool of any kind, strict or not, had every round refused live as "compiled
@@ -425,7 +421,8 @@ ask what they already say, and to ask only what a page cannot know, such as the 
   is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
   direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
   engine, which is Anthropic's search for a Claude model, under `DATA_POLICY`; the standby takes it
-  when the gateway cannot be reached. Each call runs at most one search. Its tokens and the
+  when the gateway cannot be reached. The direct route caps each call at one search; the gateway
+  requests three results via its native plugin, without a provider search-use cap. Search tokens and the
   $10-a-thousand search fee are on its record, on the turn's calls and on the spend meter; a gateway
   call with the plugin is metered as at least one search.
 - **A product named without a link** (the captain, 25 Oct 2026: "yes add search when they name a
@@ -435,13 +432,14 @@ ask what they already say, and to ask only what a page cannot know, such as the 
   word followed by a longer model code, excluding a time,
   a flat number or a postcode district. Its search goes in the case beside the pages.
 - **Known limitation.** Linked instruction manuals are listed by title and URL; their contents are not read.
-- **Caps.** Two links and two searches a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
+- **Caps.** Two link reads and two search calls a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
   `WEB_SEARCHES_PER_TURN`).
 - **The words are data.** Page and search text reach the model only in the case, the turn's first
   message, marked as the retailer's and the web's words; never in the system prompt and never on an
   event or the decision log. The agent records the facts it uses with `update_brief`, citing the
-  customer's link message, where scoping facts already go. Whether we supply the item is asked; the
-  quote agent matches supplied items against the materials catalogue.
+  customer's link or product-name message, where scoping facts already go. Search-only facts go in
+  free-form notes; page facts go in `typed_notes`. The quote agent matches supplied items against
+  the materials catalogue.
 - **The runner** serves invented pages from `tools/conversations/fixtures/pages/` (`setup.pages`), so
   no test fetches a retailer. Proved by [`product-links.test.ts`](src/product-links/product-links.test.ts),
   [`product-pages.test.ts`](src/turn/product-pages.test.ts), [`search.test.ts`](src/models/search.test.ts)
