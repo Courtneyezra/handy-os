@@ -24,6 +24,7 @@ import {
   raiseException,
   raisePaidVersionReplaced,
   raiseRefund,
+  setRefundLimit,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -3517,6 +3518,25 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       expect(response.status).toBe(200);
       return API_ROUTES.founderSettingPreview.response.parse(await response.json());
     };
+    for (const change of [
+      { hourlyPence: 6_000 },
+      { minimumChargePence: 20_000 },
+      { materialsMarkupPercent: 40 },
+    ]) {
+      const next = { ...card, ...change };
+      const result = await preview('price_card', next);
+      expect(result.quotes).toContainEqual({
+        title: 'Worked quote: two hours of labour and £40 of materials',
+        beforePence: Math.max(
+          card.hourlyPence * 2 + 4_000 * (1 + card.materialsMarkupPercent / 100),
+          card.minimumChargePence,
+        ),
+        afterPence: Math.max(
+          next.hourlyPence * 2 + 4_000 * (1 + next.materialsMarkupPercent / 100),
+          next.minimumChargePence,
+        ),
+      });
+    }
     const emergency = await preview('price_card', {
       ...card,
       emergency: { hourlyPence: 8_000, minimumChargePence: 15_000 },
@@ -3538,6 +3558,64 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
         afterPence: 6_400,
       })),
     );
+  });
+
+  it('previews refund limits with earlier refunds on each job only', async () => {
+    const business = seeded.second;
+    const jobId = fixtures.second.jobs.shelves;
+    const otherJobId = fixtures.second.jobs.gutter;
+    const now = Date.now();
+    await withBusiness(t.db, business, async (scope) => {
+      await setRefundLimit(scope, { pence: 40_000, by: systemActor('test') });
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: [pricedLine('general_repairs', 'labour', 50_000)],
+        paymentOption: 'pay_in_full',
+        by: systemActor('test'),
+      });
+      await recordCustomerPayment(scope, {
+        invoiceId: invoice.invoiceId,
+        amountPence: invoice.totalGrossPence,
+        provider: 'fake',
+        providerReference: randomUUID(),
+        receivedAt: new Date(now - 121 * 86_400_000),
+        by: systemActor('test'),
+      });
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 20_000,
+        by: systemActor('test'),
+        at: new Date(now - 120 * 86_400_000),
+        idempotencyKey: randomUUID(),
+      });
+      for (const job of [jobId, otherJobId]) {
+        await raiseRefund(scope, {
+          jobId: job,
+          subjectId: randomUUID(),
+          amountPence: 10_000,
+          by: systemActor('test'),
+          at: new Date(now - 86_400_000),
+        });
+      }
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 15_000,
+        by: systemActor('test'),
+        at: new Date(now),
+        idempotencyKey: randomUUID(),
+      });
+    });
+    const response = await ask('/v1/founder/settings/refund_limit/preview', {
+      as: 'owner',
+      in: business,
+      method: 'POST',
+      body: { pence: 25_000 },
+    });
+    expect(response.status).toBe(200);
+    const preview = API_ROUTES.founderSettingPreview.response.parse(await response.json());
+    expect(preview.notes).toEqual([
+      '1 of the 2 refunds asked for in the last 90 days would have come to you (0 would have at the current limit).',
+    ]);
   });
 
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {

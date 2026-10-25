@@ -41,7 +41,7 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
@@ -58,7 +58,7 @@ export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
  * What refunds have already given back to the customer on this job, in pence: what Ben's £250 is
  * measured against. A read of the ledger, which only @handy-os/money writes.
  */
-export async function refundedOnJob(scope: BusinessScope, jobId: string): Promise<number> {
+export async function refundedOnJob(scope: BusinessScope, jobId: string, before?: Date): Promise<number> {
   const [row] = await scope.tx
     .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
     .from(ledgerPostings)
@@ -77,6 +77,7 @@ export async function refundedOnJob(scope: BusinessScope, jobId: string): Promis
         eq(ledgerPostings.jobId, jobId),
         eq(ledgerPostings.account, 'provider_clearing'),
         eq(ledgerPostings.direction, 'credit'),
+        before ? lt(events.occurredAt, before) : undefined,
       ),
     );
   return Number(row?.total ?? 0);

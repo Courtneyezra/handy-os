@@ -14,16 +14,18 @@
 import { createHash } from 'node:crypto';
 import {
   FOUNDER_SETTING_EDITS,
+  refundAssignee,
   type Actor,
   type FounderSettingEdit,
   type FounderSettingEditId,
   type FounderSettingPreview,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { readRefundLimit, setRefundLimit } from '@handy-os/desk';
+import { readRefundLimit, refundedOnJob, setRefundLimit } from '@handy-os/desk';
 import {
   flexTierPrices,
   labourAtRate,
+  priceAtRateCard,
   serviceOptionPence,
   PRICE_FACTOR_PIPELINE,
   replayPriceFactors,
@@ -150,6 +152,24 @@ const priceCard: Editable<'price_card'> = {
       }).totalPence,
     }));
     const current = await this.current(scope);
+    if (!quotes.length) {
+      const workedPrice = (card: FounderSettingEdit<'price_card'>) =>
+        priceAtRateCard(
+          [
+            {
+              key: 'worked',
+              minutes: 120,
+              materials: [{ ref: 'worked', quantity: 1, unitCostPence: 4_000 }],
+            },
+          ],
+          { ...card, materialsMarkupBps: card.materialsMarkupPercent * 100 },
+        ).totalPence;
+      quotes.push({
+        title: 'Worked quote: two hours of labour and £40 of materials',
+        beforePence: workedPrice(current),
+        afterPence: workedPrice(edit),
+      });
+    }
     if (edit.emergency) {
       const before = current.emergency ?? current;
       quotes.push({
@@ -167,9 +187,6 @@ const priceCard: Editable<'price_card'> = {
             ]
           : []),
         'Recent quotes re-priced at the new card, before any date tier the customer picks. Quotes already sent keep their price.',
-        ...(quotes.length
-          ? []
-          : ['No recent quote was priced by the price rules, so none is re-priced here.']),
       ],
     };
   },
@@ -440,7 +457,7 @@ const refundLimit: Editable<'refund_limit'> = {
   async effects(scope, edit) {
     const since = new Date(Date.now() - 90 * 24 * 60 * 60_000);
     const rows = await scope.tx
-      .select({ context: exceptions.context })
+      .select({ context: exceptions.context, jobId: exceptions.jobId, raisedAt: exceptions.raisedAt })
       .from(exceptions)
       .where(
         and(
@@ -449,17 +466,24 @@ const refundLimit: Editable<'refund_limit'> = {
           gte(exceptions.raisedAt, since),
         ),
       );
-    const amounts = rows.flatMap((row) => {
+    const requests = rows.flatMap((row) => {
       const amount = (row.context as { amountPence?: unknown }).amountPence;
-      return typeof amount === 'number' ? [amount] : [];
+      return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
     });
+    const refunds = await Promise.all(
+      requests.map(async (request) => ({
+        amount: request.amount,
+        prior: await refundedOnJob(scope, request.jobId, request.raisedAt),
+      })),
+    );
     const current = await readRefundLimit(scope);
-    const over = (limit: number) => amounts.filter((amount) => amount > limit).length;
+    const over = (limit: number) =>
+      refunds.filter(({ amount, prior }) => refundAssignee(amount, prior, limit) === 'founder').length;
     return {
       quotes: [],
-      notes: amounts.length
+      notes: refunds.length
         ? [
-            `${over(edit.pence)} of the ${amounts.length} refunds asked for in the last 90 days would have come to you (${over(current)} did).`,
+            `${over(edit.pence)} of the ${refunds.length} refunds asked for in the last 90 days would have come to you (${over(current)} would have at the current limit).`,
           ]
         : ['No refund was asked for in the last 90 days.'],
     };
