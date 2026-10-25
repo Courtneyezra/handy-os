@@ -12,6 +12,13 @@
  * (the local messaging bench, 23 Oct 2026: "Its just a normal door" was recorded as an internal
  * door at 0.75 and cleared door_type's 0.7, so the photo was never needed).
  *
+ * A photo is asked for once (the lead agent's prompt). Once that ask is spent, because the customer
+ * has written since without sending one (`photoAskSpent`), a field the taxonomy settles by a photo
+ * no longer holds the gate: it is taken from their description (`fromDescription`), and the quote
+ * states it as an assumption the handyman checks on arrival (the local messaging bench, 25 Oct
+ * 2026: a fence panel case asked once for a photo of the posts, none came, and the case sat
+ * unquoted with post_condition the only field missing).
+ *
  * The question budget starts at five (the taxonomy's `questionBudget`), one more for each job on a
  * list scoped against its own kind of work (`questionBudgetOf`): while questions remain the
  * next step is to ask; once it is spent the next step is to offer a call or a site visit.
@@ -91,6 +98,8 @@ export interface GateBriefInput {
   questionsAsked: number;
   benMarkedScoped?: boolean;
   reopened?: GateReopen | null;
+  /** The one photo or video ask was made and the customer has written since without sending one. */
+  photoAskSpent?: boolean;
 }
 
 export interface GateMissingField {
@@ -120,6 +129,11 @@ export interface GateResult {
   questionsRemaining: number;
   /** True when the gate was judged on a reopen's fields only. */
   reopened: boolean;
+  /**
+   * The photo fields taken from the customer's description because no photo came after the one
+   * ask, in the taxonomy's order. Absent when there are none.
+   */
+  fromDescription?: GateMissingField[];
 }
 
 export function categoryRule(rules: GateRules, category: string | null): GateCategoryRule | null {
@@ -304,10 +318,14 @@ export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
           field && (after === null || (field.revision ?? -Infinity) > after) ? field.confidence : null,
       };
     });
-  if (!missing.length) return { ...base, verdict: 'pass', reason: 'fields_met', next: 'quote', missing };
+  // A reopen asks for fresh evidence on its fields, so only a first pass takes a photo field as described.
+  const described = brief.photoAskSpent && !reopen ? missing.filter((f) => f.evidence === 'photo') : [];
+  const open = missing.filter((f) => !described.includes(f));
+  const judged = { ...base, missing: open, ...(described.length ? { fromDescription: described } : {}) };
+  if (!open.length) return { ...judged, verdict: 'pass', reason: 'fields_met', next: 'quote' };
   return questionsRemaining > 0
-    ? { ...base, verdict: 'fail', reason: 'fields_missing', next: 'ask', missing }
-    : { ...base, verdict: 'fail', reason: 'budget_exhausted', next: 'offer_call_or_visit', missing };
+    ? { ...judged, verdict: 'fail', reason: 'fields_missing', next: 'ask' }
+    : { ...judged, verdict: 'fail', reason: 'budget_exhausted', next: 'offer_call_or_visit' };
 }
 
 /** One of the quote agent's open questions, as the gate reads it (WP5 writes them). */

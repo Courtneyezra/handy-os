@@ -22,6 +22,7 @@ import {
   figuresIn,
   knowledgeFor,
   morningCallInvitation,
+  photoAskSpent,
   questionsIn,
   scopingStillNeeded,
 } from './tools';
@@ -2215,5 +2216,40 @@ describe('policy durations are not diary offers', () => {
     const words = entry.words.replace(`{${token}}`, value);
     expect(undiariedDate(words, toolContext())).toBeNull();
     expect(undiariedDate(`${words} We can come tomorrow at 9am.`, toolContext())).not.toBeNull();
+  });
+});
+
+describe('the one photo ask', () => {
+  const ask = 'If you can send a quick photo of the posts either side of the gap, that helps me price it.';
+  const withPhoto = (messages: ReturnType<typeof thread>, n: number) =>
+    messages.map((m) =>
+      m.n === n ? { ...m, media: [{ id: 'm1', kind: 'image' as const, description: null }] } : m,
+    );
+
+  it('is spent once the customer writes after it without sending a photo or video', () => {
+    expect(photoAskSpent(thread(['customer', 'A fence panel blew down'], ['agent', ask]))).toBe(false);
+    expect(
+      photoAskSpent(
+        thread(['customer', 'A fence panel blew down'], ['agent', ask], ['customer', 'Sorry, I cannot']),
+      ),
+    ).toBe(true);
+    // No ask was made, so nothing is spent.
+    expect(
+      photoAskSpent(
+        thread(['customer', 'A fence panel'], ['agent', 'How many panels?'], ['customer', 'One']),
+      ),
+    ).toBe(false);
+  });
+
+  it('is not spent when a photo comes after the ask, even in a later message', () => {
+    const asked = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', 'Will do'],
+      ['customer', 'Here you go'],
+    );
+    expect(photoAskSpent(withPhoto(asked, 4))).toBe(false);
+    // A photo from before the ask does not answer it.
+    expect(photoAskSpent(withPhoto(asked.slice(0, 3), 1))).toBe(true);
   });
 });

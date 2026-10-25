@@ -85,6 +85,44 @@ describe('the gate', () => {
     expect(gate(RULES, answered).verdict).toBe('pass');
   });
 
+  // The local messaging bench (25 Oct 2026): a fence panel case asked once for a photo of the posts,
+  // none came, and the case sat unquoted with the photo field the only one missing.
+  it('takes a photo field from the description once the photo ask is spent, and names it', () => {
+    const fields = { ...tapBrief().fields };
+    delete fields.tap_type;
+    const tapType = {
+      key: 'tap_type',
+      label: 'Mixer or pillar',
+      evidence: 'photo',
+      minConfidence: 0.7,
+      confidence: null,
+    };
+    expect(gate(RULES, tapBrief({ fields })).verdict).toBe('fail');
+    expect(gate(RULES, tapBrief({ fields, photoAskSpent: true }))).toMatchObject({
+      verdict: 'pass',
+      reason: 'fields_met',
+      next: 'quote',
+      missing: [],
+      fromDescription: [tapType],
+    });
+    // A word-only reading below an explicit answer is taken as described too.
+    const read = { ...fields, tap_type: { value: 'mixer', confidence: 0.75, wordsOnly: true } };
+    expect(gate(RULES, tapBrief({ fields: read, photoAskSpent: true }))).toMatchObject({
+      verdict: 'pass',
+      fromDescription: [{ ...tapType, confidence: 0.75 }],
+    });
+    // A field settled by an answer still has to be asked.
+    const unasked = { job_type: fields.job_type! };
+    expect(gate(RULES, tapBrief({ fields: unasked, photoAskSpent: true }))).toMatchObject({
+      verdict: 'fail',
+      next: 'ask',
+      missing: [{ key: 'under_sink_access' }],
+      fromDescription: [tapType],
+    });
+    // A photo field already met is not an assumption.
+    expect(gate(RULES, tapBrief({ photoAskSpent: true })).fromDescription).toBeUndefined();
+  });
+
   it('fails on a field below its threshold or absent, naming each with the evidence that settles it', () => {
     const result = gate(
       RULES,
@@ -199,6 +237,13 @@ describe('the gate reopened on the quoter questions', () => {
       questionsAsked: brief.questionsAsked + 1,
     };
     expect(gate(RULES, answered)).toMatchObject({ verdict: 'pass', reason: 'fields_met', reopened: true });
+  });
+
+  it('asks a reopened photo field afresh, whatever photo ask came before', () => {
+    const { brief } = reopenGate(RULES, tapBrief(), questions, { revision: 3 });
+    const result = gate(RULES, { ...brief, photoAskSpent: true });
+    expect(result.missing.map((m) => m.key)).toEqual(['isolation_valve', 'tap_type']);
+    expect(result.fromDescription).toBeUndefined();
   });
 
   it('keeps the remaining case budget across repeated reopens', () => {

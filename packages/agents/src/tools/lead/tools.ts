@@ -45,6 +45,7 @@ import {
   requiredFields,
   transition as jobTransition,
   type GateMissingField,
+  type GateResult,
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
@@ -71,6 +72,7 @@ import type {
   EscalationReason,
   FlagReason,
   LeadCase,
+  LeadMessage,
   LeadToolContext,
   LeadToolDef,
   ToolRun,
@@ -243,6 +245,18 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 /** A sentence asking the customer for a photo or a video. */
 export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
+
+/**
+ * Whether the one photo or video ask is spent: we asked for one, the customer has written since,
+ * and nothing they sent after the ask carries a photo or video. The gate then takes a photo field
+ * from their description (`photoAskSpent` in @handy-os/domain's gate).
+ */
+export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text' | 'media'>[]): boolean {
+  const ask = thread.findIndex((m) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text));
+  if (ask < 0) return false;
+  const replies = thread.slice(ask + 1).filter((m) => m.from === 'customer');
+  return replies.length > 0 && replies.every((m) => m.media.length === 0);
+}
 
 /**
  * Whether the call is still to be offered on this case (rulings 250, 266): call-first is on, the case
@@ -427,16 +441,37 @@ export function wordsOnlyOf(
 export function scopingStillNeeded(
   leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
 ): GateMissingField[] {
-  const { brief } = leadCase;
-  if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return [];
+  const verdict = scopingVerdict(leadCase);
+  return verdict?.reason === 'fields_missing' ? verdict.missing : [];
+}
+
+/**
+ * The photo fields the gate takes from the customer's description, because no photo came after
+ * the one ask: the quote states each as an assumption. Empty while scoping has no category.
+ */
+export function scopedFromDescription(
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+): GateMissingField[] {
+  return scopingVerdict(leadCase)?.fromDescription ?? [];
+}
+
+function scopingVerdict(
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+): GateResult | null {
+  const { brief, thread } = leadCase;
+  if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return null;
   const fields = Object.fromEntries(
     Object.entries(brief.fields).map(([key, f]) => {
-      const wordsOnly = leadCase.thread ? wordsOnlyOf(leadCase.thread, f.evidence) : undefined;
+      const wordsOnly = thread ? wordsOnlyOf(thread, f.evidence) : undefined;
       return [key, wordsOnly === undefined ? f : { ...f, wordsOnly }];
     }),
   );
-  const verdict = gate(GATE_TAXONOMY, { category: brief.category, fields, questionsAsked: 0 });
-  return verdict.reason === 'fields_missing' ? verdict.missing : [];
+  return gate(GATE_TAXONOMY, {
+    category: brief.category,
+    fields,
+    questionsAsked: 0,
+    photoAskSpent: thread ? photoAskSpent(thread) : false,
+  });
 }
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;

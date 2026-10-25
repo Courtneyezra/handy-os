@@ -24,7 +24,13 @@ import {
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
-import { questionAfterPostcode, scopingQuestionsIn, wordsOnlyOf } from '../tools/lead/tools';
+import {
+  photoAskSpent,
+  questionAfterPostcode,
+  scopedFromDescription,
+  scopingQuestionsIn,
+  wordsOnlyOf,
+} from '../tools/lead/tools';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
@@ -195,7 +201,20 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
     questionsAsked: leadCase.questionsAsked,
     benMarkedScoped: leadCase.benMarkedScoped ?? false,
     reopened: leadCase.brief.reopened ?? null,
+    photoAskSpent: photoAskSpent(leadCase.thread),
   };
+}
+
+/**
+ * What the quote assumes because no photo came after the one ask: each photo field the gate took
+ * from the customer's description, as an assumption the handyman checks on arrival.
+ */
+export function fromDescriptionAssumptions(file: CaseFile): string[] {
+  const { messages, byTurn } = leadThreadOf(file);
+  return scopedFromDescription({ brief: leadBriefOf(file, byTurn), thread: messages }).map(
+    (f) =>
+      `Quoted from your description, without a photo: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
+  );
 }
 
 const channelOf = (turn: Turn): LeadChannel =>

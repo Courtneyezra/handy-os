@@ -16,6 +16,7 @@ import {
   briefHasPostcode,
   letGoQuestions,
   questionAfterPostcode,
+  scopedFromDescription,
   scopingStillNeeded,
   severalJobs,
   RE_MEDIA_ASK,
@@ -66,6 +67,8 @@ const HIDDEN_DETAIL =
 function listedJobsBlock(c: LeadCase): string[] {
   const jobs = listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value);
   const needed = c.state === 'chat_scoping' ? scopingStillNeeded(c) : [];
+  const described =
+    c.state === 'chat_scoping' && !c.brief.reopened?.fields.length ? scopedFromDescription(c) : [];
   return [
     ...(jobs.length
       ? [
@@ -85,6 +88,11 @@ function listedJobsBlock(c: LeadCase): string[] {
           needed.length
             ? `Scoping still needs, before the postcode (ask the most useful one at a time; a photo or the thread may already settle some): ${needed.map((f) => `${f.key} (${f.label})`).join('; ')}`
             : `Scoping still needs: nothing the gate asks for. ${HIDDEN_DETAIL} Then ask for the postcode if it is not in the conversation; otherwise move the case to ready.`,
+        ]
+      : []),
+    ...(described.length
+      ? [
+          `No photo came after the one ask, so we quote these from what they told us, and the quote says so: ${described.map((f) => `${f.key} (${f.label})`).join('; ')}. Never ask for the photo again or wait for it; carry on with what scoping still needs.`,
         ]
       : []),
   ];

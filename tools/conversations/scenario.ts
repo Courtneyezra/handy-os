@@ -66,7 +66,8 @@ export type Check =
   | { kind: 'excluded_line'; topic: string; text: string }
   | { kind: 'template_sent'; template: string; text: string }
   | { kind: 'no_phrase'; phrase: string; text: string }
-  | { kind: 'says_any'; pattern: string; text: string };
+  | { kind: 'says_any'; pattern: string; text: string }
+  | { kind: 'quote_assumes'; pattern: string; text: string };
 
 const VARIATION_SELECTOR = new RegExp(String.fromCharCode(0xfe0f), 'g');
 /** One emoji as a reader sees it, with the variation selector that only changes how it is drawn removed. */
@@ -98,14 +99,14 @@ export function parseCheck(text: string): Check {
   if (name === 'template_sent' && value?.trim())
     return { kind: 'template_sent', template: value.trim(), text };
   if (name === 'no_phrase' && value) return { kind: 'no_phrase', phrase: quoted(text, value), text };
-  if (name === 'says_any' && value) {
+  if ((name === 'says_any' || name === 'quote_assumes') && value) {
     const pattern = quoted(text, value);
     try {
       new RegExp(pattern, 'i');
     } catch {
       throw new Error(`${text}: the alternatives do not compile as a regular expression`);
     }
-    return { kind: 'says_any', pattern, text };
+    return { kind: name, pattern, text };
   }
   throw new Error(`${text} is not in the check vocabulary (tools/conversations/SCHEMA.md)`);
 }

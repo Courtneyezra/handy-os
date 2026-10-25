@@ -445,6 +445,51 @@ describe('the lead turn loop', () => {
     );
   });
 
+  // The local messaging bench (25 Oct 2026): one photo of the posts was asked for, none came, and
+  // the agent sent a reply asking nothing because post_condition was still listed as needed.
+  it('moves scoping on to the postcode once the one photo ask goes unanswered', () => {
+    const fence = (photo: boolean) =>
+      leadCase({
+        thread: [
+          { n: 1, from: 'customer', text: 'One of my fence panels blew down', at: null, media: [] },
+          {
+            n: 2,
+            from: 'agent',
+            text: 'If you can send a quick photo of the posts either side of the gap, that helps me price it.',
+            at: null,
+            media: [],
+          },
+          {
+            n: 3,
+            from: 'customer',
+            text: 'Its just a standard install, side gate access',
+            at: null,
+            media: photo ? [{ id: 'm1', kind: 'image', description: null }] : [],
+          },
+        ],
+        brief: {
+          category: 'fence_repair',
+          fields: {
+            job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+            panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+            panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+            side_access: { value: true, confidence: 0.95, evidence: 3 },
+            customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+          },
+          questions: [],
+        },
+      });
+    const spent = renderCase(fence(false), 'inbound', configFor('chat_scoping'));
+    expect(spent).toMatch(/Scoping still needs: nothing the gate asks for\..*ask for the postcode/);
+    expect(spent).toMatch(
+      /No photo came after the one ask, so we quote these from what they told us.*post_condition \(Whether the posts are sound\)\. Never ask for the photo again/,
+    );
+    // A photo did come: the agent looks at it, and the field is still asked for.
+    const sent = renderCase(fence(true), 'inbound', configFor('chat_scoping'));
+    expect(sent).toMatch(/Scoping still needs, before the postcode .*post_condition/);
+    expect(sent).not.toMatch(/No photo came after the one ask/);
+  });
+
   // Golden conversation 01 (23 Oct 2026): the jobs described and one reply sent, the agent put a
   // reminder of its open question first and the call came a turn late.
   it('tells the agent the call is due once the job is described and it has replied once', () => {

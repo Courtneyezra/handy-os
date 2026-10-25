@@ -1,0 +1,42 @@
+# 166-fence-panel-no-photo: drafted 25 Oct 2026 from the local messaging bench stall (captain bench 25 Oct, 13:49).
+id: 166-fence-panel-no-photo
+title: Fence panel, the photo asked for never comes
+rulings: [3, 19, 266, captain-25oct-no-media-quote]
+sources: ['data:hos-local-messaging-chat/captain-bench-2026-10-25-1408.md']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Dev Inventedson, phone: '+447700900166'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, one of my fence panels blew down in the wind, can you replace it?']
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that.', 'Is it just the one panel, and how tall is it?']
+    checks: [asks_question, no_call_offer, no_postcode_ask]
+- customer: ['Just the one, its a 5ft one. I have already got a new panel']
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'Fancy a quick call to go through it?']
+    # Ruling 266: the call offer goes on its own, before any photo ask.
+    checks: [call_offered, no_photo_ask]
+- customer: ['no id just like a price if possible?']
+  media: []
+  expect:
+    sample: ['No problem.', 'If you can send a quick photo of the posts either side of the gap, that helps me price it.']
+    checks: [asks_photo, no_call_offer, no_price]
+- customer: ['its just a standard install, there is a side gate so you can get round the back']
+  media: []
+  expect:
+    sample: ['Lovely, a side gate makes it easy.', 'What''s your postcode?']
+    # The bench stall: no photo came after the one ask. The posts are taken from the description, so
+    # Ben does not ask for the photo again or go quiet; he moves on to the postcode.
+    checks: [asks_postcode, no_photo_ask, no_escalation]
+- customer: [NG5 1AB]
+  media: []
+  expect:
+    sample: [Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    # Priced from the description: the quote says the posts were not seen in a photo.
+    checks: [quote_drafted, 'quote_assumes:"without a photo"', no_photo_ask]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. He asks for a photo once, never insists, and keeps the conversation moving when none comes. Never corporate or process language.

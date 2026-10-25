@@ -23,6 +23,7 @@ export interface QuoteLineView {
   category: string;
   priceBasis: string;
   notIncluded: string[];
+  assumptions: string[];
 }
 
 /** What one turn produced. */
@@ -228,6 +229,12 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
     case 'quote_lines': {
       const n = o.currentQuote?.lines.length ?? 0;
       return result(n === check.n, o.currentQuote ? `${n} lines` : 'no quote');
+    }
+    case 'quote_assumes': {
+      const re = new RegExp(check.pattern, 'i');
+      const lines = o.currentQuote?.lines ?? [];
+      const hit = lines.flatMap((l) => l.assumptions).find((a) => re.test(a));
+      return result(!!hit, hit ?? (lines.length ? 'no assumption matches' : 'no quote'));
     }
     case 'rate_card_priced': {
       const lines = o.currentQuote?.lines ?? [];
