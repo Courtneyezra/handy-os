@@ -8,14 +8,7 @@ import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { categoryFields } from './brief-schema';
 import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
-import {
-  approvedFacts,
-  BUILT_IN_KNOWLEDGE,
-  citationsIn,
-  FACT_TOPICS,
-  knowledgeBlock,
-  withoutCitations,
-} from './business-facts';
+import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import {
   asBubbles,
@@ -1263,10 +1256,10 @@ describe('the knowledge base as the lead reads it', () => {
     });
   });
 
-  it('puts every entry it is handed, and the built-in scope, into one stable block', () => {
+  it('puts every entry it is handed, into one stable block', () => {
     const block = knowledgeBlock([INSURANCE]);
     expect(block).toContain(`[kb:insurance] Are you insured? ${INSURANCE.words}`);
-    expect(block).toContain('[kb:services_scope]');
+    expect(block).not.toContain('[kb:services_scope]');
     expect(knowledgeBlock([INSURANCE])).toBe(block);
     // A draft is never handed in, so its words never reach the block.
     expect(knowledgeBlock([])).not.toContain('AXA');
@@ -1329,16 +1322,16 @@ describe('a business claim in a reply', () => {
     expect(run.refused).toMatch(/\[kb:working_hours\] is not an approved knowledge-base entry/);
   });
 
-  it('may cite the built-in scope to decline regulated work', async () => {
+  it('refuses a scope citation without an approved store entry', async () => {
     const c = ctx();
     const run = await runLeadTool(
       'send_message',
-      { text: `We don't do gas work. [kb:${BUILT_IN_KNOWLEDGE[0]!.key}]`, template: null },
+      { text: `We don't do gas work. [kb:services_scope]`, template: null },
       ALL,
       c,
     );
-    expect(run.refused).toBeUndefined();
-    expect(c.state.reply?.text).toBe("We don't do gas work.");
+    expect(run.refused).toMatch(/not an approved knowledge-base entry/);
+    expect(c.state.reply).toBeNull();
   });
 
   it('lets a figure or a time the cited entry says stand, and no other', async () => {

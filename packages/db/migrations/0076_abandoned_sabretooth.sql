@@ -28,6 +28,7 @@ CREATE TABLE "knowledge_base_versions" (
 	"business_id" uuid NOT NULL,
 	"entry_id" uuid NOT NULL,
 	"version" integer NOT NULL,
+	"question" text NOT NULL,
 	"words" text NOT NULL,
 	"status" text NOT NULL,
 	"written_by" text NOT NULL,

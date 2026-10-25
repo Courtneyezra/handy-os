@@ -42,7 +42,7 @@ import {
 import { gate, questionBudgetOf, transition as jobTransition, type GateMissingField } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
-import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeOf, withoutCitations } from './business-facts';
+import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -106,9 +106,9 @@ export async function ladderLevel(ctx: LeadToolContext, action: LadderAction): P
   return level;
 }
 
-/** The knowledge base as this turn read it, once: the approved entries and the built-in (`knowledgeOf`). */
+/** The knowledge base as this turn read it, once: the approved entries. */
 export async function knowledgeFor(ctx: LeadToolContext) {
-  return (ctx.state.knowledge ??= knowledgeOf(await ctx.ports.knowledge()));
+  return (ctx.state.knowledge ??= await ctx.ports.knowledge());
 }
 
 /** The ladder action a reply is: a nudge's reply is a nudge, any other a message. */

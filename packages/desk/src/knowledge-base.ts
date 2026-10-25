@@ -63,6 +63,7 @@ export interface KnowledgeVersion {
   versionId: string;
   version: number;
   status: KbVersionStatus;
+  question: string;
   words: string;
   writtenBy: Actor;
   writtenAt: Date;
@@ -102,6 +103,7 @@ const versionOf = (row: VersionRow): KnowledgeVersion => ({
   versionId: row.id,
   version: row.version,
   status: row.status,
+  question: row.question,
   words: row.words,
   writtenBy: row.writtenBy as Actor,
   writtenAt: row.writtenAt,
@@ -228,7 +230,7 @@ export async function approvedKnowledge(
 ): Promise<ApprovedKnowledge[]> {
   const values = await knowledgeTokenValues(scope, now);
   const rows = await scope.tx
-    .select({ key: entries.key, topic: entries.topic, question: entries.question, words: versions.words })
+    .select({ key: entries.key, topic: entries.topic, question: versions.question, words: versions.words })
     .from(entries)
     .innerJoin(versions, and(eq(versions.businessId, entries.businessId), eq(versions.entryId, entries.id)))
     .where(
@@ -293,6 +295,7 @@ async function insertDraft(
   scope: BusinessScope,
   entryId: string,
   version: number,
+  question: string,
   words: string,
   by: Actor,
   at: Date,
@@ -303,6 +306,7 @@ async function insertDraft(
       businessId: scope.businessId,
       entryId,
       version,
+      question,
       words,
       status: 'draft',
       writtenBy: by,
@@ -369,7 +373,7 @@ export async function createKnowledgeEntry(
     idempotencyKey: `knowledge_base_entry.created:${row.id}`,
     occurredAt: at,
   });
-  await insertDraft(scope, row.id, 1, input.words.trim(), by, at);
+  await insertDraft(scope, row.id, 1, input.question.trim(), input.words.trim(), by, at);
   return (await knowledgeEntry(scope, row.id))!;
 }
 
@@ -381,7 +385,7 @@ export interface KnowledgeEdit {
 
 /**
  * Change an entry. New words rewrite the draft waiting, or start one beside the approved words, which
- * the agents keep reading until it is approved. The question can change at any time. The topic decides
+ * the agents keep reading until it is approved. The topic decides
  * who signs, so it can change only while the entry has never been approved.
  */
 export async function editKnowledgeEntry(
@@ -411,15 +415,16 @@ export async function editKnowledgeEntry(
       occurredAt: at,
     });
   }
-  const words = edit.words?.trim();
+  const current = history.find((v) => v.status === 'draft') ?? history.find((v) => v.status === 'approved');
+  const words = edit.words?.trim() ?? current?.words;
   if (words && unknownToken(words)) throw new KnowledgeBaseRefusedError('unknown_token');
-  if (words) {
+  if (words && (edit.words !== undefined || edit.question !== undefined)) {
     const draft = history.find((v) => v.status === 'draft');
     const approved = history.find((v) => v.status === 'approved');
-    if (draft && draft.words !== words) {
+    if (draft && (draft.words !== words || draft.question !== question)) {
       await scope.tx
         .update(versions)
-        .set({ words, writtenBy: by, writtenAt: at })
+        .set({ question, words, writtenBy: by, writtenAt: at })
         .where(and(eq(versions.businessId, scope.businessId), eq(versions.id, draft.id)));
       await appendEvent(scope, {
         type: 'knowledge_base_version.revised',
@@ -429,8 +434,8 @@ export async function editKnowledgeEntry(
         idempotencyKey: `knowledge_base_version.revised:${draft.id}:${randomUUID()}`,
         occurredAt: at,
       });
-    } else if (!draft && approved?.words !== words) {
-      await insertDraft(scope, entryId, (history[0]?.version ?? 0) + 1, words, by, at);
+    } else if (!draft && (approved?.words !== words || approved?.question !== question)) {
+      await insertDraft(scope, entryId, (history[0]?.version ?? 0) + 1, question, words, by, at);
     }
   }
   return (await knowledgeEntry(scope, entryId))!;

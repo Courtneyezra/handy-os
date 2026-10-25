@@ -33,35 +33,8 @@ export const FACT_TOPICS = [
 ] as const satisfies readonly KbTopic[];
 export type FactTopic = (typeof FACT_TOPICS)[number];
 
-/**
- * What the code itself settles, as an entry the agent may cite: everyday work in a home is ours, and
- * regulated or structural work is not. The same rule as the system prompt and `SERVICES_SCOPE`,
- * reviewed like code, so declining gas work never waits on Ben's desk.
- */
-export const BUILT_IN_KNOWLEDGE: readonly ApprovedKnowledge[] = [
-  {
-    key: 'services_scope',
-    topic: 'services',
-    question: 'Is this work you do?',
-    words:
-      'Everyday handyman work in a home is ours. Gas work, electrical installation, asbestos and other regulated or structural work is not: it needs a registered engineer, electrician or specialist.',
-  },
-];
-
-/** The entries an agent is shown: the approved ones, then the built-in, each key once. */
-export function knowledgeOf(approved: readonly ApprovedKnowledge[]): ApprovedKnowledge[] {
-  const keys = new Set(approved.map((e) => e.key));
-  return [...approved, ...BUILT_IN_KNOWLEDGE.filter((e) => !keys.has(e.key))];
-}
-
-/**
- * The approved answers on a topic: what `business_facts` hands the model. The built-in scope is not
- * one: with no approved services entry the tool gives the scope rule itself (`SERVICES_SCOPE`).
- */
 export function approvedFacts(entries: readonly ApprovedKnowledge[], topic: string): FactAnswer[] {
-  return entries
-    .filter((e) => e.topic === topic && !BUILT_IN_KNOWLEDGE.includes(e))
-    .map((e) => ({ key: e.key, answer: e.words }));
+  return entries.filter((e) => e.topic === topic).map((e) => ({ key: e.key, answer: e.words }));
 }
 
 /**
@@ -69,7 +42,7 @@ export function approvedFacts(entries: readonly ApprovedKnowledge[], topic: stri
  * and nothing in it moves from turn to turn.
  */
 export function knowledgeBlock(entries: readonly ApprovedKnowledge[]): string {
-  const shown = [...knowledgeOf(entries)].sort((a, b) => a.key.localeCompare(b.key));
+  const shown = [...entries].sort((a, b) => a.key.localeCompare(b.key));
   return [
     'The knowledge base: the business’s approved answers about itself, the only source of a fact about the business (insurance, payment and the deposit, the area we cover, what we do and do not do, guarantees, how pricing works, booking). Say such a fact only as an entry below has it, in its words or close to them, in the "we" voice, and put the entry’s key in square brackets with kb: straight after the sentence that says it, written [kb:<key>] with the key from the list; the brackets are taken out before the customer sees the reply. A business question no entry answers: say you will check and come back to them, and flag_human with fact_not_approved; never guess.',
     ...shown.map((e) => `[kb:${e.key}] ${e.question} ${e.words}`),

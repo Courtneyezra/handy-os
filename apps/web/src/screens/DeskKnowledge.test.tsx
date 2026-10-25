@@ -7,6 +7,7 @@ import { meAs } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const version = (over: Partial<KnowledgeVersionView>): KnowledgeVersionView => ({
+  question: 'Are you insured?',
   versionId: '00000000-0000-4000-8000-000000000a01',
   version: 1,
   status: 'draft',

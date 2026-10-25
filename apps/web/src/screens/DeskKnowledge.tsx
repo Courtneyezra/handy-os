@@ -184,12 +184,14 @@ function EntryCard({
           <Muted>
             What the agents say (version {entry.approved.version}, approved by {entry.approved.approvedBy})
           </Muted>
+          <p>{entry.approved.question}</p>
           <p>{entry.approved.words}</p>
         </div>
       ) : null}
       {entry.draft ? (
         <div className="hs-stack">
           <Muted>Draft waiting, never said until approved (version {entry.draft.version})</Muted>
+          <p>{entry.draft.question}</p>
           <p>{entry.draft.words}</p>
         </div>
       ) : null}
@@ -289,7 +291,7 @@ function EntryCard({
               .filter((v) => v.status === 'superseded')
               .map((v) => (
                 <li key={v.versionId} className="hs-tiny hs-mut">
-                  Version {v.version}, approved by {v.approvedBy}: {v.words}
+                  Version {v.version}, approved by {v.approvedBy}: {v.question} {v.words}
                 </li>
               ))}
           </ul>

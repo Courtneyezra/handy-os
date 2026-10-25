@@ -128,6 +128,42 @@ describe('the knowledge base store', () => {
     expect(now?.words).toBe('We take the old parts away for free.');
   });
 
+  it('publishes the question and words together only after approval', async () => {
+    const entry = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        {
+          topic: 'coverage',
+          question: 'Do you cover Beeston?',
+          words: 'Yes.',
+        },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+    });
+    const edited = await inFirst((scope) =>
+      editKnowledgeEntry(scope, entry.id, { question: 'Do you cover London?' }, BEN),
+    );
+    expect(edited.draft).toMatchObject({ question: 'Do you cover London?', words: 'Yes.' });
+    expect((await inFirst(approvedKnowledge)).find((e) => e.key === entry.key)).toMatchObject({
+      question: 'Do you cover Beeston?',
+      words: 'Yes.',
+    });
+    const revised = await inFirst((scope) => editKnowledgeEntry(scope, entry.id, { words: 'No.' }, BEN));
+    expect(revised.draft).toMatchObject({ question: 'Do you cover London?', words: 'No.' });
+    const approved = await inFirst((scope) =>
+      approveKnowledgeEntry(scope, entry.id, revised.draft!.versionId, BEN, anyone),
+    );
+    expect(approved.history.find((v) => v.status === 'superseded')).toMatchObject({
+      question: 'Do you cover Beeston?',
+      words: 'Yes.',
+    });
+    expect((await inFirst(approvedKnowledge)).find((e) => e.key === entry.key)).toMatchObject({
+      question: 'Do you cover London?',
+      words: 'No.',
+    });
+  });
+
   it('lets only the topic’s signer approve: a reserved topic is Ben’s', async () => {
     const entry = await inFirst((scope) =>
       createKnowledgeEntry(

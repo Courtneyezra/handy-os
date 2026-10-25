@@ -68,6 +68,7 @@ function viewOf(entry: KnowledgeEntry, name: (actor: string) => string): Knowled
     versionId: v.versionId,
     version: v.version,
     status: v.status,
+    question: v.question,
     words: v.words,
     writtenBy: name(v.writtenBy),
     writtenAt: v.writtenAt.toISOString(),

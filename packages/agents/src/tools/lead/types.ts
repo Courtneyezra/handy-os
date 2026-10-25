@@ -271,7 +271,7 @@ export interface LeadToolState {
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;
-  /** The knowledge base as the turn read it: approved entries and the built-in (`knowledgeOf`). */
+  /** The knowledge base as the turn read it: approved entries. */
   knowledge?: ApprovedKnowledge[];
   /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
   cited?: string[];

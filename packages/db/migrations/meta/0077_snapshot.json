@@ -5888,6 +5888,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -5908,10 +5914,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"knowledge_base_versions\".\"status\" = 'draft'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "knowledge_base_versions_one_approved": {
           "name": "knowledge_base_versions_one_approved",
@@ -5930,40 +5936,40 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"knowledge_base_versions\".\"status\" = 'approved'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "knowledge_base_versions_business_id_businesses_id_fk": {
           "name": "knowledge_base_versions_business_id_businesses_id_fk",
           "tableFrom": "knowledge_base_versions",
+          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
-          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "knowledge_base_versions_entry_fk": {
           "name": "knowledge_base_versions_entry_fk",
           "tableFrom": "knowledge_base_versions",
+          "tableTo": "knowledge_base_entries",
           "columnsFrom": [
             "business_id",
             "entry_id"
           ],
-          "tableTo": "knowledge_base_entries",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5978,12 +5984,12 @@
       "uniqueConstraints": {
         "knowledge_base_versions_version": {
           "name": "knowledge_base_versions_version",
+          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "entry_id",
             "version"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},

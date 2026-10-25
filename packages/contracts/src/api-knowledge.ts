@@ -30,6 +30,7 @@ export const KnowledgeVersionView = z.object({
   versionId: id,
   version: z.number().int().min(1),
   status: z.enum(KB_VERSION_STATUSES),
+  question: z.string(),
   words: z.string(),
   writtenBy: z.string(),
   writtenAt: at,
@@ -74,7 +75,7 @@ export const KnowledgeCreateRequest = z.strictObject({
 });
 export type KnowledgeCreateRequest = z.infer<typeof KnowledgeCreateRequest>;
 
-/** An edit: new words make or rewrite the draft; a new question or topic changes the entry itself. */
+/** An edit: new words make or rewrite the draft; a new question joins the draft; a topic changes the entry itself. */
 export const KnowledgeEditRequest = z
   .strictObject({
     topic: z.enum(KB_TOPICS).optional(),

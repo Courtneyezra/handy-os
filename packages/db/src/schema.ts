@@ -2085,6 +2085,7 @@ export const knowledgeBaseVersions = pgTable(
     entryId: uuid('entry_id').notNull(),
     /** From 1, in the order the versions were written. */
     version: integer('version').notNull(),
+    question: text('question').notNull(),
     words: text('words').notNull(),
     status: text('status', { enum: KB_VERSION_STATUSES }).notNull(),
     writtenBy: text('written_by').notNull(),

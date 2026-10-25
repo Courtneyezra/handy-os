@@ -687,6 +687,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         businessId,
         entryId,
         version: 1,
+        question: item.question,
         words: item.words,
         status: item.approvedBy ? 'approved' : 'draft',
         writtenBy: SEED,
