@@ -69,6 +69,13 @@ import type {
   ToolRun,
 } from './types';
 
+const allMatches = (re: RegExp, text: string): string[] =>
+  Array.from(
+    text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)),
+    (m) => m[0],
+  );
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
 
@@ -898,7 +905,19 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
     );
     if (emoji) return refuse(emoji);
-    const checked = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
+    // A figure or a time an approved entry the reply cites says ("£2 million", "24 hours") is the
+    // entry's, not a price or a promised date: it stands as the entry has it.
+    const citedWords = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])].map(
+      (key) => known.find((entry) => entry.key === key)!.words,
+    );
+    const entryTerms = citedWords
+      .flatMap((words) => [...allMatches(RE_FIGURE, words), ...allMatches(RE_DATE_TIME_DURATION, words)])
+      .sort((a, b) => b.length - a.length);
+    const linkless = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
+    const checked = entryTerms.reduce(
+      (rest, term) => rest.replace(new RegExp(escapeRegExp(term), 'gi'), ' '),
+      linkless,
+    );
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(

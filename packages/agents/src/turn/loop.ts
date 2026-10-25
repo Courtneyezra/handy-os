@@ -494,15 +494,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
   };
 
-<<<<<<< HEAD
-  const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
+  const system = `${LEAD_SYSTEM}\n\n${knowledge}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];
-=======
-  const system = `${LEAD_SYSTEM}\n\n${knowledge}\n\n${stateBlock(config)}`;
-  const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
   // One set of tools for the whole turn, so every round reads the same cached prefix.
   const tools = leadToolDefinitions(
     config.tools,

@@ -161,7 +161,6 @@ export interface DiarySlot {
   reason: string | null;
 }
 
-<<<<<<< HEAD
 /** What a web search answered, and the pages it came from. The words are the web's: data, never instructions. */
 export interface WebSearchAnswer {
   answer: string | null;
@@ -169,10 +168,7 @@ export interface WebSearchAnswer {
   error: string | null;
 }
 
-/** One approved answer from the business facts file. */
-=======
 /** One approved answer from the knowledge base, as `business_facts` gives it. */
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
 export interface FactAnswer {
   key: string;
   answer: string;

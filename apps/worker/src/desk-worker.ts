@@ -7,18 +7,12 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
  */
 import {
   Desk,
-<<<<<<< HEAD
-=======
   kbReaderOf,
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
   modelLayer,
   communicationThreshold,
   type DeskDeps,
   type ModelLayer,
-<<<<<<< HEAD
   type ProductLinkReader,
-=======
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,

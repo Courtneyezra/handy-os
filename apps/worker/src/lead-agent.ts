@@ -1,15 +1,9 @@
 /**
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
-<<<<<<< HEAD
- * reads wired to the real services (the facts file, the case's quote, the diary through the one
- * availability resolver, the gate, the autonomy ladder's level of an action in the case's segment,
- * read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
-=======
  * reads wired to the real services (the knowledge base's approved entries, the case's quote, the
  * diary through the one availability resolver, the gate, the autonomy ladder's level of an action in
- * the case's segment, read afresh on every turn); and its decisions written to the decision log, the gate's pass and
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
+ * the case's segment, read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
  * the quoter's reopen among them.
  */
 import { createHash } from 'node:crypto';
@@ -329,12 +323,8 @@ export function leadAgentFor(
           withBusiness(db, context, async (scope) =>
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
-<<<<<<< HEAD
-        facts: (topic) => approvedFacts(FACTS, topic),
-        readProductLink: readLink,
-=======
         knowledge: () => withBusiness(db, context, approvedKnowledge),
->>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
+        readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];

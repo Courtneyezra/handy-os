@@ -265,6 +265,10 @@ export const ScenarioFile = z
           z.string().regex(/^[\w-]+\.html$/, 'a page is an .html file in fixtures/pages'),
         )
         .optional(),
+      /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
+      knowledge_base: z
+        .strictObject({ approve: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)).min(1) })
+        .optional(),
     }),
     turns: z.array(turn).min(1),
     global_checks: checkList.default([]),

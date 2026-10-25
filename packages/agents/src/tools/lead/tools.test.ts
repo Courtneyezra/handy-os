@@ -1341,6 +1341,41 @@ describe('a business claim in a reply', () => {
     expect(c.state.reply?.text).toBe("We don't do gas work.");
   });
 
+  it('lets a figure or a time the cited entry says stand, and no other', async () => {
+    const reschedule = {
+      key: 'reschedule',
+      topic: 'booking' as const,
+      question: 'Can I change my booking date?',
+      words: 'It is free up to 24 hours before your booked day; inside 24 hours there is a £15 fee.',
+    };
+    const c = toolContext(leadCase(), {
+      ports: {
+        knowledge: () => [{ ...INSURANCE, words: 'We have £2 million public liability cover.' }, reschedule],
+      },
+    });
+    const insured = await runLeadTool(
+      'send_message',
+      { text: 'We have £2 million public liability cover. [kb:insurance]', template: null },
+      ALL,
+      c,
+    );
+    expect(insured.refused).toBeUndefined();
+    const moved = await runLeadTool(
+      'send_message',
+      { text: "It's free up to 24 hours before, then there's a £15 fee. [kb:reschedule]", template: null },
+      ALL,
+      toolContext(leadCase(), { ports: { knowledge: () => [reschedule] } }),
+    );
+    expect(moved.refused).toBeUndefined();
+    const other = await runLeadTool(
+      'send_message',
+      { text: 'We have cover, and the job is £90. [kb:insurance]', template: null },
+      ALL,
+      toolContext(leadCase(), { ports: { knowledge: () => [INSURANCE] } }),
+    );
+    expect(other.refused).toMatch(/no price/);
+  });
+
   it('leaves a reply with no business claim alone', async () => {
     const c = ctx();
     const run = await runLeadTool(
