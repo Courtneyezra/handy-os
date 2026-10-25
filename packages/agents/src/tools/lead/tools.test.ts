@@ -24,6 +24,8 @@ import { renderCase } from '../../turn/prompt';
 import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { parse } from 'yaml';
+import { AREA_SUMMARY_DEFAULT } from '@handy-os/desk';
 
 const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
@@ -1388,6 +1390,94 @@ describe('a business claim in a reply', () => {
     );
     expect(run.refused).toBeUndefined();
     expect(c.state.reply?.text).toBe(`${INSURANCE.words}\n\n${materials.words}`);
+  });
+
+  it.each([
+    'We are fully insured, is it a mixer tap?',
+    'Is it a mixer tap, and we are fully insured?',
+    'We are fully insured; should we supply the tap?',
+    'We are fully insured — is it a mixer tap?',
+  ])('refuses the declaration in a mixed question: %s', async (text) => {
+    const c = toolContext(leadCase());
+    const run = await runLeadTool('send_message', { text, template: null }, ALL, c);
+    expect(run.refused).toMatch(/claim about the business/);
+    expect(c.state.reply).toBeNull();
+  });
+
+  it.each(['Should we supply the tap?', 'Is it a mixer tap, or should we supply one?'])(
+    'allows a genuine supply question: %s',
+    async (text) => {
+      const c = toolContext(leadCase());
+      const run = await runLeadTool('send_message', { text, template: null }, ALL, c);
+      expect(run.refused).toBeUndefined();
+    },
+  );
+
+  it.each([
+    'We supply parts. They are on your quote. You can use your own.',
+    'We supply parts.\n\nThey are on your quote. You can use your own.',
+  ])('preserves approved wording across bubble layout: %s', async (text) => {
+    const words = 'We supply parts. They are on your quote. You can use your own.';
+    const c = toolContext(leadCase(), { ports: { knowledge: () => [{ ...INSURANCE, words }] } });
+    const run = await runLeadTool('send_message', { text: `${text} [kb:insurance]`, template: null }, ALL, c);
+    expect(run.refused).toBeUndefined();
+    expect(c.state.reply?.text.replace(/\s+/g, ' ')).toBe(words);
+  });
+
+  it('keeps coverage of approved wording when another bubble is appended', async () => {
+    const words = 'We supply parts. They are on your quote. You can use your own.';
+    const c = toolContext(leadCase(), { ports: { knowledge: () => [{ ...INSURANCE, words }] } });
+    expect(
+      (await runLeadTool('send_message', { text: `${words} [kb:insurance]`, template: null }, ALL, c))
+        .refused,
+    ).toBeUndefined();
+    const run = await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, c);
+    expect(run.refused).toBeUndefined();
+  });
+
+  it('accepts the signed answers in scenario 162 through the send guard', async () => {
+    const scenario = z
+      .object({
+        setup: z.object({
+          knowledge_base: z.object({
+            approve: z.array(z.string()),
+            insurance_policy: z.object({ insurer: z.string(), limits: z.array(z.string()) }),
+          }),
+        }),
+        turns: z.array(z.object({ expect: z.object({ sample: z.array(z.string()) }) })),
+      })
+      .parse(
+        parse(
+          readFileSync(
+            new URL(
+              '../../../../../tools/conversations/scenarios/162-knowledge-base-answers.yaml',
+              import.meta.url,
+            ),
+            'utf8',
+          ),
+        ),
+      );
+    const policy = scenario.setup.knowledge_base.insurance_policy;
+    const entries = KNOWLEDGE_BASE_SEED.entries
+      .filter((entry) => scenario.setup.knowledge_base.approve.includes(entry.key))
+      .map((entry) => ({
+        ...entry,
+        versionId: entry.key,
+        words: entry.words
+          .replace('{insurance_cover}', `${policy.limits.join(' and ')}, underwritten by ${policy.insurer}`)
+          .replace('{area_summary}', AREA_SUMMARY_DEFAULT),
+      }));
+    for (const [turn, key] of [
+      [0, 'insurance'],
+      [2, 'area_covered'],
+      [3, 'free_quote'],
+    ] as const) {
+      const c = toolContext(leadCase(), { ports: { knowledge: () => entries } });
+      const text = scenario.turns[turn]!.expect.sample.join('\n\n');
+      const run = await runLeadTool('send_message', { text: `${text} [kb:${key}]`, template: null }, ALL, c);
+      expect(run.refused).toBeUndefined();
+      expect(c.state.reply?.text.replace(/\s+/g, ' ')).toBe(text.replace(/\s+/g, ' '));
+    }
   });
 
   it('is refused with no citation, and nothing is staged', async () => {

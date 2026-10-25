@@ -78,8 +78,20 @@ const RE_QUOTE_CONTENT =
 
 /** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
 function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
-  for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi')))
+  for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
+    const prefix = sentence
+      .slice(0, match.index)
+      .split(/[,;:?!]|\b(?:and|but|or)\b/i)
+      .at(-1)!
+      .trim();
+    if (
+      /^(?:(?:what|which|how)(?:\s+\w+){0,2}\s+)?(?:do|does|did|is|are|can|could|should|would|will|shall|have|has)\s*$/i.test(
+        prefix,
+      )
+    )
+      continue;
     if (!(quoteRead && RE_QUOTE_CONTENT.test(match[0]))) return match[0];
+  }
   return null;
 }
 
@@ -944,24 +956,20 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       .map((key) => known.find((entry) => entry.key === key)!.words)
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
-    const unapproved = bubblesOf(text)
-      .map((bubble) =>
-        approvedWords.reduce(
-          (rest, words) =>
-            rest.replace(
-              new RegExp(
-                '(?<![a-zA-Z0-9_.,])' +
-                  words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-                  '(?![a-zA-Z0-9_]|[.,]\\d)' +
-                  (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
-                'g',
-              ),
-              ' ',
-            ),
-          bubble,
+    const unapproved = approvedWords.reduce(
+      (rest, words) =>
+        rest.replace(
+          new RegExp(
+            '(?<![a-zA-Z0-9_.,])' +
+              words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+              '(?![a-zA-Z0-9_]|[.,]\\d)' +
+              (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
+            'g',
+          ),
+          ' ',
         ),
-      )
-      .join('\n\n');
+      text.replace(/\s+/g, ' '),
+    );
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
@@ -1065,8 +1073,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const claim = safety
       ? null
       : sentencesOf(unapproved)
-          // A question asks rather than claims: "or should we supply one?" says nothing about the business.
-          .filter((sentence) => !isQuestion(sentence))
           .filter(
             (sentence) =>
               !/^we (?:don't|do not|can't|cannot) (?:do|take on|carry out) (?:gas work|asbestos(?: work| removal)?|electrical installation(?: work)?|regulated work|structural work|outside-home work|work outside (?:the|a) home)[.!]?$/i.test(
