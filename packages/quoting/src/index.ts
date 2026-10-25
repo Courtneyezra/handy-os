@@ -207,7 +207,9 @@ export {
   PRICING_SETTING_NAMES,
   PRICING_SETTING_PREFIX,
   pricingSettingKey,
+  PricingSettingError,
   resolvePricingSettings,
+  setPricingSetting,
   type PricingSettings,
   type ResolvedPricingSettings,
 } from './settings';

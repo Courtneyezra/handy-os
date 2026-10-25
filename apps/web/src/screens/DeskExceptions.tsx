@@ -7,6 +7,7 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import {
+  BEN_REFUND_LIMIT_PENCE,
   refundAssignee,
   type ExceptionItem,
   type ExceptionKind,
@@ -709,11 +710,14 @@ export function ExceptionCard({
   rank,
   now,
   canManage,
+  refundLimitPence = BEN_REFUND_LIMIT_PENCE,
 }: {
   item: ExceptionItem;
   rank: number;
   now: Date;
   canManage: boolean;
+  /** The business's refund limit: past it on the job, a refund is the founder's. */
+  refundLimitPence?: number;
 }) {
   const kind = KINDS[item.kind];
   const context = contextOf(item, now);
@@ -898,8 +902,11 @@ export function ExceptionCard({
                   }}
                 >
                   {pendingPence === undefined &&
-                  refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
-                    'founder' &&
+                  refundAssignee(
+                    refundPence,
+                    item.kind === 'complaint' ? item.refundedPence : 0,
+                    refundLimitPence,
+                  ) === 'founder' &&
                   !canManage
                     ? 'Send to the founder'
                     : 'Refund'}
@@ -1016,7 +1023,13 @@ export function DeskExceptions() {
         <ol aria-label="What needs you, in order" className="hs-stack">
           {items.map((item, index) => (
             <li key={item.id}>
-              <ExceptionCard item={item} rank={index + 1} now={now} canManage={canManage} />
+              <ExceptionCard
+                item={item}
+                rank={index + 1}
+                now={now}
+                canManage={canManage}
+                refundLimitPence={queue.data.refundLimitPence}
+              />
             </li>
           ))}
         </ol>

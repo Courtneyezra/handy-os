@@ -237,11 +237,11 @@ export function FounderView() {
   const view = useRoute('founderView');
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [open, setOpen] = useState<string | null>(null);
-  const limit = `£${(BEN_REFUND_LIMIT_PENCE / 100).toFixed(0)}`;
 
   if (view.isPending) return <Loading label="Loading the week" />;
   if (view.isError) return <Failed what="the week" onRetry={() => void view.refetch()} />;
   const data = view.data;
+  const limit = `£${((data.refundLimitPence ?? BEN_REFUND_LIMIT_PENCE) / 100).toFixed(0)}`;
   const week = period === 'week';
   const toggle = (id: string) => setOpen((current) => (current === id ? null : id));
 

@@ -27,6 +27,7 @@ import {
   reassignException,
   resolveException,
 } from './exceptions';
+import { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 
 const BY = systemActor('test');
 let t: TestDatabase;
@@ -129,6 +130,23 @@ describe('raiseException', () => {
     );
     expect(again).toBeNull();
     expect((await inFirst(listOpenExceptions)).map((row) => row.key)).not.toContain(key);
+  });
+
+  it("gives a refund past the business's own limit to the founder, once it has set one", async () => {
+    const jobId = seeded.second.jobId;
+    const inSecond = <T>(work: (scope: BusinessScope) => Promise<T>) =>
+      withBusiness(t.db, seeded.second, work);
+    await expect(inSecond((scope) => setRefundLimit(scope, { pence: 100_001, by: BY }))).rejects.toThrow(
+      RefundLimitError,
+    );
+    await inSecond((scope) => setRefundLimit(scope, { pence: 10_000, by: BY }));
+    expect(await inSecond(readRefundLimit)).toBe(10_000);
+    const above = await inSecond((scope) =>
+      raiseRefund(scope, { jobId, subjectId: randomUUID(), amountPence: 10_001, by: BY }),
+    );
+    expect(above.assignee).toBe('founder');
+    // The first business keeps £250.
+    expect(await inFirst(readRefundLimit)).toBe(25_000);
   });
 
   it('gives a refund above £250 to the founder, and one of £250 to the desk', async () => {

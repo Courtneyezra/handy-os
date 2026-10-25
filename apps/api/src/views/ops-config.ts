@@ -2,7 +2,8 @@
  * The ops console's config viewers (WP9): what the agents and the gate are configured with, read
  * only. Prompts, taxonomies, the facts file, discount tiers and state config are data in the
  * repository, reviewed like code (docs/handover/README.md, rule 7), so the console shows them and
- * does not edit them.
+ * does not edit them. The founder changes the founder settings (the discount tiers among them) on the
+ * settings page, through a preview, as rule 7's exception allows; the console shows the effective value.
  *
  * The approved templates are on main: the registry in @handy-os/contracts, with the ContentSid each
  * resolves to for this business (`comms.approved_templates` overrides, as the gate reads them). The

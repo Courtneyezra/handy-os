@@ -5,16 +5,16 @@
  * says so, and shows the value the code holds. Nothing here writes.
  */
 import {
-  BEN_REFUND_LIMIT_PENCE,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTINGS,
+  isFounderSettingEditId,
   type FounderSettingEntry,
   type FounderSettingSource,
   type FounderSettingsView,
   type FounderSettingView,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { approvedKnowledge, knowledgeTokenValues } from '@handy-os/desk';
+import { approvedKnowledge, knowledgeTokenValues, readRefundLimit } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
 import {
   loadEmergencyRate,
@@ -26,6 +26,7 @@ import {
 } from '@handy-os/quoting';
 import { CONTACT_HOURS, OFFICE_HOURS, type WorkingClock } from '@handy-os/scheduling';
 import { and, count, eq, inArray, like, or } from 'drizzle-orm';
+import { currentEdit } from '../founder-setting-edits';
 
 const { businesses, parties, settings, settingVersions } = schema;
 
@@ -178,7 +179,7 @@ async function statements(
         ...(told.reschedule_terms ? [{ label: 'Moving the date', value: told.reschedule_terms }] : []),
       ],
     },
-    refund_limit: { summary: `Ben decides refunds up to ${pounds(BEN_REFUND_LIMIT_PENCE)} on a job` },
+    refund_limit: { summary: `Ben decides refunds up to ${pounds(await readRefundLimit(scope))} on a job` },
     autonomy: {
       summary: autonomy ? `${autonomy} action levels moved from launch` : 'Every action at its launch level',
       source: autonomy ? 'set' : 'default',
@@ -197,6 +198,12 @@ async function changedByLabel(scope: BusinessScope, actor: string): Promise<stri
     if (party) return party.name;
   }
   return actor.startsWith('system:') ? 'The system' : actor;
+}
+
+/** One founder setting as it stands; null for an id that is not one. */
+export async function founderSetting(scope: BusinessScope, id: string): Promise<FounderSettingView | null> {
+  const view = await founderSettings(scope);
+  return view.groups.flatMap((group) => group.settings).find((setting) => setting.id === id) ?? null;
 }
 
 export async function founderSettings(scope: BusinessScope): Promise<FounderSettingsView> {
@@ -249,6 +256,7 @@ export async function founderSettings(scope: BusinessScope): Promise<FounderSett
       source: it.source ?? (entry.keys.length === 0 ? 'code' : own.length ? 'set' : 'default'),
       summary: it.summary,
       facts: it.facts ?? [],
+      edit: isFounderSettingEditId(entry.id) ? await currentEdit(scope, entry.id) : null,
       lastChange: latest
         ? {
             by: await changedByLabel(scope, latest.changedBy),

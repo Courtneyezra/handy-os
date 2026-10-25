@@ -10,8 +10,12 @@
  * (shared/pricing-settings.ts); see docs/pricing-provenance.md.
  */
 import { z } from 'zod';
-import { DEFAULT_DEPOSIT_PERCENT, DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  DEFAULT_DEPOSIT_PERCENT,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  type Actor,
+} from '@handy-os/contracts';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   DEFAULT_MAX_STEPS,
   DEFAULT_TIME_STEPS,
@@ -194,4 +198,30 @@ export async function loadPricingSettings(scope: BusinessScope): Promise<Resolve
       ),
     );
   return resolvePricingSettings(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+}
+
+export class PricingSettingError extends Error {
+  constructor(
+    readonly key: string,
+    reason: string,
+  ) {
+    super(`${key}: ${reason}`);
+    this.name = 'PricingSettingError';
+  }
+}
+
+/** Set one pricing setting, held to its shape. Setting it to what it already is records nothing. */
+export async function setPricingSetting<K extends keyof PricingSettings>(
+  scope: BusinessScope,
+  name: K,
+  value: PricingSettings[K],
+  by: Actor,
+  reason?: string | null,
+): Promise<{ changed: boolean }> {
+  const key = pricingSettingKey(name);
+  const parsed = SETTING_SCHEMAS[name].safeParse(value);
+  if (!parsed.success)
+    throw new PricingSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, by, reason });
+  return { changed };
 }

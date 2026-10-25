@@ -47,6 +47,7 @@ import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
 import { BEN } from './guards';
+import { readRefundLimit } from './refund-limit';
 
 const { events, exceptions, ledgerPostings } = schema;
 
@@ -645,16 +646,18 @@ export const raiseRefund = (
     at?: Date;
   },
 ) =>
-  raiseException(scope, {
-    jobId: input.jobId,
-    kind: 'refund',
-    reason: input.reason ?? 'customer_request',
-    context: { amountPence: input.amountPence },
-    key: exceptionKey.refund(input.subjectId),
-    assignee: refundAssignee(input.amountPence, input.refundedPence),
-    by: input.by,
-    at: input.at,
-  });
+  readRefundLimit(scope).then((limit) =>
+    raiseException(scope, {
+      jobId: input.jobId,
+      kind: 'refund',
+      reason: input.reason ?? 'customer_request',
+      context: { amountPence: input.amountPence },
+      key: exceptionKey.refund(input.subjectId),
+      assignee: refundAssignee(input.amountPence, input.refundedPence, limit),
+      by: input.by,
+      at: input.at,
+    }),
+  );
 
 /**
  * A message the case router sent to Ben first (PRD 2; WORK-PACKAGES WP1 escalation rule). The reason

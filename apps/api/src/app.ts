@@ -40,6 +40,7 @@ import {
   partyActor,
   RouteHeldTurnRequest,
   CloseHeldTurnRequest,
+  isFounderSettingEditId,
   isUuid,
   quoteLinkPath,
   type ApiResponse,
@@ -133,7 +134,13 @@ import {
 import { deskBrief } from './views/brief';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
-import { founderSettings } from './views/founder-settings';
+import { founderSetting, founderSettings } from './views/founder-settings';
+import {
+  previewSettingEdit,
+  saveSettingEdit,
+  SettingEditRefused,
+  StalePreviewError,
+} from './founder-setting-edits';
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
@@ -554,6 +561,38 @@ export function createApp(options: AppOptions): Hono<Env> {
           return c.json({ error: 'rejected', message: error.errors.join(' ') }, 400);
         const refused = refusalOf(error);
         if (refused) return refused;
+        throw error;
+      }
+    });
+  }
+  // The founder's settings: what a change would do, then the change itself, only as previewed.
+  for (const key of ['founderSettingPreview', 'founderSettingSave'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const settingId = c.req.param('settingId');
+      if (!isFounderSettingEditId(settingId)) return refuse(404, 'not_found');
+      const raw: unknown = await c.req.json().catch(() => null);
+      try {
+        if (key === 'founderSettingPreview') {
+          const preview = await withBusiness(auth.db, principal, (scope) =>
+            previewSettingEdit(scope, settingId, raw),
+          );
+          return c.json(API_ROUTES.founderSettingPreview.response.parse(preview));
+        }
+        const body = API_ROUTES.founderSettingSave.body.safeParse(raw);
+        if (!body.success) return refuse(400, 'invalid');
+        const saved = await withBusiness(auth.db, principal, async (scope) => {
+          await saveSettingEdit(scope, settingId, { ...body.data, by: partyActor(principal.partyId) });
+          return founderSetting(scope, settingId);
+        });
+        return c.json(API_ROUTES.founderSettingSave.response.parse(saved));
+      } catch (error) {
+        if (error instanceof SettingEditRefused)
+          return c.json({ error: 'refused', reason: error.reasons.join(' ') }, 400);
+        if (error instanceof StalePreviewError)
+          return c.json({ error: 'stale_preview', reason: error.message }, 409);
         throw error;
       }
     });

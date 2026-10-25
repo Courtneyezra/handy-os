@@ -16,7 +16,7 @@ import {
   type JobCard,
   type JobStage,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, readSettingHistory, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   raiseComplaint,
   raiseCommunicationRecovery,
@@ -3363,8 +3363,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       source: 'default',
       lastChange: null,
     });
+    expect(setting(before, 'emoji')).toMatchObject({ source: 'code', edit: null });
     expect(setting(before, 'refund_limit')).toMatchObject({
-      source: 'code',
+      source: 'default',
+      edit: { pence: 25_000 },
       summary: 'Ben decides refunds up to £250 on a job',
     });
     expect(setting(before, 'price_card').facts).toContainEqual({
@@ -3414,6 +3416,85 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       summary: 'All of the materials and 35% of the labour; 3% off paid in full',
       lastChange: { by: 'The system', versions: 2 },
     });
+  });
+
+  it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {
+    const business = seeded.second;
+    const path = (id: string, preview = false) => `/v1/founder/settings/${id}${preview ? '/preview' : ''}`;
+    const post = (id: string, body: unknown, as: 'owner' | 'operator' = 'owner', preview = false) =>
+      ask(path(id, preview), { as, in: business, method: 'POST', body });
+    const card = {
+      hourlyPence: 5_000,
+      minimumChargePence: 6_000,
+      materialsMarkupPercent: 27,
+      emergency: null,
+    };
+
+    // Ben may not, and a setting that is not changed in the app is not found.
+    expect((await post('price_card', card, 'operator', true)).status).toBe(403);
+    expect((await post('voice', {}, 'owner', true)).status).toBe(404);
+    // The guardrails: a pound out of range, and Pick a Day kept at full price.
+    const tooLow = await post('price_card', { ...card, hourlyPence: 100 }, 'owner', true);
+    expect(tooLow.status).toBe(400);
+    expect(await tooLow.json()).toMatchObject({ error: 'refused' });
+    const before = await read('founderSettings', { as: 'owner', in: business });
+    const tiers = before.groups.flatMap((g) => g.settings).find((s) => s.id === 'date_options')!.edit as {
+      tiers: { tier: string; discountPercent: number }[];
+    };
+    const pickADay = await post(
+      'date_options',
+      { tiers: tiers.tiers.map((t) => (t.tier === 'pick_a_day' ? { ...t, discountPercent: 10 } : t)) },
+      'owner',
+      true,
+    );
+    expect(pickADay.status).toBe(400);
+    expect(await pickADay.json()).toMatchObject({ reason: 'Pick a Day stays at full price.' });
+
+    // The preview writes nothing and says what would change.
+    const previewed = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('price_card', card, 'owner', true)).json(),
+    );
+    expect(previewed.changes).toEqual([{ label: 'Hourly rate', before: '£45', after: '£50' }]);
+    expect(await read('founderSettings', { as: 'owner', in: business })).toEqual(before);
+
+    // A save must be the value previewed.
+    const stale = await post('price_card', {
+      edit: { ...card, hourlyPence: 5_500 },
+      previewKey: previewed.previewKey,
+    });
+    expect(stale.status).toBe(409);
+    const saved = await post('price_card', {
+      edit: card,
+      previewKey: previewed.previewKey,
+      reason: 'New rates for 2027',
+    });
+    expect(saved.status).toBe(200);
+    expect(API_ROUTES.founderSettingSave.response.parse(await saved.json())).toMatchObject({
+      id: 'price_card',
+      source: 'set',
+      summary: '£50 an hour, £60 minimum, 27% on materials',
+      lastChange: { by: 'Test Owner' },
+    });
+    // Its history keeps the reason; the old preview is spent.
+    const history = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'quoting.price_card'),
+    );
+    expect(history[0]).toMatchObject({
+      reason: 'New rates for 2027',
+      changedBy: partyActor(business.parties.owner),
+    });
+    expect((await post('price_card', { edit: card, previewKey: previewed.previewKey })).status).toBe(409);
+
+    // The refund limit is the business's: the founder's week and Ben's queue read it.
+    const limit = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('refund_limit', { pence: 40_000 }, 'owner', true)).json(),
+    );
+    expect(limit.changes).toEqual([{ label: 'Ben may refund on a job', before: '£250', after: '£400' }]);
+    expect(
+      (await post('refund_limit', { edit: { pence: 40_000 }, previewKey: limit.previewKey })).status,
+    ).toBe(200);
+    expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
+    expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
   });
 
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {

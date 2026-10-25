@@ -104,6 +104,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'routing.outside_provider': value('orchestration'),
   'matching.offer_timeout_minutes': value('orchestration'),
 
+  'policy.refund_limit_pence': value('desk'),
+
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
   ...Object.fromEntries(
@@ -212,6 +214,12 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   { id: 'service_area', group: 'area', label: 'Service area', keys: [], signer: 'ben' },
   { id: 'work_we_cover', group: 'area', label: 'Work we cover', keys: [], signer: 'ben' },
   { id: 'cancellation', group: 'policies', label: 'Cancellation', keys: [], signer: 'ben' },
-  { id: 'refund_limit', group: 'policies', label: 'Refund limit for Ben', keys: [], signer: 'founder' },
+  {
+    id: 'refund_limit',
+    group: 'policies',
+    label: 'Refund limit for Ben',
+    keys: ['policy.refund_limit_pence'],
+    signer: 'founder',
+  },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
 ];

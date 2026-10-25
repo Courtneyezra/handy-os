@@ -21,6 +21,7 @@ function settings(): FounderSettingsView {
             signer: 'founder',
             summary: 'A wave, a smile or a laugh where it fits',
             facts: [],
+            edit: null,
             lastChange: null,
           },
         ],
@@ -39,6 +40,7 @@ function settings(): FounderSettingsView {
               { label: 'Deposit on labour', value: '35%' },
               { label: 'Paid in full', value: '3% off' },
             ],
+            edit: null,
             lastChange: { by: 'Test Owner', at: minutesAgo(90), versions: 2 },
           },
         ],
@@ -83,5 +85,68 @@ describe('the founder’s settings', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Settings' }).length).toBeGreaterThan(0);
+  });
+
+  it('changes the price card only through a preview of what it would do', async () => {
+    const edit = {
+      hourlyPence: 4_500,
+      minimumChargePence: 6_000,
+      materialsMarkupPercent: 27,
+      emergency: null,
+    };
+    const view = settings();
+    view.groups[1]!.settings.push({
+      id: 'price_card',
+      label: 'Price card',
+      source: 'default',
+      signer: 'founder',
+      summary: '£45 an hour, £60 minimum, 27% on materials',
+      facts: [],
+      edit,
+      lastChange: null,
+    });
+    const preview = {
+      previewKey: 'key-1',
+      changes: [{ label: 'Hourly rate', before: '£45', after: '£50' }],
+      quotes: [{ title: 'Hang a door', beforePence: 9_000, afterPence: 9_800 }],
+      notes: ['Quotes already sent keep their price.'],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'price_card' }),
+        ...answer(
+          'founderSettingSave',
+          { ...view.groups[1]!.settings[1]!, source: 'set' },
+          { settingId: 'price_card' },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show price card' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change price card' }));
+    const form = screen.getByRole('form', { name: 'Change price card' });
+    expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
+    const hourly = within(form).getByLabelText('Hourly rate (pounds)');
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText('£45 → £50')).toBeInTheDocument();
+    expect(within(form).getByRole('cell', { name: 'Hang a door' })).toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText('Why (optional, kept with the change)'), 'New rates');
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    const save = calls.find(
+      (call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/price_card'),
+    );
+    expect(save?.body).toEqual({
+      edit: { ...edit, hourlyPence: 5_000 },
+      previewKey: 'key-1',
+      reason: 'New rates',
+    });
+    expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
+      ...edit,
+      hourlyPence: 5_000,
+    });
   });
 });

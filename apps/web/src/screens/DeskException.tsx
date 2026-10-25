@@ -61,7 +61,13 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
           </div>
         </section>
       )}
-      <ExceptionCard item={item} rank={1} now={now} canManage={canManage} />
+      <ExceptionCard
+        item={item}
+        rank={1}
+        now={now}
+        canManage={canManage}
+        refundLimitPence={queue.data.refundLimitPence}
+      />
     </div>
   );
 }
