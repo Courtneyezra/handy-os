@@ -193,7 +193,8 @@ tracker and the web form:
     balance or pay in full;
     [the money guide](../../packages/money/README.md#the-rules) owns the payment terms.
     Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
-    recorded payment choice and amount; reopening it does not apply another discount.
+    recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
+    owns that response contract.
   - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
     liaison, a guaranteed arrival window and key collection, each at the business's one price. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API

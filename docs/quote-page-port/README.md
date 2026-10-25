@@ -35,7 +35,7 @@ through different engines (the new one adds a Flex tier).
 | "Add a small job" ghost slot                                               | Yes, as "Add to your visit" | Holds Handy OS's priced service options.                                                                                                                                                  |
 | Total row, saved-jobs note                                                 | Yes                         |                                                                                                                                                                                           |
 | When suits you?, scarcity cue, date grid, AM/PM split, Show more dates     | Yes                         | Cue counts real diary days in the next week.                                                                                                                                              |
-| **Flex (new)**                                                             | Added                       | Pick a Day, Flex, Relax and Priority as the old Flexible tiles; Flex multi-picks dates in the grid; Priority's days carry the old PRIORITY badge. Prices, days and deposit are the API's. |
+| **Flex (new)**                                                             | Added                       | Pick a Day, Flex, Relax and Priority as the old Flexible tiles; Flex multi-picks dates in the grid; Priority's days carry the old PRIORITY badge. Prices, days and payment amounts are the API's. |
 | Card brands, Complete your booking, pay button                             | Yes                         | Pays through the provider's page (redirect), not an inline card form.                                                                                                                     |
 | Sticky Approve-and-pay bar                                                 | Yes                         | Same layout; scrolls to the date or to Complete your booking.                                                                                                                             |
 | A cheap handyman is a gamble                                               | Yes                         | Cards restated to recorded terms; cover card only with configured insurance.                                                                                                              |
@@ -66,8 +66,9 @@ The decision-maker accepted the honesty exclusions and deferred items below. Inl
 8. **Hardcoded rating, job count, gallery, verified review and testimonial video:** not shown; nothing
    verified backs them. Proof shows the business's own rating line.
 9. **Comparison "Others ✗" column:** dropped; the page claims nothing about other traders.
-10. **"You pay when it's done / balance only when you're happy"** restated as the recorded rule: the deposit
-    books the date and the balance comes after the photos.
+10. **"You pay when it's done / balance only when you're happy"** restated using [the money guide](../../packages/money/README.md#the-rules)
+    and [the balance-invoice rule](../../packages/money/README.md#the-balance-invoice): the chosen
+    payment books the date; any remaining balance comes after the photos.
 11. **Paid add-on menu (25% off small jobs), tenant-liaison upsell, post-pay day picker and address step:**
     no Handy OS equivalent; "Add to your visit" carries Handy OS's own priced service options.
 12. **Handyman intro fallback:** with no introduction set, the profile says "{name} has checked your quote
