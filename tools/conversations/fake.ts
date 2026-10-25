@@ -49,6 +49,7 @@ export function scriptedClient(): {
   beforeTurn: (turn: Turn) => void;
 } {
   let sample: string[] = [];
+  let escalateToBen = false;
   const fake = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -58,6 +59,14 @@ export function scriptedClient(): {
           : routerReading(),
     // A figure is sent only once the case's own quote has been read on the turn (the lead's guard).
     lead: leadScript((_opening, system) => [
+      ...(escalateToBen
+        ? [
+            {
+              name: 'escalate',
+              input: { target: 'ben', reason: 'other', note: 'Scripted handoff to Ben.' },
+            },
+          ]
+        : []),
       ...(sample.some((b) => b.includes('£')) ? [{ name: 'read_quote', input: { quote_ref: null } }] : []),
       // A sample that offers the call makes the offer the lead's guard asks for (call first, ruling 266).
       ...(sample.some((b) => /^(?:Fancy a quick call|Shall I give you a ring now)\?$/.test(b.trim()))
@@ -71,5 +80,12 @@ export function scriptedClient(): {
     specialist: () => ({ category: null }),
     composer: () => composerWrites('Thanks for your message.'),
   });
-  return { client: metered(fake), fake, beforeTurn: (turn) => (sample = turn.expect.sample) };
+  return {
+    client: metered(fake),
+    fake,
+    beforeTurn: (turn) => {
+      sample = turn.expect.sample;
+      escalateToBen = turn.expect.checks.some((check) => check.kind === 'escalates_to_ben');
+    },
+  };
 }
