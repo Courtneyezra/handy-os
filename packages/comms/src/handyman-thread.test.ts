@@ -797,7 +797,18 @@ describe("the assigned handyman's message", () => {
     }
   });
 
-  it.each(['immediate', 'receipt'] as const)(
+  it('reports an email photo-request provider failure without claiming SMS is the cause', async () => {
+    const email = 'photo-failure@example.invalid';
+    const customer = await assignedCustomer([{ kind: 'email', value: email }]);
+    providers.email.failNext(email);
+    expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toEqual({
+      outcome: 'failed',
+      explanation: 'That did not go through. It was not sent. Try again.',
+    });
+    expect(emailTo(email)).toEqual([]);
+  });
+
+  it.each(['immediate', 'temporary', 'receipt'] as const)(
     'does not fall back to SMS for a photo ask after %s rejection',
     async (mode) => {
       const customer = await wroteOnWhatsApp();
@@ -815,12 +826,13 @@ describe("the assigned handyman's message", () => {
         ),
       );
       try {
-        if (mode === 'immediate') providers.messaging.failNext('whatsapp', customer.phone, 63003);
+        if (mode !== 'receipt')
+          providers.messaging.failNext('whatsapp', customer.phone, mode === 'temporary' ? 11200 : 63003);
         const result = await send({ jobId: customer.jobId, preset: 'ask_for_photos' });
-        if (mode === 'immediate') {
+        if (mode !== 'receipt') {
           expect(result).toMatchObject({
             outcome: 'failed',
-            explanation: "The customer can't send photos by text. Quote from the description or call them.",
+            explanation: 'That did not go through. It was not sent. Try again.',
           });
         } else {
           expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });

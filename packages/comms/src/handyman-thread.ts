@@ -745,8 +745,6 @@ export async function sendHandymanMessage(
     );
     return blocked([PHOTO_ASK_HELD]);
   }
-  if (input.preset === 'ask_for_photos' && sent.outcome === 'failed')
-    return { outcome: 'failed', explanation: PHOTO_TEXT_UNAVAILABLE };
   if (sent.outcome !== 'sent') return fromGate(sent);
   await withBusiness(db, context, (scope) =>
     landSent(
