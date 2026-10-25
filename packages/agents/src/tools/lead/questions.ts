@@ -110,12 +110,13 @@ export function askParts(question: string): string[] {
 }
 
 /**
- * A reminded question with a later customer reply needs no further ask. The turn must check that
- * reply before settling it: preserve a supplied answer, otherwise record not known for the
- * handyman to confirm on arrival.
+ * A reminded question with a later customer reply needs no further ask, and once the one question
+ * after the postcode has its reply (`afterPostcodeAnswered`, ruling 267) neither does any question
+ * with a later reply. The turn must check that reply before settling it: preserve a supplied answer,
+ * otherwise record not known for the handyman to confirm on arrival.
  */
-const letGo = (q: OpenQuestion, thread: LeadCase['thread']): boolean =>
-  q.asked >= 2 && thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
+const letGo = (q: OpenQuestion, thread: LeadCase['thread'], afterPostcodeAnswered: boolean): boolean =>
+  (q.asked >= 2 || afterPostcodeAnswered) && thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
 
 /**
  * The questions still waiting on the customer, oldest first: never one let go after its reminder.
@@ -124,16 +125,18 @@ const letGo = (q: OpenQuestion, thread: LeadCase['thread']): boolean =>
 export function openQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string) => boolean,
+  afterPostcodeAnswered = false,
 ): OpenQuestion[] {
-  return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread));
+  return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread, afterPostcodeAnswered));
 }
 
-/** Reminded questions awaiting settlement from a later reply, which may supply the answer. */
+/** Questions awaiting settlement from a later reply, which may supply the answer (`letGo`). */
 export function letGoQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string) => boolean,
+  afterPostcodeAnswered = false,
 ): OpenQuestion[] {
-  return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread));
+  return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread, afterPostcodeAnswered));
 }
 
 function askedQuestionsOf(

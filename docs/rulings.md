@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 23 Oct 2026, this record holds 266 answers, the highest being 266. A copy that does not
+AS AT 25 Oct 2026, this record holds 267 answers, the highest being 267. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1224,3 +1224,10 @@ has described every job they want done and is not still listing more, never in t
 has already rung or prefers text; a yes rings Ben through the bridge; a no or no answer goes on to photos in chat; the call
 is not offered again unless they ask. The rest of answer 264 (emojis, the postcode last, "Any questions, happy to answer")
 stands.
+
+**267. One extra question after the postcode is fine.** Captain, 25 Oct 2026, on the golden-conversation tuning, asked
+whether one more question after the customer gives their postcode (gate access, or a hidden detail the price turns on) is
+acceptable: "One extra question after the postcode is fine". Once the postcode is in and scoping is otherwise done, Ben
+may ask one more question about the job before the quote, and only one; once the customer has answered it, nothing more
+is asked and the quote is drafted, with anything still unsaid for the handyman to confirm on arrival. The postcode clause
+of answer 264 (asked once scoping is otherwise done) stands.

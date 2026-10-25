@@ -49,7 +49,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
-import { isCallInvitation } from '../tools/lead/tools';
+import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
@@ -439,15 +439,17 @@ export async function leadDeskTurn(
     const { brief, reopened } = reopenGate(GATE_TAXONOMY, gateBriefOf(c), questions, {
       revision: file.facts.length,
     });
-    if (!reopened.length || quoterReopensSpent(file)) {
+    // The one question after the postcode was asked already (ruling 267): the quoter's are assumptions.
+    if (!reopened.length || quoterReopensSpent(file) || questionAfterPostcode(c)) {
       if (drafted.awaitingAnswers)
         hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
       return { reopened: false, held: !!drafted.awaitingAnswers };
     }
+    // One question after the postcode, and only one (ruling 267): the quoter's first; the rest are assumptions.
     const put = reopenCaseGate(
       file,
-      { versionId: drafted.versionId, fields: brief.reopened?.fields ?? reopened },
+      { versionId: drafted.versionId, fields: (brief.reopened?.fields ?? reopened).slice(0, 1) },
       hooks.fileDeps,
     );
     if (!put.ok) {
