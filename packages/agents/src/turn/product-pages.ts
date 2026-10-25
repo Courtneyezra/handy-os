@@ -56,22 +56,20 @@ function safeQuery(query: string): string | null {
 
 /** The product a link names in its path (`/brimley-2-door-wardrobe` is "brimley 2 door wardrobe"), or null. */
 export function productNamedIn(url: string): string | null {
-  let path: string;
   try {
-    path = new URL(url).pathname;
+    const words = new URL(url).pathname
+      .split('/')
+      .map((part) =>
+        decodeURIComponent(part)
+          .replace(/\.[a-z]{2,5}$/i, '')
+          .split(/[-_+\s]+/)
+          .filter((w) => /^[a-z][a-z0-9]*$|^\d{1,3}$/i.test(w)),
+      )
+      .sort((a, b) => b.length - a.length)[0];
+    return words && words.length >= 2 ? words.join(' ').toLowerCase() : null;
   } catch {
     return null;
   }
-  const words = path
-    .split('/')
-    .map((part) =>
-      decodeURIComponent(part)
-        .replace(/\.[a-z]{2,5}$/i, '')
-        .split(/[-_+\s]+/)
-        .filter((w) => /^[a-z][a-z0-9]*$|^\d{1,3}$/i.test(w)),
-    )
-    .sort((a, b) => b.length - a.length)[0];
-  return words && words.length >= 2 ? words.join(' ').toLowerCase() : null;
 }
 
 /**
@@ -195,8 +193,7 @@ const word = (token: string) => token.replace(/^[^\w]+|[^\w"]+$/g, '');
 
 /**
  * A specific product a message names without a link: a brand followed by a model code (Velux GGL
- * CK02), a range (IKEA PAX) or a size, at most two a message. Conservative on purpose: a brand
- * with only a common noun after it (IKEA wardrobe) names no product to search for.
+ * CK02), a range or product word (IKEA Billy, Ring doorbell) or a size, at most two a message.
  */
 export function namedProductsIn(text: string): string[] {
   if (RE_CONTACT_DETAIL.test(text) && !text.replace(RE_CONTACT_DETAIL, '').trim()) return [];
@@ -211,15 +208,11 @@ export function namedProductsIn(text: string): string[] {
     const known = BRANDS.has(brand.toLowerCase());
     if (!known && (!/^[A-Z][A-Za-z&]{1,15}$/.test(brand) || NOT_BRANDS.has(brand.toLowerCase()))) continue;
     const model: string[] = [];
-    // A listed brand may carry a range name before its model (Sony Bravia XR-55A80L).
-    const range =
-      known && /^[A-Z][a-z]{2,15}$/.test(tokens[i + 1] ?? '') && !NOT_BRANDS.has(tokens[i + 1]!.toLowerCase())
-        ? 1
-        : 0;
-    for (let j = i + 1 + range; j < tokens.length && model.length < 3; j++) {
+    for (let j = i + 1; j < tokens.length && model.length < 3; j++) {
       const t = tokens[j]!;
       if (RE_TIME_OR_ORDINAL.test(t)) break;
       if (
+        (known && j === i + 1 && /^[a-z]{2,16}$/i.test(t) && !NOT_BRANDS.has(t.toLowerCase())) ||
         RE_MODEL_CODE.test(t) ||
         RE_RANGE.test(t) ||
         RE_SIZE.test(t) ||
@@ -232,10 +225,10 @@ export function namedProductsIn(text: string): string[] {
     const codes = model.filter((t) => RE_MODEL_CODE.test(t) && !RE_SIZE.test(t));
     const specific = model.length >= 2 ? codes.length > 0 : codes.some((t) => t.length >= 5);
     if (!model.length || (!known && !specific)) continue;
-    const named = [brand, ...tokens.slice(i + 1, i + 1 + range), ...model].join(' ');
+    const named = [brand, ...model].join(' ');
     if (RE_UK_POSTCODE.test(named) || RE_CONTACT_DETAIL.test(named)) continue;
     out.push(named);
-    i += range + model.length;
+    i += model.length;
   }
   return out;
 }

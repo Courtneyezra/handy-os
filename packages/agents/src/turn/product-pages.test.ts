@@ -85,15 +85,18 @@ describe('the links a turn reads', () => {
 });
 
 describe('a product named without a link', () => {
-  it('reads a brand with a model, a range or a size, and nothing looser', () => {
+  it('reads brands with models, ranges and product words in customer spelling', () => {
     const cases: [string, string[]][] = [
       ['Can you fit a Velux GGL CK02 blind?', ['Velux GGL CK02']],
       ['I need an IKEA PAX 200cm wardrobe built', ['IKEA PAX 200cm']],
       ['Samsung QE55Q80C on the wall please', ['Samsung QE55Q80C']],
       ['Sony Bravia XR-55A80L', ['Sony Bravia XR-55A80L']],
       ['Vogels WALL 3345 bracket', ['Vogels WALL 3345']],
-      ['IKEA wardrobe please', []],
-      ['Ring doorbell', []],
+      ['Can you assemble an Ikea Billy bookcase?', ['Ikea Billy']],
+      ['ikea pax', ['ikea pax']],
+      ['sony bravia xr-55a80l', ['sony bravia xr-55a80l']],
+      ['IKEA wardrobe please', ['IKEA wardrobe']],
+      ['Ring doorbell', ['Ring doorbell']],
       ['Hi, my tap drips. NG9 2AB', []],
       ['Nottingham NG9 please', []],
       ['Monday 3pm works', []],
@@ -165,6 +168,31 @@ describe('reading a linked product', () => {
     expect(product).toMatchObject({ page: null, unread: 'the retailer answered 404' });
     expect(searched).toEqual([
       'brimley 2 door wardrobe assembly or fitting instructions: time, people and fixings needed',
+    ]);
+  });
+
+  it.each([null, '<html><body>No product title</body></html>'])(
+    'keeps malformed path escapes from aborting a turn with page %s',
+    async (html) => {
+      const searched: string[] = [];
+      const url = 'https://shop.example.invalid/product-%ZZ';
+      expect(productNamedIn(url)).toBeNull();
+      const products = await readLinkedProducts(withLink(url), ports(html, searched));
+      expect(products).toHaveLength(1);
+      expect(products[0]?.url).toBe(url);
+      expect(searched).toEqual([]);
+    },
+  );
+
+  it('searches normally spelled ranges and product words within the shared cap', async () => {
+    const searched: string[] = [];
+    await readLinkedProducts(
+      withLink('Can you assemble an Ikea Billy bookcase and ikea pax? Also Ring doorbell'),
+      ports(null, searched),
+    );
+    expect(searched).toEqual([
+      'Ikea Billy assembly or fitting instructions: time, people and fixings needed',
+      'ikea pax assembly or fitting instructions: time, people and fixings needed',
     ]);
   });
 

@@ -430,9 +430,11 @@ ask what they already say, and to ask only what a page cannot know, such as the 
   call with the plugin is metered as at least one search.
 - **A product named without a link** (the captain, 25 Oct 2026: "yes add search when they name a
   product") is searched for the same way, after the links: `namedProductsIn` reads a listed brand
-  followed by a model code, a range or a size (Velux GGL CK02, IKEA PAX 200cm), or any capitalised
-  word followed by a longer model code, and never a brand with only a common noun after it, a time,
+  followed by a model code, a case-insensitive range or product word, or a size (Velux GGL CK02,
+  Ikea Billy, ikea pax, Ring doorbell), or any capitalised
+  word followed by a longer model code, excluding a time,
   a flat number or a postcode district. Its search goes in the case beside the pages.
+- **Known limitation.** Linked instruction manuals are listed by title and URL; their contents are not read.
 - **Caps.** Two links and two searches a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
   `WEB_SEARCHES_PER_TURN`).
 - **The words are data.** Page and search text reach the model only in the case, the turn's first
