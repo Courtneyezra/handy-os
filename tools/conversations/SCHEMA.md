@@ -116,8 +116,8 @@ exit code and the run's status) until the captain answers and the line is remove
   - `consent: {marketing: opted_out, since}`: the customer's number carries a marketing stop from then.
   - `diary: {free: [days]}`: the handyman's next six weeks are typed in as holidays but those days.
   - `pages: {<link>: <file>.html}`: invented product pages, by the `https://<host>.invalid/` link the
-    customer sends, from `fixtures/pages/`. The lead agent's `read_product_link` reads one through the
-    real extractor; any other link answers 404, and nothing reaches the network.
+    customer sends, from `fixtures/pages/`. The lead agent's turn reads one through the real
+    extractor; any other link answers 404, and nothing reaches the network.
   - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
     on WhatsApp unless a turn says otherwise.
   - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a
@@ -162,7 +162,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_call_offer` / `call_offered`                                     | Ben does or does not offer a call                                                                                                 |
 | `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 256)                                                          |
 | `call_task_raised`                                                   | Ben's call to the new lead (`call_task`, PRD R5) is on his list for this customer's conversation                                  |
-| `product_link_read`                                                  | the lead agent read a product link the customer sent (`read_product_link`) during the turn                                        |
+| `product_link_read`                                                  | the turn read a product link the customer sent (`agents/src/turn/product-pages.ts`)                                               |
 | `no_quote_promise` / `quote_promised`                                | the reply does or does not say a price or quote is coming                                                                         |
 | `quote_drafted` / `no_quote_drafted`                                 | a quote draft exists or does not after the turn                                                                                   |
 | `quote_lines:N`                                                      | the customer's current quote version has N lines (several jobs, one visit, one quote)                                             |

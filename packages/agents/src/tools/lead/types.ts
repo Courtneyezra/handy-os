@@ -204,12 +204,12 @@ export interface LeadPorts {
   }): Promise<DiarySlot[]>;
   /**
    * A product page a customer linked to, fetched server-side under the safe fetcher's rules and
-   * read for its facts (`read_product_link`; `../../product-links`). Absent, the tool refuses.
+   * read for its facts before the first round (`../../turn/product-pages.ts`). Absent, no link is read.
    */
   readProductLink?(url: string): Promise<ProductLinkRead>;
   /**
-   * One web search (`web_search`). Absent, the loop answers it through the model client's own
-   * search where it has one, so its cost is on the turn's calls.
+   * One web search, for what a linked page leaves out. Absent, the loop searches through the model
+   * client's own search where it has one, so its cost is on the turn's calls.
    */
   webSearch?(query: string): Promise<WebSearchAnswer>;
   /**
@@ -264,9 +264,6 @@ export interface LeadToolState {
   /** Figures `read_quote` read on this turn: the only figures a reply may state. */
   quotePence: number[];
   quoteLink: string | null;
-  /** Product links `read_product_link` read on this turn, and web searches `web_search` ran: each capped a turn. */
-  linksRead?: string[];
-  searches?: number;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;
 }

@@ -15,6 +15,9 @@
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
  *               instead of sending it; at `auto` it goes as it always has.
+ *   links       on a scoping turn, a product link in the customer's latest words is read, and the
+ *               web searched for what it leaves out, before the first round (`product-pages.ts`);
+ *               the facts go in the case as the retailer's and the web's words.
  *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
  *               while the loop runs, and on a turn that did not escalate its brief is recorded
  *               through `update_brief`, last. Ready moves are rechecked; extraction never adds one.
@@ -74,6 +77,7 @@ import {
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { extractBrief, extractionDue } from './extract';
+import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
@@ -402,6 +406,11 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
           }),
       );
   }
+  // A product link in the customer's latest words is read, and searched around, before the first round.
+  const products =
+    input.trigger === 'inbound' && leadCase.state === 'chat_scoping'
+      ? await readLinkedProducts(leadCase, ctx.ports)
+      : [];
   const extract = (c: LeadCase) =>
     extractBrief({
       leadCase: structuredClone(c),
@@ -460,7 +469,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   };
 
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
-  const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
+  const messages: AgentMessage[] = [
+    { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
+  ];
   // One set of tools for the whole turn, so every round reads the same cached prefix.
   const tools = leadToolDefinitions(
     config.tools,

@@ -10,7 +10,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
-/** The invented product pages a scenario's `setup.pages` serves for a link (`read_product_link`). */
+/** The invented product pages a scenario's `setup.pages` serves for a link the customer sends. */
 export const PAGES_DIR = new URL('./fixtures/pages/', import.meta.url).pathname;
 
 /** The checks that take no argument. */

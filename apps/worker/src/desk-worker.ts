@@ -107,7 +107,7 @@ export interface DeskWorkerDeps {
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
   leadNudges?: LeadNudges;
   /**
-   * How the lead agent reads a product link a customer sent (`read_product_link`). Unset, the safe
+   * How the lead agent's turn reads a product link a customer sent. Unset, the safe
    * fetcher (`readProductLink` in @handy-os/agents); the conversation runner hands in its fixtures.
    */
   readProductLink?: ProductLinkReader;

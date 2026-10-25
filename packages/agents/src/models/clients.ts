@@ -73,7 +73,7 @@ export const SPECIALIST_MODEL = modelSetting('specialist', 'claude-sonnet-5-5');
 export const COMPOSER_MODEL = modelSetting('composer', 'claude-sonnet-5-5');
 /** The lead agent, whose turn loop calls the tools and gives the closing answer, on Sonnet 5.5 (decision 6). */
 export const LEAD_MODEL = modelSetting('lead', 'claude-sonnet-5-5');
-/** The lead agent's web search (`web_search`): the router's Haiku, which takes Anthropic's search tool. */
+/** The web search for a linked product: the router's Haiku, which takes Anthropic's search tool. */
 export const SEARCH_MODEL = ROUTER_MODEL;
 /** The quote agent (WP5). Opus 5.5 when the quote-edit eval justifies it (decision 6). */
 export const QUOTE_MODEL = modelSetting('quote', 'claude-sonnet-5-5');

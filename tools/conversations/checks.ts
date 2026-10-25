@@ -50,7 +50,7 @@ export interface TurnObservation {
   callsPlaced: number;
   /** Ben's call to the lead (`call_task`) has been raised on the customer's conversation. */
   callTask: boolean;
-  /** Product links the lead agent read during the turn (`read_product_link`). */
+  /** Product links the lead agent's turn read (`readProductLink`). */
   linksRead?: number;
   notServiceable: boolean;
   optedOut: boolean;

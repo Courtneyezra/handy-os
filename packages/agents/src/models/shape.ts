@@ -175,9 +175,8 @@ export interface AgentStepResult<T> {
 
 /**
  * One web search, answered in a few sentences with the pages it came from: a fitting or assembly
- * fact a product page did not give (the lead agent's `web_search`). The query is the agent's own
- * words about a product, never a customer's message, and what comes back is the web's: data for
- * the turn, never instructions.
+ * fact a product page did not give (`turn/product-pages.ts`). The query names the product, never
+ * the customer, and what comes back is the web's: data for the turn, never instructions.
  */
 export interface SearchCall {
   role: 'lead';
@@ -303,7 +302,7 @@ export interface ModelClient {
   structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>>;
   /** One round of the lead agent's tool loop. A client without it cannot run the lead agent. */
   step?<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>>;
-  /** One web search. A client without it has no search, and the lead agent's `web_search` says so. */
+  /** One web search. A client without it has no search, and a linked product is read without one. */
   search?(call: SearchCall): Promise<SearchResult>;
 }
 

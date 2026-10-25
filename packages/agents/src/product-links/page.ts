@@ -163,7 +163,7 @@ const RE_DIMENSION =
 const RE_WEIGHT =
   /\b(?:weight|weighs|max(?:imum)? load|load capacity|holds up to)\b[^\n]{0,40}\d|\d+(?:\.\d+)?\s*(?:kg|kilos?|lbs?)\b/i;
 const RE_ASSEMBLY =
-  /\b(?:assembl\w*|self[- ]assembly|flat[- ]?pack|install\w*|fitting|fitted|wall[- ]mount\w*|fixings?|screws?|plugs?|brackets?|drill\w*|stud|plasterboard|masonry|two[- ]person|2[- ]person|tools? (?:required|needed)|instructions?|wired|hardwired|electrician)\b/i;
+  /\b(?:assembl\w*|self[- ]assembly|flat[- ]?pack|install\w*|fitting|fitted|wall[- ]mount\w*|fixings?|screws?|plugs?|brackets?|drill\w*|stud|plasterboard|masonry|two[- ]person|2[- ]person|tools? (?:required|needed)|wired|hardwired|electrician)\b/i;
 const RE_INCLUDED = /\b(?:in the box|included|includes|supplied with|comes with|pack contents|what's in)\b/i;
 const RE_INSTRUCTIONS =
   /\b(?:instruction|manual|assembly|install\w*|fitting guide|guide|leaflet|datasheet)\b/i;

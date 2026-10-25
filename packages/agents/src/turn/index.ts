@@ -5,3 +5,4 @@ export * from './config';
 export * from './extract';
 export * from './loop';
 export * from './prompt';
+export * from './product-pages';

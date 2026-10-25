@@ -24,7 +24,7 @@
  *   step         One round of the lead agent's tool loop (TECHNICAL-DECISIONS.md 5), on the same
  *                road as `structured`, with the same standby behind it. A text route with no step
  *                cannot run the lead agent, and says so in our shape rather than throwing.
- *   search       One web search for the lead agent's `web_search`, on the same road and standby:
+ *   search       One web search for a linked product (`turn/product-pages.ts`), same road and standby:
  *                Anthropic's search tool on the direct route, the gateway's web plugin with its
  *                native engine (Anthropic's search, for a Claude model) through the gateway.
  *   describe    A photo or video, in words, through an injected `ModelLayerRoutes.describe`

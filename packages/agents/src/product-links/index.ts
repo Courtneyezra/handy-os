@@ -1,5 +1,5 @@
 /**
- * A product link a customer sent, read for its facts (`read_product_link`): fetched under the
+ * A product link a customer sent, read for its facts (`turn/product-pages.ts`): fetched under the
  * fetcher's rules (`fetch.ts`) and read by the extractor (`page.ts`). The production reader is
  * `readProductLink`; a test, the eval binding or the conversation runner hands in its own fetch so
  * nothing reaches the network.
