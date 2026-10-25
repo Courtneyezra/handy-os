@@ -22,7 +22,7 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
@@ -34,6 +34,9 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  approveKnowledgeEntry,
+  listKnowledgeBase,
+  markKnowledgeFactChecked,
   loadCaseFile,
   holdItem,
   noteOnItem,
@@ -195,6 +198,32 @@ describe('the lead agent in the worker', () => {
       confidence: 0.95,
     });
     expect(facts.findLast((f) => f.key === 'brief_note:room')).toMatchObject({ value: '"kitchen"' });
+  });
+
+  it('shows the agent every approved knowledge-base entry and never a draft', async () => {
+    const by = systemActor('test');
+    const approved = await withBusiness(t.db, business, async (scope) => {
+      const insurance = (await listKnowledgeBase(scope)).find((e) => e.key === 'insurance')!;
+      await markKnowledgeFactChecked(scope, insurance.id, by);
+      return approveKnowledgeEntry(scope, insurance.id, insurance.draft!.versionId, by, () => true);
+    });
+    const phone = mobile();
+    const client = scriptedLead(['Is it a mixer tap with one lever?']);
+    await writesIn(phone, 'Are you insured? My kitchen tap drips all the time. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const system = leadCalls(client).find((c) => c.role === 'lead')!.system;
+    expect(system).toContain(`[kb:insurance] ${approved.question} ${approved.approved!.words}`);
+    const materials = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'materials')!;
+    expect(system).toContain(`[kb:materials] ${materials.question} ${materials.words}`);
+    const drafts = (await withBusiness(t.db, business, listKnowledgeBase)).filter(
+      (e) => e.status === 'draft',
+    );
+    expect(drafts.length).toBeGreaterThan(0);
+    for (const draft of drafts) {
+      expect(system).not.toContain(`[kb:${draft.key}]`);
+      expect(system).not.toContain(draft.draft!.words);
+    }
   });
 
   it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
@@ -529,7 +558,7 @@ describe('lead service boundaries', () => {
     const ctx: LeadToolContext = {
       leadCase: enriched,
       config: stateConfigMap().get('chat_scoping')!,
-      ports: { facts: () => [] },
+      ports: { knowledge: () => [] },
       effects: [],
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       now: now(),

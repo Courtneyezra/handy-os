@@ -41,7 +41,7 @@ export function toolContext(c: LeadCase = leadCase(), over: Partial<LeadToolCont
   return {
     leadCase: c,
     config: configFor(c.state),
-    ports: { facts: () => [] },
+    ports: { knowledge: () => [] },
     state: { reply: null, slots: [], quotePence: [], quoteLink: null },
     effects: [],
     now: new Date('2026-10-20T10:00:00Z'),

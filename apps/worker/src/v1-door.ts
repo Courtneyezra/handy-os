@@ -836,7 +836,7 @@ export function createV1Door(
           terms: [{ fact: 'room', value: 'kitchen', basis: 'said', message: 1 }],
         };
       }
-      if (call.system === QUOTE_AGENT_SYSTEM)
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
         return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
       // The recorded call-first lead (v1/recorded/call-first-lead): the customer's own words.
       if (call.system.includes('completed call with Ben') && call.user.includes("I'm Priya"))

@@ -107,7 +107,7 @@ it('runs a selected scenario through intake, the production drafter and persiste
           missing: [],
         };
       // The quote agent drafts the scoped job: it is the production worker's default drafter.
-      if (call.system === QUOTE_AGENT_SYSTEM)
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
         return {
           lines: [
             {

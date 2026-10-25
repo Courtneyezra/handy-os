@@ -11,6 +11,8 @@
  *               the state's tool-call budget is spent (`toolBudget`), tools are disabled.
  *   one reply   `send_message` stages at most one, of one to three bubbles: a second or third call
  *               adds its bubbles to it, in order, and a template is refused beside anything else.
+ *   knowledge   the approved knowledge-base entries go into the instructions, one block that changes
+ *               only when an approval does; a reply cites the entry a business fact came from.
  *   ladder      each action on the autonomy ladder is read at its level now, through the ports, when
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
@@ -70,6 +72,9 @@ import type {
 import { safetyEmergencyIn } from '../router/case/belts';
 import {
   DAILY_REPLY_CAP,
+  citationsIn,
+  knowledgeBlock,
+  knowledgeFor,
   leadToolDefinitions,
   replyAction,
   runLeadTool,
@@ -180,7 +185,11 @@ export function decisionArguments(call: LeadToolCall): Record<string, string | n
       : Object.values(call.args.fields).filter((f) => f !== null).length;
   if (call.name === 'record_response' && Array.isArray(call.args.line_ids))
     out.line_ids_count = call.args.line_ids.length;
-  if (call.name === 'send_message' && typeof call.args.text === 'string') out.chars = call.args.text.length;
+  if (call.name === 'send_message' && typeof call.args.text === 'string') {
+    out.chars = call.args.text.length;
+    const cited = citationsIn(call.args.text);
+    if (cited.length) out.kb = cited.join(',').slice(0, 80);
+  }
   return out;
 }
 
@@ -197,12 +206,15 @@ const lowest = (levels: AutonomyLevel[]): AutonomyLevel =>
 function replyAutonomyOf(ctx: LeadToolContext, calls: LeadToolCall[]): AutonomyLevel | null {
   if (!ctx.state.reply) return null;
   const levels = ctx.state.levels ?? {};
-  const answered = calls.some(
-    (c) =>
-      c.name === 'business_facts' &&
-      !c.refused &&
-      ((c.result as { answers?: unknown[] } | null)?.answers?.length ?? 0) > 0,
-  );
+  // A fact from the knowledge base rides on the reply whether business_facts read it or the reply cites it.
+  const answered =
+    !!ctx.state.cited?.length ||
+    calls.some(
+      (c) =>
+        c.name === 'business_facts' &&
+        !c.refused &&
+        ((c.result as { answers?: unknown[] } | null)?.answers?.length ?? 0) > 0,
+    );
   return lowest([
     levels[replyAction(ctx)] ?? 'auto',
     ...(ctx.effects.some((e) => e.kind === 'offer_call') ? [levels.offer_call ?? 'auto'] : []),
@@ -383,6 +395,20 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   if (!input.client.step)
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
+  // The knowledge base sits between the stable prompt and the state's block: the same for every state
+  // and every turn until an approval changes it, so it stays under the cache breakpoint.
+  let knowledge: string;
+  try {
+    knowledge = knowledgeBlock(await knowledgeFor(ctx));
+  } catch {
+    return finish(
+      'error',
+      'silent',
+      'the knowledge base could not be read',
+      'the knowledge base read failed',
+    );
+  }
+
   const extracting = extractionDue(leadCase, config.tools, input.trigger, false);
   // Each photo is described once a turn, for the loop's analyse_media and the extraction pass both.
   const analyse = input.ports.analyseMedia;
@@ -468,10 +494,15 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
   };
 
+<<<<<<< HEAD
   const system = `${LEAD_SYSTEM}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];
+=======
+  const system = `${LEAD_SYSTEM}\n\n${knowledge}\n\n${stateBlock(config)}`;
+  const messages: AgentMessage[] = [{ role: 'user', text: renderCase(leadCase, input.trigger, config) }];
+>>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
   // One set of tools for the whole turn, so every round reads the same cached prefix.
   const tools = leadToolDefinitions(
     config.tools,

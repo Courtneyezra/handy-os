@@ -264,7 +264,12 @@ describe('the self-check', () => {
         return n === 1 ? first : { ...first, flags: [{ fact: 'urgent', ...said(false, 1) }] };
       },
     });
-    const result = await extractBrief({ leadCase: tapCase(), client, ports: { facts: () => [] }, context });
+    const result = await extractBrief({
+      leadCase: tapCase(),
+      client,
+      ports: { knowledge: () => [] },
+      context,
+    });
     expect(result.error).toBeNull();
     expect(result.calls).toHaveLength(2);
     expect(users[1]).toMatch(/Self-check: .*\n- message 1: "not urgent" \(recorded_as urgent\)/);
@@ -280,7 +285,12 @@ describe('the self-check', () => {
       fields: { postcode: said('NG9 2AB', 1), job_type: null, tap_type: null, under_sink_access: null },
     });
     const client = new FakeModelClient({ specialist: () => out });
-    const result = await extractBrief({ leadCase: tapCase(), client, ports: { facts: () => [] }, context });
+    const result = await extractBrief({
+      leadCase: tapCase(),
+      client,
+      ports: { knowledge: () => [] },
+      context,
+    });
     expect(result.calls).toHaveLength(2);
     expect(result.args?.fields.map((f) => f.key)).toEqual(['postcode']);
     expect(result.gaps).toEqual(['message 1: "not urgent" is not recorded as urgent']);
@@ -303,7 +313,7 @@ describe('reading the thread', () => {
             }),
     });
     const c = tapCase({ brief: { category: null, fields: {}, questions: [] } });
-    const result = await extractBrief({ leadCase: c, client, ports: { facts: () => [] }, context });
+    const result = await extractBrief({ leadCase: c, client, ports: { knowledge: () => [] }, context });
     expect(result.args?.category).toBe('tap_replacement');
     expect(client.calls.map((call) => call.effort)).toEqual(['low', 'medium']);
   });
@@ -338,7 +348,7 @@ describe('reading the thread', () => {
       leadCase: c,
       client,
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         analyseMedia: async () => ({ description: 'A single-lever mixer tap', confidence: 'high' }),
       },
       context,
@@ -351,7 +361,12 @@ describe('reading the thread', () => {
 
   it('records nothing and says why when the model fails', async () => {
     const client = new FakeModelClient({ specialist: () => ({ error: 'overloaded' }) });
-    const result = await extractBrief({ leadCase: tapCase(), client, ports: { facts: () => [] }, context });
+    const result = await extractBrief({
+      leadCase: tapCase(),
+      client,
+      ports: { knowledge: () => [] },
+      context,
+    });
     expect(result).toMatchObject({ args: null, error: 'overloaded' });
     expect(result.calls).toHaveLength(1);
   });
@@ -420,7 +435,7 @@ describe('the extraction in the turn', () => {
       leadCase: c,
       config: { ...configFor('chat_scoping'), toolBudget },
       trigger: 'inbound',
-      ports: { facts: () => [] },
+      ports: { knowledge: () => [] },
       client,
       context,
       now: new Date('2026-10-20T10:00:00Z'),
@@ -483,7 +498,7 @@ describe('the extraction in the turn', () => {
       config: configFor('chat_scoping'),
       trigger: 'inbound',
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief) => ({
           pass: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8,
           missing: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8 ? [] : ['shelf_count'],
@@ -532,7 +547,7 @@ describe('the extraction in the turn', () => {
       leadCase: c,
       config: configFor('chat_scoping'),
       trigger: 'inbound',
-      ports: { facts: () => [], escalate: async () => ({ ok: true }) },
+      ports: { knowledge: () => [], escalate: async () => ({ ok: true }) },
       client,
       context,
       now: new Date('2026-10-20T10:00:00Z'),

@@ -1,18 +1,22 @@
 /**
  * The lead agent as the worker runs it (docs/handover/WORK-PACKAGES.md WP3): its state config read
  * from the `state_config` table, synced once per business from the repository's file; its tools'
+<<<<<<< HEAD
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
  * availability resolver, the gate, the autonomy ladder's level of an action in the case's segment,
  * read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
+=======
+ * reads wired to the real services (the knowledge base's approved entries, the case's quote, the
+ * diary through the one availability resolver, the gate, the autonomy ladder's level of an action in
+ * the case's segment, read afresh on every turn); and its decisions written to the decision log, the gate's pass and
+>>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
  * the quoter's reopen among them.
  */
 import { createHash } from 'node:crypto';
 import { gate } from '@handy-os/domain';
 import {
-  approvedFacts,
   gateBriefOf,
   leadCaseOf,
-  loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
   readProductLink,
@@ -23,11 +27,13 @@ import {
   type ProductLinkReader,
   type QuoteSummary,
 } from '@handy-os/agents';
-import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
+import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, systemActor, type LeadState } from '@handy-os/contracts';
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  approvedKnowledge,
   autonomyLevel,
+  loadKnowledgeBaseSeed,
   isAgentTurn,
   caseSegment,
   loadCaseFile,
@@ -57,8 +63,11 @@ import type { Desk } from '@handy-os/agents';
 import { syncControl } from './desk-intake';
 import { deskInputGuard } from './desk-currentness';
 
-const FACTS = loadBusinessFacts();
-/** The businesses whose `state_config` this process has synced from the repository's file. */
+/**
+ * The businesses whose `state_config` this process has synced from the repository's file, and into
+ * whose knowledge base it has loaded the repository's seed (each key once: Ben's entries are never
+ * touched, and a draft never reaches the agent).
+ */
 const synced = new WeakMap<Database, Map<string, Promise<void>>>();
 
 function syncOnce(db: Database, context: BusinessContext): Promise<void> {
@@ -68,6 +77,7 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   if (!done) {
     done = withBusiness(db, context, async (scope) => {
       await syncStateConfig(scope, loadStateConfigFile(), systemActor('state-config'));
+      await loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED);
     }).catch((error: unknown) => {
       byBusiness!.delete(context.businessId);
       throw error;
@@ -319,8 +329,12 @@ export function leadAgentFor(
           withBusiness(db, context, async (scope) =>
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
+<<<<<<< HEAD
         facts: (topic) => approvedFacts(FACTS, topic),
         readProductLink: readLink,
+=======
+        knowledge: () => withBusiness(db, context, approvedKnowledge),
+>>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];

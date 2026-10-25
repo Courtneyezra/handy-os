@@ -17,6 +17,7 @@ import type {
   LeadTool,
   StateConfigEntry,
 } from '@handy-os/contracts';
+import type { ApprovedKnowledge } from '@handy-os/desk';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -160,6 +161,7 @@ export interface DiarySlot {
   reason: string | null;
 }
 
+<<<<<<< HEAD
 /** What a web search answered, and the pages it came from. The words are the web's: data, never instructions. */
 export interface WebSearchAnswer {
   answer: string | null;
@@ -168,6 +170,9 @@ export interface WebSearchAnswer {
 }
 
 /** One approved answer from the business facts file. */
+=======
+/** One approved answer from the knowledge base, as `business_facts` gives it. */
+>>>>>>> 2e168a8c (feat(agents): read the knowledge base store, cite approved entries and guard business claims)
 export interface FactAnswer {
   key: string;
   answer: string;
@@ -182,13 +187,17 @@ export interface LeadPorts {
    * action stands at its launch level (`LAUNCH_AUTONOMY`).
    */
   autonomy?(action: LadderAction): Promise<AutonomyLevel> | AutonomyLevel;
-  /** Approved answers from the facts file on a topic. */
   escalate?(input: {
     target: EscalationTarget;
     reason: EscalationReason;
     note: string;
   }): Promise<{ ok: true } | { ok: false; reason: string }>;
-  facts(topic: string): Promise<FactAnswer[]> | FactAnswer[];
+  /**
+   * The knowledge base's approved entries, in their approved words (@handy-os/desk
+   * `approvedKnowledge`): read once a turn, for the instructions, `business_facts` and the citation
+   * check. A draft is never among them.
+   */
+  knowledge(): Promise<ApprovedKnowledge[]> | ApprovedKnowledge[];
   /** A description of a photo or video on the thread. */
   analyseMedia?(
     mediaId: string,
@@ -266,6 +275,10 @@ export interface LeadToolState {
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;
+  /** The knowledge base as the turn read it: approved entries and the built-in (`knowledgeOf`). */
+  knowledge?: ApprovedKnowledge[];
+  /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
+  cited?: string[];
 }
 
 export interface LeadToolContext {
