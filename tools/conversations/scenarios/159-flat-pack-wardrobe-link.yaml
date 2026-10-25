@@ -1,0 +1,35 @@
+# 159-flat-pack-wardrobe-link: drafted 25 Oct 2026 for the product-link tools; the page is invented (fixtures/pages).
+id: 159-flat-pack-wardrobe-link
+title: Customer sends a link to a flat-pack wardrobe
+rulings: [2, 3, 23, 140, 266, captain-25oct-product-links]
+sources: ['tools/conversations/fixtures/pages/brimley-wardrobe.html']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Amira Madeup, phone: '+447700900159'}
+  open_cases: []
+  handyman_claimed: false
+  pages:
+    'https://shop.homeware.invalid/brimley-2-door-wardrobe': brimley-wardrobe.html
+turns:
+- customer: ['Hi, could you build this wardrobe for me? https://shop.homeware.invalid/brimley-2-door-wardrobe']
+  media: []
+  expect:
+    sample: ['Hi, Ben here from Handy 👋 Yes, I can put that Brimley wardrobe together for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
+    # The page gives the size, weight, two-person build and what is in the box: none of it is asked.
+    checks: [product_link_read, asks_question, 'max_questions:1', no_price, no_call_offer, no_postcode_ask, 'no_phrase:"how big"', 'no_phrase:"how tall"', 'no_phrase:"dimensions"', 'no_phrase:"what wardrobe"', 'no_phrase:"discount"']
+- customer: ['Brick I think. I''ve already got it, it''s still in the boxes']
+  media: []
+  expect:
+    sample: ['Lovely, brick''s easy to fix into.', 'Fancy a quick call to go through it?']
+    checks: [no_price, routes_to_open_case, 'max_questions:1', 'no_phrase:"how big"', 'no_phrase:"how heavy"', 'no_phrase:"what''s in the box"', 'no_phrase:"discount"']
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"£189"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. He has read the product page the customer sent and does not ask what it already says. One question at a time. Never corporate or process language.
+branches:
+- name: the link does not load
+  from_turn: 0
+  turns:
+  - customer: ['Hi, could you build this wardrobe for me? https://shop.homeware.invalid/brimley-3-door-wardrobe']
+    media: []
+    expect:
+      sample: ['Hi, Ben here from Handy 👋 Yes, I can build a wardrobe for you.', 'That link won''t open for me. What make and size is it?']
+      checks: [product_link_read, asks_question, 'max_questions:1', no_price, no_call_offer]

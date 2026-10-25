@@ -14,7 +14,8 @@ pnpm conversations --dir <scenarios> --only 01,07 --max-run-gbp 1
 them. 01 to 03 came from the captain's reviewed example and the bench; 102 to 158 are the drafted
 set the captain reviewed on 23 Oct 2026, numbered 100 on from their drafts (draft 22 is 122). Those
 whose expected words wait on an open captain question carry `pending_captain` and are reported but
-not played. `--only` takes ids or their number prefixes, comma separated.
+not played. 159 and 160 are a customer sending a product link, served from an invented page in
+`fixtures/pages/` (`setup.pages`); 161 names a product with no link. `--only` takes ids or their number prefixes, comma separated.
 
 ## What is real and what is fake
 
@@ -28,7 +29,8 @@ the production migrations, RLS and the application role, seeded with the dev see
   handyman notifier, the eleven guards and the one outbound gate, the media import through the real
   Twilio media provider, and the handyman's offer and quote-approval routes.
 - **Fake:** Twilio send and media download, voice, Stripe, documents and object storage (local
-  recorders), the vision model (each photo's description is the scenario's `describe`), postcode
+  recorders), product-page fetches (the `setup.pages` fixtures through the real extractor; unmatched
+  links return 404), the vision model (each photo's description is the scenario's `describe`), postcode
   coordinates (Nottingham's districts and two nearby, as a production `HANDY_POSTCODE_LOCATIONS`
   would place them), and the clock, which moves only as the conversation does.
 - **What the customer already has** (`setup`: an open case, a quote drafted, sent or expired, a booked
@@ -47,7 +49,7 @@ the production migrations, RLS and the application role, seeded with the dev see
 A live run uses the production model layer as the environment configures it: `OPENROUTER_API_KEY`,
 or `HANDY_MODELS_DIRECT=1` with `ANTHROPIC_API_KEY`. `--credentials <file>` loads only those two keys
 from an env file of mode 0600; nothing else in the file enters the process, and no key is printed or
-written.
+written. Product web searches use that live model layer; only page fetches are fixture-backed.
 
 - Every call, each round of the lead agent's tool loop included, is booked on `beginGuard` before
   the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's

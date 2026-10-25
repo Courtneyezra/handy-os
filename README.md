@@ -281,6 +281,12 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Scoping.** The desk uses the whole thread, confirmed call facts and available photo or video
   descriptions to identify each task, its category and a bounded AI working-time estimate. It asks
   one highest-value question about an unknown that affects price, duration, skills or safety.
+  For products to assemble or fit, it reads customer links and searches for linked or recognised
+  named products before replying. It uses the available product facts instead of asking the customer
+  to repeat them, and asks about unknowns such as the wall and whether the item needs supplying.
+  An unreadable page is not treated as seen; a retailer’s price is never quoted as Handy’s.
+  See the [product lookup reference](packages/agents/README.md#product-links) for recognition,
+  limits and the linked-manual limitation.
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.

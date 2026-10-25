@@ -5,7 +5,14 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
  * A desk is one business's. Its gate is bound to the business it sends for, so a desk can only
  * ever send for the business whose queue it was built to work.
  */
-import { Desk, modelLayer, communicationThreshold, type DeskDeps, type ModelLayer } from '@handy-os/agents';
+import {
+  Desk,
+  modelLayer,
+  communicationThreshold,
+  type DeskDeps,
+  type ModelLayer,
+  type ProductLinkReader,
+} from '@handy-os/agents';
 import {
   reconcilePendingSends,
   holdForWhichJob,
@@ -99,6 +106,11 @@ export interface DeskWorkerDeps {
   leadAgent?: boolean;
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
   leadNudges?: LeadNudges;
+  /**
+   * How the lead agent's turn reads a product link a customer sent. Unset, the safe
+   * fetcher (`readProductLink` in @handy-os/agents); the conversation runner hands in its fixtures.
+   */
+  readProductLink?: ProductLinkReader;
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
   assertReviewCurrent?: (scope: BusinessScope) => Promise<void>;
 }
@@ -270,7 +282,11 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       assertCurrent: deps.assertCurrent,
     }),
     ...(deps.leadAgent
-      ? { lead: deps.desk?.lead ?? leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent) }
+      ? {
+          lead:
+            deps.desk?.lead ??
+            leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent, deps.readProductLink),
+        }
       : {}),
     threadHold: async (_file, partyId) =>
       (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {

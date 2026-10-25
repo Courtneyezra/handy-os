@@ -22,6 +22,7 @@ packages' services and never a table.
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                               |
 | `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3) for brief extraction                                                      |
 | `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                               |
+| `src/product-links/`                                | The safe fetcher and the extractor: a link a customer sent, read for its product facts; see [product links](#product-links)                                                                                                                                      |
 
 ## What runs, and what does not yet
 
@@ -257,6 +258,7 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
+- **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
   anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
@@ -390,6 +392,58 @@ below names the test or journey that proves it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
   N+1 and adversarial suites with the recorded tools; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
+
+## Product links
+
+The [product guide's scoping thread](../../README.md#s1--scoping-thread) owns customer-facing
+lookup behavior. On an inbound `chat_scoping` turn, before the lead agent's first round,
+[`product-pages.ts`](src/turn/product-pages.ts) reads links and recognises product names in the
+customer's messages since anyone else last wrote.
+
+- **In code, not as a tool.** The scoping state's request is at the provider's grammar limit: on
+  25 Oct 2026 one more tool of any kind, strict or not, had every round refused live as "compiled
+  grammar is too large" (req_011CgNXw4YVgxqDrzGRsyBjH), while the same request without it
+  compiled. So the reads run before the round, beside the photo descriptions, and the tool list
+  and system prompt are unchanged.
+- **The fetch** ([`fetch.ts`](src/product-links/fetch.ts)) is server-side and http(s) only, on the
+  web's ports, with no credentials in the link. Every address the host resolves to must be public
+  ([`address.ts`](src/product-links/address.ts)), checked in the connection's own lookup so the
+  address checked is the one connected to. At most three redirects, each checked again; one
+  eight-second deadline; 2 MB read, counted after decompression; no cookie, credential or referrer
+  sent. Only HTML or text is read.
+- **The facts** ([`page.ts`](src/product-links/page.ts)) come from schema.org Product JSON-LD, then
+  OpenGraph and product meta tags, then the page's readable text trimmed to a budget: name, brand,
+  retailer, the retailer's price, dimensions, weight, assembly and fitting lines, what is in the box,
+  and instruction documents by title and address only.
+- **The search** runs beside each link read, for how the product is assembled or fitted, by the
+  name the page gives or, when it cannot be read, the name its link carries; the query names the
+  product and nothing of the customer. It
+  is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
+  direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
+  engine, which is Anthropic's search for a Claude model, under `DATA_POLICY`; the standby takes it
+  when the gateway cannot be reached. The direct route caps each call at one search; the gateway
+  requests three results via its native plugin, without a provider search-use cap. Search tokens and the
+  $10-a-thousand search fee are on its record, on the turn's calls and on the spend meter; a gateway
+  call with the plugin is metered as at least one search.
+- **A product named without a link** (the captain, 25 Oct 2026: "yes add search when they name a
+  product") is searched for the same way, after the links: `namedProductsIn` reads a listed brand
+  followed by a model code, a case-insensitive range or product word, or a size (Velux GGL CK02,
+  Ikea Billy, ikea pax, Ring doorbell), or any capitalised
+  word followed by a longer model code, excluding a time,
+  a flat number or a postcode district. Its search goes in the case beside the pages.
+- **Known limitation.** Linked instruction manuals are listed by title and URL; their contents are not read.
+- **Caps.** Two link reads and two search calls a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
+  `WEB_SEARCHES_PER_TURN`).
+- **The words are data.** Page and search text reach the model only in the case, the turn's first
+  message, marked as the retailer's and the web's words; never in the system prompt and never on an
+  event or the decision log. The agent records the facts it uses with `update_brief`, citing the
+  customer's link or product-name message, where scoping facts already go. Search-only facts go in
+  free-form notes; page facts go in `typed_notes`. The quote agent matches supplied items against
+  the materials catalogue.
+- **The runner** serves invented pages from `tools/conversations/fixtures/pages/` (`setup.pages`), so
+  no test fetches a retailer. Proved by [`product-links.test.ts`](src/product-links/product-links.test.ts),
+  [`product-pages.test.ts`](src/turn/product-pages.test.ts), [`search.test.ts`](src/models/search.test.ts)
+  and the golden conversations 159 to 161.
 
 ## The case router (WP1)
 

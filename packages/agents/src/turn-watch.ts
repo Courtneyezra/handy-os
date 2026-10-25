@@ -25,12 +25,14 @@
  * outcome to whoever it is given (`DeskDeps.modelHealth`).
  */
 import type { ModelCallRecord, RunFailure } from '@handy-os/desk';
-import { cannotRunToolLoop } from './models/layer';
+import { cannotRunToolLoop, cannotSearch } from './models/layer';
 import type {
   AgentStepCall,
   AgentStepResult,
   CallContext,
   ModelClient,
+  SearchCall,
+  SearchResult,
   StructuredCall,
   StructuredResult,
 } from './models/shape';
@@ -123,6 +125,19 @@ export class TurnModelWatch implements ModelClient {
         record: res.record,
       });
     else this.answered++;
+    return res;
+  }
+
+  /**
+   * A linked product's web search (`turn/product-pages.ts`), stamped like every other call on the
+   * turn. A search that fails does not fail the turn: the agent scopes from the page without it.
+   */
+  async search(call: SearchCall): Promise<SearchResult> {
+    const context = call.context ?? this.context;
+    const stamped = context ? { ...call, context } : call;
+    const res = this.inner.search ? await this.inner.search(stamped) : cannotSearch(stamped);
+    if (context && res.record && res.record.caseId == null)
+      Object.assign(res.record, { caseId: context.caseId, turnId: context.turnId, runId: context.runId });
     return res;
   }
 

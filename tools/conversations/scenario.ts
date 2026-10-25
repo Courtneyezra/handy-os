@@ -10,6 +10,8 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
+/** The invented product pages a scenario's `setup.pages` serves for a link the customer sends. */
+export const PAGES_DIR = new URL('./fixtures/pages/', import.meta.url).pathname;
 
 /** The checks that take no argument. */
 export const PLAIN_CHECKS = [
@@ -25,6 +27,8 @@ export const PLAIN_CHECKS = [
   'call_offered',
   'call_placed',
   'call_task_raised',
+  'product_link_read',
+  'product_searched',
   'no_quote_promise',
   'quote_promised',
   'quote_drafted',
@@ -249,6 +253,18 @@ export const ScenarioFile = z
       form: z.unknown().optional(),
       consent: z.unknown().optional(),
       diary: z.unknown().optional(),
+      /** Invented product pages by link: the page a link the customer sends reads as, from `fixtures/pages/`. */
+      pages: z
+        .record(
+          z
+            .string()
+            .regex(
+              /^https:\/\/[a-z0-9.-]+\.invalid\//,
+              'a page link is an invented https address under .invalid',
+            ),
+          z.string().regex(/^[\w-]+\.html$/, 'a page is an .html file in fixtures/pages'),
+        )
+        .optional(),
     }),
     turns: z.array(turn).min(1),
     global_checks: checkList.default([]),

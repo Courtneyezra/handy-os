@@ -10,7 +10,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DescribeCall, DescribeResult, ModelClient } from '@handy-os/agents';
+import {
+  cannotSearch,
+  productLinkReader,
+  type DescribeCall,
+  type DescribeResult,
+  type ModelClient,
+} from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
 import { createTwilioCustomerMediaProvider, sendMessage } from '@handy-os/comms';
 import {
@@ -61,7 +67,7 @@ import {
 } from '@handy-os/worker';
 import type { Reply, TurnObservation } from './checks';
 import { historyStart, seedClient, seedHistory, WebForm, type SeedStep } from './history';
-import type { Scenario, Turn } from './scenario';
+import { PAGES_DIR, type Scenario, type Turn } from './scenario';
 
 type Media = { kind: 'photo' | 'video' | 'voice_note'; describe: string };
 
@@ -265,19 +271,39 @@ async function preparePlay(
   // ---- the worker: the desk as production runs it, and the queue's handlers ----------------------
   // The models: scripted while the customer's history is seeded, then the run's own client.
   let models: ModelClient = client;
+  let searchesMade = 0;
+  let seenSearches = 0;
   const routed: ModelClient = {
     structured: (call) => models.structured(call),
     step: (call) => {
       if (!models.step) throw new Error('this model client cannot run the lead agent');
       return models.step(call);
     },
+    search: async (call) => {
+      const found = models.search ? await models.search(call) : cannotSearch(call);
+      if (found.answer) searchesMade += 1;
+      return found;
+    },
   };
+  // A link the customer sends reads as the scenario's invented page, through the real extractor; any
+  // other link is not found, and nothing reaches the network.
+  const pages = scenario.setup.pages ?? {};
+  let linksRead = 0;
+  let seenLinks = 0;
+  const readLink = productLinkReader(async (url) => {
+    linksRead += 1;
+    const file = pages[url];
+    return file
+      ? { ok: true, url, contentType: 'text/html', body: readFileSync(join(PAGES_DIR, file), 'utf8') }
+      : { ok: false, reason: 'the retailer answered 404' };
+  });
   const errors: string[] = [];
   const deskDeps: DeskWorkerDeps = {
     providers,
     locatePostcode,
     media,
     desk: { client: routed, scoping: { describe } },
+    readProductLink: readLink,
     publicBaseUrl: ORIGIN,
     bridge,
     now,
@@ -648,6 +674,10 @@ async function preparePlay(
     const replies = await newReplies();
     const callsPlaced = voice.placed.length - seenCalls;
     seenCalls = voice.placed.length;
+    const links = linksRead - seenLinks;
+    seenLinks = linksRead;
+    const searches = searchesMade - seenSearches;
+    seenSearches = searchesMade;
     const handed = [...(await handedToBen())].filter(([key]) => !before.has(key));
     const cards = handed.filter(([key]) => key.startsWith('card:')).map(([, label]) => label);
     const held = handed.filter(([key]) => key.startsWith('held:')).map(([, label]) => label);
@@ -667,6 +697,8 @@ async function preparePlay(
         cards,
         held,
         callsPlaced,
+        linksRead: links,
+        productSearches: searches,
         callTask: false,
         notServiceable: false,
         optedOut: false,
@@ -783,6 +815,8 @@ async function preparePlay(
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
       callsPlaced,
+      linksRead: links,
+      productSearches: searches,
       callTask: (callTask?.n ?? 0) > 0,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
@@ -844,6 +878,8 @@ async function preparePlay(
     for (const line of transcript) line.history = true;
     seenSends = providers.messaging.sent.length;
     seenCalls = voice.placed.length;
+    seenLinks = linksRead;
+    seenSearches = searchesMade;
     models = client;
   }
   if (errors.length) notes.push(...errors.splice(0).map((e) => `while seeding: ${e}`));

@@ -3,7 +3,7 @@
  * from the `state_config` table, synced once per business from the repository's file; its tools'
  * reads wired to the real services (the facts file, the case's quote, the diary through the one
  * availability resolver, the gate, the autonomy ladder's level of an action in the case's segment,
- * read afresh on every turn); and its decisions written to the decision log, the gate's pass and
+ * read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
  * the quoter's reopen among them.
  */
 import { createHash } from 'node:crypto';
@@ -15,10 +15,12 @@ import {
   loadBusinessFacts,
   loadStateConfigFile,
   oneLine,
+  readProductLink,
   type LeadDecision,
   type LeadDeskDeps,
   type LeadGateRecord,
   type LeadPorts,
+  type ProductLinkReader,
   type QuoteSummary,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, systemActor, type LeadState } from '@handy-os/contracts';
@@ -181,6 +183,7 @@ export function leadAgentFor(
   now: () => Date = () => new Date(),
   nudges?: LeadNudges,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
+  readLink: ProductLinkReader = (url) => readProductLink(url),
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -317,6 +320,7 @@ export function leadAgentFor(
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
         facts: (topic) => approvedFacts(FACTS, topic),
+        readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];

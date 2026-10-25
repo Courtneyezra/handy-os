@@ -1,6 +1,7 @@
 /**
  * Every model call the conversations make, booked on the run's spend guard before the next can
- * start: the structured calls and each round of the lead agent's tool loop (`step`). Unlike the
+ * start: the structured calls, each round of the lead agent's tool loop (`step`) and a linked
+ * product's web search (`search`). Unlike the
  * quality runner's `guardedClient`, an unusable answer does not stop the run: a router reading cut
  * short is product behaviour a scenario must be able to see. A spent cap, an unpriced call or a
  * missing meter does stop it, and every call after that is refused before it is made.
@@ -15,6 +16,8 @@ import {
   type ModelClient,
   type StructuredCall,
   type StructuredResult,
+  type SearchCall,
+  type SearchResult,
 } from '@handy-os/agents';
 import { readLedger, type SpendGuard } from '@handy-os/evals';
 
@@ -139,6 +142,13 @@ export function guardedClient(
             });
             return result;
           },
+        }
+      : {}),
+    // A linked product's web search (agents `turn/product-pages.ts`) is booked like any other call.
+    ...(inner.search
+      ? {
+          search: (call: SearchCall): Promise<SearchResult> =>
+            guarded({ ...call, role: 'search' }, () => inner.search!(call)),
         }
       : {}),
   };

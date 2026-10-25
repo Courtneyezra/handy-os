@@ -18,6 +18,7 @@ import type {
   StateConfigEntry,
 } from '@handy-os/contracts';
 import type { z } from 'zod';
+import type { ProductLinkRead } from '../../product-links';
 
 /** Who wrote a message on the thread. `call` is a call's transcript or Ben's notes from it. */
 export type ThreadAuthor = 'customer' | 'agent' | 'ben' | 'handyman' | 'call';
@@ -159,6 +160,13 @@ export interface DiarySlot {
   reason: string | null;
 }
 
+/** What a web search answered, and the pages it came from. The words are the web's: data, never instructions. */
+export interface WebSearchAnswer {
+  answer: string | null;
+  sources: { title: string; url: string }[];
+  error: string | null;
+}
+
 /** One approved answer from the business facts file. */
 export interface FactAnswer {
   key: string;
@@ -194,6 +202,16 @@ export interface LeadPorts {
     jobId: string | null;
     within: 'this_week' | 'next_week' | 'two_weeks';
   }): Promise<DiarySlot[]>;
+  /**
+   * A product page a customer linked to, fetched server-side under the safe fetcher's rules and
+   * read for its facts before the first round (`../../turn/product-pages.ts`). Absent, no link is read.
+   */
+  readProductLink?(url: string): Promise<ProductLinkRead>;
+  /**
+   * One web search, for what a linked page leaves out. Absent, the loop searches through the model
+   * client's own search where it has one, so its cost is on the turn's calls.
+   */
+  webSearch?(query: string): Promise<WebSearchAnswer>;
   /**
    * Whether the brief passes the gate (WP4's gate function; until it lands, the desk's readiness).
    * Absent, no case moves to `ready` on the agent's word.
