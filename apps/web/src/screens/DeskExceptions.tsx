@@ -452,6 +452,24 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Mark it done once you have answered her',
           ],
         };
+      if (item.reason === 'date_clash')
+        return {
+          happened: <p>This job is booked on a day the handyman has since taken off.</p>,
+          stopped: 'The booking stands: the customer still expects him that day.',
+          options: [
+            'Agree a new day with the customer and the handyman, and move the booking',
+            'Or confirm with the handyman that he will do it after all',
+          ],
+        };
+      if (item.reason === 'no_bookable_dates')
+        return {
+          happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
+          stopped: 'The customer cannot book until a day opens: the quote page asks them to message us.',
+          options: [
+            'Check his working days and days off, and open the days he can do',
+            'Or place the job with another handyman',
+          ],
+        };
       return {
         happened: <p>The desk held this for a person: {wordsOf(item.reason).toLowerCase()}.</p>,
         stopped: 'It goes no further until someone decides.',

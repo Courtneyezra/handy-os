@@ -34,12 +34,14 @@ export {
   holdSlot,
   JobAlreadyBookedError,
   loadJobBooking,
+  lockDiary,
   NoDayError,
   recordImportedBooking,
   releaseHold,
   rewalkBooking,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
+  workOnClosingDays,
   type BookingRow,
   type ConfirmedBooking,
   type HeldSlot,
@@ -47,6 +49,7 @@ export {
   type ImportedBooking,
   type ImportedBookingResult,
   type RewalkResult,
+  type WorkOnClosingDay,
 } from './bookings';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {

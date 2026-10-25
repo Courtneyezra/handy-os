@@ -42,6 +42,9 @@ type Quote = NonNullable<QuotePageView['quote']>;
 /** How often the page asks whether a payment has landed, and for how long after coming back from paying. */
 const PAYMENT_POLL_MS = 3_000;
 const PAYMENT_POLL_FOR_MS = 2 * 60_000;
+/** While fresh Flex and Relax days are being suggested, the page reads itself this often, for this long. */
+const DATES_POLL_MS = 2_000;
+const DATES_POLL_FOR_MS = 30_000;
 
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
@@ -91,13 +94,16 @@ export function QuotePage({
       return view;
     },
     retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
-    // Back from paying, the page waits for the provider to tell the API, then says so.
+    // Back from paying, the page waits for the provider to tell the API, then says so. While fresh
+    // Flex and Relax days are being suggested, it reads them as soon as they are there.
     refetchInterval: (query) =>
       returnedFromPaying &&
       query.state.data?.state === 'open' &&
       Date.now() - cameBackAt.current < PAYMENT_POLL_FOR_MS
         ? PAYMENT_POLL_MS
-        : false,
+        : query.state.data?.datesRefreshing && Date.now() - cameBackAt.current < DATES_POLL_FOR_MS
+          ? DATES_POLL_MS
+          : false,
   });
 
   // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment

@@ -223,15 +223,14 @@ describe('area', () => {
     expect(await ids(await job({ skills: [skill], location: milesNorth(5.2) }))).toEqual([]);
   });
 
-  it('puts the nearest first, and a handyman nobody has placed on the map last', async () => {
+  it('puts the nearest first, and offers nothing to a handyman nobody has placed on the map', async () => {
     const skill = newSkill();
     const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
-    const unplaced = await handyman({ skills: [skill], base: null });
+    await handyman({ skills: [skill], base: null, radiusMiles: 500 });
     const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 20 });
     const candidates = await match(await job({ skills: [skill], location: TEST_CENTRE }));
-    expect(candidates.map((c) => c.contractorPartyId)).toEqual([near, far, unplaced]);
+    expect(candidates.map((c) => c.contractorPartyId)).toEqual([near, far]);
     expect(candidates[0]?.distanceMiles).toBeCloseTo(1, 1);
-    expect(candidates[2]?.distanceMiles).toBeNull();
   });
 
   it('leaves an unplaced service location for Ben instead of guessing an area fit', async () => {
@@ -361,7 +360,13 @@ describe('the order, and what is left out of it', () => {
     const [was, is] = [newSkill(), newSkill()];
     const who = await handyman({ skills: [was] });
     await inFirst((scope) =>
-      setContractorProfile(scope, { partyId: who, skills: [is], radiusMiles: 10, by: partyActor(who) }),
+      setContractorProfile(scope, {
+        partyId: who,
+        skills: [is],
+        base: TEST_CENTRE,
+        radiusMiles: 10,
+        by: partyActor(who),
+      }),
     );
     expect(await ids(await job({ skills: [was] }))).toEqual([]);
     expect(await ids(await job({ skills: [is] }))).toEqual([who]);

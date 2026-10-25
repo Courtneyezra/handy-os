@@ -207,7 +207,7 @@ describe('V1: cold-window notices are delivered or visibly held for Ben', () => 
       template: {
         id: SID,
         variables: {
-          '1': 'A job has been offered to you.',
+          '1': 'A job has been offered to you. Please answer within 30 minutes.',
           '2': 'Test job',
           '3': 'Nottingham',
           '4': `https://app.example.invalid/jobs/${f.jobId}`,

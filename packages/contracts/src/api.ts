@@ -995,11 +995,41 @@ export const AvailabilityChangeRequest = z
       .max(92)
       .optional(),
     clearDays: z.array(z.iso.date()).max(92).optional(),
+    /**
+     * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
+     * `keep`: he still does it, and the day is shut to anything new. `move`: Ben is asked to move it
+     * with the customer. Absent, a change that shuts a day with work on it is not written: the
+     * answer names the work, for a person to choose.
+     */
+    clashes: z.enum(['keep', 'move']).optional(),
   })
   .refine((change) => Boolean(change.week?.length || change.days?.length || change.clearDays?.length), {
     message: 'a change names at least one weekday or day',
   });
 export type AvailabilityChangeRequest = z.infer<typeof AvailabilityChangeRequest>;
+
+/** Handy work on a day a diary change would shut: the job, its first such day and its place. */
+export const AvailabilityClash = z.object({
+  jobId: id,
+  title: z.string(),
+  day: z.iso.date(),
+  slot: z.enum(DIARY_SLOTS),
+  /** Held while a customer pays, or booked. */
+  status: z.enum(['held', 'confirmed']),
+});
+export type AvailabilityClash = z.infer<typeof AvailabilityClash>;
+
+/**
+ * The answer to a diary change. `saved` false: nothing was written, because the change would shut a
+ * day with Handy work on it (`clashes`) and did not say whether to keep or move it. `saved` true:
+ * the change is written; `clashes` names the work it shut a day under, and was kept or sent to Ben.
+ */
+export const AvailabilityChangeView = z.object({
+  saved: z.boolean(),
+  clashes: z.array(AvailabilityClash),
+  diary: HandymanAvailabilityView,
+});
+export type AvailabilityChangeView = z.infer<typeof AvailabilityChangeView>;
 
 const Count = z.object({
   count: z.number().int().nonnegative(),
@@ -1357,6 +1387,11 @@ export const QuotePageView = z.object({
   canRefresh: z.boolean(),
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+  /**
+   * The Flex and Relax days are being suggested afresh from the handyman's diary (they had gone
+   * stale): read the page again shortly for them. Absent when nothing is being suggested.
+   */
+  datesRefreshing: z.boolean().optional(),
   /**
    * A payment in progress: the customer started it and the provider has not said how it ended. Until
    * `holdExpiresAt`, when its window ends, the page offers no other date or way to pay, unless the
@@ -2633,7 +2668,7 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['diaries.manage', 'diary.manage_own'],
     body: AvailabilityChangeRequest,
-    response: HandymanAvailabilityView,
+    response: AvailabilityChangeView,
   },
   /** Ben records HMRC's answer to verifying a handyman. Nothing is paid without one. */
   deskCisVerification: {

@@ -44,6 +44,7 @@ import {
   type QuoteVersionView,
   StaleQuoteScopeError,
   setQuoteFlexDays,
+  renewQuoteFlexDays,
   retainQuoteFlexDays,
   loadFlexConfig,
   loadPriceCard,
@@ -440,14 +441,20 @@ export function quoteGateState(version: QuoteVersionView, askedUnderGate: boolea
   };
 }
 
+/**
+ * Suggest the version's Flex and Relax days again from its handyman's diary: `set` them when it has
+ * none yet, `retain` the inherited ones the planner still verifies, or `renew` a sent quote's stale
+ * ones (`quote.flex_renew`).
+ */
 export async function refreshQuoteFlex(
   db: Database,
   context: BusinessContext,
   versionId: string,
   deps: Pick<QuoteAgentLaneDeps, 'vroom' | 'travel'>,
   now: Date,
-  retainInherited = false,
+  mode: 'set' | 'retain' | 'renew' = 'set',
 ): Promise<boolean> {
+  const retainInherited = mode === 'retain';
   const version = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, versionId));
   if (!version?.pricedFor || !['draft', 'held', 'approved', 'offered'].includes(version.status)) return false;
   const handyman = version.pricedFor.slice(6);
@@ -469,6 +476,7 @@ export async function refreshQuoteFlex(
   for (const rule of config.tiers)
     if (!rule.premium)
       days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes)).days;
-  const write = retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
+  const write =
+    mode === 'renew' ? renewQuoteFlexDays : retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
   return write(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);
 }

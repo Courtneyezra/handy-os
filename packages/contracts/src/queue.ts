@@ -79,6 +79,11 @@ export const QUEUE_REGISTRY = {
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */
   'quote.flex_refresh': { payload: z.strictObject({ versionId: id }) },
+  /**
+   * A sent quote's Flex and Relax days have gone stale (first opened, or none still in reach):
+   * suggest fresh ones from the handyman's diary, once a day (captain, 25 Oct 2026).
+   */
+  'quote.flex_renew': { payload: z.strictObject({ versionId: id }) },
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */
   'quote.redraft': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Tell the handyman a job has been offered to him. */
@@ -97,7 +102,8 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),
   },
   /**
-   * Tell the handyman a quote is ready for him, or that a job of his has changed. An offer uses
+   * Tell the handyman a quote is ready for him, that a job of his has changed, or that a customer
+   * has booked and paid for one. An offer uses
    * `offer.notify`. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
    */
@@ -105,7 +111,7 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({
       jobId: id,
       contractorPartyId: id,
-      kind: z.enum(['quote_to_approve', 'job_change', 'date_change']),
+      kind: z.enum(['quote_to_approve', 'job_change', 'date_change', 'booked']),
       subjectId: id,
     }),
   },

@@ -2,7 +2,7 @@
  * Matching: who a job is put to, and in what order. Eligibility reads:
  *
  *   skills        he covers every skill and accreditation returned by `jobNeeds`;
- *   area          the property is inside the radius he works from his base;
+ *   area          the property is inside the radius he works from his base (no base, no area);
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
  * The base order is nearest first, then soonest free. Timeframe preferences adjust ordering
@@ -199,15 +199,14 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     if (!needs.skills.every((skill) => profile.skills.includes(skill))) continue;
     if (!needs.accreditations.every((held) => profile.accreditations.includes(held))) continue;
 
-    // Area: inside his radius. Where either place is unknown there is no distance to refuse on.
-    let distance: number | null = null;
-    if (needs.location && profile.baseLatitude !== null && profile.baseLongitude !== null) {
-      distance = distanceMiles(needs.location, {
-        latitude: profile.baseLatitude,
-        longitude: profile.baseLongitude,
-      });
-      if (distance > profile.radiusMiles) continue;
-    }
+    // Area: inside his radius from his base. A handyman nobody has placed on the map has no area,
+    // so he is offered nothing until Ben gives him a base.
+    if (profile.baseLatitude === null || profile.baseLongitude === null) continue;
+    const distance = distanceMiles(needs.location, {
+      latitude: profile.baseLatitude,
+      longitude: profile.baseLongitude,
+    });
+    if (distance > profile.radiusMiles) continue;
 
     // Availability: through the one resolver. It also answers for whether he still works here.
     if (!(await isEngaged(scope, profile.partyId))) continue;

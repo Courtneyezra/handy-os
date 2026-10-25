@@ -77,7 +77,7 @@ import {
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { closeCheckoutsOfVersion, noteReplacedPaidVersion, pricedLinesOfQuote } from '@handy-os/money';
-import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
+import { dayCapacity, dayFits, SLOT_CAPACITY_MIN, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -396,13 +396,22 @@ async function fittingFlexDays(
   return fitting;
 }
 
+/**
+ * How a write of suggested days treats the days the version holds: `set` the first suggestion (once
+ * per version), `retain` the inherited days the planner still verifies (once per version), or
+ * `renew` them with fresh suggestions for a sent quote whose days have gone stale (once per version
+ * a day; captain, 25 Oct 2026).
+ */
+type FlexWrite = 'set' | 'retain' | 'renew';
+
 async function writeQuoteFlexDays(
   db: Database,
   context: BusinessContext,
   input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
   now: Date = new Date(),
-  retainInherited = false,
+  mode: FlexWrite = 'set',
 ): Promise<boolean> {
+  const retainInherited = mode === 'retain';
   return withBusiness(db, context, async (scope) => {
     await scope.tx
       .select({ id: quoteVersions.id })
@@ -417,9 +426,14 @@ async function writeQuoteFlexDays(
       version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
     )
       return false;
-    if (retainInherited && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
+    if (mode !== 'set' && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
       return false;
-    const key = retainInherited ? `quote.flex_refresh:${version.id}` : `quote.flex_options_set:${version.id}`;
+    const key =
+      mode === 'renew'
+        ? `quote.flex_renewed:${version.id}:${ukDay(now)}`
+        : retainInherited
+          ? `quote.flex_refresh:${version.id}`
+          : `quote.flex_options_set:${version.id}`;
     const [seen] = await scope.tx
       .select({ id: events.id })
       .from(events)
@@ -490,7 +504,17 @@ export async function retainQuoteFlexDays(
   input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
   now: Date = new Date(),
 ): Promise<boolean> {
-  return writeQuoteFlexDays(db, context, input, now, true);
+  return writeQuoteFlexDays(db, context, input, now, 'retain');
+}
+
+/** Replace a sent quote's suggested days with fresh ones, each still one his diary takes. Once a day. */
+export async function renewQuoteFlexDays(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return writeQuoteFlexDays(db, context, input, now, 'renew');
 }
 
 function pricingWithDateTiers(

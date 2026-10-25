@@ -3,7 +3,7 @@
  * One handyman's working days, as Ben keeps them: he confirms the working week (in his name), types a
  * day off or a one-off working day, takes a typed day back, and sees the fortnight customers are offered.
  */
-import type { HandymanAvailabilityView } from '@handy-os/contracts';
+import type { AvailabilityChangeView, HandymanAvailabilityView } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -72,7 +72,7 @@ const confirmed: HandymanAvailabilityView = {
   ],
 };
 
-const answers = (after: HandymanAvailabilityView = confirmed) => ({
+const answers = (after: AvailabilityChangeView = { saved: true, clashes: [], diary: confirmed }) => ({
   ...answer('me', meAs('operator')),
   ...answer('handymanAvailability', imported, { partyId: CRAIG }),
   ...answer('setHandymanAvailability', after, { partyId: CRAIG }),
@@ -146,6 +146,42 @@ describe('a handyman’s working days', () => {
     expect(posts(calls)).toEqual([
       { days: [{ day: '2026-10-12', isAvailable: false }] },
       { clearDays: ['2026-10-09'] },
+    ]);
+  });
+
+  it('names the Handy work a day off would shut, and saves only once Ben keeps it or asks for it to be moved', async () => {
+    const live = answers({
+      saved: false,
+      clashes: [
+        {
+          jobId: '00000000-0000-4000-8000-000000000921',
+          title: 'Fix the dripping kitchen tap',
+          day: '2026-10-12',
+          slot: 'am',
+          status: 'confirmed',
+        },
+      ],
+      diary: imported,
+    });
+    const { calls } = renderApp({ answers: live, at: AT });
+    await userEvent.click(await screen.findByText('Add a day'));
+    const form = screen.getByRole('form', { name: 'Add a day for Test Handyman' });
+    await userEvent.type(within(form).getByLabelText('Day'), '2026-10-12');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save day' }));
+    const question = await within(form).findByRole('group', { name: 'Handy work on those days' });
+    expect(question).toHaveTextContent('Mon 12 Oct, morning: Fix the dripping kitchen tap (booked)');
+    expect(within(form).queryByRole('status')).not.toBeInTheDocument();
+
+    Object.assign(
+      live,
+      answer('setHandymanAvailability', { saved: true, clashes: [], diary: confirmed }, { partyId: CRAIG }),
+    );
+    await userEvent.click(within(question).getByRole('button', { name: 'Ask Ben to move it' }));
+    expect(await within(form).findByText('Mon 12 Oct saved in your name.')).toBeInTheDocument();
+    expect(within(form).queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      { days: [{ day: '2026-10-12', isAvailable: false }] },
+      { days: [{ day: '2026-10-12', isAvailable: false }], clashes: 'move' },
     ]);
   });
 
