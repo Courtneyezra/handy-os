@@ -39,15 +39,15 @@ image and claim.
 Each source file was read for names, phone numbers, email addresses, postcodes, thread and quote
 references, photos and credentials before anything was taken from it.
 
-| Found in the source                                                                                 | Treatment                                                                                                                                |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Default contractor identity ("Craig"), its avatar, banner and gallery images, the estimator's photo | not taken. The page shows the accepting handyman's skin: first name, and the photo and introduction his profile carries, or his initial. |
-| Placeholder testimonials ("Mark D.", "James P.") with places, marked "Verified"                     | not taken. No review is shown until there is a verified one.                                                                             |
-| Hardcoded "4.9", "300+ reviews", "214 jobs", "500+ jobs", "£2M insured", "AXA", "DBS checked"       | not taken. Trust is shown only from the business's own settings (`trust` on the page).                                                   |
-| "Ben's checking who's free near {outward postcode}"                                                 | replaced by "Opening your checked quote": the handyman was matched and checked his quote before the link went.                           |
-| Wistia video ids, PostHog and A/B assignment, Google Maps static map                                | not taken                                                                                                                                |
-| The paid add-on menu ("add a small job, 25% off") and payment toggles | Payment choices use Handy OS money rules; accepted deferrals are recorded in [the port record](quote-page-port/README.md#accepted-differences). |
-| Handy logo image, product thumbnails                                                                | not taken. The page shows the business name as its wordmark, and neutral tiles where thumbnails were.                                    |
+| Found in the source                                                                                 | Treatment                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default contractor identity ("Craig"), its avatar, banner and gallery images, the estimator's photo | not taken. The page shows the accepting handyman's skin: first name, and the photo and introduction his profile carries, or his initial.        |
+| Placeholder testimonials ("Mark D.", "James P.") with places, marked "Verified"                     | not taken. No review is shown until there is a verified one.                                                                                    |
+| Hardcoded "4.9", "300+ reviews", "214 jobs", "500+ jobs", "£2M insured", "AXA", "DBS checked"       | not taken. Trust is shown only from the business's own settings (`trust` on the page).                                                          |
+| "Ben's checking who's free near {outward postcode}"                                                 | replaced by "Opening your checked quote": the handyman was matched and checked his quote before the link went.                                  |
+| Wistia video ids, PostHog and A/B assignment, Google Maps static map                                | not taken                                                                                                                                       |
+| The paid add-on menu ("add a small job, 25% off") and payment toggles                               | Payment choices use Handy OS money rules; accepted deferrals are recorded in [the port record](quote-page-port/README.md#accepted-differences). |
+| Handy logo image, product thumbnails                                                                | not taken. The page shows the business name as its wordmark, and neutral tiles where thumbnails were.                                           |
 
 ## What changed on the way
 
