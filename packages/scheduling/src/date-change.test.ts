@@ -8,6 +8,16 @@ describe('late-change boundary (rulings 136, 230)', () => {
     expect(lateDateChangeFee('2026-10-07', 'am', new Date(start.getTime() - 86_400_000))).toBe(0);
     expect(lateDateChangeFee('2026-10-07', 'am', new Date(start.getTime() - 86_400_000 + 1))).toBe(1500);
   });
+  it('uses an 08:00–17:00 afternoon for fees and the started boundary', () => {
+    const window = { startTime: '08:00', endTime: '17:00' };
+    const start = bookedStart('2026-10-26', 'pm', window);
+    expect(start.toISOString()).toBe('2026-10-26T13:00:00.000Z');
+    expect(lateDateChangeFee('2026-10-26', 'pm', new Date('2026-10-25T13:00:00Z'), window)).toBe(0);
+    expect(lateDateChangeFee('2026-10-26', 'pm', new Date('2026-10-25T13:30:00Z'), window)).toBe(1500);
+    expect(start <= new Date('2026-10-26T13:30:00Z')).toBe(true);
+    expect(bookedStart('2026-10-26', 'am', window).toISOString()).toBe('2026-10-26T08:00:00.000Z');
+    expect(bookedStart('2026-10-26', 'full_day', window).toISOString()).toBe('2026-10-26T08:00:00.000Z');
+  });
   it('uses the booked slot start and elapsed time over the UK clock change', () => {
     expect(bookedStart('2026-10-26', 'pm').toISOString()).toBe('2026-10-26T14:00:00.000Z');
     expect(bookedStart('2026-03-30', 'am').toISOString()).toBe('2026-03-30T08:00:00.000Z');

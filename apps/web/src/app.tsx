@@ -17,6 +17,7 @@ import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
+import { DeskAvailability } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
@@ -187,6 +188,13 @@ function Screens({ me }: { me: MeView }) {
         <Gate me={me} route="deskExceptions">
           <DeskQuality />
         </Gate>
+      </Route>
+      <Route path="/desk/handymen/:partyId/availability">
+        {({ partyId }) => (
+          <Gate me={me} route="deskHandymen">
+            <DeskAvailability partyId={partyId} />
+          </Gate>
+        )}
       </Route>
       <Route path="/desk/handymen">
         <Gate me={me} route="deskHandymen">

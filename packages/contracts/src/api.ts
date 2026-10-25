@@ -881,6 +881,126 @@ export type DeskHandyman = z.infer<typeof DeskHandyman>;
 export const DeskHandymenView = z.object({ people: z.array(DeskHandyman) });
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
 
+/** A time of day on the 24-hour clock, 'HH:MM'. */
+const timeOfDay = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+/**
+ * Where a day of a handyman's diary stands, as the one resolver reads it: why it is open (his typed
+ * day, his standing week), or why not (past, no longer working with us, blocked by the business, a
+ * day off, a bank holiday, nothing opens it).
+ */
+export const DIARY_DAY_BASES = [
+  'typed_day',
+  'standing_pattern',
+  'holiday',
+  'nothing',
+  'past',
+  'not_engaged',
+  'blocked',
+  'bank_holiday',
+] as const;
+export type DiaryDayBasis = (typeof DIARY_DAY_BASES)[number];
+
+/**
+ * The state of a standing week: `published` offers days; `unconfirmed` has days nobody has vouched
+ * for, so nothing is offered; `switched_off` has every day off; `never_published` has none;
+ * `retired` belongs to someone who no longer works with us.
+ */
+export const STANDING_WEEK_STATES = [
+  'published',
+  'unconfirmed',
+  'switched_off',
+  'never_published',
+  'retired',
+] as const;
+export type StandingWeekState = (typeof STANDING_WEEK_STATES)[number];
+
+/**
+ * One handyman's diary as whoever keeps it sees it (PRD requirement 15's diary capacity): his standing
+ * week with who vouched for each day, the days typed in from today, and the next fortnight as
+ * customers will be offered it. `vouchedBy` is a person's name, or null for a day nobody has vouched
+ * for; "Handy" stands for a system that wrote it.
+ */
+export const HandymanAvailabilityView = z.object({
+  partyId: id,
+  name: z.string(),
+  state: z.enum(STANDING_WEEK_STATES),
+  /** Published, but nobody has vouched for it in a quarter: it still offers, and wants a look. */
+  isStale: z.boolean(),
+  week: z.array(
+    z.object({
+      /** 0 is Sunday, 6 is Saturday. */
+      dayOfWeek: z.number().int().min(0).max(6),
+      isActive: z.boolean(),
+      startTime: timeOfDay,
+      endTime: timeOfDay,
+      vouchedBy: z.string().nullable(),
+      vouchedAt: at.nullable(),
+    }),
+  ),
+  /** The days typed in from today on: a day off, or a one-off day with its hours. */
+  typedDays: z.array(
+    z.object({
+      day: z.iso.date(),
+      isAvailable: z.boolean(),
+      startTime: timeOfDay.nullable(),
+      endTime: timeOfDay.nullable(),
+      setBy: z.string(),
+      setAt: at,
+    }),
+  ),
+  /** From today, the days as the resolver offers them: the minutes still free in each half. */
+  diary: z.array(
+    z.object({
+      day: z.iso.date(),
+      offered: z.boolean(),
+      basis: z.enum(DIARY_DAY_BASES),
+      startTime: timeOfDay.nullable(),
+      endTime: timeOfDay.nullable(),
+      morningMinutes: z.number().int().nonnegative(),
+      afternoonMinutes: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
+
+/**
+ * A change to a handyman's diary, made and vouched for by whoever sends it. `week` sets weekdays of
+ * the standing week (switching one off keeps its hours); `days` types days in, from today on (a day
+ * off has no hours; a one-off working day has its hours); `clearDays` takes typed days back, so the
+ * standing week decides them again. A day is named once.
+ */
+export const AvailabilityChangeRequest = z
+  .strictObject({
+    week: z
+      .array(
+        z.strictObject({
+          dayOfWeek: z.number().int().min(0).max(6),
+          isActive: z.boolean(),
+          startTime: timeOfDay,
+          endTime: timeOfDay,
+        }),
+      )
+      .max(7)
+      .optional(),
+    days: z
+      .array(
+        z.strictObject({
+          day: z.iso.date(),
+          isAvailable: z.boolean(),
+          startTime: timeOfDay.optional(),
+          endTime: timeOfDay.optional(),
+        }),
+      )
+      .max(92)
+      .optional(),
+    clearDays: z.array(z.iso.date()).max(92).optional(),
+  })
+  .refine((change) => Boolean(change.week?.length || change.days?.length || change.clearDays?.length), {
+    message: 'a change names at least one weekday or day',
+  });
+export type AvailabilityChangeRequest = z.infer<typeof AvailabilityChangeRequest>;
+
 const Count = z.object({
   count: z.number().int().nonnegative(),
   jobs: z.array(JobRef),
@@ -2467,6 +2587,20 @@ export const API_ROUTES = {
     path: '/v1/desk/cis/returns/:date',
     anyOf: ['desk.view_all'],
     response: CisReturnView,
+  },
+  /** A handyman's diary as its keeper sees it: Ben for anyone, the handyman for himself. */
+  handymanAvailability: {
+    path: '/v1/handymen/:partyId/availability',
+    anyOf: ['diaries.manage', 'diary.manage_own'],
+    response: HandymanAvailabilityView,
+  },
+  /** Ben, or the handyman for himself, sets the standing week and days off, vouching for them. */
+  setHandymanAvailability: {
+    path: '/v1/handymen/:partyId/availability',
+    method: 'POST',
+    anyOf: ['diaries.manage', 'diary.manage_own'],
+    body: AvailabilityChangeRequest,
+    response: HandymanAvailabilityView,
   },
   /** Ben records HMRC's answer to verifying a handyman. Nothing is paid without one. */
   deskCisVerification: {

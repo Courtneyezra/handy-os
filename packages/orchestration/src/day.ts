@@ -29,7 +29,7 @@ import {
 import {
   capacityOverDays,
   dayFits,
-  SLOT_TIMES,
+  dayHalves,
   ukDay,
   ukParts,
   type DayCapacity,
@@ -146,18 +146,19 @@ export const minuteOf = (time: string): number => {
 };
 
 /**
- * The day as the resolver reads it: each half cut to his working window, and whether it is free.
+ * The day as the resolver reads it: his hours as a morning and an afternoon (`dayHalves`), and
+ * whether each is free.
  * Today starts no earlier than now.
  */
 export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
   const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
-  const open = Math.max(earliest, minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start));
-  const close = minuteOf(day.window?.endTime || SLOT_TIMES.full_day.end);
+  const halves = dayHalves(day.window);
   const period = (half: HalfDay): WorkPeriod | null => {
-    const start = Math.max(open, minuteOf(SLOT_TIMES[half].start));
-    const end = Math.min(close, minuteOf(SLOT_TIMES[half].end));
-    return start < end ? { start, end } : null;
+    const own = halves[half];
+    if (!own) return null;
+    const start = Math.max(earliest, own.start);
+    return start < own.end ? { start, end: own.end } : null;
   };
   return {
     am: period('am'),

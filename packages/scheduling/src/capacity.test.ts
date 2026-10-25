@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dayFits, daysNeeded, resolveDay, startDays, type DayCapacity, type DayFacts } from './capacity';
-import { timeRangeCoversSlot } from './slot-times';
+import { dayHalves, timeRangeCoversSlot } from './slot-times';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
 /** Tuesday 6 October 2026, 10:00 in the UK (BST). */
@@ -82,16 +82,25 @@ describe('one day', () => {
     expect(resolveDay(facts({ day: christmas, standing: null }), NOW)).toMatchObject({ basis: 'nothing' });
   });
 
-  it('a half counts only when the window covers it', () => {
+  it('his own hours are a morning and an afternoon: a normal working day sells both, and a full day', () => {
     const window = (startTime: string, endTime: string) =>
       resolveDay(facts({ standing: { startTime, endTime } }), NOW).freeMinutes;
-    expect(window('09:00', '13:00')).toEqual({ am: 240, pm: 0 });
-    expect(window('08:00', '17:00')).toEqual({ am: 240, pm: 0 });
-    expect(window('13:00', '18:00')).toEqual({ am: 0, pm: 240 });
-    expect(window('10:00', '17:00')).toEqual({ am: 0, pm: 0 });
-    expect(resolveDay(facts({ standing: { startTime: '10:00', endTime: '17:00' } }), NOW).offered).toBe(
-      false,
+    // Captain, 25 Oct 2026: an 08:00 to 17:00 day sells afternoons and full days.
+    expect(window('08:00', '17:00')).toEqual({ am: 240, pm: 240 });
+    expect(window('09:00', '17:00')).toEqual({ am: 240, pm: 240 });
+    expect(window('08:00', '16:30')).toEqual({ am: 240, pm: 240 });
+    expect(window('07:30', '15:30')).toEqual({ am: 240, pm: 240 });
+    expect(window('10:00', '18:00')).toEqual({ am: 240, pm: 240 });
+    expect(dayFits(resolveDay(facts({ standing: { startTime: '08:00', endTime: '17:00' } }), NOW), 480)).toBe(
+      true,
     );
+    // A day on one side of midday is a morning, or an afternoon, alone.
+    expect(window('09:00', '13:00')).toEqual({ am: 240, pm: 0 });
+    expect(window('13:00', '18:00')).toEqual({ am: 0, pm: 240 });
+    // A short day holds what its hours allow, a whole half day kept where midday leaves one.
+    expect(window('09:00', '14:00')).toEqual({ am: 240, pm: 60 });
+    expect(window('10:00', '17:00')).toEqual({ am: 180, pm: 240 });
+    expect(window('09:00', '12:00')).toEqual({ am: 180, pm: 0 });
   });
 
   it('today’s halves shut at their cut-off hours, by the UK clock', () => {
@@ -177,6 +186,33 @@ describe('slots and days', () => {
     expect(timeRangeCoversSlot('14:00', '18:00', 'pm')).toBe(true);
     expect(timeRangeCoversSlot(null, null, 'full_day')).toBe(true);
     expect(timeRangeCoversSlot(null, '13:00', 'pm')).toBe(false);
+  });
+
+  it('splits his hours at midday, keeping the standard day and moving the split so a long day holds two halves', () => {
+    const at = (h: number, m = 0) => h * 60 + m;
+    expect(dayHalves({ startTime: '09:00', endTime: '18:00' })).toEqual({
+      am: { start: at(9), end: at(13) },
+      pm: { start: at(14), end: at(18) },
+    });
+    expect(dayHalves({ startTime: '08:00', endTime: '17:00' })).toEqual({
+      am: { start: at(8), end: at(13) },
+      pm: { start: at(13), end: at(17) },
+    });
+    expect(dayHalves({ startTime: '08:00', endTime: '16:30' })).toEqual({
+      am: { start: at(8), end: at(12, 30) },
+      pm: { start: at(12, 30), end: at(16, 30) },
+    });
+    expect(dayHalves({ startTime: '10:00', endTime: '18:00' })).toEqual({
+      am: { start: at(10), end: at(14) },
+      pm: { start: at(14), end: at(18) },
+    });
+    expect(dayHalves({ startTime: '14:00', endTime: '18:00' })).toEqual({
+      am: null,
+      pm: { start: at(14), end: at(18) },
+    });
+    expect(dayHalves({ startTime: null, endTime: null })).toEqual(
+      dayHalves({ startTime: '09:00', endTime: '18:00' }),
+    );
   });
 
   it('knows a calendar day from something that only looks like one', () => {

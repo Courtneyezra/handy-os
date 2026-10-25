@@ -47,6 +47,10 @@ export const CAPABILITIES = [
   'knowledge.approve',
   /** Approve an entry on a reserved topic, money, a guarantee, insurance or safety, or one the table does not name: Ben's (rulings 140, 249). */
   'knowledge.approve_reserved',
+  /** Keep any handyman's standing week and days off, vouching for them: what the diary offers customers. */
+  'diaries.manage',
+  /** Keep one's own standing week and days off, vouching for them. */
+  'diary.manage_own',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -79,6 +83,7 @@ const STAFF: readonly Capability[] = [
   'contacts.lift_stop',
   'knowledge.edit',
   'knowledge.approve',
+  'diaries.manage',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
@@ -94,8 +99,10 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'knowledge.edit',
     'knowledge.approve',
     'knowledge.approve_reserved',
+    'diaries.manage',
   ],
   contractor: [
+    'diary.manage_own',
     'offers.respond',
     'jobs.view_assigned',
     'quotes.approve_within_guardrails',

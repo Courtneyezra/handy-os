@@ -128,7 +128,15 @@ tracker and the web form:
   sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
   (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
-  payees. **Record HMRC verification** records HMRC’s answer after verification outside Handy;
+  payees. **Working days and days off** opens `/desk/handymen/:partyId/availability`:
+  Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
+  in his name. **Add a day** records a day off or a one-off working day with its own hours;
+  **Take back** makes that date follow the standing week again. Dates can be changed from today
+  up to a year ahead. The panel shows who confirmed the week, flags an old confirmation and previews
+  the next two weeks after bookings and payment holds. The handyman's own availability screen is
+  not built yet. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
+  owns how those hours become customer slots.
+  **Record HMRC verification** records HMRC’s answer after verification outside Handy;
   legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked

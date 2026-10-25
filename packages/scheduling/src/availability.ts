@@ -123,6 +123,8 @@ export async function setTypedDay(
     endTime: input.endTime ?? null,
     setBy: input.by,
     setAt: now,
+    clearedBy: null,
+    clearedAt: null,
   };
   const [held] = await scope.tx
     .select({ id: availabilityExceptions.id })
@@ -164,6 +166,43 @@ export async function setTypedDay(
     partyId: input.partyId,
   });
   return { exceptionId };
+}
+
+/**
+ * Take a typed day back: the standing week decides the day again. The row stays, saying who took it
+ * back and when (nothing is deleted). A day with nothing typed, or already taken back, changes
+ * nothing; `cleared` says which happened.
+ */
+export async function clearTypedDay(
+  scope: BusinessScope,
+  input: { partyId: string; day: string; by: Actor },
+  now: Date = new Date(),
+): Promise<{ cleared: boolean }> {
+  checkParty(input.partyId);
+  checkDay(input.day);
+  const [row] = await scope.tx
+    .update(availabilityExceptions)
+    .set({ clearedBy: input.by, clearedAt: now })
+    .where(
+      and(
+        eq(availabilityExceptions.businessId, scope.businessId),
+        eq(availabilityExceptions.partyId, input.partyId),
+        eq(availabilityExceptions.day, input.day),
+        isNull(availabilityExceptions.clearedAt),
+      ),
+    )
+    .returning({ id: availabilityExceptions.id });
+  if (!row) return { cleared: false };
+  await appendEvent(scope, {
+    type: 'availability.exception_cleared',
+    actor: input.by,
+    subjectId: row.id,
+    payload: { partyId: input.partyId, day: input.day },
+    idempotencyKey: `availability.exception_cleared:${row.id}:${now.toISOString()}`,
+    occurredAt: now,
+    partyId: input.partyId,
+  });
+  return { cleared: true };
 }
 
 const liveBlock = (scope: BusinessScope, day: string) =>

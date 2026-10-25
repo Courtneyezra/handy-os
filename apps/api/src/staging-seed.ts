@@ -144,12 +144,13 @@ export async function seedStaging(
               eq(schema.availabilityPatterns.partyId, id),
             ),
           );
+        // A normal trade day: his hours are a morning and an afternoon, so it sells either, or a full day.
         for (const dayOfWeek of [1, 2, 3, 4, 5]) {
           if (days.some((day) => day.dayOfWeek === dayOfWeek)) continue;
           await setStandingDay(scope, {
             partyId: id,
             dayOfWeek,
-            startTime: '09:00',
+            startTime: '08:00',
             endTime: '17:00',
             isActive: true,
             by,

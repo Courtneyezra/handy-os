@@ -14,7 +14,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { confirmBooking, holdSlot, type SlotType } from '@handy-os/scheduling';
+import { confirmBooking, holdSlot, setStandingDay, type SlotType } from '@handy-os/scheduling';
 import recorded from './fixtures/vroom-solution.json' with { type: 'json' };
 import { suggestSlots, type SuggestSlotsInput } from './suggest-slots';
 import { addTestHandyman, addTestJob, milesNorth } from './testing';
@@ -255,6 +255,36 @@ describe('suggested days for a tier', () => {
       const travel = problem.matrices.car.durations;
       expect((travel[base]![a]! + travel[a]![b]! + travel[b]![base]!) / 60).toBe(34);
     }
+  });
+
+  it('sends VROOM his own morning and afternoon when his day is not the standard one', async () => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      days: [2],
+      base: milesNorth(0),
+      now: NOW,
+    });
+    // An 08:00 to 17:00 Tuesday: a morning to 13:00 and an afternoon from 13:00 (captain, 25 Oct 2026).
+    await inFirst((scope) =>
+      setStandingDay(
+        scope,
+        { partyId, dayOfWeek: 2, startTime: '08:00', endTime: '17:00', isActive: true, by: FIXTURE },
+        new Date(NOW.getTime() - 60_000),
+      ),
+    );
+    await leadJob(partyId, { minutes: 60, north: 1 }, '2026-11-10', 'am');
+    const { vroom, asked } = recordedVroom('http://127.0.0.1:3000');
+    await inFirst((scope) =>
+      suggestSlots(
+        scope,
+        { ...input(partyId, 'flex'), place: { ...milesNorth(3) }, windowDays: 1, jobMinutes: 60 },
+        NOW,
+        { vroom },
+      ),
+    );
+    const problem = asked[0]!;
+    expect(problem.jobs.find((job) => job.id === 1)!.time_windows).toEqual([[8 * 3600, 12 * 3600]]);
+    expect(problem.jobs.find((job) => job.id === 1000)!.time_windows).toEqual([[13 * 3600, 16 * 3600]]);
   });
 
   it('checks both half-day placements beside a booking and unbooked lead work', async () => {
