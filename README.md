@@ -178,7 +178,7 @@ the job's details or to report extra work.
 1. **M1 An offer lands** ([S4](docs/design/v1-screens.html#S4A)). A notification, then one card: the job,
    the area, the photos, the time, what he earns, and the clock. The customer's price is not on it.
 2. **M2 Accepts or declines** ([S4](docs/design/v1-screens.html#S4A)). Two buttons. Declining costs him
-   nothing. Silence for 30 working minutes passes the job on.
+   nothing. Silence until the [offer clock expires](packages/orchestration/README.md) passes the job on.
 3. **M3 Checks the draft** ([S5](docs/design/v1-screens.html#S5B), [S5-C](docs/design/v1-screens.html#S5C)).
    Plus and minus move each task's time in fixed steps. Materials come from the price list, or from a
    receipt photo if the item is missing. The engine sets the price. He sees his pay.
@@ -487,7 +487,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Error.** Accept or decline did not go through. The offer is still his, the clock is unchanged, and he can try again.
   Notice delivery and Ben's queue when a notice cannot send are described in
   [deployment guidance](docs/deploy.md#what-is-ready-and-what-is-not).
-- **Expired.** The 30 working minutes have passed. The screen says it has gone to the next handyman.
+- **Expired.** The [offer clock](packages/orchestration/README.md) has run out. The screen says it has gone to the next handyman.
   Accept is gone.
 - **Waiting.** Outside working hours the clock is paused and the screen says it starts at 8am. The offer is still his.
 - **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. See the
@@ -1243,8 +1243,8 @@ This decides whether S13-A ends on "Send to her" or "Send to Ben", and whether S
 ### How long she waits between scoping and the quote
 
 S1 shows one holding line, and in the example about three quarters of an hour while a handyman accepts
-and approves. No target is set. The chain can be two handymen at 30 working minutes each, and then
-Ben, and outside working hours each clock waits until 8am. The founder view already counts "enquiry
+and approves. No target is set. The chain can wait for two handymen's
+[offer clocks](packages/orchestration/README.md), and then Ben. The founder view already counts "enquiry
 to quote" (S12), so whatever the target is, that number is how it will be seen.
 
 What is not decided: the acceptable wait, what she is told if it runs long, and whether a second

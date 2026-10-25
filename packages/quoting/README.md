@@ -479,11 +479,12 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   price. The actor run is limited to what is left, through its `maxResults` and Apify's own
   `maxItems` and `maxTotalChargeUsd`, so Apify stops it there. When nothing is left the crawl ends,
   completed, with `stoppedBy: spend_cap`. The steps it did not reach keep their prices.
-- **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, held once in
+- **The markup** is not a materials setting. It is one business percentage on the cost ex VAT, held once in
   `pricing.materials_margin_percent`: the engine prices with it, and the price card and the default
   rate card (`quoting.price_card`, `quoting.rate_card`) take it when they are read, so a stored card
   cannot carry a markup of its own and the setter refuses one (`settings-registry.test.ts`). A
-  handyman's own card does not set the customer's markup.
+  handyman's own card does not set the customer's markup. The [pricing schema and defaults](src/settings.ts)
+  own its supported range and default.
 - **Proof.** `src/materials/materials.test.ts` covers the crawl (cadence, resuming an interrupted
   crawl without pricing anything twice, leaving the unreached items alone, the spend cap, failed
   and stopped actor runs, polling), the trade price list, the settings, the allow list and what the

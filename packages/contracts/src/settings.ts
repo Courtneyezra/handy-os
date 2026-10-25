@@ -6,7 +6,7 @@
  * The value's shape is the owning package's to check before it writes (the money settings below,
  * `QUOTING_SETTINGS` and the pricing and materials schemas in @handy-os/quoting, the call settings in
  * @handy-os/comms, the routing settings in @handy-os/orchestration); the registry names the key and
- * its kind, so the writer and the founder's settings page read one list.
+ * its kind for the writer and a future founder settings page.
  */
 import type { SettingKind } from './vocabulary';
 

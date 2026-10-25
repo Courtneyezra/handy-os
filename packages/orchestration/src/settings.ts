@@ -28,7 +28,7 @@ export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
 /** The business's own figure for it, in working minutes, when it has set one. */
 export const OFFER_TIMEOUT_SETTING = 'matching.offer_timeout_minutes';
 /**
- * The hours the thirty minutes are counted in. The decision fixes the opening ("out of hours the
+ * The hours the offer timeout is counted in. The decision fixes the opening ("out of hours the
  * clock waits until 8am") and not the close or the days, so the default is the business's contact
  * hours: every day, 08:00 to 20:00.
  */
