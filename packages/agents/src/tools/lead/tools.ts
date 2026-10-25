@@ -74,7 +74,6 @@ const allMatches = (re: RegExp, text: string): string[] =>
     text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)),
     (m) => m[0],
   );
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
@@ -951,23 +950,20 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const citedWords = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])].map(
       (key) => known.find((entry) => entry.key === key)!.words,
     );
-    const entryTerms = citedWords
-      .flatMap((words) => [
-        ...allMatches(
-          new RegExp('(?:' + RE_FIGURE.source + ')(?:\\s+(?:million|billion|thousand))?', 'i'),
-          words,
-        ),
-        ...allMatches(RE_DATE_TIME_DURATION, words),
-      ])
-      .sort((a, b) => b.length - a.length);
+    const expression = new RegExp(
+      '(?<![a-z0-9_.,])(?:(?:' +
+        RE_FIGURE.source +
+        ')(?:[kmb]\\b|\\s+(?:million|billion|thousand)\\b)?|' +
+        RE_DATE_TIME_DURATION.source +
+        ')(?![a-z0-9_]|[.,]\\d)',
+      'i',
+    );
+    const entryTerms = new Set(
+      citedWords.flatMap((words) => allMatches(expression, words)).map((term) => term.toLowerCase()),
+    );
     const linkless = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
-    const checked = entryTerms.reduce(
-      (rest, term) =>
-        rest.replace(
-          new RegExp('(?<![a-z0-9_.,])' + escapeRegExp(term) + '(?![a-z0-9_]|[.,]\\d)', 'gi'),
-          ' ',
-        ),
-      linkless,
+    const checked = linkless.replace(new RegExp(expression.source, 'gi'), (term) =>
+      entryTerms.has(term.toLowerCase()) ? ' ' : term,
     );
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)

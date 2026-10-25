@@ -1453,6 +1453,47 @@ describe('a business claim in a reply', () => {
     expect(other.refused).toMatch(/no price/);
   });
 
+  it.each(['£2M', '£2m', '£250k', '£2 million', '£2.5 million'])(
+    'accepts the complete approved amount %s',
+    async (amount) => {
+      const words = `We have ${amount} public liability cover.`;
+      const c = toolContext(leadCase(), {
+        ports: { knowledge: () => [{ ...INSURANCE, words }] },
+      });
+      const run = await runLeadTool(
+        'send_message',
+        { text: `${words} [kb:insurance]`, template: null },
+        ALL,
+        c,
+      );
+      expect(run.refused).toBeUndefined();
+      expect(c.state.reply?.text).toBe(words);
+    },
+  );
+
+  it.each([
+    ['£2M', '£20M'],
+    ['£2M', '£250'],
+    ['£2m', '£20m'],
+    ['£250k', '£250'],
+    ['£2', '£2M'],
+    ['£2', '£2 million'],
+    ['£2.5 million', '£2.5'],
+    ['£2.5 million', '£2.5 millionth'],
+  ])('refuses %s changed to %s', async (approved, amount) => {
+    const c = toolContext(leadCase(), {
+      ports: { knowledge: () => [{ ...INSURANCE, words: `We have ${approved} public liability cover.` }] },
+    });
+    const run = await runLeadTool(
+      'send_message',
+      { text: `We have ${amount} public liability cover. [kb:insurance]`, template: null },
+      ALL,
+      c,
+    );
+    expect(run.refused).toMatch(/no price/);
+    expect(c.state.reply).toBeNull();
+  });
+
   it.each([
     ['£2 million', '£250', /no price/],
     ['£15', '£150', /no price/],
