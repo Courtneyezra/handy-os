@@ -40,8 +40,9 @@ the property.
 Also in V1, from the same definition and the 6 October additions:
 
 - The offer chain. The system suggests a handyman from skills, area and availability. He accepts or
-  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 minutes
-  in working hours. Outside those hours the clock waits until 8am. Declining is free.
+  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 working
+  minutes by default, set per business by `matching.offer_timeout_minutes` (see the
+  [offer clock](packages/orchestration/README.md)). Outside those hours the clock waits until 8am. Declining is free.
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
@@ -132,7 +133,7 @@ later rebook or recommend us.
    that quote.
 5. **H5 Picks a date and pays the deposit** ([S2](docs/design/v1-screens.html#S2B)). Real free slots from
    that handyman's diary sit on the quote. One button books the chosen slot and pays the deposit. The
-   slot is held while the payment goes through. The deposit amount is open (section 6).
+   slot is held while the payment goes through. See [the money guide](packages/money/README.md) for deposit terms.
 6. **H6 Gets a confirmation** ([S3](docs/design/v1-screens.html#S3)). Who is coming and when, on WhatsApp
    and on the same link, now a tracker. The day-of questions appear here (ruling 257). Journey
    `booked-job-questions`: questions about the day, what is included and how to pay are answered from
@@ -1253,12 +1254,9 @@ together and will send it here." She is not chased in that gap.
 
 ### Deposit size
 
-The captain was asked how big the deposit is and chose "something else", with no note. The prototype keeps a
-placeholder figure on the book-and-pay button and shows the balance underneath. S2, S3, S13-B and S14
-all repeat that pair of figures, so they have to stay in step.
-
-The options left open on the prototype: a percentage of the price, a flat fee, enough to cover the
-materials, or something else. The button's job is settled either way. One press books the slot and pays the deposit.
+The deposit is all of the materials plus 30% of the labour by default, set per business by
+`pricing.deposit_percent`, with `pricing.pay_in_full_discount_percent` for paying in full. See
+[the money guide](packages/money/README.md) for the terms. One press books the slot and pays the deposit.
 
 ### Handyman pay and materials
 
