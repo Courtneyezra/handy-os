@@ -459,8 +459,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       ctx.state.quotePence.length,
       ctx.state.reply?.text ?? null,
     ]);
-  // A closing answer that says it replied without ever calling send_message is told so, once (golden
-  // conversation 113, 25 Oct 2026: "sending a brief reminder" with no send_message, so nothing went).
+  // A closing answer that says it replied on a turn that called no tool at all is told so, once (golden
+  // conversation 113, 25 Oct 2026: "sending a brief reminder" with no tool call, so nothing went).
   let toldUnsent = false;
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
@@ -488,9 +488,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (
         res.output.outcome === 'replied' &&
         !ctx.state.reply &&
-        !toolCalls.some((call) => call.name === 'send_message') &&
+        !toolCalls.length &&
         !toldUnsent &&
-        toolCalls.length < config.toolBudget &&
         round < config.toolBudget
       ) {
         toldUnsent = true;
