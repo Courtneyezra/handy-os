@@ -38,6 +38,8 @@ const dashboard = await seedDashboardFixtures(database.db, business, now(), (job
 );
 const handyman = await seedFixtureHandyman(database.db, business, 'Sam Sample', now());
 const quote = await seedQuoteFixture(database.db, business, { handyman });
+const availabilityHandyman = await seedFixtureHandyman(database.db, business, 'Diary Example', now());
+const availabilityQuote = await seedQuoteFixture(database.db, business, { handyman: availabilityHandyman });
 // WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
 // tiers, whose customer answers each line and picks a tier.
 const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example', now());
@@ -180,6 +182,7 @@ const server = serve({
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
+        availabilityQuote,
         quote,
         draft,
         dashboard,

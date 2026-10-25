@@ -250,30 +250,30 @@
         "availability_exceptions_business_id_businesses_id_fk": {
           "name": "availability_exceptions_business_id_businesses_id_fk",
           "tableFrom": "availability_exceptions",
+          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
-          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "availability_exceptions_party_fk": {
           "name": "availability_exceptions_party_fk",
           "tableFrom": "availability_exceptions",
+          "tableTo": "parties",
           "columnsFrom": [
             "business_id",
             "party_id"
           ],
-          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -288,16 +288,24 @@
       "uniqueConstraints": {
         "availability_exceptions_day_key": {
           "name": "availability_exceptions_day_key",
+          "nullsNotDistinct": false,
           "columns": [
             "business_id",
             "party_id",
             "day"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
+        "availability_exceptions_cleared_by_check": {
+          "name": "availability_exceptions_cleared_by_check",
+          "value": "\"availability_exceptions\".\"cleared_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        },
+        "availability_exceptions_cleared_check": {
+          "name": "availability_exceptions_cleared_check",
+          "value": "(\"availability_exceptions\".\"cleared_at\" is null) = (\"availability_exceptions\".\"cleared_by\" is null)"
+        },
         "availability_exceptions_start_check": {
           "name": "availability_exceptions_start_check",
           "value": "\"availability_exceptions\".\"start_time\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'"

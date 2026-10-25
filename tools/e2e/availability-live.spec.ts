@@ -8,8 +8,9 @@ test('Ben confirms hours, overrides dates, and switches off an invalid edited we
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
   await page.goto('/desk/handymen');
   await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Diary Example' })
     .getByRole('link', { name: /Working days/i })
-    .first()
     .click();
   const week = page.getByRole('form', { name: /Working week for/ });
   await expect(week).toBeVisible();
@@ -30,25 +31,25 @@ test('Ben confirms hours, overrides dates, and switches off an invalid edited we
   const day = page.getByRole('form', { name: /Add a day for/ });
   await day.getByLabel('Day', { exact: true }).fill('2026-10-12');
   await day.getByRole('button', { name: 'Save day' }).click();
-  await expect(page.getByRole('list', { name: 'Typed days' })).toContainText('Mon 12 Oct day off');
+  await expect(page.getByRole('list', { name: 'Typed days' })).toContainText(/Mon,? 12 Oct day off/);
   await page.screenshot({ path: `${evidence}/day-off.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Take back Mon 12 Oct' }).click();
-  await expect(page.getByRole('button', { name: 'Take back Mon 12 Oct' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Take back Mon,? 12 Oct$/ }).click();
+  await expect(page.getByRole('button', { name: /^Take back Mon,? 12 Oct$/ })).toHaveCount(0);
   await day.getByLabel('Day', { exact: true }).fill('2026-10-10');
   await day.getByLabel('What it is').selectOption('working');
   await day.getByRole('button', { name: 'Save day' }).click();
   await expect(page.getByRole('list', { name: 'Typed days' })).toContainText(
-    'Sat 10 Oct working 08:00 to 17:00',
+    /Sat,? 10 Oct working 08:00 to 17:00/,
   );
   await expect(
     page
       .getByRole('list', { name: 'Next two weeks' })
       .getByRole('listitem')
-      .filter({ hasText: 'Sat 10 Oct' }),
+      .filter({ hasText: /Sat,? 10 Oct/ }),
   ).toContainText('afternoon 4h free');
   await page.screenshot({ path: `${evidence}/one-off-working-day.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Take back Sat 10 Oct' }).click();
-  await expect(page.getByRole('button', { name: 'Take back Sat 10 Oct' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Take back Sat,? 10 Oct$/ }).click();
+  await expect(page.getByRole('button', { name: /^Take back Sat,? 10 Oct$/ })).toHaveCount(0);
   await week.getByLabel('Saturday', { exact: true }).check();
   await week.getByLabel('Saturday ends').fill('07:00');
   await week.getByLabel('Saturday', { exact: true }).uncheck();
@@ -65,13 +66,13 @@ test('a date closed after the quote opens is refused at checkout, then a restore
   request,
 }) => {
   const fixture = await (await request.get('/__e2e/fixture')).json();
-  const quotePath = `/public/v1/quotes/${fixture.quote.token}`;
+  const quotePath = `/public/v1/quotes/${fixture.availabilityQuote.token}`;
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
   await page.goto('/desk/handymen');
   await page
     .getByRole('listitem')
-    .filter({ hasText: 'Sam Sample' })
+    .filter({ hasText: 'Diary Example' })
     .getByRole('link', { name: /Working days/ })
     .click();
   const partyId = page.url().split('/').at(-2);
