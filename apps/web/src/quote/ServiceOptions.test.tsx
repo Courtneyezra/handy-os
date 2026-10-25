@@ -204,6 +204,14 @@ describe('the service options on the quote', () => {
     expect(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £85.32 deposit/ })).toBeInTheDocument();
 
     await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
+    expect(screen.getByRole('region', { name: 'Meet your handyman' })).toHaveTextContent(
+      'about 3.5 hours on site',
+    );
+    await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
+    expect(screen.getByRole('region', { name: 'Meet your handyman' })).toHaveTextContent(
+      'about 3 hours on site',
+    );
+    await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
     await user.click(within(extras).getByRole('checkbox', { name: /arrival window/ }));
     await waitFor(() => expect(asked.prices.at(-1)).toEqual({ declined: [], options: ['photo_report'] }));
     // A new choice is priced, and its days read, again: the day is picked from them.
@@ -226,6 +234,9 @@ describe('the service options on the quote', () => {
     );
     await waitFor(() =>
       expect(within(extras).getByRole('checkbox', { name: /Photo report/ })).not.toBeChecked(),
+    );
+    expect(screen.getByRole('region', { name: 'Meet your handyman' })).toHaveTextContent(
+      'about 3 hours on site',
     );
   });
 

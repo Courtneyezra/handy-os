@@ -14,7 +14,7 @@
  * view carries one from business settings: nothing here invents "insured" or a rating. The page
  * takes the deposit (today's rule) and does not offer pay later.
  */
-import type { DiarySlot, QuoteConcernRequest, QuotePageView } from '@handy-os/contracts';
+import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -78,6 +78,7 @@ export function QuotePage({
   introPace,
   returning = false,
 }: QuotePageProps) {
+  const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const opened = useRef(false);
   const cameBackAt = useRef(Date.now());
@@ -158,8 +159,15 @@ export function QuotePage({
     view.quote?.lines
       .filter((line) => !declined.includes(line.key))
       .reduce((sum, line) => sum + line.pricePence, 0) ?? 0;
+  const optionMinutes =
+    client.price && !view.quote?.lines.some((line) => line.serviceOption)
+      ? (view.serviceOptions ?? [])
+          .filter((option) => pickedOptions.includes(option.option))
+          .reduce((sum, option) => sum + option.minutes, 0)
+      : 0;
   const visitMinutes =
     (view.quote?.estimatedMinutes ?? 0) +
+    optionMinutes +
     (giftOption && keptPence >= view.welcomeGift!.minQuotePence ? giftOption.minutes : 0);
 
   if (view.state === 'open' && view.quote)
@@ -180,7 +188,8 @@ export function QuotePage({
               onChanged={() => void page.refetch()}
               declined={declined}
               setDeclined={setDeclined}
-              visitMinutes={visitMinutes}
+              picked={pickedOptions}
+              setPicked={setPickedOptions}
               gift={gift}
               onGiftChange={onGiftChange}
               calm={returning}

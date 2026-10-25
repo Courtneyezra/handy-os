@@ -1077,3 +1077,38 @@ it('offers a calendar download, configured call number and cancellation policy',
   expect(screen.queryByRole('link', { name: 'Call us' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Add to calendar' })).not.toBeInTheDocument();
 });
+
+it.each([false, true])('uses the active pay-in-full checkout on reopen or refetch (%s)', async (refetch) => {
+  const user = userEvent.setup();
+  const held = view({
+    quote: {
+      ...OPEN.quote!,
+      totalPence: 19788,
+      deposit: { duePence: 5900, balancePence: 13888 },
+      payInFull: { duePence: 19194, discountPence: 594 },
+    },
+    dates: [],
+    checkout: {
+      day: '2026-10-08',
+      slot: 'full_day',
+      paymentOption: 'pay_in_full',
+      amountPence: 19788,
+      payUrl: PAY_URL,
+      holdExpiresAt: '2026-10-06T10:20:00.000Z',
+    },
+  });
+  renderQuote(
+    refetch ? [OPEN, held] : [held],
+    refetch ? { fail: new QuoteFailure(409, 'payment_in_progress') } : {},
+  );
+  if (refetch) {
+    await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
+    await user.click(screen.getByRole('radio', { name: /pay in full/i }));
+    await user.click(payButton());
+  }
+  expect(await screen.findByRole('link', { name: 'Finish paying £197.88' })).toHaveAttribute('href', PAY_URL);
+  const price = screen.getByRole('region', { name: 'Your price' });
+  await waitFor(() => expect(price).toHaveTextContent('Pay £197.88 in full today.'));
+  expect(price).not.toHaveTextContent('to reserve today');
+  expect(price).not.toHaveTextContent('£191.94');
+});

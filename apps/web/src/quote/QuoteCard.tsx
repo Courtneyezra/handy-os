@@ -97,7 +97,8 @@ export interface QuoteCardProps {
   onChanged: () => void;
   declined: string[];
   setDeclined: (next: string[]) => void;
-  visitMinutes: number;
+  picked: ServiceOption[];
+  setPicked: (next: ServiceOption[]) => void;
   gift: string | null;
   onGiftChange?: ((gift: string | null) => void) | undefined;
   /** A first visit: the price seal pulses. A return visit sees it calm, as the old page did. */
@@ -113,6 +114,8 @@ export function QuoteCard({
   onChanged,
   declined,
   setDeclined,
+  picked,
+  setPicked,
   gift,
   onGiftChange,
   calm = false,
@@ -147,7 +150,6 @@ export function QuoteCard({
   // Only the API prices them (a percentage is on the work at the tier), so a page without it offers none.
   const offeredOptions = client.price ? (view.serviceOptions ?? []) : [];
   const recordedOptions = quote.lines.flatMap((line) => (line.serviceOption ? [line.serviceOption] : []));
-  const [picked, setPicked] = useState<ServiceOption[]>([]);
   const adding = recordedOptions.length
     ? []
     : offeredOptions.map((o) => o.option).filter((option) => picked.includes(option));
@@ -190,7 +192,7 @@ export function QuoteCard({
       setPicked([]);
       setProblem(OPTION_GONE);
     }
-  }, [optionRefused]);
+  }, [optionRefused, setPicked]);
 
   const chooser = tier?.chooser ?? 'exact_date';
   const availableTier = repriced
@@ -217,9 +219,10 @@ export function QuoteCard({
     setFlexDays((was) => (was.every((d) => offered.has(d)) ? was : was.filter((d) => offered.has(d))));
   }, [availableTier]);
 
-  const [paymentOption, setPaymentOption] = useState<'deposit_then_balance' | 'pay_in_full'>(
+  const [chosenPaymentOption, setPaymentOption] = useState<'deposit_then_balance' | 'pay_in_full'>(
     'deposit_then_balance',
   );
+  const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
   const fullPrice =
     !partial && adding.length === 0 ? (tier ? tier.payInFull : quote.payInFull) : choicePrice.data?.payInFull;
   const exact = !partial && adding.length === 0;
@@ -231,8 +234,13 @@ export function QuoteCard({
     : choicePrice.data
       ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
       : null;
-  const due =
-    paymentOption === 'pay_in_full'
+  const due = view.checkout
+    ? {
+        totalPence:
+          view.checkout.paymentOption === 'pay_in_full' ? view.checkout.amountPence : quote.totalPence,
+        depositPence: view.checkout.amountPence,
+      }
+    : paymentOption === 'pay_in_full'
       ? fullPrice
         ? { totalPence: fullPrice.duePence, depositPence: fullPrice.duePence }
         : null
@@ -442,11 +450,12 @@ export function QuoteCard({
           </span>
         ))}
       </div>
-      {quote.lines.some((line) => (line.materialsPence ?? 0) > 0) && (
-        <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
-          Your deposit covers your materials in full, plus a share of the labour.
-        </p>
-      )}
+      {paymentOption === 'deposit_then_balance' &&
+        quote.lines.some((line) => (line.materialsPence ?? 0) > 0) && (
+          <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+            Your deposit covers your materials in full, plus a share of the labour.
+          </p>
+        )}
       {lines}
     </div>
   );
