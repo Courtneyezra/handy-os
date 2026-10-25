@@ -17,7 +17,7 @@ import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays, takenMinutes } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
-import { isDay, ukParts, weekdayOf } from './uk-time';
+import { isDay, ukInstant, weekdayOf } from './uk-time';
 
 const { bookings, tasks } = schema;
 
@@ -30,10 +30,7 @@ export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Da
     start === undefined
       ? SLOT_TIMES[slot].start
       : `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`;
-  const [hour, minute] = time.split(':').map(Number);
-  const utc = new Date(`${day}T${time}:00Z`);
-  const parts = ukParts(utc);
-  return new Date(utc.getTime() - ((parts.hour - hour!) * 60 + parts.minute - minute!) * 60_000);
+  return ukInstant(day, time);
 }
 /** How long a place is kept for a customer who has pressed pay. */
 export const SLOT_HOLD_MINUTES = 20;
@@ -506,6 +503,16 @@ export async function confirmBooking(
 
   await lockDiary(scope, booking.contractorPartyId);
   if (booking.holdExpiresAt <= now) {
+    const capacities = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: booking.contractorPartyId,
+        from: booking.firstDay,
+        days: Math.round((Date.parse(booking.lastDay) - Date.parse(booking.firstDay)) / 86_400_000) + 1,
+        ignoreBookingId: booking.id,
+      },
+      now,
+    );
     const taken = await takenMinutes(
       scope,
       {
@@ -517,6 +524,11 @@ export async function confirmBooking(
       now,
     );
     const lost = booking.days.some((day) => {
+      const capacity = capacities.find((candidate) => candidate.day === day);
+      if (capacity && OPEN_BASES.has(capacity.basis))
+        return booking.slot === 'full_day'
+          ? capacity.freeMinutes.am < SLOT_CAPACITY_MIN.am || capacity.freeMinutes.pm < SLOT_CAPACITY_MIN.pm
+          : capacity.freeMinutes[booking.slot] < booking.minutes;
       const room = taken.get(day) ?? { am: 0, pm: 0 };
       return booking.slot === 'full_day'
         ? room.am > 0 || room.pm > 0

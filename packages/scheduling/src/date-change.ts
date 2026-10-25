@@ -21,7 +21,7 @@ export { bookedStart };
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';
 import { capacityOverDays, standingWeek } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, type DayWindow, type SlotType } from './slot-times';
-import { addDays, isDay, ukDay, weekdayOf } from './uk-time';
+import { addDays, isDay, ukDay, ukInstant, weekdayOf } from './uk-time';
 const { bookings, jobs } = schema;
 
 export const lateDateChangeFee = (day: string, slot: SlotType, now: Date, window?: DayWindow): number =>
@@ -52,10 +52,7 @@ export async function bookingStart(scope: BusinessScope, booking: BookingRow): P
   const week = await standingWeek(scope, booking.contractorPartyId);
   const window = capacity?.window ?? week.publishableDays.get(weekdayOf(booking.firstDay));
   const opening = window?.startTime ?? '00:00';
-  return bookedStart(booking.firstDay, opening >= '13:00' ? 'pm' : 'am', {
-    startTime: opening,
-    endTime: opening < '13:00' ? '13:00' : '23:59',
-  });
+  return ukInstant(booking.firstDay, opening);
 }
 
 export async function backfillBookingStarts(scope: BusinessScope): Promise<void> {

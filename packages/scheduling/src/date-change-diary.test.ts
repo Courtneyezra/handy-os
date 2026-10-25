@@ -155,4 +155,32 @@ describe('a booked visit keeps its start', () => {
       '2026-10-26T08:00:00.000Z',
     );
   });
+  it('uses a legacy afternoon window opening directly for fees and move cutoffs', async () => {
+    const { jobId, partyId } = await eightToFive(true);
+    await inFirst(async (scope) => {
+      await setStandingDay(
+        scope,
+        {
+          partyId,
+          dayOfWeek: 1,
+          startTime: '14:00',
+          endTime: '18:00',
+          isActive: true,
+          by: TEST,
+        },
+        new Date(NOW.getTime() + 60_000),
+      );
+      await setTypedDay(scope, { partyId, day: MON, isAvailable: false, by: TEST }, NOW);
+    });
+    const booking = (await inFirst((scope) => loadJobBooking(scope, jobId)))!;
+    expect((await inFirst((scope) => bookingStart(scope, booking))).toISOString()).toBe(
+      '2026-10-26T14:00:00.000Z',
+    );
+    expect(
+      (await inFirst((scope) => dateChangePicker(scope, jobId, new Date('2026-10-25T14:30:00Z')))).feePence,
+    ).toBe(1500);
+    await expect(
+      inFirst((scope) => dateChangePicker(scope, jobId, new Date('2026-10-26T14:30:00Z'))),
+    ).rejects.toThrow(BookingNotConfirmedError);
+  });
 });
