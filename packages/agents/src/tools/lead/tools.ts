@@ -302,6 +302,10 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
 }
 
+/** A reply that only asks what we meant by our question. */
+const RE_ASKS_WHAT_WE_MEANT =
+  /^\W*(?:sorry\W*)?(?:what do you mean|what does that mean|(?:i'?m )?not sure what you mean|pardon|come again|what\??|eh\??|meaning)\W*$/i;
+
 /**
  * The one question after the postcode (ruling 267, the captain, 25 Oct 2026: "One extra question
  * after the postcode is fine"): the first of the agent's messages to ask the customer something once
@@ -335,14 +339,14 @@ export function questionAfterPostcode(
     (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
   );
   if (!question) return null;
-  // A reply that only asks back ("What do you mean?") has not answered it.
+  // A reply that only asks what we meant ("What do you mean?") has not answered it.
   return {
     message: question.n,
     answered: c.thread.some(
       (m) =>
         m.from === 'customer' &&
         m.n > question.n &&
-        (m.media.length > 0 || !sentencesOf(m.text).every((sentence) => isQuestion(sentence))),
+        (m.media.length > 0 || !RE_ASKS_WHAT_WE_MEANT.test(m.text)),
     ),
   };
 }

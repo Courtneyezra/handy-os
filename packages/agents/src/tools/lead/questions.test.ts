@@ -877,9 +877,12 @@ describe('the one question after the postcode', () => {
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });
 
-  it('does not count a reply that only asks back as the answer', () => {
+  it('does not count a reply that only asks what we meant as the answer, but does count a question back', () => {
     const c = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'What do you mean?']);
     expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+    // Golden conversation 136 (25 Oct 2026): "Can you supply the boarding?" answers a supply question.
+    const back = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'Can you check when you come?']);
+    expect(questionAfterPostcode(back)).toEqual({ message: 4, answered: true });
   });
 
   it('waits for the reply before letting the question go', () => {
