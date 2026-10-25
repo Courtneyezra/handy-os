@@ -81,7 +81,7 @@ export const QUEUE_REGISTRY = {
   'quote.flex_refresh': { payload: z.strictObject({ versionId: id }) },
   /**
    * A sent quote's Flex and Relax days have gone stale (first opened, or none still in reach):
-   * suggest fresh ones from the handyman's diary, once a day (captain, 25 Oct 2026).
+   * suggest fresh ones from the handyman's diary. Only in-flight renewals are deduplicated.
    */
   'quote.flex_renew': { payload: z.strictObject({ versionId: id }) },
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */

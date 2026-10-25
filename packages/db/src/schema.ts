@@ -1813,8 +1813,8 @@ export const bookings = pgTable(
     /**
      * When the visit starts: the morning, afternoon or full day of his own hours on its first day,
      * kept when the place is given (held, moved, imported) so a later change to his diary cannot
-     * move it. Null on a booking made before 25 Oct 2026, under the standard slot times: its start
-     * is that standard slot's (`bookingStart`, @handy-os/scheduling).
+     * move it. Older rows are backfilled through the resolver; unresolved starts remain null.
+     * Legacy fallback policy belongs to packages/scheduling/README.md.
      */
     startsAt: at('starts_at'),
     confirmedAt: at('confirmed_at'),
