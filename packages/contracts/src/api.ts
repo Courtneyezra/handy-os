@@ -1227,7 +1227,7 @@ export const QuotePageView = z.object({
        * address. Null when the business has no way in for that customer.
        */
       addPhotos: z
-        .object({ channel: z.enum(['whatsapp', 'sms', 'email']), address: z.string().min(1) })
+        .object({ channel: z.enum(['whatsapp', 'email']), address: z.string().min(1) })
         .nullable()
         .optional(),
     })

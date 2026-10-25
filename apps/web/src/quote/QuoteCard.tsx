@@ -1224,14 +1224,12 @@ function Conditions({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-/** Where "Add photos" opens: the business's chat, its text number, or its inbox, with a first line ready. */
+/** Where "Add photos" opens: the business's chat or its inbox, with a first line ready. */
 function photosHref(to: NonNullable<Quote['addPhotos']>, jobTitle: string): string {
   const words = `Here are my photos for ${jobTitle.toLowerCase()}`;
   switch (to.channel) {
     case 'whatsapp':
       return whatsappLink(to.address, words);
-    case 'sms':
-      return `sms:${to.address}?body=${encodeURIComponent(words)}`;
     case 'email':
       return `mailto:${to.address}?subject=${encodeURIComponent(`Photos for ${jobTitle.toLowerCase()}`)}`;
   }
@@ -1292,9 +1290,7 @@ function PriceAssumes({
             <p className="mt-1 text-[11px] text-center text-slate-400">
               {addPhotos.channel === 'email'
                 ? `Email them to ${addPhotos.address}.`
-                : addPhotos.channel === 'whatsapp'
-                  ? 'Opens our WhatsApp chat. Send photos or a short video there.'
-                  : 'Opens a text to us. Send photos or a short video there.'}
+                : 'Opens our WhatsApp chat. Send photos or a short video there.'}
             </p>
           </>
         )

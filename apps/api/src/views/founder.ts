@@ -20,7 +20,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
@@ -307,30 +307,52 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   }
   const drafted = approved.filter((row) => row.supersedesVersionId === null);
 
-  // A job's quote first went out in this week when none of its versions was approved before it.
-  const approvedJobIds = [...new Set(approved.map((row) => row.jobId))];
-  const earlier = approvedJobIds.length
-    ? await scope.tx
-        .select({ jobId: quotes.jobId })
-        .from(quoteVersions)
-        .innerJoin(
-          quotes,
-          and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-        )
-        .where(
-          and(
-            eq(quoteVersions.businessId, scope.businessId),
-            inArray(quotes.jobId, approvedJobIds),
-            lt(quoteVersions.approvedAt, window.start),
-          ),
-        )
-    : [];
-  const sentBefore = new Set(earlier.map((row) => row.jobId));
+  const delivery = aliasedTable(events, 'quote_delivery');
+  const deliveries = await scope.tx
+    .select({ jobId: quotes.jobId, at: delivery.occurredAt })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, quoteVersions.businessId),
+        eq(events.type, 'turn.recorded'),
+        sql`${events.idempotencyKey} in (
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text,
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':template',
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':email'
+      )`,
+      ),
+    )
+    .innerJoin(
+      schema.turns,
+      and(eq(schema.turns.businessId, events.businessId), eq(schema.turns.id, events.subjectId)),
+    )
+    .innerJoin(
+      delivery,
+      and(
+        eq(delivery.businessId, events.businessId),
+        eq(delivery.subjectId, events.subjectId),
+        inArray(delivery.type, ['turn.sent', 'turn.delivered']),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        lt(delivery.occurredAt, window.end),
+        inArray(schema.turns.status, ['sent', 'delivered']),
+      ),
+    );
   const firstSent = new Map<string, Date>();
-  for (const row of approved) {
-    if (!row.approvedAt || sentBefore.has(row.jobId)) continue;
+  for (const row of deliveries) {
     const have = firstSent.get(row.jobId);
-    if (!have || row.approvedAt < have) firstSent.set(row.jobId, row.approvedAt);
+    if (!have || row.at < have) firstSent.set(row.jobId, row.at);
+  }
+  for (const [jobId, at] of firstSent) {
+    if (at < window.start) firstSent.delete(jobId);
   }
   const media = await customerMediaTimes(scope, [...firstSent.keys()]);
   const withoutMedia = [...firstSent].flatMap(([jobId, sentAt]) =>

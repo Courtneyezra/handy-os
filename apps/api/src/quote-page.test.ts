@@ -2570,6 +2570,29 @@ describe('a quote priced without photos', () => {
     expect(view.quote).not.toHaveProperty('addPhotos');
   });
 
+  it('uses email or the upload form when the phone customer has no business WhatsApp', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      retireSenderIdentity(scope, { channel: 'whatsapp', by: TEST }),
+    );
+    const withEmail = await quoted();
+    expect((await page(withEmail.token)).quote?.addPhotos).toEqual({
+      channel: 'email',
+      address: seeded.first.businessEmail,
+    });
+    const customer = await seedFixtureCustomer(t.db, seeded.first, 'Pat Phone');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900812' },
+        source: 'staff',
+        by: TEST,
+      }),
+    );
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const phoneOnly = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    expect((await page(phoneOnly.token)).quote?.addPhotos).toBeNull();
+  });
+
   it('sends a customer with only an email address to the business’s inbox, and one with neither nowhere', async () => {
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const emailOnly = await seedFixtureCustomer(t.db, seeded.first, 'Erin Email');

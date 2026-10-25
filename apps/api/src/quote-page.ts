@@ -467,8 +467,7 @@ async function quoteOnPage(
 /**
  * A quote priced without any photo or video from the customer, as the open page shows it: what the
  * price assumes leads, and photos confirm it. Photos go where she can send them from: the business's
- * WhatsApp, or its text number, when she has a phone; its email inbox when she has only an email
- * address. No upload page: whoever can message sends them in the chat, where they land on the job.
+ * WhatsApp when she has a phone, or its email inbox when she has an email address.
  */
 async function mediaOnPage(
   scope: BusinessScope,
@@ -481,8 +480,6 @@ async function mediaOnPage(
   const reach = async (): Promise<QuoteOnPage['addPhotos']> => {
     if (addresses.some((address) => address.kind === 'phone_e164')) {
       if (standing.business.whatsapp) return { channel: 'whatsapp', address: standing.business.whatsapp };
-      const sms = await senderIdentityFor(scope, 'sms');
-      if (sms) return { channel: 'sms', address: sms.address };
     }
     if (addresses.some((address) => address.kind === 'email')) {
       const inbox = await senderIdentityFor(scope, 'email');

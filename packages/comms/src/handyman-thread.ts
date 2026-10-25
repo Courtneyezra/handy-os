@@ -51,7 +51,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
+import { sendMessage, sendResultOf, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import { assignedPoolLine } from './pool-lines';
 import { inboundUnopened } from './inbound-media';
 import type { Providers, TemplateRef } from './providers/types';
@@ -693,6 +693,16 @@ export async function sendHandymanMessage(
   const loaded = await withBusiness(db, context, (scope) => load(scope, input, now));
   const ready = decide(loaded, input, now);
   if (ready.outcome !== 'ready') return ready;
+  const baseKey = `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`;
+  const sendKey = await withBusiness(db, context, async (scope) => {
+    let key = baseKey;
+    if (input.preset !== 'ask_for_photos') return key;
+    for (let attempt = 1; ; attempt++) {
+      const prior = await sendResultOf(scope, key);
+      if (!prior || (prior.outcome !== 'refused' && prior.outcome !== 'failed')) return key;
+      key = `${baseKey}:retry:${attempt}`;
+    }
+  });
   const sent = await sendMessage(
     db,
     context,
@@ -705,7 +715,7 @@ export async function sendHandymanMessage(
       ...(ready.message.lines ? { lines: ready.message.lines } : {}),
       ...(ready.message.template ? { template: ready.message.template } : {}),
       // His key is namespaced so it cannot match another send in the business.
-      idempotencyKey: `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`,
+      idempotencyKey: sendKey,
       jobId: input.jobId,
     },
     { providers: deps.providers, now: () => now },

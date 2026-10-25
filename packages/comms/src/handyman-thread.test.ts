@@ -479,11 +479,17 @@ describe("the assigned handyman's message", () => {
 
   it('asks for photos as the approved utility template once WhatsApp is shut and it is configured', async () => {
     const id = `HX${'c'.repeat(32)}`;
+    const idempotencyKey = `ask_for_photos:${randomUUID()}`;
+    const input = { jobId: business().jobId, preset: 'ask_for_photos' as const, idempotencyKey };
+    expect(await send(input, shutAt())).toMatchObject({ outcome: 'blocked' });
     await setTestSetting(t.db, business(), 'comms.approved_templates', {
       quote_photos_request_v1: { approved: true, id },
     });
     try {
-      const result = await send({ jobId: business().jobId, preset: 'ask_for_photos' }, shutAt());
+      const result = await send(input, shutAt());
+      const count = providers.messaging.sent.length;
+      expect(await send(input, shutAt())).toMatchObject({ outcome: 'sent' });
+      expect(providers.messaging.sent).toHaveLength(count);
       expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
       if (result.outcome !== 'sent') return;
       expect(result.body).toBe(
@@ -707,6 +713,27 @@ describe("the assigned handyman's message", () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it('retries a definitively failed photo ask and then deduplicates its success', async () => {
+    const input = {
+      jobId: business().jobId,
+      preset: 'ask_for_photos' as const,
+      idempotencyKey: `ask_for_photos:${randomUUID()}`,
+    };
+    const original = providers;
+    providers = createFakeProviders();
+    try {
+      providers.messaging.failNext('whatsapp', business().customerPhone, 11200);
+      expect(await send(input)).toMatchObject({ outcome: 'failed' });
+      providers = original;
+      expect(await send(input)).toMatchObject({ outcome: 'sent' });
+      const count = providers.messaging.sent.length;
+      expect(await send(input)).toMatchObject({ outcome: 'sent' });
+      expect(providers.messaging.sent).toHaveLength(count);
+    } finally {
+      providers = original;
+    }
   });
 
   it('falls back to SMS only when she is not on WhatsApp, and a failed send stays off the thread', async () => {

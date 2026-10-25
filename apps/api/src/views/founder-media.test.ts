@@ -15,7 +15,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { approveOrEditQuote } from '@handy-os/quoting';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { deliverApprovedQuote, approveOrEditQuote } from '@handy-os/quoting';
 import { seedFixtureHandyman, seedQuoteFixture } from '../quote-fixtures';
 import { founderView } from './founder';
 
@@ -59,6 +60,14 @@ describe('quotes sent with no photos or video', () => {
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample');
     // Priced from the words alone; the photo that came after does not change how it went out.
     const words = await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Fix the gate' });
+    const providers = createFakeProviders();
+    const deliver = (quote: { jobId: string; quoteId: string; versionId: string }) =>
+      deliverApprovedQuote(t.db, seeded.first, {
+        ...quote,
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+      });
+    expect(await deliver(words)).toBe(true);
     await photo(words.jobId);
     // A photo first, then the quote.
     const shown = await seedQuoteFixture(t.db, seeded.first, {
@@ -68,6 +77,8 @@ describe('quotes sent with no photos or video', () => {
     });
     await photo(shown.jobId);
     await approveOrEditQuote(t.db, seeded.first, { versionId: shown.versionId, byPartyId: handyman });
+    expect(await deliver(shown)).toBe(true);
+    await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Approved but not sent' });
     // Still a draft: not sent, so not counted.
     await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Paint the fence', approve: false });
 
