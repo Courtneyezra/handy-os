@@ -30,6 +30,7 @@ import {
 } from '@handy-os/comms';
 import {
   approvedKnowledge,
+  isInServiceArea,
   loadCaseFile,
   recordScopeAmendment,
   scopeReadPending,
@@ -255,6 +256,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       }),
     scoping: {
       ...deps.desk?.scoping,
+      serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
       ...(describe
         ? {
             describe: (input: Parameters<ModelLayer['describe']>[0]) => {

@@ -73,3 +73,12 @@ export async function setCancellationPolicy(
   const { changed } = await writeSetting(scope, { key: CANCELLATION_SETTING, value: parsed.data, ...write });
   return { changed };
 }
+
+export async function isInServiceArea(scope: BusinessScope, postcode: string): Promise<boolean> {
+  const districts = await readServiceArea(scope);
+  const district = postcode
+    .toUpperCase()
+    .replace(/\s/g, '')
+    .replace(/\d[A-Z]{2}$/, '');
+  return districts === null || districts.includes(district);
+}

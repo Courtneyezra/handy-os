@@ -42,6 +42,7 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   await withBusiness(t.db, seeded.first, async (scope) => {
     for (const [partyId, subject] of [
+      [seeded.first.parties.owner, 'user_owner'],
       [seeded.first.parties.operator, 'user_ben'],
       [seeded.first.parties.admin, 'user_admin'],
       [seeded.first.parties.contractor, 'user_handy'],
@@ -51,6 +52,7 @@ beforeAll(async () => {
   auth = {
     db: t.db,
     provider: createStubAuthProvider({
+      owner: identity('user_owner'),
       operator: identity('user_ben'),
       admin: identity('user_admin'),
       handyman: identity('user_handy'),
@@ -105,6 +107,31 @@ describe('the knowledge base routes', () => {
       (await ask('deskKnowledgeCreate', 'handyman', {}, { topic: 'other', question: 'Q?', words: 'A.' }))
         .status,
     ).toBe(403);
+  });
+
+  it('requires the founder to sign the bot line before it is published or shown as signed', async () => {
+    const bot = await seededEntry('are_you_a_bot');
+    await entry(await ask('deskKnowledgeFactCheck', 'operator', { entryId: bot.id }));
+    const approve = (as: string) =>
+      ask(
+        'deskKnowledgeApprove',
+        as,
+        { entryId: bot.id },
+        { versionId: bot.draft!.versionId, question: bot.draft!.question, words: bot.draft!.words },
+      );
+    expect((await approve('operator')).status).toBe(403);
+    expect((await approve('admin')).status).toBe(403);
+    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).some((e) => e.key === bot.key)).toBe(
+      false,
+    );
+    const before = await (await ask('founderSettings', 'owner')).json();
+    expect(JSON.stringify(before)).toContain('the bot line waits for your signature');
+    expect((await approve('owner')).status).toBe(200);
+    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).some((e) => e.key === bot.key)).toBe(
+      true,
+    );
+    const after = await (await ask('founderSettings', 'owner')).json();
+    expect(JSON.stringify(after)).toContain('the bot line you signed among them');
   });
 
   it('approves a seeded draft only once its facts are checked, and only by its topic’s signer', async () => {

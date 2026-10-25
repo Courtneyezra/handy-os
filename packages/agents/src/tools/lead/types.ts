@@ -176,6 +176,7 @@ export interface FactAnswer {
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
+  serviceArea?(postcode: string): Promise<boolean>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at

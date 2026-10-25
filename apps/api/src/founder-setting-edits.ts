@@ -599,7 +599,7 @@ const serviceArea: Editable<'service_area'> = {
       quotes: [],
       notes: [
         `Customers asking where we work are told: we cover ${areaWords(edit.districts)}.`,
-        'Who is offered a job still follows each handyman’s own radius.',
+        'Addresses outside these districts receive no quote; Ben approves the close. Each handyman’s radius is an additional matching constraint.',
       ],
     };
   },

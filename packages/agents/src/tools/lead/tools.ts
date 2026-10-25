@@ -1127,6 +1127,14 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     const move = jobTransition({ stage: from }, to, 'agent:lead', `case:${c.caseId}`);
     if (!move.ok && !(move.reason === 'same_stage' && args.to_stage === 'ready')) return refuse(move.message);
     if (args.to_stage === 'ready') {
+      const postcode = c.brief.fields.postcode?.value ?? c.brief.fields.location?.value ?? c.location;
+      if (typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode))) {
+        ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+        return ok({
+          proposed: 'not_serviceable',
+          note: 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.',
+        });
+      }
       const offer = ctx.effects.find((e) => e.kind === 'offer_call');
       if (
         ctx.state.reply &&

@@ -26,6 +26,7 @@ import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-o
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
+  isInServiceArea,
   autonomyLevel,
   loadKnowledgeBaseSeed,
   isAgentTurn,
@@ -305,6 +306,7 @@ export function leadAgentFor(
     },
     ports(file, c): LeadPorts {
       return {
+        serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

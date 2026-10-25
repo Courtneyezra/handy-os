@@ -176,8 +176,13 @@ function EntryCard({
         {entry.factCheck === 'needed' ? <Chip tone="r">Needs fact check</Chip> : null}
       </p>
       <Muted>
-        {KB_TOPIC_TABLE[entry.topic].label} · {entry.signs === 'ben' ? 'Ben signs' : 'any admin signs'} ·
-        cited as {entry.key}
+        {KB_TOPIC_TABLE[entry.topic].label} ·{' '}
+        {entry.signs === 'founder'
+          ? 'Founder signs'
+          : entry.signs === 'ben'
+            ? 'Ben signs'
+            : 'any admin signs'}{' '}
+        · cited as {entry.key}
       </Muted>
       {entry.approved ? (
         <div className="hs-stack">

@@ -20,7 +20,7 @@ import {
   DATE_CHANGE_FEE_PENCE,
   DATE_CHANGE_FREE_HOURS,
   KB_TOKENS,
-  KB_TOPIC_TABLE,
+  kbSigner,
   KnowledgeBaseSeed,
   MONEY_SETTINGS,
   systemActor,
@@ -143,7 +143,7 @@ export async function listKnowledgeBase(
       topic: row.topic,
       question: row.question,
       status: row.status,
-      signs: KB_TOPIC_TABLE[row.topic].signs,
+      signs: kbSigner(row.topic, row.key),
       source: row.source,
       factCheck: row.factCheck,
       factCheckNote: row.factCheckNote ?? null,
@@ -254,7 +254,22 @@ export async function approvedKnowledge(
       ),
     )
     .orderBy(asc(entries.key));
+  const approvals = await scope.tx
+    .select({ subjectId: schema.events.subjectId, payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'knowledge_base_version.approved'),
+      ),
+    );
+  const founderSigned = new Set(
+    approvals
+      .filter((event) => (event.payload as { signs?: string }).signs === 'founder')
+      .map((event) => event.subjectId),
+  );
   return rows.flatMap((row) => {
+    if (row.key === 'are_you_a_bot' && !founderSigned.has(row.versionId)) return [];
     const words = fillKnowledgeTokens(row.words, values);
     return words === null ? [] : [{ ...row, words }];
   });
@@ -464,12 +479,12 @@ export async function approveKnowledgeEntry(
   entryId: string,
   reviewed: Pick<KnowledgeVersion, 'versionId' | 'question' | 'words'>,
   by: Actor,
-  canSign: (signs: KbSigner, topic: KbTopic) => boolean,
+  canSign: (signs: KbSigner, topic: KbTopic, key: string) => boolean,
   at: Date = new Date(),
 ): Promise<KnowledgeEntry> {
   const row = await lockEntry(scope, entryId);
-  const signs = KB_TOPIC_TABLE[row.topic].signs;
-  if (!canSign(signs, row.topic)) throw new KnowledgeBaseRefusedError('not_signer');
+  const signs = kbSigner(row.topic, row.key);
+  if (!canSign(signs, row.topic, row.key)) throw new KnowledgeBaseRefusedError('not_signer');
   if (row.factCheck === 'needed') throw new KnowledgeBaseRefusedError('needs_fact_check');
   const history = await versionsOf(scope, entryId);
   const draft = history.find((v) => v.status === 'draft');

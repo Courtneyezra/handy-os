@@ -130,3 +130,5 @@ export { threadHolds } from './thread-hold';
 export * from './requests';
 
 export * from './pending-input';
+
+export { isInServiceArea } from './business-policy';
