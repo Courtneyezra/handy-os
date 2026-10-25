@@ -19,6 +19,7 @@ import { lookup as dnsLookup } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import type { Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { isPublicAddress } from './address';
 
@@ -96,7 +97,7 @@ function guardedLookup(deps: Required<Pick<FetchDeps, 'resolve' | 'isPublic'>>):
   };
 }
 
-function decoded(res: IncomingMessage): NodeJS.ReadableStream {
+function decoded(res: IncomingMessage): Readable {
   const encoding = String(res.headers['content-encoding'] ?? '')
     .toLowerCase()
     .trim();
@@ -136,13 +137,25 @@ function oneHop(url: URL, deps: Rules, signal: AbortSignal): Promise<Hop> {
         ...(deps.port ? { port: deps.port } : {}),
       },
       (res) => {
+        let stream: Readable = res;
+        let settled = false;
+        const fail = (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          stream.destroy();
+          res.destroy();
+          req.destroy();
+          reject(error);
+        };
+        res.on('error', fail);
         const status = res.statusCode ?? 0;
         const contentType = String(res.headers['content-type'] ?? '')
           .split(';')[0]!
           .trim();
         const full = String(res.headers['content-type'] ?? '');
         if (status >= 300 && status < 400) {
-          res.resume();
+          settled = true;
+          res.destroy();
           const location = res.headers.location;
           return resolve({
             status,
@@ -152,24 +165,18 @@ function oneHop(url: URL, deps: Rules, signal: AbortSignal): Promise<Hop> {
           });
         }
         if (status < 200 || status >= 300 || !READABLE.test(contentType)) {
-          res.resume();
+          settled = true;
+          res.destroy();
           return resolve({ status, location: null, contentType: full || contentType, body: null });
         }
         const chunks: Buffer[] = [];
         let size = 0;
-        let settled = false;
-        const fail = (error: unknown) => {
-          if (settled) return;
-          settled = true;
-          reject(error);
-        };
-        const stream = decoded(res);
+        stream = decoded(res);
         stream.on('data', (chunk: Buffer) => {
           if (settled) return;
           size += chunk.length;
           if (size > deps.maxBytes) {
             fail(new Refused(`the page is larger than ${Math.round(deps.maxBytes / 1000)} kB`));
-            req.destroy();
             return;
           }
           chunks.push(chunk);

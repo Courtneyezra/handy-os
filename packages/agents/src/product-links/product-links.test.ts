@@ -5,7 +5,7 @@
  */
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   extractProductPage,
@@ -68,6 +68,36 @@ describe('fetching a page', () => {
     server = createServer((req, res) => {
       seen.push(req.headers);
       const path = req.url ?? '/';
+      if (path.startsWith('/drop/')) {
+        const encoding = path.split('/')[2]!;
+        const body =
+          encoding === 'br'
+            ? brotliCompressSync(PAGE)
+            : encoding === 'deflate'
+              ? deflateSync(PAGE)
+              : encoding === 'identity'
+                ? Buffer.from(PAGE)
+                : gzipSync(PAGE);
+        res.writeHead(200, {
+          'content-type': 'text/html',
+          'content-encoding': encoding,
+          'content-length': body.length + 100,
+        });
+        res.write(body.subarray(0, Math.floor(body.length / 2)));
+        setTimeout(() => res.destroy(), 10);
+        return;
+      }
+      if (path.startsWith('/discard/')) {
+        const kind = path.split('/')[2];
+        res.writeHead(kind === 'redirect' ? 302 : kind === 'status' ? 404 : 200, {
+          'content-type': kind === 'type' ? 'application/pdf' : 'text/html',
+          'content-encoding': 'gzip',
+          ...(kind === 'redirect' ? { location: '/page' } : {}),
+        });
+        res.write(gzipSync(PAGE).subarray(0, 10));
+        setTimeout(() => res.destroy(), 10);
+        return;
+      }
       if (path === '/page') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'tracking=1' });
         return res.end(PAGE);
@@ -142,6 +172,25 @@ describe('fetching a page', () => {
   it('decompresses a gzipped page', async () => {
     const page = await fetchAt('/gzip');
     expect(page.ok && page.body).toContain('Two door wardrobe');
+  });
+
+  it.each(['identity', 'gzip', 'x-gzip', 'deflate', 'br'])(
+    'returns an unread-page result when a %s response disconnects',
+    async (encoding) => {
+      expect(await fetchAt(`/drop/${encoding}`)).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('the page could not be reached'),
+      });
+    },
+  );
+
+  it('closes discarded responses safely before their bodies finish', async () => {
+    expect(await fetchAt('/discard/redirect')).toMatchObject({ ok: true, body: PAGE });
+    expect(await fetchAt('/discard/status')).toEqual({ ok: false, reason: 'the retailer answered 404' });
+    expect(await fetchAt('/discard/type')).toEqual({
+      ok: false,
+      reason: 'the link is application/pdf, not a page that can be read',
+    });
   });
 
   it('follows a redirect, checking the new location', async () => {
