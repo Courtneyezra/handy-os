@@ -58,6 +58,9 @@ import type { Providers, TemplateRef } from './providers/types';
 
 const { assignments, events, jobs, objectives, parties, quoteLines, quotes, quoteVersions, turns } = schema;
 
+const PHOTO_TEXT_UNAVAILABLE =
+  "The customer can't send photos by text. Quote from the description or call them.";
+
 const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
 
@@ -515,6 +518,13 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
   const assignee = await liveAssigneeOf(scope, job.id);
   const stored = await caseFileOfJob(scope, job.id);
   const openFile = stored?.file ?? null;
+  let reach = await reachOf(scope, job.customerPartyId, now);
+  if (input.preset === 'ask_for_photos' && reach.channel === 'sms') {
+    const email = (await addressesOfParty(scope, job.customerPartyId)).find(
+      (address) => address.kind === 'email',
+    );
+    if (email) reach = { ...reach, channel: 'email', address: email.value };
+  }
   return {
     kind: 'job',
     jobId: job.id,
@@ -525,7 +535,7 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     assignee,
     openFile,
     figures: await quoteFigures(scope, job.id),
-    reach: await reachOf(scope, job.customerPartyId, now),
+    reach,
     maskedLine: await assignedPoolLine(scope, job.id, assignee, now),
   };
 }
@@ -540,6 +550,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
   if (!reach.channel || !reach.address) return blocked([reach.notice ?? NO_ADDRESS]);
   if (reach.state === 'shut')
     return preset === HANDYMAN_PHOTO_REQUEST ? photoAskTemplate(loaded, input) : blocked([WINDOW_NOTICE]);
+  if (preset === HANDYMAN_PHOTO_REQUEST && reach.channel === 'sms') return blocked([PHOTO_TEXT_UNAVAILABLE]);
   if (reach.channel === 'sms' && !loaded.maskedLine) return blocked([NO_MASKED_LINE]);
   const file = fileFor({
     customerPartyId: loaded.customerPartyId,
@@ -708,6 +719,7 @@ export async function sendHandymanMessage(
     context,
     {
       sender: 'contractor.message',
+      ...(input.preset === 'ask_for_photos' ? { mediaReplyRequired: true } : {}),
       approver: ready.approver,
       toPartyId: ready.customerPartyId,
       channel: ready.message.channel,
@@ -733,6 +745,8 @@ export async function sendHandymanMessage(
     );
     return blocked([PHOTO_ASK_HELD]);
   }
+  if (input.preset === 'ask_for_photos' && sent.outcome === 'failed')
+    return { outcome: 'failed', explanation: PHOTO_TEXT_UNAVAILABLE };
   if (sent.outcome !== 'sent') return fromGate(sent);
   await withBusiness(db, context, (scope) =>
     landSent(

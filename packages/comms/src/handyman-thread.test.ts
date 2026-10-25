@@ -736,6 +736,113 @@ describe("the assigned handyman's message", () => {
     }
   });
 
+  it('does not ask for photo replies by SMS even with a masked number, and uses email when available', async () => {
+    const phone = mobile();
+    const customer = await assignedCustomer([{ kind: 'phone_e164', value: phone }]);
+    await withBusiness(t.db, business(), (scope) =>
+      openMaskedSession(
+        scope,
+        {
+          jobId: customer.jobId,
+          customerPartyId: customer.partyId,
+          contractorPartyId: contractor(),
+          pool: [POOL],
+          by: TEST,
+        },
+        openedAt,
+      ),
+    );
+    try {
+      expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toMatchObject({
+        outcome: 'blocked',
+        explanations: ["The customer can't send photos by text. Quote from the description or call them."],
+      });
+      expect(
+        await sendMessage(
+          t.db,
+          business(),
+          {
+            sender: 'contractor.message',
+            approver: approver(),
+            toPartyId: customer.partyId,
+            jobId: customer.jobId,
+            channel: 'sms',
+            body: HANDYMAN_PHOTO_REQUEST.body,
+            mediaReplyRequired: true,
+            idempotencyKey: randomUUID(),
+          },
+          { providers, now: () => openedAt },
+        ),
+      ).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+      expect(wiresTo(phone)).toEqual([]);
+      const email = 'photo-reply@example.invalid';
+      await withBusiness(t.db, business(), (scope) =>
+        addIdentifier(scope, {
+          partyId: customer.partyId,
+          address: { kind: 'email', value: email },
+          source: 'staff',
+          by: TEST,
+        }),
+      );
+      expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toMatchObject({
+        outcome: 'sent',
+        channel: 'email',
+      });
+      expect(emailTo(email)).toHaveLength(1);
+      expect(wiresTo(phone)).toEqual([]);
+    } finally {
+      await withBusiness(t.db, business(), (scope) =>
+        closeMaskedSession(scope, { jobId: customer.jobId, by: TEST, reason: 'released' }, openedAt),
+      );
+    }
+  });
+
+  it.each(['immediate', 'receipt'] as const)(
+    'does not fall back to SMS for a photo ask after %s rejection',
+    async (mode) => {
+      const customer = await wroteOnWhatsApp();
+      await withBusiness(t.db, business(), (scope) =>
+        openMaskedSession(
+          scope,
+          {
+            jobId: customer.jobId,
+            customerPartyId: customer.partyId,
+            contractorPartyId: contractor(),
+            pool: [POOL],
+            by: TEST,
+          },
+          openedAt,
+        ),
+      );
+      try {
+        if (mode === 'immediate') providers.messaging.failNext('whatsapp', customer.phone, 63003);
+        const result = await send({ jobId: customer.jobId, preset: 'ask_for_photos' });
+        if (mode === 'immediate') {
+          expect(result).toMatchObject({
+            outcome: 'failed',
+            explanation: "The customer can't send photos by text. Quote from the description or call them.",
+          });
+        } else {
+          expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+          const outgoing = wiresTo(customer.phone).at(-1)!;
+          expect(
+            await deliveryReported(
+              t.db,
+              business(),
+              { deliveryId: outgoing.id, status: 'failed', code: 63024 },
+              { providers, now: () => openedAt },
+            ),
+          ).toMatchObject({ outcome: 'failed' });
+        }
+        expect(wiresTo(customer.phone).some((message) => message.channel === 'sms')).toBe(false);
+      } finally {
+        await withBusiness(t.db, business(), (scope) =>
+          closeMaskedSession(scope, { jobId: customer.jobId, by: TEST, reason: 'released' }, openedAt),
+        );
+      }
+    },
+  );
+
   it('falls back to SMS only when she is not on WhatsApp, and a failed send stays off the thread', async () => {
     const unreachable = await wroteOnWhatsApp();
     providers.messaging.failNext('whatsapp', unreachable.phone, 63003);

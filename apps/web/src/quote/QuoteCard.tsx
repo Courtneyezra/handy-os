@@ -1277,23 +1277,23 @@ function PriceAssumes({
         <p role="status" className="mt-3 text-xs font-semibold text-[#7DB00E]">
           Thanks, we have your photos.
         </p>
+      ) : addPhotos ? (
+        <>
+          <a
+            href={photosHref(addPhotos, jobTitle)}
+            className="mt-3 w-full h-12 rounded-xl font-bold text-sm bg-white text-handy-navy inline-flex items-center justify-center gap-2 hover:brightness-[0.95]"
+          >
+            <Camera className="w-4 h-4" aria-hidden="true" />
+            Add photos to confirm your price
+          </a>
+          <p className="mt-1 text-[11px] text-center text-slate-400">
+            {addPhotos.channel === 'email'
+              ? `Email them to ${addPhotos.address}.`
+              : 'Opens our WhatsApp chat. Send photos or a short video there.'}
+          </p>
+        </>
       ) : (
-        addPhotos && (
-          <>
-            <a
-              href={photosHref(addPhotos, jobTitle)}
-              className="mt-3 w-full h-12 rounded-xl font-bold text-sm bg-white text-handy-navy inline-flex items-center justify-center gap-2 hover:brightness-[0.95]"
-            >
-              <Camera className="w-4 h-4" aria-hidden="true" />
-              Add photos to confirm your price
-            </a>
-            <p className="mt-1 text-[11px] text-center text-slate-400">
-              {addPhotos.channel === 'email'
-                ? `Email them to ${addPhotos.address}.`
-                : 'Opens our WhatsApp chat. Send photos or a short video there.'}
-            </p>
-          </>
-        )
+        <p className="mt-3 text-xs text-slate-300">Call us or reply to describe it.</p>
       )}
     </section>
   );

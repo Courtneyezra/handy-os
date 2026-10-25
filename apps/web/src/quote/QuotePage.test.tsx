@@ -349,6 +349,17 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('region', { name: 'This price assumes' })).not.toBeInTheDocument();
   });
 
+  it('offers description or a call when no photo-capable channel is available', async () => {
+    renderQuote([
+      view({ quote: { ...OPEN.quote!, withoutMedia: true, mediaSince: false, addPhotos: null } }),
+    ]);
+    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
+    expect(assumes).toHaveTextContent('Call us or reply to describe it.');
+    expect(assumes).toHaveTextContent('The job is as you described it to us.');
+    expect(assumes).toHaveTextContent('any change is agreed with you before any extra work.');
+    expect(within(assumes).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('explains that a full service address is needed when checkout refuses it', async () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });
