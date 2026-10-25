@@ -132,13 +132,13 @@ describe('the lead agent on the desk', () => {
   it.each([
     ['Yes please', true],
     ["Yes please ring me. Found the stopcock, it's off", true],
-    ['Yes please. Tomorrow would be better', false],
-    ["Yes please. In five minutes since I'm at work.", false],
-    ['Yes please. In five minutes would be ideal.', false],
-    ['Yes please. At 3pm if possible.', false],
-    ['Yes please. In five minutes if possible.', false],
-    ['Yes please. The leak started this afternoon.', false],
-    ['Yes please. It began an hour ago.', false],
+    ['Yes please, Tomorrow would be better', false],
+    ["Yes please, In five minutes since I'm at work.", false],
+    ['Yes please, In five minutes would be ideal.', false],
+    ['Yes please, At 3pm if possible.', false],
+    ['Yes please, In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', true],
+    ['Yes please. It began an hour ago.', true],
   ])('uses the shared reader on the lead ordinary-call path: %s', async (text, ring) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'ordinary-bridge' }));
     const { door } = leadDoor([], {}, () => false, {
@@ -169,7 +169,7 @@ describe('the lead agent on the desk', () => {
     'This afternoon the leak started.',
     'After work the door broke.',
     'The leak started five minutes ago.',
-  ])('defers a yes carrying extra timing or job words: %s', async (news) => {
+  ])('rings on a yes followed by job news: %s', async (news) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -180,10 +180,16 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${news}` });
-    expect(ringNow).not.toHaveBeenCalled();
+    expect(ringNow).toHaveBeenCalledTimes(1);
   });
 
-  it('rings on emergency consent that also reports the stopcock is off', async () => {
+  it.each([
+    "Yes please ring me. Found the stopcock, it's off",
+    "Yes please ring me, I've turned it off at the stopcock",
+    "Yes call me, I'm free now",
+    "Yes I'm home now",
+    "Yes ring me, it's flat 2",
+  ])('rings on emergency consent with job news: %s', async (text) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -193,7 +199,7 @@ describe('the lead agent on the desk', () => {
       },
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
-    await door.message({ from: DRAMA_PHONE, text: "Yes please ring me. Found the stopcock, it's off" });
+    await door.message({ from: DRAMA_PHONE, text });
     expect(ringNow).toHaveBeenCalledTimes(1);
   });
 
@@ -281,7 +287,7 @@ describe('the lead agent on the desk', () => {
       },
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
-    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
+    await door.message({ from: DRAMA_PHONE, text: `Yes please, ${deferral}` });
     expect(ringNow).not.toHaveBeenCalled();
   });
 

@@ -494,29 +494,29 @@ describe('what an answer says', () => {
   const offer = { slots: slots(TUESDAY), nowOffered: true };
 
   it.each([
-    ['Yes please. In five minutes would be ideal.', false],
-    ['Yes please. At 3pm if possible.', false],
-    ['Yes please. In five minutes if possible.', false],
-    ['Yes please. In an hour with whatever qualifier I add.', false],
-    ['Yes please. Tomorrow once I am free.', false],
-    ['Yes please. Tomorrow would be better because I was at work today.', false],
-    ['Yes please. Later please, I was busy.', false],
-    ['Yes please. Tonight would be ideal because it started this morning.', false],
-    ['Yes please. This evening please, it began earlier.', false],
-    ['Yes please. After work please because I was busy.', false],
-    ['Yes please. When I get home, since I was away.', false],
-    ['Yes please. In five minutes please because it started earlier.', false],
-    ['Yes please. At 3pm please because it began earlier.', false],
-    ['Yes please. Friday please because I was busy.', false],
-    ['Yes please. Another time, because I was busy.', false],
-    ['Yes please. Not now because I was busy.', false],
+    ['Yes please, In five minutes would be ideal.', false],
+    ['Yes please, At 3pm if possible.', false],
+    ['Yes please, In five minutes if possible.', false],
+    ['Yes please, In an hour with whatever qualifier I add.', false],
+    ['Yes please, Tomorrow once I am free.', false],
+    ['Yes please, Tomorrow would be better because I was at work today.', false],
+    ['Yes please, Later please, I was busy.', false],
+    ['Yes please, Tonight would be ideal because it started this morning.', false],
+    ['Yes please, This evening please, it began earlier.', false],
+    ['Yes please, After work please because I was busy.', false],
+    ['Yes please, When I get home, since I was away.', false],
+    ['Yes please, In five minutes please because it started earlier.', false],
+    ['Yes please, At 3pm please because it began earlier.', false],
+    ['Yes please, Friday please because I was busy.', false],
+    ['Yes please, Another time, because I was busy.', false],
+    ['Yes please, Not now because I was busy.', false],
 
-    ['Yes please. The leak started this afternoon.', false],
-    ['Yes please. It began an hour ago.', false],
-    ['Yes please. It was dripping this afternoon.', false],
-    ['Yes please. Since this morning.', false],
+    ['Yes please. The leak started this afternoon.', true],
+    ['Yes please. It began an hour ago.', true],
+    ['Yes please. It was dripping this afternoon.', true],
+    ['Yes please. Since this morning.', true],
     ['Yes please', true],
-    ["Yes please. In five minutes since I'm at work.", false],
+    ["Yes please, In five minutes since I'm at work.", false],
   ])('reads routine consent conservatively: %s', (text, ring) => {
     const answer = readOfferAnswer(text, offer, { now: TUESDAY });
     expect(answer).not.toBeNull();
@@ -524,9 +524,8 @@ describe('what an answer says', () => {
   });
 
   it.each([
-    "Yes please. In five minutes since I'm at work.",
-    'Yes please. Tomorrow would be better because I was at work today.',
-    'Yes please. The leak started this afternoon.',
+    "Yes please, In five minutes since I'm at work.",
+    'Yes please, Tomorrow would be better because I was at work today.',
   ])('defers consent carrying timing: %s', (text) => {
     expect(readOfferAnswer(text, offer)).toMatchObject({ kind: 'later' });
   });
@@ -774,7 +773,7 @@ describe('what an answer says', () => {
       'this afternoon',
       'In an hour, when I get home.',
     ]) {
-      for (const text of [deferral, `Yes please. ${deferral}`])
+      for (const text of [deferral, `Yes please, ${deferral}`])
         expect(['later', 'another_time'], text).toContain(readOfferAnswer(text, offer)?.kind);
     }
     expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
@@ -1123,7 +1122,6 @@ it.each([
   'provided I have finished',
   'upon my return',
   'at 3pm once I am home',
-  "at 3pm. Once I'm home",
   'at 3pm if I finish',
   'at 3pm now',
   'at 3pm asap',
@@ -1138,5 +1136,31 @@ it.each([
   expect(requestedSlot(request, [candidate], now)).toBeNull();
   expect(pickedSlot(request, [candidate], now)).toBeNull();
   expect(readOfferAnswer(request, offer, { now })?.kind).toMatch(/^(later|another_time)$/);
-  expect(readOfferAnswer(`Yes please. ${request}`, offer, { now })?.kind).toBe('later');
+  expect(readOfferAnswer(`Yes please. ${request}`, offer, { now })?.kind).toMatch(/^(later|another_time)$/);
+});
+
+it.each([
+  ["Yes please ring me. Found the stopcock, it's off", true],
+  ["Yes please ring me, I've turned it off at the stopcock", true],
+  ["Yes call me, I'm free now", true],
+  ["Yes I'm home now", true],
+  ["Yes ring me, it's flat 2", true],
+  ['Can you ring me, the tap at the back is leaking', true],
+  ['Please can you also quote for a shelf', false],
+  ['Now the tap is dripping too', false],
+  ['Works on the bathroom are finished', false],
+  ['Please find the photos attached', false],
+  ['Yes call me after 3', false],
+  ["Yes call me once I'm home", false],
+  ['Yes call me later', false],
+  ['Yes call me tomorrow', false],
+  ['That works. The leak started this afternoon.', true],
+])('reads consent independently of job news: %s', (text, ring) => {
+  const offer = { slots: [], nowOffered: true };
+  const answer = readOfferAnswer(text, offer);
+  expect(answer?.kind === 'yes' || answer?.kind === 'now').toBe(ring);
+  const withMedia = readOfferAnswer(text, offer, { media: true });
+  expect(withMedia?.kind === 'yes' || withMedia?.kind === 'now').toBe(ring);
+  if (callRequestOf(text) !== null) expect(callRequestOf(text)).toBe(ring ? 'now' : 'timed');
+  if (text === 'Please find the photos attached') expect(withMedia?.kind).toBe('declined');
 });

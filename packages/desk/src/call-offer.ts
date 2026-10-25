@@ -485,7 +485,9 @@ function ringsNow(text: string, callRead: boolean): boolean {
     RE_DAY.test(body) ||
     RE_PUT_OFF.test(body) ||
     RE_CALL_DELAY.test(body) ||
-    /\d|\b(?:at|after|before|once|when|until|later|home|free|back|finish(?:ed)?|available|provided|upon|return|arrive|breakfast|lunch(?:time)?|noon|midnight|hours?|minutes?|mins?|tomorrow|yesterday|week|morning|afternoon|evening|quarter|half|first|second|third|last|earliest|latest|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun|eve)\b|\bas soon as\b/i.test(
+    timesIn(text).length ||
+    new RegExp(RE_TIME.source, 'i').test(text) ||
+    /\b(?:when|once|until|after|before|later|provided|upon)\b|\bas soon as\b|\bif (?:i|we)\b|\bat (?:noon|lunch(?:time)?|midday|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)\b|\bquarter to\b|\bnext (?:week|month|year)\b|\b(?:around|about|between)\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun|eve)\b/.test(
       body,
     )
   )
@@ -493,10 +495,11 @@ function ringsNow(text: string, callRead: boolean): boolean {
   return (
     RE_CALL_PHRASE.test(body) ||
     callRead ||
-    /^(?:yes|yeah|yep|yup|sure|please)\b/.test(body) ||
-    /^(?:(?:no worries|no problem|ok|okay|please)\s+)?(?:now\b|go on\b|go ahead\b|right now\b|straight away\b|right away\b|that would be (?:great|good)\b|that'd be (?:great|good)\b|sounds good\b|works\b)/.test(
+    /^(?:yes|yeah|yep|yup|sure)\b/.test(body) ||
+    /^(?:(?:no worries|no problem|ok|okay)\s+)?(?:go on|go ahead|that works|that would be (?:great|good)|that'd be (?:great|good)|sounds good)\b/.test(
       body,
-    )
+    ) ||
+    /^(?:(?:ok|okay) )?now(?: please| is good)?$/.test(body)
   );
 }
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
@@ -631,7 +634,8 @@ export const REQUESTED_CALL_SLOTS = 30;
  */
 export function callRequestOf(text: string): 'now' | 'timed' | null {
   if (!asksForCall(text)) return null;
-  return ringsNow(text, false) ? 'now' : 'timed';
+  const requests = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => asksForCall(sentence));
+  return requests.length && requests.every((sentence) => ringsNow(sentence, true)) ? 'now' : 'timed';
 }
 
 /** The one free slot at the clock time a call request names, on the day it names or today. */
@@ -671,10 +675,18 @@ export function readOfferAnswer(
   const declined = answers.find((answer) => answer?.kind === 'declined');
   if (declined) return declined;
   if (photosInstead) return { kind: 'declined', why: 'they sent photos instead' };
-  const consent =
-    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
-    (explicitYes ? { kind: 'yes' as const } : null);
-  if (consent) return ringsNow(text, true) ? consent : { kind: 'later' };
+  const deferred = answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time');
+  if (
+    deferred &&
+    sentences.some(
+      (sentence, index) =>
+        (answers[index]?.kind === 'later' || answers[index]?.kind === 'another_time') &&
+        RE_CALL_PHRASE.test(normalised(sentence)),
+    )
+  )
+    return deferred;
+  const consent = answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes');
+  if (consent) return consent;
   if (answers.some((answer) => answer?.kind === 'slot') && !timesIn(text).length)
     return { kind: 'another_time' };
 
@@ -702,6 +714,8 @@ function readOfferSentence(
     pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
   if (slot) return { kind: 'slot', slot };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
+  if (/^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(body) && !ringsNow(body, !!opts.callRead))
+    return { kind: 'later' };
   if (
     (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
     (namesTheCall || RE_TIMING_START.test(body))
