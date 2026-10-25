@@ -51,6 +51,7 @@ Also in V1, from the same definition and the 6 October additions:
   completed-work photos with a rework flag. Ben does not do jobs. A refund above £250 goes to the founder.
 - The founder's view: each week, demand and conversion (enquiries, quote-to-booking rate, response
   times); each month, quality and growth (reviews, rework, repeat customers, the handyman roster).
+  The [Settings tab](apps/web/README.md#founder-settings) shows the current business rules.
 - Homeowners in Nottingham first. The current three handymen come onto the app and through V1 before
   anyone new is recruited. Derby waits until there are enough handymen there.
 - Customer contact follows the [channel and masking rules](packages/comms/README.md). The handyman's

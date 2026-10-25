@@ -134,7 +134,7 @@ export const isRegisteredSettingKey = (key: string): boolean => settingEntry(key
 /**
  * The founder's settings: the small set of taste and policy a business owner tunes (the settings
  * design, data/hos-settings-design/report.md, and the captain's answers of 25 Oct 2026). Each names
- * the registry keys it is held in, empty while it is still fixed in code, and who signs a change:
+ * its explicit registry keys (dynamic families are resolved by the reader), and who signs a change:
  * the founder alone, the founder with Ben's co-sign where it touches his working day or money, or
  * the founder with a second staff signer where it changes what handymen are paid.
  */
@@ -154,7 +154,7 @@ export interface FounderSettingEntry {
   readonly id: string;
   readonly group: FounderSettingGroup;
   readonly label: string;
-  /** The registry keys it is held in. Empty: still fixed in code. */
+  /** Explicit registry keys; empty entries may use dynamic families or other reader sources. */
   readonly keys: readonly string[];
   readonly signer: FounderSettingSigner;
 }
