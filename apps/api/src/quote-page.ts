@@ -262,7 +262,7 @@ interface Standing {
   customerName: string;
   jobTitle: string;
   repeatHandymanUnavailable: boolean;
-  business: { name: string; vatNumber: string | null; whatsapp: string | null };
+  business: { name: string; vatNumber: string | null; whatsapp: string | null; phone: string | null };
   /**
    * The job's lead: the handyman who accepted it, whose diary the date comes from and whose skin
    * the page wears (ruling 45): his photo and introduction, each null until the business sets them.
@@ -301,6 +301,16 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .from(businesses)
     .where(eq(businesses.id, businessId));
   if (!job || !business) return null;
+  const [phone] = await tx
+    .select({ address: senderIdentities.address })
+    .from(senderIdentities)
+    .where(
+      and(
+        eq(senderIdentities.businessId, businessId),
+        eq(senderIdentities.channel, 'call'),
+        isNull(senderIdentities.retiredAt),
+      ),
+    );
   const [whatsapp] = await tx
     .select({ address: senderIdentities.address })
     .from(senderIdentities)
@@ -363,6 +373,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       name: business.name,
       vatNumber: business.vatRegistered ? business.vatNumber : null,
       whatsapp: whatsapp?.address ?? null,
+      phone: phone?.address ?? null,
     },
     handyman: lead ?? null,
     version: current?.status === 'approved' ? current : null,

@@ -217,8 +217,13 @@ export function QuoteCard({
     setFlexDays((was) => (was.every((d) => offered.has(d)) ? was : was.filter((d) => offered.has(d))));
   }, [availableTier]);
 
+  const [paymentOption, setPaymentOption] = useState<'deposit_then_balance' | 'pay_in_full'>(
+    'deposit_then_balance',
+  );
+  const fullPrice =
+    !partial && adding.length === 0 ? (tier ? tier.payInFull : quote.payInFull) : choicePrice.data?.payInFull;
   const exact = !partial && adding.length === 0;
-  const due = exact
+  const depositDue = exact
     ? {
         totalPence: tier?.totalPence ?? quote.totalPence,
         depositPence: tier?.depositPence ?? quote.deposit.duePence,
@@ -226,6 +231,12 @@ export function QuoteCard({
     : choicePrice.data
       ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
       : null;
+  const due =
+    paymentOption === 'pay_in_full'
+      ? fullPrice
+        ? { totalPence: fullPrice.duePence, depositPence: fullPrice.duePence }
+        : null
+      : depositDue;
   const discount = exact ? (tier?.discountPence ?? 0) : (choicePrice.data?.discountPence ?? 0);
   const priority = tier?.premiumPence !== undefined;
   const premium = exact ? (tier?.premiumPence ?? 0) : (choicePrice.data?.premiumPence ?? 0);
@@ -303,7 +314,7 @@ export function QuoteCard({
     if (!ready) return;
     setProblem(null);
     pay.mutate({
-      paymentOption: 'deposit_then_balance',
+      paymentOption,
       ...(tierId ? { tier: tierId } : {}),
       ...(declined.length ? { declined } : {}),
       ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
@@ -393,7 +404,10 @@ export function QuoteCard({
             <div className="text-xs mt-1 leading-snug">
               <span className="font-bold text-white">All-in fixed price.</span>{' '}
               {deposit ? (
-                <span className="text-[#7DB00E]">Just {pounds(deposit)} to reserve today.</span>
+                <span className="text-[#7DB00E]">
+                  {paymentOption === 'pay_in_full' ? 'Pay' : 'Just'} {pounds(deposit)}{' '}
+                  {paymentOption === 'pay_in_full' ? 'in full today.' : 'to reserve today.'}
+                </span>
               ) : null}
             </div>
           </motion.div>
@@ -544,6 +558,29 @@ export function QuoteCard({
                   )}
                 </div>
 
+                <fieldset className="space-y-2 text-white">
+                  <legend>How would you like to pay?</legend>
+                  <label className="block">
+                    <input
+                      type="radio"
+                      name="payment-option"
+                      checked={paymentOption === 'deposit_then_balance'}
+                      onChange={() => setPaymentOption('deposit_then_balance')}
+                    />{' '}
+                    Deposit then balance
+                  </label>
+                  {fullPrice && (
+                    <label className="block">
+                      <input
+                        type="radio"
+                        name="payment-option"
+                        checked={paymentOption === 'pay_in_full'}
+                        onChange={() => setPaymentOption('pay_in_full')}
+                      />{' '}
+                      Pay in full — save 3% ({pounds(fullPrice.discountPence)})
+                    </label>
+                  )}
+                </fieldset>
                 <CardBrandStrip className="opacity-95" />
 
                 <div ref={bookSectionRef} className="scroll-mt-24 space-y-3">
@@ -573,7 +610,9 @@ export function QuoteCard({
                               {pounds(due.depositPence)} today
                             </p>
                             <p className="text-[11px] text-slate-400">
-                              Balance {pounds(due.totalPence - due.depositPence)} when the work is done.
+                              {paymentOption === 'pay_in_full'
+                                ? 'Nothing left to pay.'
+                                : `Balance ${pounds(due.totalPence - due.depositPence)} when the work is done.`}
                             </p>
                           </div>
                         </div>
@@ -584,16 +623,16 @@ export function QuoteCard({
                           className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2 disabled:opacity-60"
                         >
                           {chooser === 'exact_date'
-                            ? `Book ${shortDay(day!)} · pay ${pounds(due.depositPence)} deposit`
+                            ? `Book ${shortDay(day!)} · pay ${pounds(due.depositPence)} ${paymentOption === 'pay_in_full' ? 'in full' : 'deposit'}`
                             : chooser === 'up_to_dates'
-                              ? `Hold my dates · pay ${pounds(due.depositPence)} deposit`
-                              : `Hold my place · pay ${pounds(due.depositPence)} deposit`}
+                              ? `Hold my dates · pay ${pounds(due.depositPence)} ${paymentOption === 'pay_in_full' ? 'in full' : 'deposit'}`
+                              : `Hold my place · pay ${pounds(due.depositPence)} ${paymentOption === 'pay_in_full' ? 'in full' : 'deposit'}`}
                           <ChevronRight className="w-5 h-5" aria-hidden="true" />
                         </button>
                         <p className="text-[11px] text-center mt-1 leading-relaxed text-slate-500">
                           {chooser === 'exact_date'
                             ? `Books ${bookingLabel([day!], slot!)}. We keep it for you while you pay.`
-                            : 'We hold your place while you pay. Paying the deposit confirms it.'}{' '}
+                            : 'We hold your place while you pay. Payment confirms it.'}{' '}
                           Pay through the {view.business.name} booking page: your job and payment stay on one
                           record. Move your date free at least 24 hours ahead; £15 inside 24 hours.
                         </p>

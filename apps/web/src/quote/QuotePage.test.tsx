@@ -15,6 +15,7 @@ import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
 import { QuotePage } from './QuotePage';
+import { PaidHero } from './Sections';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const PAY_URL = 'https://pay.example.invalid/abc';
@@ -269,7 +270,8 @@ describe('the customer’s quote', () => {
     expect(handyman).toHaveTextContent('Sam does your job.');
     expect(handyman).toHaveTextContent('Looked over your job: about 3 hours on site.');
 
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Deposit then balance' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /pay in full/i })).not.toBeChecked();
     // Nothing to pay until a date is picked: the old card shows no pay button before then.
     expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
     expect(screen.getByText(/no pay-later option/)).toBeInTheDocument();
@@ -331,7 +333,7 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Thu 8 Oct' }));
     expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveTextContent('All day');
-    expect(screen.queryByRole('radio', { name: /pay in full/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /pay in full/i })).toBeInTheDocument();
     expect(payButton()).toHaveTextContent('Book Thu 8 Oct · pay £69 deposit');
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     await user.click(payButton());
@@ -1036,4 +1038,42 @@ describe('changing a booked date', () => {
     );
     expect(confirmed).toEqual({ changeId: EXTRA_ID, acceptedFeePence: 1500 });
   });
+});
+
+it('charges the API pay-in-full amount when selected', async () => {
+  const user = userEvent.setup();
+  const harness = renderQuote([OPEN]);
+  await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
+  await user.click(screen.getByRole('radio', { name: /pay in full/i }));
+  expect(payButton()).toHaveTextContent('pay £197.88 in full');
+  expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
+  await user.click(payButton());
+  expect(harness.checkouts).toEqual([{ day: '2026-10-08', slot: 'full_day', paymentOption: 'pay_in_full' }]);
+});
+
+it('offers a calendar download, configured call number and cancellation policy', () => {
+  const booking = {
+    days: ['2026-10-08'],
+    slot: 'full_day' as const,
+    paidPence: 6900,
+    balancePence: 13500,
+    invoiceUrl: null,
+  };
+  const { rerender } = render(
+    <PaidHero view={{ ...OPEN, business: { ...OPEN.business, phone: '+441632960123' } }} booking={booking} />,
+  );
+  expect(screen.getByRole('link', { name: 'Call us' })).toHaveAttribute('href', 'tel:+441632960123');
+  const calendar = screen.getByRole('link', { name: 'Add to calendar' });
+  expect(calendar).toHaveAttribute('download', 'handy-booking.ics');
+  const contents = decodeURIComponent(calendar.getAttribute('href')!.split(',')[1]!);
+  expect(contents).toContain('DTSTART;VALUE=DATE:20261008\r\n');
+  expect(contents).toContain('DTEND;VALUE=DATE:20261009\r\n');
+  expect(screen.getByRole('link', { name: 'Cancellation policy' })).toHaveAttribute(
+    'href',
+    '#cancellation-policy',
+  );
+  expect(document.getElementById('cancellation-policy')).toHaveTextContent('Cancel free until 48 hours');
+  rerender(<PaidHero view={OPEN} booking={{ ...booking, days: [], slot: null }} />);
+  expect(screen.queryByRole('link', { name: 'Call us' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Add to calendar' })).not.toBeInTheDocument();
 });

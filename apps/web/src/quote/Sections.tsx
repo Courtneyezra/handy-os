@@ -563,6 +563,34 @@ export function Footer({ business }: { business: QuotePageView['business'] }) {
  * The old `PaidBookingHero`: the confirmation first on every reopen after paying. The date, the job
  * and what was paid and is left are the booking's own.
  */
+function calendarLink(view: QuotePageView, booking: NonNullable<QuotePageView['booking']>) {
+  const days = [...booking.days].sort();
+  if (!days.length || !booking.slot) return null;
+  const escape = (value: string) =>
+    value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, '\\$&');
+  const end = new Date(`${days.at(-1)}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 1);
+  const content = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Handy OS//Booking//EN',
+    'BEGIN:VEVENT',
+    `UID:${view.quote?.versionId ?? days[0]}@handy-os`,
+    `DTSTAMP:${new Date()
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}/, '')}`,
+    `DTSTART;VALUE=DATE:${days[0]!.replaceAll('-', '')}`,
+    `DTEND;VALUE=DATE:${end.toISOString().slice(0, 10).replaceAll('-', '')}`,
+    `SUMMARY:${escape(view.jobTitle)}`,
+    `DESCRIPTION:${escape(bookingLabel(days, booking.slot))}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+  return `data:text/calendar;charset=utf-8,${encodeURIComponent(content)}`;
+}
+
 export function PaidHero({
   view,
   booking,
@@ -573,6 +601,7 @@ export function PaidHero({
   const first = view.customerFirstName;
   const when = booking.slot && booking.days.length > 0 ? bookingLabel(booking.days, booking.slot) : null;
   const settled = booking.balancePence === 0;
+  const calendar = calendarLink(view, booking);
   return (
     <motion.section
       aria-label="You're booked"
@@ -598,6 +627,19 @@ export function PaidHero({
           <div className="text-white text-2xl font-black leading-tight">
             {when ?? "We're confirming your date"}
           </div>
+        </div>
+        <div className="mt-4 flex flex-wrap justify-center gap-4 text-white underline">
+          {calendar && (
+            <a href={calendar} download="handy-booking.ics">
+              Add to calendar
+            </a>
+          )}
+          {view.business.phone && <a href={`tel:${view.business.phone}`}>Call us</a>}
+          <a href="#cancellation-policy">Cancellation policy</a>
+        </div>
+        <div id="cancellation-policy" className="mt-4 text-sm text-white/70">
+          Cancel free until 48 hours before your visit; after that, your deposit is kept. Reschedule free
+          until 24 hours before your visit; after that, £15.
         </div>
         <p className="mt-4 text-white/60 text-sm leading-snug max-w-sm mx-auto line-clamp-2">
           {view.jobTitle}

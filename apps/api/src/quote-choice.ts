@@ -252,7 +252,9 @@ export async function chargeFor(
 /** The totals of charged lines: what they come to, the VAT inside, and the deposit and balance. */
 export async function totalsOf(scope: BusinessScope, lines: ChargedChoice['lines'], terms: PaymentTerms) {
   const plan = paymentPlan(lines, 'deposit_then_balance', terms);
+  const full = paymentPlan(lines, 'pay_in_full', terms);
   return {
+    payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
     totalPence: sumPence(lines.map((line) => line.grossPence)),
     vatPence: lineTotals(lines, await loadVatAccounting(scope)).vatPence,
     deposit: { duePence: plan.dueOnAcceptancePence, balancePence: plan.balancePence },
@@ -341,6 +343,7 @@ export async function tiersOnPage(
       totalPence: totals.totalPence,
       discountPence: charged.discountPence,
       ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
+      payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       days,
     });

@@ -1137,6 +1137,7 @@ export const QuoteDateTier = z.object({
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
   /** The deposit at this tier with every line in it. */
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   depositPence: pence,
   /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
   days: z.array(z.object({ day, slots: z.array(slot).min(1), reason: z.string().nullable() })),
@@ -1152,6 +1153,7 @@ export const QuotePageView = z.object({
     vatNumber: z.string().nullable(),
     /** The number the customer messages the business on, in E.164. */
     whatsapp: z.string().nullable(),
+    phone: z.string().nullable().optional(),
   }),
   customerFirstName: z.string(),
   /** The first name of the handyman assigned to the job. */
@@ -1408,6 +1410,7 @@ export const QuoteChoicePrice = z.object({
    * chosen. The total and every tier's total include the ones chosen.
    */
   serviceOptions: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), pricePence: pence })).optional(),
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,

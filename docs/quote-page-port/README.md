@@ -47,10 +47,9 @@ through different engines (the new one adds a Flex tier).
 | Footer                                                                     | Yes                         | Adds the VAT position.                                                                                                                                                                    |
 | Paid hub (You're booked)                                                   | Yes                         | Followed by Handy OS's tracker, date change and agreed price.                                                                                                                             |
 
-## Unavoidable differences
+## Accepted differences
 
-Each is a promise or call Handy OS cannot honour, so the visual is kept where it can be and wired to the
-Handy OS equivalent (see the screenshot pairs below for each section).
+The decision-maker accepted the honesty exclusions and deferred items below. Inline card and wallet forms, quote PDF, the old add-on menu, tenant upsell, address step and cash on the day are deferred. Hard-coded ratings, job counts, galleries, verified reviews, testimonial video, the Others column and unclassified stock photos are excluded. Screenshot pairs below predate the restored payment choice and paid-card actions.
 
 1. **Sticky header:** the old header shows the estimator's photo and name and a WhatsApp call button. Handy
    OS shows the business's name and initial and messages the business's WhatsApp; it has no configured call
@@ -58,8 +57,7 @@ Handy OS equivalent (see the screenshot pairs below for each section).
 2. **Hero and guarantee imagery:** the old stock job photos are not classified for reuse, so the hero's photo
    slot is dark and the guarantee's image slot appears only when the handyman's photo is set.
 3. **Price seal** reads PRICE LOCKED (the old DATES LOCKED): Handy OS holds the price, not dates.
-4. **Pay in full (save 3%) and cash on the day** are not offered: the page takes the deposit (today's rule)
-   and the tier prices carry no pay-in-full figure.
+4. **Payment choice:** deposit then balance or pay in full (save 3%), priced by the money package for every tier and selection. Cash on the day is deferred.
 5. **Inline card form and wallet buttons:** Handy OS pays through the payment provider's page, so "Complete
    your booking" leads there.
 6. **Download quote PDF:** no customer quote PDF exists in Handy OS.
@@ -75,9 +73,7 @@ Handy OS equivalent (see the screenshot pairs below for each section).
 12. **Handyman intro fallback:** with no introduction set, the profile says "{name} has checked your quote
     and will do the work."
 
-13. **Paid card actions:** the old card's Add to calendar, Call us and cancellation-policy link have no Handy
-    OS equivalent; the tracker under the card carries Message us, Change the date and the date-change fee
-    rule.
+13. **Paid card actions:** Add to calendar downloads an .ics for a confirmed date, Call us uses the business's configured call number and is hidden when unset, and the cancellation-policy link states: free cancellation until 48 hours before, then deposit kept; free rescheduling until 24 hours before, then £15.
 
 ## Screenshot pairs
 
