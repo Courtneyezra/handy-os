@@ -39,7 +39,7 @@ export interface ContractorProfile {
 /** The longest introduction a quote page shows. */
 export const MAX_INTRO_LENGTH = 400;
 
-/** Set a handyman's profile: all of it, as it now stands. */
+/** Set a handyman's matching profile, preserving omitted quote-skin fields. */
 export async function setContractorProfile(
   scope: BusinessScope,
   input: ContractorProfile,

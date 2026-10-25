@@ -52,12 +52,12 @@ through different engines (the new one adds a Flex tier).
 The decision-maker accepted the honesty exclusions and deferred items below. Inline card and wallet forms, quote PDF, the old add-on menu, tenant upsell, address step and cash on the day are deferred. Hard-coded ratings, job counts, galleries, verified reviews, testimonial video, the Others column and unclassified stock photos are excluded. Screenshot pairs below predate the restored payment choice and paid-card actions.
 
 1. **Sticky header:** the old header shows the estimator's photo and name and a WhatsApp call button. Handy
-   OS shows the business's name and initial and messages the business's WhatsApp; it has no configured call
-   target, so there is no call button.
+   OS shows the business's name and initial and messages the business's WhatsApp; the sticky header
+   has no call button. The paid card uses the configured business call number when present (item 13).
 2. **Hero and guarantee imagery:** the old stock job photos are not classified for reuse, so the hero's photo
    slot is dark and the guarantee's image slot appears only when the handyman's photo is set.
 3. **Price seal** reads PRICE LOCKED (the old DATES LOCKED): Handy OS holds the price, not dates.
-4. **Payment choice:** deposit then balance or pay in full (save 3%), priced by the money package for every tier and selection. Cash on the day is deferred.
+4. **Payment choice:** deposit then balance or pay in full, priced by [the money package](../../packages/money/README.md#the-rules) for every tier and selection. Cash on the day is deferred.
 5. **Inline card form and wallet buttons:** Handy OS pays through the payment provider's page, so "Complete
    your booking" leads there.
 6. **Download quote PDF:** no customer quote PDF exists in Handy OS.

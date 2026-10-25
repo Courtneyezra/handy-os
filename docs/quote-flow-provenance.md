@@ -29,7 +29,7 @@ on the way, and the classification pass every source file went through.
 
 The old app's colours are public design values (`#1D2D3D` navy, `#7DB00E` green, `#FACC15`
 yellow). The second port (25 Oct 2026, [the port record](quote-page-port/README.md)) took the old
-components' markup and Tailwind classes as they are, so the page matches exactly; Tailwind is scoped
+components' markup and Tailwind classes, with the accepted differences in the port record; Tailwind is scoped
 to this page (`apps/web/tailwind.config.js`, `apps/web/src/quote/tailwind.css`). Class names and
 layout are design, not personal data; the classification below still governs every name, number,
 image and claim.
@@ -46,7 +46,7 @@ references, photos and credentials before anything was taken from it.
 | Hardcoded "4.9", "300+ reviews", "214 jobs", "500+ jobs", "£2M insured", "AXA", "DBS checked"       | not taken. Trust is shown only from the business's own settings (`trust` on the page).                                                   |
 | "Ben's checking who's free near {outward postcode}"                                                 | replaced by "Opening your checked quote": the handyman was matched and checked his quote before the link went.                           |
 | Wistia video ids, PostHog and A/B assignment, Google Maps static map                                | not taken                                                                                                                                |
-| The paid add-on menu ("add a small job, 25% off") and the pay-in-full and cash toggles              | not taken. No pricing for them exists in Handy OS, and the captain did not ask for them.                                                 |
+| The paid add-on menu ("add a small job, 25% off") and payment toggles | Payment choices use Handy OS money rules; accepted deferrals are recorded in [the port record](quote-page-port/README.md#accepted-differences). |
 | Handy logo image, product thumbnails                                                                | not taken. The page shows the business name as its wordmark, and neutral tiles where thumbnails were.                                    |
 
 ## What changed on the way

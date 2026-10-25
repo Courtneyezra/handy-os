@@ -1136,8 +1136,9 @@ export const QuoteDateTier = z.object({
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
-  /** The deposit at this tier with every line in it. */
+  /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
+  /** The deposit at this tier with every line in it. */
   depositPence: pence,
   /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
   days: z.array(z.object({ day, slots: z.array(slot).min(1), reason: z.string().nullable() })),
