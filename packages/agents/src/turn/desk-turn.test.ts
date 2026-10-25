@@ -2204,20 +2204,105 @@ it.each([false, true])(
   },
 );
 
-it('fills every contextual web acknowledgement variable from the enquiry and clock', async () => {
+it.each([true, false])(
+  'records and accepts the contextual form call offer in working hours or next morning: %s',
+  async (inHours) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'form-bridge' }));
+    const bookSlot = vi.fn(async () => ({ ok: true as const }));
+    const morning = {
+      startsAt: '2026-10-21T07:00:00Z',
+      endsAt: '2026-10-21T07:30:00Z',
+      label: 'Wednesday 21 October, 8:00am',
+    };
+    let clock = new Date(inHours ? '2026-10-20T10:00:00Z' : '2026-10-20T20:00:00Z');
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        now: () => clock,
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => inHours, nextSlots: async () => ({ ok: true, slots: [morning] }) },
+          acts: { ringNow, bookSlot },
+        },
+      },
+    );
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'Two internal doors to hang and a lock to fit',
+    });
+    expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.sent[0]!.template).toMatchObject({
+      id: 'web_enquiry_ack_context',
+      variables: {
+        '2': 'Two internal doors to hang and a lock to fit',
+        '3': inHours ? 'today' : 'on the next working morning',
+      },
+    });
+    expect(door.gate.sent[0]!.body).not.toContain('{{');
+    expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: inHours });
+    if (!inHours) expect(file.callOffer?.morningOf).toBe('2026-10-21');
+    clock = new Date(clock.getTime() + 60_000);
+    await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(inHours ? ringNow : bookSlot).toHaveBeenCalledTimes(1);
+    expect(file.callOffer?.state).toBe('taken');
+  },
+);
+
+it('keeps released evidence on the persisted thread and delivers the approver resolution to the model', async () => {
   const { door } = leadDoor([
-    { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] },
+    { tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check this job' } }] },
+    final('silent'),
+    {
+      tools: [
+        {
+          name: 'update_brief',
+          input: {
+            category: 'tap_replacement',
+            fields: [
+              { key: 'job_type', value: 'replace kitchen tap', confidence: 0.95, evidence_message: 1 },
+            ],
+          },
+        },
+        { name: 'send_message', input: { text: 'Yes, we can replace your kitchen tap.', template: null } },
+      ],
+    },
     final(),
   ]);
-  await door.message({
-    from: DRAMA_PHONE,
-    channel: 'form',
-    text: 'Two internal doors to hang and a lock to fit',
+  const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you replace my kitchen tap?' });
+  const item = file.held[0]!;
+  const source = file.turns.find((t) => t.direction === 'inbound')!;
+  const released = releaseItem(file, item.id, item.approver, 'Yes, we can replace this kitchen tap.');
+  if (!released.ok) throw new Error(released.reason);
+  expect((await door.desk.released(file, item.id)).delivered).toBe(true);
+  const prompt = agentCalls(door)
+    .filter((call) => call.role === 'lead')
+    .map((call) => JSON.parse(call.user) as { role: string; text?: string })
+    .find((message) => message.role === 'user' && message.text?.includes('released_question:'))!.text!;
+  const context = JSON.parse(prompt.match(/^released_question: (.+)$/m)![1]!) as {
+    message: number;
+    answer: string;
+    approver: unknown;
+    at: string;
+  };
+  expect(context).toMatchObject({
+    message: 1,
+    answer: released.value.words,
+    approver: item.approver,
+    at: released.value.at,
   });
-  expect(door.gate.sent).toHaveLength(1);
-  expect(door.gate.sent[0]!.template).toMatchObject({
-    id: 'web_enquiry_ack_context',
-    variables: { '2': 'Two internal doors to hang and a lock to fit', '3': 'today' },
-  });
-  expect(door.gate.sent[0]!.body).not.toContain('{{');
+  const customers = [...prompt.matchAll(/^(\d+)\. customer: /gm)].map((match) => Number(match[1]));
+  expect(customers).toEqual([1]);
+  expect(file.facts).toContainEqual(
+    expect.objectContaining({
+      key: 'job_type',
+      value: 'replace kitchen tap',
+      source: { kind: 'thread', turnId: source.id },
+    }),
+  );
 });

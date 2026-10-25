@@ -159,11 +159,12 @@ export function renderCase(
       trigger === 'nudge'
         ? 'no reply since your last message; this is a nudge whose scheduled wait has elapsed; use send_message to send one short friendly follow-up. Earlier nudges in the thread do not make this scheduled follow-up premature'
         : trigger === 'released'
-          ? 'Ben released one held question. Answer only the released question supplied below, using approved business facts; other held questions remain with Ben.'
+          ? 'Ben released one held question. Answer only released_question, using its named approver answer and approved business facts; other held questions remain with Ben. Evidence numbers still refer to the persisted thread.'
           : trigger === 'scoped' && c.benMarkedScoped
             ? 'Ben marked this case scoped; there is no new message from the customer. Ask nothing more: move the case to ready and tell the customer, in one short message, that their quote will follow'
             : "the customer's latest message"
     }`,
+    ...(c.releasedQuestion ? [`released_question: ${JSON.stringify(c.releasedQuestion)}`] : []),
     `channel: ${c.channel}`,
     ...(c.channel === 'form' && !c.window.open
       ? [

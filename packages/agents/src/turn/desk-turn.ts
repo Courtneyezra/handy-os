@@ -334,11 +334,19 @@ export async function leadDeskTurn(
     callFirst: hooks.callFirst,
   });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
-  if (trigger === 'released')
-    leadCase.thread = [
-      ...leadCase.thread,
-      { n: leadCase.thread.length + 1, from: 'customer', text: turn.body, at: turn.at, media: [] },
-    ];
+  if (trigger === 'released') {
+    const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
+    if (!release?.itemId) throw new Error('the released question is missing');
+    const source = turnsAsRead(file).findIndex((t) => t.id === turn.id);
+    leadCase.releasedQuestion = {
+      itemId: release.itemId,
+      message: source < 0 ? null : source + 1,
+      asked: release.asked ?? turn.body,
+      answer: release.words,
+      approver: release.approver,
+      at: release.at,
+    };
+  }
 
   if (trigger === 'released' && !leadCase.window.open) {
     const channel: ReplyChannel =
@@ -686,7 +694,8 @@ export async function leadDeskTurn(
   const offer = result.effects.find((e) => e.kind === 'offer_call');
   if (
     offer?.kind === 'offer_call' &&
-    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
+    (template?.id === 'web_enquiry_ack_context' ||
+      sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when))))
   ) {
     recordOffer(file, {
       at: hooks.now,

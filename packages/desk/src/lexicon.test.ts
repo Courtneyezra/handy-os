@@ -537,3 +537,14 @@ it.each([
 ] as const)('keeps complaint attribution on the same subject: %s', (text, complaint) => {
   expect(complaintMatch(text) !== null).toBe(complaint);
 });
+
+it.each([
+  'You fitted my tap last week, the tap is leaking again',
+  'You fitted my kitchen tap last week, the tap is leaking again',
+  'You fitted my tap last week, the tap needs redoing',
+  'You fitted my tap last week, the tap has cracked',
+  'You fitted my tap last week, the tap is damaged',
+  'You fitted my tap last week, the tap has left me unhappy with it',
+])('keeps a repeated reference to our work attributed to us: %s', (text) => {
+  expect(complaintMatch(text)).not.toBeNull();
+});

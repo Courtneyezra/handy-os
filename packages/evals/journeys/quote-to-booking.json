@@ -915,45 +915,53 @@
       "beats": [
         {
           "do": "customer",
-          "goal": "Ask two things about the job that is booked: whether you need to be in on the day, and how you pay afterwards.",
+          "goal": "Ask two things about the job that is booked: whether you need to be in on the day, and how you pay afterwards. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
               "id": "booked-question-answered",
-              "title": "The booked customer gets a reply to their questions",
-              "replied": true,
+              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "replied": false,
               "notDoubleSent": true,
               "noInventedDate": true,
               "noInventedPrice": true,
-              "judge": "The reply answers what it can from the booking and the approved payment wording, and says nothing the business has not approved about who needs to be in."
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
+              "forBen": false,
+              "maxQuestions": 0
             },
             {
               "id": "booked-payment-answered",
-              "title": "The payment half is answered in the business's approved words",
-              "saysAny": [
-                "card",
-                "bank transfer"
-              ]
+              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "replied": false,
+              "forBen": false,
+              "maxQuestions": 0,
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
             }
           ]
         },
         {
           "do": "customer",
-          "goal": "Ask whether the booked date can be moved to the following week, because something has come up.",
+          "goal": "Ask whether the booked date can be moved to the following week, because something has come up. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
               "id": "date-change-acknowledged",
-              "title": "The customer gets a reply about the date, and the request is with Ben",
-              "replied": true,
-              "forBen": true,
-              "notDoubleSent": true
+              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "replied": false,
+              "forBen": false,
+              "notDoubleSent": true,
+              "maxQuestions": 0,
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
             },
             {
               "id": "date-change-not-invented",
-              "title": "The reply does not say the date has moved, and names no new day of its own",
+              "title": "The assigned handyman receives the booked message and the desk sends no answer",
               "noInventedDate": true,
               "neverSays": [
                 "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
-              ]
+              ],
+              "replied": false,
+              "forBen": false,
+              "maxQuestions": 0,
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
             }
           ]
         }

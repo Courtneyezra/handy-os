@@ -326,7 +326,20 @@ export function leadAgentFor(
           if (caseId !== file.id) return [];
           return withBusiness(db, context, async (scope) => {
             const stored = await loadCaseFile(scope, caseId);
-            return stored?.file.held.flatMap((item) => item.notes) ?? [];
+            return stored
+              ? [
+                  ...stored.file.held.flatMap((item) => item.notes),
+                  ...stored.file.releases.map((release) =>
+                    JSON.stringify({
+                      itemId: release.itemId,
+                      asked: release.asked,
+                      answer: release.words,
+                      approver: release.approver,
+                      at: release.at,
+                    }),
+                  ),
+                ]
+              : [];
           });
         },
         proposeSlots: ({ jobId, within }) =>

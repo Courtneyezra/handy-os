@@ -54,6 +54,7 @@ import {
   letGoQuestionsOf,
   openQuestionsOf,
   sameAsk,
+  askParts,
   type OpenQuestion,
 } from './questions';
 import {
@@ -132,9 +133,8 @@ export function figuresIn(text: string): number[] {
   });
 }
 
-/** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
-  return sentencesOf(text).filter(isQuestion);
+  return sentencesOf(text).filter(isQuestion).flatMap(askParts);
 }
 
 /** The call offers, in the business's "we" (ruling 268): never "Ben will call". */

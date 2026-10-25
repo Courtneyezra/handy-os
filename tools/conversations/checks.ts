@@ -2,6 +2,7 @@
  * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
+import { askParts } from '@handy-os/agents';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -125,7 +126,7 @@ function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] 
 
 const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
 const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
-const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk);
+const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk).flatMap(askParts);
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
 
 export function evaluate(check: Check, o: TurnObservation): CheckResult {
@@ -150,7 +151,7 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(n === 1, `${n} replies in ${o.replies.length} sends`);
     }
     case 'max_questions':
-      return fromJourney({ maxQuestions: check.n });
+      return result(asks(o.replies).length <= check.n, `${asks(o.replies).length} questions`);
     case 'says_any':
       return fromJourney({ saysAny: [check.pattern] });
     case 'no_price':

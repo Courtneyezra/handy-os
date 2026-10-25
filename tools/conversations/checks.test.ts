@@ -448,3 +448,10 @@ describe('seeded quote line categories', () => {
     expect(categoryOf(`${title} ${detail}`, job)).toBe(expected);
   });
 });
+
+it('counts compound questions when checking the one-question deferral', () => {
+  const compound = seen(['Is it a fire door, and is the frame sound?']);
+  expect(evaluate(parseCheck('max_questions:1'), compound).pass).toBe(false);
+  expect(evaluate(parseCheck('max_questions:2'), compound).pass).toBe(true);
+  expect(evaluate(parseCheck('max_questions:1'), seen(['Is the frame sound?'])).pass).toBe(true);
+});

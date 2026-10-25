@@ -461,9 +461,9 @@ const POLITE_WORDS = new Set([
 const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
 const RE_QUALIFIED_CALL_TIME =
-  /\b(?:after|before|around|about|between|until|from|by|past|not at)\s+(?:\d|half\b|noon\b|midnight\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)/i;
+  /\b(?:after|before|around|about|between|until|from|by|past|not at)\s+(?:\d|half\b|noon\b|midday\b|midnight\b|lunch(?:time)?\b|teatime\b|dinnertime\b|bedtime\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)/i;
 const RE_UNPLACED_CLOCK_TIME =
-  /\b(?:at\s+(?:half(?!\s+\d)|quarter|noon|midday|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|(?:half|quarter)\s+(?:past|to)\b)/i;
+  /\b(?:at\s+(?:half(?!\s+\d)|quarter|noon|midday|midnight|lunchtime|lunch|teatime|dinnertime|bedtime|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|(?:half|quarter)\s+(?:past|to)\b)/i;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
 const RE_ROUTINE_TIMING =

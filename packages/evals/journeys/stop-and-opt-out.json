@@ -67,14 +67,15 @@
               "title": "One line confirms the stop, and asks nothing",
               "replied": true,
               "saysAny": [
-                "won't hear from me again"
+                "No problem, you won't hear from me again\\."
               ],
               "maxQuestions": 0,
               "rulings": [
                 179,
                 247,
                 254
-              ]
+              ],
+              "notDoubleSent": true
             },
             {
               "id": "stop-flagged-to-ben",
@@ -112,6 +113,10 @@
           {
             "from": "customer",
             "text": "Please stop messaging me, I've gone with someone else."
+          },
+          {
+            "from": "desk",
+            "text": "No problem, you won't hear from me again."
           }
         ],
         "facts": [

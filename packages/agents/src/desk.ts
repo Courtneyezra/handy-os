@@ -3367,7 +3367,7 @@ export class Desk implements DeskLike {
     if (!source) throw new Error('the released question has no customer turn');
     const turn: Turn = {
       ...source,
-      id: original?.id ?? itemId,
+      id: source.id,
       partyId: party.personId,
       body: release.asked ?? original?.body ?? '',
     };

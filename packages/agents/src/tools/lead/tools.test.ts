@@ -1649,3 +1649,32 @@ it('allows the contextual web acknowledgement only for a new form enquiry and st
     expect(other.effects).toEqual([]);
   }
 });
+
+it('counts both asks in a compound question at the postcode limit', async () => {
+  const ctx = toolContext(
+    leadCase({
+      location: 'NG9 2AB',
+      brief: {
+        category: 'door_repair',
+        fields: {
+          job_type: { value: 'plane one internal door', confidence: 1, evidence: 1 },
+          door_type: { value: 'internal wooden door', confidence: 1, evidence: null },
+          fault: { value: 'sticking', confidence: 1, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    }),
+  );
+  const sent = await runLeadTool(
+    'send_message',
+    {
+      text: 'Is it a fire door, and is the frame sound?',
+      template: null,
+    },
+    ALL,
+    ctx,
+  );
+  expect(sent.refused).toMatch(/one more question at most/);
+  expect(ctx.state.reply).toBeNull();
+});

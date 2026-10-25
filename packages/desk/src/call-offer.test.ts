@@ -1069,6 +1069,8 @@ it.each([
 
 it.each([
   'at noon',
+  'at lunchtime',
+  'at lunch',
   'at midday',
   'at midnight',
   'at three',
