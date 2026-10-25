@@ -396,13 +396,21 @@ async function fittingFlexDays(
   return fitting;
 }
 
+/**
+ * How a write of suggested days treats the days the version holds: `set` the first suggestion (once
+ * per version), `retain` the inherited days the planner still verifies (once per version), or
+ * `renew` the suggestions on the standing version whenever they need refreshing.
+ */
+type FlexWrite = 'set' | 'retain' | 'renew';
+
 async function writeQuoteFlexDays(
   db: Database,
   context: BusinessContext,
   input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
   now: Date = new Date(),
-  retainInherited = false,
+  mode: FlexWrite = 'set',
 ): Promise<boolean> {
+  const retainInherited = mode === 'retain';
   return withBusiness(db, context, async (scope) => {
     await scope.tx
       .select({ id: quoteVersions.id })
@@ -417,9 +425,14 @@ async function writeQuoteFlexDays(
       version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
     )
       return false;
-    if (retainInherited && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
+    if (mode !== 'set' && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
       return false;
-    const key = retainInherited ? `quote.flex_refresh:${version.id}` : `quote.flex_options_set:${version.id}`;
+    const key =
+      mode === 'renew'
+        ? `quote.flex_renewed:${version.id}:${randomUUID()}`
+        : retainInherited
+          ? `quote.flex_refresh:${version.id}`
+          : `quote.flex_options_set:${version.id}`;
     const [seen] = await scope.tx
       .select({ id: events.id })
       .from(events)
@@ -450,6 +463,7 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
+    if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
       .set({
@@ -490,7 +504,17 @@ export async function retainQuoteFlexDays(
   input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
   now: Date = new Date(),
 ): Promise<boolean> {
-  return writeQuoteFlexDays(db, context, input, now, true);
+  return writeQuoteFlexDays(db, context, input, now, 'retain');
+}
+
+/** Replace a sent quote's suggested days with fresh ones, each still one his diary takes. */
+export async function renewQuoteFlexDays(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; pricedFor: string; minutes: number; days: FlexDays },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return writeQuoteFlexDays(db, context, input, now, 'renew');
 }
 
 function pricingWithDateTiers(

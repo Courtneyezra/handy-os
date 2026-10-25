@@ -20,11 +20,22 @@ That function owns the split rules; each half holds at most four hours of work. 
 payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
-Date changes use the same `dayHalves` start, from the resolver's current working window on the
-booking's first day, for both the late-fee clock and the check that work has already started.
+Bookings record the `dayHalves` start from the resolver's working window when placed. Date changes
+use that recorded start for the late-fee clock and the check that work has already started, even
+if the diary's hours later change.
 An 08:00–17:00 afternoon starts at 13:00 UK time; a standard 09:00–18:00 afternoon starts at
 14:00. Morning and Full day use the morning start. Proved by `src/date-change.test.ts`;
 the [money guide](../money/README.md#the-balance-invoice) owns the fee and its invoice treatment.
+
+Migration backfills older bookings through the resolver. If a start remains unresolved, date changes
+use the available window opening (or midnight if no window is known), without substituting standard
+hours. Covered by `src/date-change-diary.test.ts`.
+
+Payment confirms an uncontested hold even if its day has since closed, including a delayed webhook
+after hold expiry; the API raises a date clash for Ben and notifies the handyman of the booking.
+An expired hold on an open day must still fit the resolver's effective capacity; competing work
+can leave the paid job without a date. Covered by `src/bookings.test.ts` and
+`apps/api/src/booking-diary.test.ts`.
 
 ## Ben's call to a new lead (`src/call-task.ts`)
 

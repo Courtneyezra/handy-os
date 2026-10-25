@@ -143,7 +143,16 @@ export function queueHandlers({
         work.payload.versionId,
         quoteAgent ?? {},
         now,
-        true,
+        'retain',
+      ),
+    'quote.flex_renew': (work, now) =>
+      refreshQuoteFlex(
+        db,
+        { businessId: work.businessId },
+        work.payload.versionId,
+        quoteAgent ?? {},
+        now,
+        'renew',
       ),
     'quote.redraft': async (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');

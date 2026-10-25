@@ -349,4 +349,8 @@ export const exceptionKey = {
   /** One card per job and payment stage: a later failure of the same stage is the same card. */
   paymentFailed: (jobId: string, stage: FailedPaymentStage) => `payment_failed:${jobId}:${stage}`,
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
+  /** A booking on a day the handyman's diary has since shut: one card per booking. */
+  dateClash: (bookingId: string) => `date_clash:${bookingId}`,
+  /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
+  noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
 } as const;

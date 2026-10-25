@@ -312,6 +312,13 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   status, including after a newer held edit is declined. Pending refreshes, including those queued
   on approval, follow successor versions created before they run.
 
+  On the customer's first quote-link open, or when a Flex or Relax tier has no suggested day
+  still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
+  is deduplicated; renewal can recur on the same day. `renewQuoteFlexDays` writes only to the
+  standing version and preserves prices. The page indicates that dates are refreshing; when no
+  bookable dates remain it raises a no-bookable-dates card for Ben, cleared when dates return.
+  Covered by `apps/api/src/booking-diary.test.ts`.
+
   An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
   for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
   A tier list without Pick a Day at full price, or with a premium on any tier but Priority, is refused. This is what the customer's date choice

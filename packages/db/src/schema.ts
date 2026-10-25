@@ -1810,6 +1810,13 @@ export const bookings = pgTable(
     heldAt: at('held_at').notNull(),
     /** When an unpaid hold stops counting. */
     holdExpiresAt: at('hold_expires_at').notNull(),
+    /**
+     * When the visit starts: the morning, afternoon or full day of his own hours on its first day,
+     * kept when the place is given (held, moved, imported) so a later change to his diary cannot
+     * move it. Older rows are backfilled through the resolver; unresolved starts remain null.
+     * Legacy fallback policy belongs to packages/scheduling/README.md.
+     */
+    startsAt: at('starts_at'),
     confirmedAt: at('confirmed_at'),
     releasedAt: at('released_at'),
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),

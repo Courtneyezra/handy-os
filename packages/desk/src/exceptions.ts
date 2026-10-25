@@ -869,6 +869,42 @@ export const raisePaidWithoutDate = (scope: BusinessScope, input: { jobId: strin
   });
 
 /**
+ * Handy work sits on a day the handyman's diary has since shut (a day off, a weekday switched off,
+ * a date blocked): Ben moves it with the customer (`held`, reason `date_clash`). Captain, 25 Oct 2026.
+ */
+export const raiseDateClash = (
+  scope: BusinessScope,
+  input: { jobId: string; bookingId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'date_clash',
+    context: {},
+    key: exceptionKey.dateClash(input.bookingId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
+ * out or moves the job (`held`, reason `no_bookable_dates`).
+ */
+export const raiseNoBookableDates = (
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'no_bookable_dates',
+    context: {},
+    key: exceptionKey.noBookableDates(input.versionId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * A receipt is checked once. One Ben has already resolved is not raised again by a later version.
  * Sent again with new figures while it is open, the open one takes them.
  */

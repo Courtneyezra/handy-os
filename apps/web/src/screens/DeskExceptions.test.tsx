@@ -293,6 +293,29 @@ describe('the exceptions queue', () => {
     expect(card).toHaveTextContent('Mark it done after reviewing the attachment');
   });
 
+  it('tells Ben a booked job sits on a day the handyman has taken off, and that it stands until moved', async () => {
+    renderApp({
+      answers: { ...ME, ...answer('deskExceptions', { items: [{ ...held, reason: 'date_clash' }] }) },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'This job is booked on a day the handyman has since taken off.',
+    );
+    expect(part(card!, 'Why it stopped')).toHaveTextContent('The booking stands');
+    expect(card).toHaveTextContent(
+      'Agree a new day with the customer and the handyman, and move the booking',
+    );
+  });
+
+  it('tells Ben a customer has a quote to book and no day to book it on', async () => {
+    renderApp({
+      answers: { ...ME, ...answer('deskExceptions', { items: [{ ...held, reason: 'no_bookable_dates' }] }) },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent('the handyman’s diary has no day to offer');
+    expect(card).toHaveTextContent('Check his working days and days off');
+  });
+
   it('shows a held item with the reason it was held', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [held] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);

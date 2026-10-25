@@ -48,6 +48,13 @@ export function ukParts(instant: Date): UkParts {
   };
 }
 
+export function ukInstant(day: string, time: string): Date {
+  const [hour, minute] = time.split(':').map(Number);
+  const utc = new Date(`${day}T${time}:00Z`);
+  const parts = ukParts(utc);
+  return new Date(utc.getTime() - ((parts.hour - hour!) * 60 + parts.minute - minute!) * 60_000);
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The UK calendar day an instant falls on. */

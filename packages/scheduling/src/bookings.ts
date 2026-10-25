@@ -13,14 +13,25 @@ import { randomUUID } from 'node:crypto';
 import { DIARY_SLOTS, isUuid, type Actor, type BookingReleaseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
-import { capacityOverDays } from './resolver';
-import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
-import { isDay } from './uk-time';
+import { capacityOverDays, takenMinutes } from './resolver';
+import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
+import { isDay, ukInstant, weekdayOf } from './uk-time';
 
 const { bookings, tasks } = schema;
 
+/** UK slot start as an instant, including summer time. Slot starts never land in a DST gap. */
+export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Date {
+  const halves = dayHalves(window);
+  const period = halves[slot === 'pm' ? 'pm' : 'am'];
+  const start = period?.start;
+  const time =
+    start === undefined
+      ? SLOT_TIMES[slot].start
+      : `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`;
+  return ukInstant(day, time);
+}
 /** How long a place is kept for a customer who has pressed pay. */
 export const SLOT_HOLD_MINUTES = 20;
 
@@ -51,6 +62,77 @@ export class BookingNotFoundError extends Error {
 }
 
 export type BookingRow = typeof bookings.$inferSelect;
+
+/** Handy work in a handyman's diary on a day a change would shut. */
+export interface WorkOnClosingDay {
+  bookingId: string;
+  jobId: string;
+  /** The first of its days the change would shut. */
+  day: string;
+  slot: SlotType;
+  /** Held while a customer pays, or confirmed. */
+  status: 'held' | 'confirmed';
+}
+
+/**
+ * The held and booked work, from `from` on, that a change to his diary would leave on a shut day:
+ * a day named in `days`, or a day of a weekday named in `weekdays` that `keepOpen` (a day he has
+ * typed in as a working day) does not hold open. A hold that has run out is nobody's. Each booking
+ * once, at its first such day. Captain, 25 Oct 2026: a day off over Handy work is never silent.
+ */
+export async function workOnClosingDays(
+  scope: BusinessScope,
+  input: {
+    contractorPartyId: string;
+    from: string;
+    days: readonly string[];
+    weekdays: readonly number[];
+    keepOpen?: readonly string[];
+  },
+  now: Date = new Date(),
+): Promise<WorkOnClosingDay[]> {
+  if (!input.days.length && !input.weekdays.length) return [];
+  const rows = await scope.tx
+    .select({
+      id: bookings.id,
+      jobId: bookings.jobId,
+      days: bookings.days,
+      slot: bookings.slot,
+      status: bookings.status,
+    })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.contractorPartyId, input.contractorPartyId),
+        gte(bookings.lastDay, input.from),
+        or(
+          eq(bookings.status, 'confirmed'),
+          and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
+        ),
+      ),
+    );
+  const keepOpen = new Set(input.keepOpen ?? []);
+  const shuts = (day: string) =>
+    day >= input.from &&
+    (input.days.includes(day) || (input.weekdays.includes(weekdayOf(day)) && !keepOpen.has(day)));
+  return rows
+    .flatMap((row) => {
+      const day = [...row.days].sort().find(shuts);
+      return day
+        ? [
+            {
+              bookingId: row.id,
+              jobId: row.jobId,
+              day,
+              slot: row.slot,
+              status: row.status === 'held' ? ('held' as const) : ('confirmed' as const),
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => a.day.localeCompare(b.day) || a.bookingId.localeCompare(b.bookingId));
+}
 
 /** One handyman's diary is written by one transaction at a time. Held until the transaction ends. */
 export async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
@@ -206,6 +288,7 @@ export async function holdSlot(
     heldBy: input.by,
     heldAt: now,
     holdExpiresAt,
+    startsAt: bookedStart(days[0]!, slot, capacities[0]?.window),
     earlyStartRequest: input.earlyStartRequest
       ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
       : null,
@@ -284,8 +367,36 @@ export interface ConfirmedBooking {
   /** False when the place had gone: the hold ran out and somebody else has the day. */
   booked: boolean;
   bookingId: string;
+  contractorPartyId: string;
   days: string[];
   slot: SlotType;
+  /**
+   * Booked days his diary no longer opens: a day off typed, a weekday switched off or a date
+   * blocked while the customer was paying. The booking stands (the customer has paid for that
+   * day); the caller puts the clash in front of Ben. Empty when nothing changed.
+   */
+  closedDays: string[];
+}
+
+/** Why a day is open; any other basis means the diary has shut it. */
+const OPEN_BASES: ReadonlySet<string> = new Set(['standing_pattern', 'typed_day']);
+
+/** The days of a booking his diary would not open now, its own place read past. */
+async function closedDaysOf(scope: BusinessScope, booking: BookingRow, now: Date): Promise<string[]> {
+  const span = Math.round((Date.parse(booking.lastDay) - Date.parse(booking.firstDay)) / 86_400_000) + 1;
+  const capacities = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId: booking.contractorPartyId,
+      from: booking.firstDay,
+      days: span,
+      ignoreBookingId: booking.id,
+    },
+    now,
+  );
+  return capacities
+    .filter((day) => booking.days.includes(day.day) && !OPEN_BASES.has(day.basis))
+    .map((day) => day.day);
 }
 
 /**
@@ -361,9 +472,11 @@ export interface ExtraTask {
 
 /**
  * Book a held place: the customer has paid. A hold that has not run out is simply booked, with a
- * task for each line of the quote they kept (`declinedLineKeys` are the lines they declined). One
- * that has run out is booked if the diary can still take the work there; if somebody else has the
- * day by now it is given up, and the answer says the job has no date.
+ * task for each line of the quote they kept (`declinedLineKeys` are the lines they declined), and
+ * the answer names any of its days the diary has shut since (`closedDays`; captain, 25 Oct 2026: it
+ * still books, and Ben moves it). One that has run out is booked if the diary can still take the
+ * work there; if somebody else has the day by now it is given up, and the answer says the job has
+ * no date.
  */
 export async function confirmBooking(
   scope: BusinessScope,
@@ -376,7 +489,13 @@ export async function confirmBooking(
   now: Date = new Date(),
 ): Promise<ConfirmedBooking> {
   const booking = await lockedBooking(scope, input.bookingId);
-  const answer = { bookingId: booking.id, days: booking.days, slot: booking.slot };
+  const answer = {
+    bookingId: booking.id,
+    contractorPartyId: booking.contractorPartyId,
+    days: booking.days,
+    slot: booking.slot,
+    closedDays: [] as string[],
+  };
   if (booking.changeOfBookingId)
     throw new TypeError('a proposed move is confirmed through confirmDateChange');
   if (booking.status === 'confirmed') return { ...answer, booked: true };
@@ -389,14 +508,33 @@ export async function confirmBooking(
       {
         contractorPartyId: booking.contractorPartyId,
         from: booking.firstDay,
-        days: daysNeeded(booking.minutes) + MULTI_DAY_SLACK_DAYS,
+        days: Math.round((Date.parse(booking.lastDay) - Date.parse(booking.firstDay)) / 86_400_000) + 1,
         ignoreBookingId: booking.id,
       },
       now,
     );
-    const days = daysFor(capacities, booking.slot, booking.minutes);
-    // The same days, or none: a paid job is never moved to days its customer did not choose.
-    if (!days || days.join() !== booking.days.join()) {
+    const taken = await takenMinutes(
+      scope,
+      {
+        contractorPartyId: booking.contractorPartyId,
+        from: booking.firstDay,
+        to: booking.lastDay,
+        ignoreBookingId: booking.id,
+      },
+      now,
+    );
+    const lost = booking.days.some((day) => {
+      const capacity = capacities.find((candidate) => candidate.day === day);
+      if (capacity && OPEN_BASES.has(capacity.basis))
+        return booking.slot === 'full_day'
+          ? capacity.freeMinutes.am < SLOT_CAPACITY_MIN.am || capacity.freeMinutes.pm < SLOT_CAPACITY_MIN.pm
+          : capacity.freeMinutes[booking.slot] < booking.minutes;
+      const room = taken.get(day) ?? { am: 0, pm: 0 };
+      return booking.slot === 'full_day'
+        ? room.am > 0 || room.pm > 0
+        : room[booking.slot] + booking.minutes > SLOT_CAPACITY_MIN[booking.slot];
+    });
+    if (lost) {
       await release(scope, booking, 'slot_taken', input.by, now);
       return { ...answer, booked: false };
     }
@@ -421,7 +559,8 @@ export async function confirmBooking(
     partyId: booking.contractorPartyId,
   });
   await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? [], input.extraTasks ?? []);
-  return { ...answer, booked: true };
+  // A hold still running is booked as it stands; say whether the diary has shut any of its days since.
+  return { ...answer, booked: true, closedDays: await closedDaysOf(scope, booking, now) };
 }
 
 /** How far ahead a booking may move when extra work no longer fits the day it is on. */
@@ -465,7 +604,7 @@ async function placeAt(
   booking: BookingRow,
   minutes: number,
   now: Date,
-): Promise<{ slot: SlotType; days: string[] } | null> {
+): Promise<{ slot: SlotType; days: string[]; window?: DayCapacity['window'] } | null> {
   const capacities = await capacityOverDays(
     scope,
     {
@@ -481,14 +620,15 @@ async function placeAt(
     const other = preferred === 'am' ? 'pm' : 'am';
     for (const capacity of capacities) {
       for (const slot of [preferred, other] as const) {
-        if (capacity.freeMinutes[slot] >= minutes) return { slot, days: [capacity.day] };
+        if (capacity.freeMinutes[slot] >= minutes)
+          return { slot, days: [capacity.day], window: capacity.window };
       }
     }
     return null;
   }
   for (let i = 0; i < capacities.length; i++) {
     const days = workingDaysFrom(capacities.slice(i), minutes);
-    if (days) return { slot: 'full_day', days };
+    if (days) return { slot: 'full_day', days, window: capacities[i]!.window };
   }
   return null;
 }
@@ -536,6 +676,11 @@ export async function rewalkBooking(
       firstDay: day,
       lastDay: placed.days.at(-1)!,
       minutes: input.minutes,
+      // The same day and part keeps the start it was given; a new place starts as his hours there say.
+      startsAt:
+        day === booking.firstDay && placed.slot === booking.slot
+          ? booking.startsAt
+          : bookedStart(day, placed.slot, placed.window),
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
   await appendEvent(scope, {
@@ -652,6 +797,8 @@ export async function recordImportedBooking(
     heldBy: input.by,
     heldAt: now,
     holdExpiresAt,
+    // The current app books the standard slot times, so that is when an imported visit starts.
+    startsAt: bookedStart(input.days[0]!, input.slot),
     confirmedAt: now,
   });
   await appendEvent(scope, {

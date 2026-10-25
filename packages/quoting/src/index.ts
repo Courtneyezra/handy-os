@@ -231,6 +231,7 @@ export {
   addServiceOptionLines,
   type ServiceOptionsChoice,
   setQuoteFlexDays,
+  renewQuoteFlexDays,
   retainQuoteFlexDays,
   QUOTE_AGENT,
   recordQuoteClarification,

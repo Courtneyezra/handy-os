@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   API_ROUTES,
+  AvailabilityChangeView,
   BUSINESS_HEADER,
   HandymanAvailabilityView,
   partyActor,
@@ -15,7 +16,8 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { assignRole, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
-import { importStandingDay } from '@handy-os/scheduling';
+import { addTestJob } from '@handy-os/orchestration/testing';
+import { confirmBooking, holdSlot, importStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
@@ -133,9 +135,18 @@ const write = (partyId: string, body: unknown, person = 'ben') => {
     body: JSON.stringify(body),
   });
 };
+/** The diary a read answers, or that a saved change answers with. */
 const view = async (response: Response) => {
   expect(response.status).toBe(200);
-  return HandymanAvailabilityView.parse(await response.json());
+  const body = (await response.json()) as { saved?: boolean };
+  if (body.saved === undefined) return HandymanAvailabilityView.parse(body);
+  const change = AvailabilityChangeView.parse(body);
+  expect(change.saved).toBe(true);
+  return change.diary;
+};
+const changed = async (response: Response) => {
+  expect(response.status).toBe(200);
+  return AvailabilityChangeView.parse(await response.json());
 };
 const dayOf = (diary: HandymanAvailabilityView, day: string) => diary.diary.find((d) => d.day === day)!;
 const WEEKDAYS = [1, 2, 3, 4, 5].map((dayOfWeek) => ({
@@ -270,6 +281,81 @@ describe('Ben keeps a handyman’s diary', () => {
     expect((await read(elsewhere)).status).toBe(404);
     expect((await read('not-a-party')).status).toBe(404);
     expect((await write(elsewhere, { clearDays: [WED] })).status).toBe(404);
+  });
+});
+
+describe('a day off over Handy work is never silent', () => {
+  const THU = '2026-10-29';
+  /** A job of his, booked on a day and part, as a customer who paid would leave it. */
+  const booked = async (partyId: string, day: string, title?: string) => {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['carpentry'],
+    });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: partyId, day, slot: 'am', minutes: 60, by },
+        clock,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by }, clock);
+    });
+    return { jobId, title: title ?? 'Test job' };
+  };
+  const clashCards = (jobId: string) =>
+    t.admin<{ kind: string; reason: string }>(
+      `select kind, reason from exceptions where job_id = $1 and resolved_at is null`,
+      [jobId],
+    );
+
+  it('names the booked job and writes nothing until told to keep it or have Ben move it', async () => {
+    const { jobId } = await booked(imported, THU);
+    const asked = await changed(await write(imported, { days: [{ day: THU, isAvailable: false }] }));
+    expect(asked).toMatchObject({
+      saved: false,
+      clashes: [{ jobId, title: 'Test job', day: THU, slot: 'am', status: 'confirmed' }],
+    });
+    expect(dayOf(asked.diary, THU)).toMatchObject({ basis: 'standing_pattern' });
+    expect(asked.diary.typedDays.some((day) => day.day === THU)).toBe(false);
+
+    const moved = await changed(
+      await write(imported, { days: [{ day: THU, isAvailable: false }], clashes: 'move' }),
+    );
+    expect(moved.saved).toBe(true);
+    expect(dayOf(moved.diary, THU)).toMatchObject({ offered: false, basis: 'holiday' });
+    expect(await clashCards(jobId)).toEqual([{ kind: 'held', reason: 'date_clash' }]);
+    const [booking] = await t.admin<{ status: string }>('select status from bookings where job_id = $1', [
+      jobId,
+    ]);
+    expect(booking).toEqual({ status: 'confirmed' });
+    // The day is off already: typing it off again asks nothing.
+    expect(await changed(await write(imported, { days: [{ day: THU, isAvailable: false }] }))).toMatchObject({
+      saved: true,
+    });
+  });
+
+  it('names work when a typed working bank holiday is taken back', async () => {
+    const day = '2026-12-28';
+    await write(imported, { days: [{ day, isAvailable: true, startTime: '08:00', endTime: '17:00' }] });
+    const { jobId } = await booked(imported, day);
+    expect(await changed(await write(imported, { clearDays: [day] }))).toMatchObject({
+      saved: false,
+      clashes: [{ jobId, day, status: 'confirmed' }],
+    });
+  });
+
+  it('keeps the work on a weekday switched off when told to, and raises nothing', async () => {
+    const FRI = '2026-10-30';
+    const { jobId } = await booked(imported, FRI);
+    const friday = { dayOfWeek: 5, isActive: false, startTime: '08:00', endTime: '17:00' };
+    expect(await changed(await write(imported, { week: [friday] }))).toMatchObject({
+      saved: false,
+      clashes: [{ jobId, day: FRI }],
+    });
+    const kept = await changed(await write(imported, { week: [friday], clashes: 'keep' }));
+    expect(kept.saved).toBe(true);
+    expect(kept.diary.week.find((row) => row.dayOfWeek === 5)).toMatchObject({ isActive: false });
+    expect(await clashCards(jobId)).toEqual([]);
   });
 });
 

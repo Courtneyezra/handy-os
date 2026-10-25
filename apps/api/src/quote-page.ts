@@ -45,6 +45,7 @@
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
   APPROVED_TEMPLATES,
@@ -80,11 +81,20 @@ import {
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage, senderIdentityFor } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  enqueueJob,
+  queueSchema,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
   raiseComplaint,
+  raiseDateClash,
+  raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
   resolveException,
@@ -168,7 +178,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
@@ -769,15 +779,82 @@ async function pageOf(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
+  if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
+  const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
+  const refreshing =
+    payable && standing.handyman ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now) : false;
   return {
     ...base,
     state: 'open',
     quote: { ...quote, ...(await mediaOnPage(scope, standing, version)) },
     priceLockedUntil,
     dates,
+    ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
   };
+}
+
+const QUOTE_PAGE: Actor = systemActor('quote-page');
+
+/**
+ * A customer with a quote to book and no day to book it on is Ben's (gap 9): the card is raised the
+ * first time the page has no day, and cleared once it has one again.
+ */
+async function keepBen(scope: BusinessScope, jobId: string, versionId: string, hasDates: boolean, now: Date) {
+  if (!hasDates) await raiseNoBookableDates(scope, { jobId, versionId, by: QUOTE_PAGE, at: now });
+  else
+    await resolveException(scope, {
+      key: exceptionKey.noBookableDates(versionId),
+      resolution: 'cleared',
+      by: QUOTE_PAGE,
+      at: now,
+    });
+}
+
+/**
+ * Flex and Relax offer the days suggested when the quote was drafted, kept to those his diary still
+ * takes. On the customer's first open, or once one of them has no day left, fresh ones are suggested
+ */
+async function renewStaleFlexDays(
+  scope: BusinessScope,
+  versionId: string,
+  quote: QuotePageView['quote'],
+  firstOpen: boolean,
+  now: Date,
+): Promise<boolean> {
+  const routed = (quote?.dateTiers ?? []).filter(
+    (tier) => tier.chooser !== 'exact_date' && !tier.premiumPence,
+  );
+  if (!routed.length) return false;
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`quote.flex_renew:${versionId}`}, 0))`,
+  );
+  const [pending] = await scope.tx
+    .select({ id: queueSchema.queueJobs.id })
+    .from(queueSchema.queueJobs)
+    .where(
+      and(
+        eq(queueSchema.queueJobs.businessId, scope.businessId),
+        eq(queueSchema.queueJobs.type, 'quote.flex_renew'),
+        sql`${queueSchema.queueJobs.payload}->>'versionId' = ${versionId}`,
+        eq(queueSchema.queueJobs.status, 'pending'),
+      ),
+    );
+  if (pending) return true;
+  if (firstOpen || routed.some((tier) => tier.days.length === 0)) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.flex_renew',
+        payload: { versionId },
+        dedupeKey: `quote.flex_renew:${versionId}:${randomUUID()}`,
+      },
+      now,
+    );
+    return true;
+  }
+  return false;
 }
 
 interface Diary {
@@ -1339,7 +1416,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
       // The welcome gift booked with the visit is work for the handyman too.
       const gift = (await loadPaidCheckout(scope, settled.jobId))?.welcomeGift ?? null;
-      const { booked, bookingId } = await confirmBooking(
+      const { booked, bookingId, contractorPartyId, closedDays } = await confirmBooking(
         scope,
         {
           bookingId: settled.bookingId,
@@ -1368,6 +1445,24 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by: PROVIDER_ACTOR,
           at: event.occurredAt,
         });
+        // He hears it from us, not only from his app: a customer has booked and paid (gap 4).
+        await enqueueJob(
+          scope,
+          {
+            type: 'handyman.notify',
+            payload: { jobId: settled.jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+            dedupeKey: `handyman.booked:${bookingId}`,
+          },
+          now,
+        );
+        // A day he took off while she paid still books; Ben moves it with her (captain, 25 Oct 2026).
+        if (closedDays.length)
+          await raiseDateClash(scope, {
+            jobId: settled.jobId,
+            bookingId,
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
       } else {
         await raisePaidWithoutDate(scope, {
           jobId: settled.jobId,

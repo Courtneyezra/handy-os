@@ -3,9 +3,14 @@
  * and the fortnight ahead as customers are offered it. Saving vouches for what is saved in Ben's
  * name; a day nobody has vouched for is never offered. The route is the one his own screen will use.
  */
-import type { HandymanAvailabilityView, StandingWeekState } from '@handy-os/contracts';
+import type {
+  AvailabilityChangeRequest,
+  AvailabilityClash,
+  HandymanAvailabilityView,
+  StandingWeekState,
+} from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -56,10 +61,79 @@ function refusedWords(error: unknown): string {
   return 'That was not saved. Try again.';
 }
 
+const SLOT_WORDS: Record<AvailabilityClash['slot'], string> = {
+  am: 'morning',
+  pm: 'afternoon',
+  full_day: 'full day',
+};
+
+/** A change waiting on what to do with the Handy work on the days it shuts. */
+interface Pending {
+  body: AvailabilityChangeRequest;
+  clashes: AvailabilityClash[];
+  done: () => void;
+}
+
+/**
+ * Save a change to his diary. A change that would shut a day under Handy work is not written: the
+ * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
+ * silent). `choice` is that question, while it is open.
+ */
+function useDiaryChange(partyId: string, refused: (words: string) => void) {
+  const save = usePost('setHandymanAvailability', { partyId }, ['handymanAvailability']);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const send = (body: AvailabilityChangeRequest, done: () => void) =>
+    void save
+      .mutateAsync(body)
+      .then((result) => {
+        if (result.saved) {
+          setPending(null);
+          done();
+        } else setPending({ body, clashes: result.clashes, done });
+      })
+      .catch((error: unknown) => refused(refusedWords(error)));
+  const choice: ReactNode = pending ? (
+    <div className="hs-card hs-stack" role="group" aria-label="Handy work on those days">
+      <p>
+        <b>That shuts a day with Handy work on it.</b>
+      </p>
+      <ul className="hs-stack">
+        {pending.clashes.map((clash) => (
+          <li key={clash.jobId}>
+            {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${
+              clash.status === 'held' ? 'a customer is paying for it now' : 'booked'
+            })`}
+          </li>
+        ))}
+      </ul>
+      <div className="hs-row">
+        <Button
+          variant="dark"
+          disabled={save.isPending}
+          onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
+        >
+          Keep the Handy job
+        </Button>
+        <Button
+          disabled={save.isPending}
+          onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
+        >
+          Ask Ben to move it
+        </Button>
+        <Button variant="ghost" disabled={save.isPending} onClick={() => setPending(null)}>
+          Change nothing
+        </Button>
+      </div>
+    </div>
+  ) : null;
+  return { send, busy: save.isPending, choice };
+}
+
 type WeekRow = { dayOfWeek: number; isActive: boolean; startTime: string; endTime: string };
 
 function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
-  const save = usePost('setHandymanAvailability', { partyId: diary.partyId }, ['handymanAvailability']);
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(diary.partyId, setSaid);
   const [rows, setRows] = useState<WeekRow[]>(() =>
     WEEK_ORDER.map((dayOfWeek) => {
       const held = diary.week.find((row) => row.dayOfWeek === dayOfWeek);
@@ -68,17 +142,15 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
         : { dayOfWeek, isActive: false, ...DEFAULT_HOURS };
     }),
   );
-  const [said, setSaid] = useState<string | null>(null);
   const change = (dayOfWeek: number, over: Partial<WeekRow>) =>
     setRows((current) => current.map((row) => (row.dayOfWeek === dayOfWeek ? { ...row, ...over } : row)));
   const submit = () => {
     const wrong = rows.find((row) => row.isActive && !(row.startTime < row.endTime));
     if (wrong) return setSaid(`${WEEKDAY_WORDS[wrong.dayOfWeek]}: the hours must end after they start.`);
     setSaid(null);
-    void save
-      .mutateAsync({ week: rows })
-      .then(() => setSaid('Working week confirmed in your name. Customers are offered it from now.'))
-      .catch((error: unknown) => setSaid(refusedWords(error)));
+    save.send({ week: rows }, () =>
+      setSaid('Working week confirmed in your name. Customers are offered it from now.'),
+    );
   };
   return (
     <form
@@ -87,7 +159,7 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
       aria-label={`Working week for ${diary.name}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!save.isPending) submit();
+        if (!save.busy) submit();
       }}
     >
       <Muted>
@@ -150,33 +222,31 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
           );
         })}
       </ul>
-      <Button variant="dark" type="submit" disabled={save.isPending}>
+      <Button variant="dark" type="submit" disabled={save.busy}>
         Confirm working week
       </Button>
+      {save.choice}
       {said && <p role="status">{said}</p>}
     </form>
   );
 }
 
 function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today: string }) {
-  const save = usePost('setHandymanAvailability', { partyId: diary.partyId }, ['handymanAvailability']);
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(diary.partyId, setSaid);
   const [day, setDay] = useState('');
   const [kind, setKind] = useState<'off' | 'working'>('off');
   const [hours, setHours] = useState(DEFAULT_HOURS);
-  const [said, setSaid] = useState<string | null>(null);
   const submit = () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) return setSaid('Pick a day from today on.');
     if (kind === 'working' && !(hours.startTime < hours.endTime))
       return setSaid('The hours must end after they start.');
     setSaid(null);
     const typed = kind === 'off' ? { day, isAvailable: false } : { day, isAvailable: true, ...hours };
-    void save
-      .mutateAsync({ days: [typed] })
-      .then(() => {
-        setSaid(`${dayWords(day)} saved in your name.`);
-        setDay('');
-      })
-      .catch((error: unknown) => setSaid(refusedWords(error)));
+    save.send({ days: [typed] }, () => {
+      setSaid(`${dayWords(day)} saved in your name.`);
+      setDay('');
+    });
   };
   return (
     <form
@@ -185,7 +255,7 @@ function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today
       aria-label={`Add a day for ${diary.name}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!save.isPending) submit();
+        if (!save.busy) submit();
       }}
     >
       <label className="hs-stack">
@@ -231,17 +301,18 @@ function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today
           </label>
         </div>
       )}
-      <Button variant="dark" type="submit" disabled={save.isPending}>
+      <Button variant="dark" type="submit" disabled={save.busy}>
         Save day
       </Button>
+      {save.choice}
       {said && <p role="status">{said}</p>}
     </form>
   );
 }
 
 function TypedDays({ diary }: { diary: HandymanAvailabilityView }) {
-  const save = usePost('setHandymanAvailability', { partyId: diary.partyId }, ['handymanAvailability']);
   const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(diary.partyId, setSaid);
   if (!diary.typedDays.length) return <Muted>No days typed in from today.</Muted>;
   return (
     <>
@@ -255,12 +326,11 @@ function TypedDays({ diary }: { diary: HandymanAvailabilityView }) {
             </span>
             <Button
               variant="ghost"
-              disabled={save.isPending}
+              disabled={save.busy}
               onClick={() =>
-                void save
-                  .mutateAsync({ clearDays: [typed.day] })
-                  .then(() => setSaid(`${dayWords(typed.day)} follows his working week again.`))
-                  .catch((error: unknown) => setSaid(refusedWords(error)))
+                save.send({ clearDays: [typed.day] }, () =>
+                  setSaid(`${dayWords(typed.day)} follows his working week again.`),
+                )
               }
             >
               {`Take back ${dayWords(typed.day)}`}
@@ -268,6 +338,7 @@ function TypedDays({ diary }: { diary: HandymanAvailabilityView }) {
           </li>
         ))}
       </ul>
+      {save.choice}
       {said && <p role="status">{said}</p>}
     </>
   );
