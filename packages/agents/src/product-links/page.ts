@@ -166,7 +166,7 @@ const RE_ASSEMBLY =
   /\b(?:assembl\w*|self[- ]assembly|flat[- ]?pack|install\w*|fitting|fitted|wall[- ]mount\w*|fixings?|screws?|plugs?|brackets?|drill\w*|stud|plasterboard|masonry|two[- ]person|2[- ]person|tools? (?:required|needed)|wired|hardwired|electrician)\b/i;
 const RE_INCLUDED = /\b(?:in the box|included|includes|supplied with|comes with|pack contents|what's in)\b/i;
 const RE_INSTRUCTIONS =
-  /\b(?:instruction|manual|assembly|install\w*|fitting guide|guide|leaflet|datasheet)\b/i;
+  /\b(?:instructions?|manuals?|assembly|install\w*|fitting guides?|guides?|leaflet|datasheet)\b/i;
 
 /** Lines of the text that match, short and unique, at most `LIST_MAX`. */
 function linesMatching(lines: string[], pattern: RegExp, seen: Set<string>): string[] {
@@ -191,7 +191,8 @@ function instructionLinks(html: string, base: string): { title: string; url: str
     const title = clip(squash(decodeEntities(inner!.replace(/<[^>]+>/g, ' '))), 120);
     const isPdf = /\.pdf(?:$|[?#])/i.test(href);
     if (!isPdf && !RE_INSTRUCTIONS.test(title)) continue;
-    if (!isPdf && !/\b(?:instruction|manual|guide|leaflet|datasheet)\b/i.test(`${title} ${href}`)) continue;
+    if (!isPdf && !/\b(?:instructions?|manuals?|guides?|leaflet|datasheet)\b/i.test(`${title} ${href}`))
+      continue;
     let url: string;
     try {
       url = new URL(href, base).toString();
