@@ -1001,11 +1001,11 @@ describe('the guards', () => {
     expect(services.note).toMatch(/toilet seat/);
     expect(services.note).toMatch(/do not tell the customer Ben will confirm/);
     expect(services.note).toMatch(/not_serviceable/);
-    // Another topic with no approved answer still says Ben will confirm.
     const insurance = (await runLeadTool('business_facts', { topic: 'insurance' }, ALL, ctx)).result as {
       note: string;
     };
-    expect(insurance.note).toMatch(/you will check and come back to them/);
+    expect(insurance.note).toMatch(/don't have that detail to hand/);
+    expect(insurance.note).toMatch(/offer a quick call/);
     expect(insurance.note).not.toMatch(/Ben will/);
   });
 
@@ -1678,3 +1678,46 @@ it('counts both asks in a compound question at the postcode limit', async () => 
   expect(sent.refused).toMatch(/one more question at most/);
   expect(ctx.state.reply).toBeNull();
 });
+
+it.each(['empty', 'disabled'] as const)(
+  'continues with an honest answer and a call offer when business facts are %s',
+  async (mode) => {
+    const ctx = toolContext(
+      leadCase({
+        thread: thread(['customer', 'Do you work weekends?']),
+      }),
+      {
+        ports: {
+          facts: () => [],
+          autonomy: async (action) => (action === 'business_facts' && mode === 'disabled' ? 'never' : 'auto'),
+        },
+      },
+    );
+    const facts = await runLeadTool('business_facts', { topic: 'hours' }, ALL, ctx);
+    const guidance = mode === 'empty' ? (facts.result as { note: string }).note : facts.refused!;
+    expect(guidance).toContain("don't have that detail to hand");
+    expect(guidance).toContain('offer a quick call');
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          {
+            text: "We'll check and come back to you.",
+            template: null,
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toMatch(/without a promise/);
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();
+    const answer = `We don't have that detail to hand.
+
+Fancy a quick call?`;
+    expect(
+      (await runLeadTool('send_message', { text: answer, template: null }, ALL, ctx)).refused,
+    ).toBeUndefined();
+    expect(ctx.state.reply).toEqual({ text: answer, template: null });
+    expect(ctx.effects.map((effect) => effect.kind)).toEqual(['offer_call', 'reply']);
+  },
+);

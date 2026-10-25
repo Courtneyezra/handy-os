@@ -1029,8 +1029,13 @@ it.each([
   ['You fitted my kitchen tap last week, now the bathroom tap needs redoing', false],
   ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
   ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
-  ['Hi, you replaced my kitchen tap a while back and it has cracked.', true],
-  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', true],
+  ['Hi, you replaced my kitchen tap a while back and it has cracked.', false],
+  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', false],
+  ['You fitted my kitchen tap last week but the kitchen tap is leaking again', true],
+  ['You fitted my kitchen tap last week, the tap upstairs is leaking', false],
+  ["You fitted my tap last week, I'm not happy with it", true],
+  ['You fitted my tap last week, the tap is leaking again. Now a bathroom tile has cracked.', false],
+  ['You fitted my tap last week, the tap is leaking again and I also need a bathroom tile replacing.', false],
 ] as const)('attributes a returning customer fault to the correct work: %s', async (text, complaint) => {
   const client = new FakeModelClient({
     router: () => reading({ intent: 'new_enquiry' }),
@@ -1042,4 +1047,40 @@ it.each([
   expect(route.belts.complaint !== null).toBe(complaint);
   expect(route.intent).toBe(complaint ? 'complaint' : 'new_enquiry');
   expect(route.escalations).toEqual(complaint ? ['complaint'] : []);
+});
+
+it.each(['new_enquiry', 'complaint'] as const)(
+  'leaves a mixed old-work and new-work message to the model reading: %s',
+  async (intent) => {
+    const text =
+      'You fitted my kitchen tap last week, the bathroom tap has cracked, could you quote to replace it?';
+    const client = new FakeModelClient({ router: () => reading({ intent }) });
+    const route = await routeCase(
+      input(text, {
+        openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)],
+      }),
+      client,
+    );
+    expect(route.belts.complaint).toBeNull();
+    expect(route.intent).toBe(intent);
+    expect(route.escalations).toEqual(intent === 'complaint' ? ['complaint'] : []);
+  },
+);
+
+it.each([
+  'The shelf you fitted last month fell down and I am not happy about it.',
+  'The shelf you put up has fallen down, I want it redone',
+  'Hi, you replaced my kitchen tap a while back and it has cracked.',
+  'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
+])('preserves model complaint readings when ownership is beyond the belt: %s', async (text) => {
+  const client = new FakeModelClient({ router: () => reading({ intent: 'complaint' }) });
+  const route = await routeCase(
+    input(text, {
+      openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)],
+    }),
+    client,
+  );
+  expect(route.belts.complaint).toBeNull();
+  expect(route.intent).toBe('complaint');
+  expect(route.escalations).toEqual(['complaint']);
 });

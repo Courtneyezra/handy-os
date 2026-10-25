@@ -29,6 +29,7 @@ import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   asksForCall,
+  comesBackMatch,
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
@@ -825,7 +826,12 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
     const asked = customerAskedForCall(c);
     // Call first (rulings 250, 258, 266): once the job is described, never on the first reply.
-    if (!asked && c.channel !== 'form' && !c.thread.some((m) => m.from !== 'customer'))
+    if (
+      !asked &&
+      !ctx.state.businessAnswerMissing &&
+      c.channel !== 'form' &&
+      !c.thread.some((m) => m.from !== 'customer')
+    )
       return refuse('not on your first reply: offer the call once they have described the job');
     if (!asked && c.spokeToPerson)
       return refuse('they have already spoken to you, so no call is offered unless they ask (ruling 259)');
@@ -861,11 +867,13 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
     'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
   input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
   async run(args, ctx) {
-    if ((await ladderLevel(ctx, 'business_facts')) === 'never')
+    if ((await ladderLevel(ctx, 'business_facts')) === 'never') {
+      ctx.state.businessAnswerMissing = true;
       return atNever(
         'business_facts',
-        'tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+        "say honestly that we don't have that detail to hand, offer a quick call with offer_call and carry on; never promise to come back",
       );
+    }
     const answers = await ctx.ports.facts(args.topic);
     // Whether we do a job is not a fact to put off to Ben: everyday work in a home is ours.
     if (!answers.length && args.topic === 'services')
@@ -874,12 +882,14 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
         answers: [],
         note: SERVICES_SCOPE,
       });
-    if (!answers.length)
+    if (!answers.length) {
+      ctx.state.businessAnswerMissing = true;
       return ok({
         topic: args.topic,
         answers: [],
-        note: 'no approved answer: tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+        note: "no approved answer: say honestly that we don't have that detail to hand, offer a quick call with offer_call and carry on; never promise to come back",
       });
+    }
     return ok({ topic: args.topic, answers });
   },
 };
@@ -932,6 +942,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // A fixed safety line goes exactly as written.
     const said = isSafetyLine(args.text.trim()) ? args.text.trim() : asBubbles(args.text.trim());
     if (!said) return refuse('a reply needs words');
+    if (ctx.state.businessAnswerMissing && comesBackMatch(said))
+      return refuse(
+        'the detail is not to hand: offer a quick call and carry on without a promise to come back',
+      );
     // A later call's bubbles follow the staged ones; a call that repeats the staged bubbles first
     // is the whole reply again, and replaces them.
     const text =

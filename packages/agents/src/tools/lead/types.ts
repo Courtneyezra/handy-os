@@ -265,6 +265,7 @@ export type LeadEffect =
 
 /** What the tools of one turn have seen and staged so far. */
 export interface LeadToolState {
+  businessAnswerMissing?: boolean;
   /** The turn's one reply, once `send_message` has staged it. */
   reply: { text: string; template: string | null } | null;
   /** Days `propose_slots` read from the diary on this turn: the only days a reply may name. */

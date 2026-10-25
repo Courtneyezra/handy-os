@@ -258,7 +258,6 @@ describe('what a reply asks, as the ask ledger records it for every customer', (
 describe('the R13 belts (`§nets` R13; answers 212, 238): each written for precision, so a plain enquiry fires none', () => {
   it('a complaint is about our work, our visit or our service, never a bare bad word about the job to be done', () => {
     for (const text of [
-      'The shelf you fitted last month fell down and I am not happy about it.',
       'Your last job was rubbish, I want it redone',
       'Honestly the last visit was a shambles, I am not happy',
       'I want to complain about the fitter',
@@ -271,7 +270,6 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'I would like to make a formal complaint about the job',
       'This is a complaint about the fitter you sent',
       'Complaint: the tiles are cracked already',
-      'The shelf you put up has fallen down, I want it redone',
       'The fitter was useless',
       'you fixed the tap and the tap needs redoing',
       'You fitted our fence, now the fence needs redoing',
@@ -281,8 +279,6 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'The job was terrible and the finish on the old skirting is worse',
       'the shelf you put up has fallen off, not happy',
       'The shelf you put up last week has fallen off the wall, not happy at all',
-      'Hi, you replaced my kitchen tap a while back and it has cracked.',
-      'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
     ])
       expect(complaintMatch(text), text).not.toBeNull();
     for (const text of [
@@ -581,5 +577,24 @@ it.each([
   ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
   ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
 ] as const)('preserves distinguishing qualifiers in complaint attribution: %s', (text, complaint) => {
+  expect(complaintMatch(text) !== null).toBe(complaint);
+});
+
+it.each([
+  'The shelf you fitted last month fell down and I am not happy about it.',
+  'The shelf you put up has fallen down, I want it redone',
+  'Hi, you replaced my kitchen tap a while back and it has cracked.',
+  'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
+])('leaves longer ownership readings to the model: %s', (text) => {
+  expect(complaintMatch(text)).toBeNull();
+});
+
+it.each([
+  ['You fitted my kitchen tap last week but the kitchen tap is leaking again', true],
+  ['You fitted my kitchen tap last week, the tap upstairs is leaking', false],
+  ["You fitted my tap last week, I'm not happy with it", true],
+  ['You fitted my tap last week, the tap is leaking again. Now a bathroom tile has cracked.', false],
+  ['You fitted my tap last week, the tap is leaking again and I also need a bathroom tile replacing.', false],
+] as const)('only promotes self-contained ownership statements: %s', (text, complaint) => {
   expect(complaintMatch(text) !== null).toBe(complaint);
 });
