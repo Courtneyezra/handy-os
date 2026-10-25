@@ -131,6 +131,11 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
 - `anomaly` (`raiseAnomaly`): a rule over the job's money broke (`ANOMALY_CHECKS`). The checks run in
   `@handy-os/money` (`checkJobMoney`).
 
+Refund authority uses the business limit read by [`readRefundLimit`](src/refund-limit.ts).
+It compares the requested amount plus earlier refunds on the job with that limit; above it, the
+founder decides. The reader owns the default and valid range. Owners and admins can change it
+through the [founder settings preview](../../apps/web/README.md#founder-settings).
+
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
 refund card was raised with one, `customer_request` when the conversation raised it). The existing

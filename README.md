@@ -47,11 +47,11 @@ Also in V1, from the same definition and the 6 October additions:
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
 - Ben's tools, kept light: one ranked queue (unassigned jobs, quotes outside the limits, complaints,
-  refunds up to £250), a simple recruit and vet and onboard pipeline, and a quality check of
-  completed-work photos with a rework flag. Ben does not do jobs. A refund above £250 goes to the founder.
+  refunds within the business limit), a simple recruit and vet and onboard pipeline, and a quality check of
+  completed-work photos with a rework flag. Ben does not do jobs. Refund authority follows the [business limit](packages/desk/README.md#escalations-failed-payments-anomalies-and-refund-reasons).
 - The founder's view: each week, demand and conversion (enquiries, quote-to-booking rate, response
   times); each month, quality and growth (reviews, rework, repeat customers, the handyman roster).
-  The [Settings tab](apps/web/README.md#founder-settings) shows the current business rules.
+  The [Settings tab](apps/web/README.md#founder-settings) shows the current business rules and supports previewed changes.
 - Homeowners in Nottingham first. The current three handymen come onto the app and through V1 before
   anyone new is recruited. Derby waits until there are enough handymen there.
 - Customer contact follows the [channel and masking rules](packages/comms/README.md). The handyman's
@@ -214,7 +214,7 @@ going fine, gather one decision from several screens, or do the scoping, matchin
    time the handyman wants, his reason, the photos. Ben approves a time and the materials. The engine
    prices. He does not type a price.
 5. **B5 A complaint or a refund** ([S10](docs/design/v1-screens.html#S10A)). The complaint, the job, the
-   photos and the options. Up to £250 he decides. Above that the card says it is with the founder.
+   photos and the options. Within the business limit he decides. Above that the card says it is with the founder.
    Ruling 248: a held item chases Ben after 2 hours and the founder after 4, counted from when the item
    arrived, in Monday to Friday 8am to 6pm.
 6. **B6 Checks completed work.** Completion photos next to the scope. Pass, or flag rework and the same
@@ -240,7 +240,7 @@ Sets the rules: rulings, pricing policy, recruitment, expansion. Does not work t
 2. **F2 Where people drop out** ([S12](docs/design/v1-screens.html#S12)). The funnel from enquiry to booking,
    and by channel. Every number opens the jobs behind it.
 3. **F3 What only the founder can answer** ([S12](docs/design/v1-screens.html#S12)). Questions the rules do
-   not cover, and refunds above £250. Each one is asked once, then written into the rulings.
+   not cover, and refunds above the business limit. Each one is asked once, then written into the rulings.
 4. **F4 Monthly.** Reviews, rework, repeat customers and the handyman roster. A tab on
    [S12](docs/design/v1-screens.html#S12). Not drawn.
 
@@ -764,14 +764,14 @@ does not sit in Needs me.
   Each card: rank, the kind of item (complaint, unassigned, quote out of range, quality check), how
   long it has waited, what happened, why it stopped, and the common actions. A quality card can
   summarise several photo checks and name receipts waiting. A footer for items with the founder.
-- **Actions.** From a card, the common decision (send the handyman back, refund inside the £250 limit,
+- **Actions.** From a card, the common decision (send the handyman back, refund inside the business limit,
   offer a job again, assign by hand, open the exception). Open S11 for anything that needs more than the card.
 - **Empty.** Nothing needs him. The fine-jobs count remains, so an empty queue looks deliberate.
 - **Loading.** The list is refreshing. Ranks already on screen stay put until the new order is ready.
 - **Error.** The list did not load. Retry. A decision that did not save stays on the card and says it did not save.
 - **Expired.** A waited item does not fall off. At 2 hours and 4 hours the chase in ruling 248 is the escalation, not a reason to hide the card.
 - **Waiting.** Every card is a wait. The time-waiting is part of the rank.
-- **Rules.** One list. He does not watch healthy jobs. Refunds to £250 are his. Above that, the founder.
+- **Rules.** One list. He does not watch healthy jobs. Refunds within the business limit are his. Above that, the founder.
   Receipts join the quality check and do not hold a job up. Ranking is by how long the customer has
   waited and how much is at stake.
 - **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
@@ -791,7 +791,7 @@ Knowledge base tab (`/desk/knowledge`).
   figures sit beside the times so Ben can see the effect. The action is to approve a time, or hold at
   the limit. He does not type a price.
 - **Actions.** Approve the asked time. Hold at the limit. Call the handyman. For a complaint card that
-  grew into this screen: the remedy he is allowed, up to £250, or send it to the founder.
+  grew into this screen: the remedy he is allowed, within the business limit, or send it to the founder.
 - **Empty.** Not used. He arrived from a card that has the context.
 - **Loading.** Photos and the comparison are arriving. The decision buttons wait until the comparison is there.
 - **Error.** The decision did not save. The quote has not gone to the customer. He can try again.
@@ -861,7 +861,7 @@ it Done with a note; quote review or release clears the reminder.
 ### Founder view
 
 The weekly numbers are the page. Monthly is a tab. He does not get Ben's queue as his home screen. A
-refund above £250 and a question the rules do not cover are the only job-level items that arrive here,
+refund above the business limit and a question the rules do not cover are the only job-level items that arrive here,
 and each one is asked once.
 
 #### S12 — Weekly
@@ -876,14 +876,14 @@ and each one is asked once.
   handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
   no photos or video from the customer, how many things needed Ben. The no-media rate counts each
   job once, at its first successful quote delivery in the period, against customer media recorded by
-  that delivery; approvals and failed sends do not count. A "needs a ruling" card, and any refund above £250.
-- **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above £250 and record the decision.
+  that delivery; approvals and failed sends do not count. A "needs a ruling" card, and any refund above the business limit.
+- **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above the business limit and record the decision.
 - **Empty.** A week with no enquiries shows zeros and the comparison, not a fake funnel.
 - **Loading.** The numbers are being counted. Last week's figures can stay up, labelled as last week, until this week is ready.
 - **Error.** A figure that cannot be counted is left blank with "not available". It is not replaced with a guess.
 - **Expired.** The week has ended. The page is that week, and he can move to the next. Figures do not change after the week closes.
 - **Waiting.** A ruling question is unanswered. It stays on the card until it is written into the rulings.
-- **Rules.** He does not work the daily queue. A refund up to £250 stays with Ben. Every number opens its jobs.
+- **Rules.** He does not work the daily queue. A refund within the business limit stays with Ben. Every number opens its jobs.
 - **Chosen variant.** The three headline numbers, then the funnel, then the channels, then the handymen, then the rulings. Drawn for the week.
 
 #### Monthly — not drawn (F4)
