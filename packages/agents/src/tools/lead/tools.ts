@@ -69,12 +69,6 @@ import type {
   ToolRun,
 } from './types';
 
-const allMatches = (re: RegExp, text: string): string[] =>
-  Array.from(
-    text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)),
-    (m) => m[0],
-  );
-
 /**
  * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
  * Once read_quote has read that quote on the turn it is a fact of the quote, not of the business.
@@ -945,26 +939,30 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
     );
     if (emoji) return refuse(emoji);
-    // A figure or a time an approved entry the reply cites says ("£2 million", "24 hours") is the
-    // entry's, not a price or a promised date: it stands as the entry has it.
-    const citedWords = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])].map(
-      (key) => known.find((entry) => entry.key === key)!.words,
-    );
-    const expression = new RegExp(
-      '(?<![a-z0-9_.,])(?:(?:' +
-        RE_FIGURE.source +
-        ')(?:[kmb]\\b|\\s+(?:million|billion|thousand)\\b)?|' +
-        RE_DATE_TIME_DURATION.source +
-        ')(?![a-z0-9_]|[.,]\\d)',
-      'i',
-    );
-    const entryTerms = new Set(
-      citedWords.flatMap((words) => allMatches(expression, words)).map((term) => term.toLowerCase()),
-    );
-    const linkless = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
-    const checked = linkless.replace(new RegExp(expression.source, 'gi'), (term) =>
-      entryTerms.has(term.toLowerCase()) ? ' ' : term,
-    );
+    const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    const approvedWords = cited
+      .map((key) => known.find((entry) => entry.key === key)!.words)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const unapproved = bubblesOf(text)
+      .map((bubble) =>
+        approvedWords.reduce(
+          (rest, words) =>
+            rest.replace(
+              new RegExp(
+                '(?<![a-zA-Z0-9_.,])' +
+                  words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+                  '(?![a-zA-Z0-9_]|[.,]\\d)' +
+                  (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
+                'g',
+              ),
+              ' ',
+            ),
+          bubble,
+        ),
+      )
+      .join('\n\n');
+    const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(
@@ -1064,10 +1062,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
     // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
-    const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
     const claim = safety
       ? null
-      : sentencesOf(text)
+      : sentencesOf(unapproved)
           // A question asks rather than claims: "or should we supply one?" says nothing about the business.
           .filter((sentence) => !isQuestion(sentence))
           .filter(
@@ -1078,9 +1075,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           )
           .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
           .find(Boolean);
-    if (claim && !cited.length)
+    if (claim)
       return refuse(
-        `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: put the key of the entry it comes from in square brackets straight after the sentence (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say you will check and come back to them, and flag_human with fact_not_approved`,
+        `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say you will check and come back to them, and flag_human with fact_not_approved`,
       );
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;

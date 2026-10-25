@@ -38,7 +38,7 @@ const ACTIONS = {
     trigger: 'inbound',
     uses: [
       { name: 'business_facts', input: { topic: 'insurance' } },
-      reply('Yes, we are fully insured. [kb:insurance]'),
+      reply('We carry public liability insurance. [kb:insurance]'),
     ],
   },
   'transition.not_serviceable': {

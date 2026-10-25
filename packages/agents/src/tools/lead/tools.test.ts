@@ -1292,13 +1292,102 @@ describe('a business claim in a reply', () => {
     const c = ctx();
     const run = await runLeadTool(
       'send_message',
-      { text: "Yes, we're fully insured. [kb:insurance]", template: null },
+      { text: `${INSURANCE.words} [kb:insurance]`, template: null },
       ALL,
       c,
     );
     expect(run.refused).toBeUndefined();
-    expect(c.state.reply?.text).toBe("Yes, we're fully insured.");
+    expect(c.state.reply?.text).toBe(INSURANCE.words);
     expect(c.state.cited).toEqual(['insurance']);
+  });
+
+  it.each([
+    'We are fully insured. [kb:materials]',
+    'We supply materials. [kb:materials] We are fully insured.',
+    'We supply materials. [kb:materials]\n\nWe are fully insured.',
+  ])('refuses uncovered claims despite an approved citation: %s', async (text) => {
+    const c = toolContext(leadCase(), {
+      ports: {
+        knowledge: () => [
+          {
+            ...INSURANCE,
+            key: 'materials',
+            words: 'We supply materials.',
+          },
+        ],
+      },
+    });
+    const run = await runLeadTool('send_message', { text, template: null }, ALL, c);
+    expect(run.refused).toMatch(/claim about the business/);
+    expect(c.state.reply).toBeNull();
+  });
+
+  it('checks claims in appended bubbles without reusing an earlier citation as cover', async () => {
+    const c = ctx();
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: `${INSURANCE.words} [kb:insurance]`, template: null },
+          ALL,
+          c,
+        )
+      ).refused,
+    ).toBeUndefined();
+    const run = await runLeadTool('send_message', { text: 'We supply materials.', template: null }, ALL, c);
+    expect(run.refused).toMatch(/claim about the business/);
+    expect(c.state.reply?.text).toBe(INSURANCE.words);
+  });
+
+  it.each(['£15,', '£2,500,', '£2M,', '£2.5 million,'])(
+    'accepts punctuation in verbatim approved wording: %s',
+    async (amount) => {
+      const words = `The fee is ${amount} payable when moving the booking.`;
+      const c = toolContext(leadCase(), { ports: { knowledge: () => [{ ...INSURANCE, words }] } });
+      const run = await runLeadTool(
+        'send_message',
+        { text: `${words} [kb:insurance]`, template: null },
+        ALL,
+        c,
+      );
+      expect(run.refused).toBeUndefined();
+      expect(c.state.reply?.text).toBe(words);
+    },
+  );
+
+  it('refuses a paraphrase even with the correct citation', async () => {
+    const c = ctx();
+    const run = await runLeadTool(
+      'send_message',
+      { text: 'We are fully insured. [kb:insurance]', template: null },
+      ALL,
+      c,
+    );
+    expect(run.refused).toMatch(/claim about the business/);
+    expect(c.state.reply).toBeNull();
+  });
+
+  it('accepts two verbatim approved answers in appended bubbles', async () => {
+    const materials = { ...INSURANCE, key: 'materials', words: 'We supply materials.' };
+    const c = toolContext(leadCase(), { ports: { knowledge: () => [INSURANCE, materials] } });
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: `${INSURANCE.words} [kb:insurance]`, template: null },
+          ALL,
+          c,
+        )
+      ).refused,
+    ).toBeUndefined();
+    const run = await runLeadTool(
+      'send_message',
+      { text: `${materials.words} [kb:materials]`, template: null },
+      ALL,
+      c,
+    );
+    expect(run.refused).toBeUndefined();
+    expect(c.state.reply?.text).toBe(`${INSURANCE.words}\n\n${materials.words}`);
   });
 
   it('is refused with no citation, and nothing is staged', async () => {
@@ -1340,7 +1429,7 @@ describe('a business claim in a reply', () => {
             ];
       const run = await runLeadTool(
         'send_message',
-        { text: 'We are fully insured. [kb:insurance]', template: null },
+        { text: `${INSURANCE.words} [kb:insurance]`, template: null },
         ALL,
         c,
       );
@@ -1364,12 +1453,12 @@ describe('a business claim in a reply', () => {
     await knowledgeFor(c);
     const run = await runLeadTool(
       'send_message',
-      { text: 'We are fully insured. [kb:insurance]', template: null },
+      { text: `${INSURANCE.words} [kb:insurance]`, template: null },
       ALL,
       c,
     );
     expect(run.refused).toBeUndefined();
-    expect(c.state.reply?.text).toBe('We are fully insured.');
+    expect(c.state.reply?.text).toBe(INSURANCE.words);
     expect(reads).toBe(2);
   });
 
@@ -1380,7 +1469,7 @@ describe('a business claim in a reply', () => {
       (
         await runLeadTool(
           'send_message',
-          { text: 'We are fully insured. [kb:insurance]', template: null },
+          { text: `${INSURANCE.words} [kb:insurance]`, template: null },
           ALL,
           c,
         )
@@ -1439,7 +1528,7 @@ describe('a business claim in a reply', () => {
     expect(insured.refused).toBeUndefined();
     const moved = await runLeadTool(
       'send_message',
-      { text: "It's free up to 24 hours before, then there's a £15 fee. [kb:reschedule]", template: null },
+      { text: `${reschedule.words} [kb:reschedule]`, template: null },
       ALL,
       toolContext(leadCase(), { ports: { knowledge: () => [reschedule] } }),
     );
