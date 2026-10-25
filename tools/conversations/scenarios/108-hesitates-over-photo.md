@@ -34,7 +34,12 @@ Checks: asks for the postcode; photos not asked again.
 **Customer:** NG4 2FF
 > Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: Photos optional for a quote (ruling 3). quote drafted; photos not asked again.
+Checks: Photos optional for a quote (ruling 3). quote drafted; photos not asked again. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** No, it's just the back door
+> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: quote drafted; photos not asked again.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -46,5 +51,5 @@ Checks: Photos optional for a quote (ruling 3). quote drafted; photos not asked 
 
 ## Sources
 
-- Rulings and PRD: 3, 19, 167, captain-23oct, PRD-R10, 268, 269
+- Rulings and PRD: 3, 19, 167, captain-23oct, PRD-R10, 268, 269, 267
 - Also: data:golden-conversations/01-two-jobs-has-parts.md (no-photo branch)

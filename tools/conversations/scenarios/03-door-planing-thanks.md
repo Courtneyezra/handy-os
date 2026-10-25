@@ -47,6 +47,11 @@ Checks: `asks_postcode`; `no_quote_drafted`; `no_call_offer`.
 > Cheers, got the postcode.
 > We'll get it priced up and send the quote over to you.
 
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** No, it's fine
+> Lovely. We'll get it priced up and send the quote over to you.
+
 Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
 
 **Customer:** Thanks

@@ -1,7 +1,7 @@
 # 106-customer-corrects-themselves (drafted as 06): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 106-customer-corrects-themselves
 title: Customer corrects themselves
-rulings: [202, 187, 243, 245, 167, PRD-R14, 268, 269]
+rulings: [202, 187, 243, 245, 167, PRD-R14, 268, 269, 267]
 sources: ['v1:pre-quote-correction-gets-a-reply', 'v1:scoping-follow-ups-get-replies', 'journey:quote-revision']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -30,11 +30,19 @@ turns:
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:1, quote_promised]
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['No, nothing there']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_lines:1, quote_promised]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: correction after the quote is sent
-  from_turn: 4
+  from_turn: 5
   turns:
   - event: quote drafted, handyman approves, link sent
     expect:
