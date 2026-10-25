@@ -1066,7 +1066,7 @@ it.each([
   expect(readOfferAnswer(text, { slots: [today], nowOffered: true }, { now })?.kind).toMatch(
     /^(later|another_time)$/,
   );
-  expect(readOfferAnswer(`Yes please. ${text}`, { slots: [today], nowOffered: true }, { now })).toEqual({
+  expect(readOfferAnswer(`Yes please, ${text}`, { slots: [today], nowOffered: true }, { now })).toEqual({
     kind: 'later',
   });
 });
@@ -1089,7 +1089,7 @@ it.each([
   expect(callRequestOf(text)).toBe('timed');
   expect(requestedSlot(text, [today], now)).toBeNull();
   expect(pickedSlot(text, [today], now)).toBeNull();
-  for (const reply of [text, `Yes please. ${text}`]) {
+  for (const reply of [text, `Yes please, ${text}`]) {
     expect(readOfferAnswer(reply, { slots: [today], nowOffered: true }, { now })?.kind).toMatch(
       /^(later|another_time)$/,
     );
@@ -1136,7 +1136,7 @@ it.each([
   expect(requestedSlot(request, [candidate], now)).toBeNull();
   expect(pickedSlot(request, [candidate], now)).toBeNull();
   expect(readOfferAnswer(request, offer, { now })?.kind).toMatch(/^(later|another_time)$/);
-  expect(readOfferAnswer(`Yes please. ${request}`, offer, { now })?.kind).toMatch(/^(later|another_time)$/);
+  expect(readOfferAnswer(`Yes please, ${request}`, offer, { now })?.kind).toMatch(/^(later|another_time)$/);
 });
 
 it.each([
@@ -1163,4 +1163,21 @@ it.each([
   expect(withMedia?.kind === 'yes' || withMedia?.kind === 'now').toBe(ring);
   if (callRequestOf(text) !== null) expect(callRequestOf(text)).toBe(ring ? 'now' : 'timed');
   if (text === 'Please find the photos attached') expect(withMedia?.kind).toBe('declined');
+});
+
+it.each([
+  ["Yes please ring me. Found the stopcock, it's off", true],
+  ["Yes please, it's not a good time", false],
+  ['Yes ring me, I switched it off before messaging', true],
+  ['This is a mixer tap', false],
+  ['Give me a buzz. Found the stopcock', true],
+])('uses supported consent without treating job information as timing: %s', (text, ring) => {
+  const offer = { slots: [], nowOffered: true };
+  for (const media of [false, true]) {
+    const answer = readOfferAnswer(text, offer, { media });
+    expect(answer?.kind === 'yes' || answer?.kind === 'now').toBe(ring);
+    if (text === 'This is a mixer tap' && !media) expect(answer).toBeNull();
+  }
+  if (text.startsWith('Give me') || text.startsWith('Yes ring') || text.startsWith('Yes please ring'))
+    expect(callRequestOf(text)).toBe('now');
 });

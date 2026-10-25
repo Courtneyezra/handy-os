@@ -131,6 +131,7 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['Yes please', true],
+    ["Yes please, it's not a good time", false],
     ["Yes please ring me. Found the stopcock, it's off", true],
     ['Yes please, Tomorrow would be better', false],
     ["Yes please, In five minutes since I'm at work.", false],
@@ -189,6 +190,8 @@ describe('the lead agent on the desk', () => {
     "Yes call me, I'm free now",
     "Yes I'm home now",
     "Yes ring me, it's flat 2",
+    'Yes ring me, I switched it off before messaging',
+    'Give me a buzz. Found the stopcock',
   ])('rings on emergency consent with job news: %s', async (text) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
