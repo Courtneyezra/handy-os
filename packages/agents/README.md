@@ -306,6 +306,11 @@ below names the test or journey that proves it.
   [`ladder.test.ts`](src/turn/ladder.test.ts) and, over the database,
   [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts); the golden
   conversation `162-knowledge-base-answers` plays it live.
+  At send acceptance, cited entries are read again once and must retain the approved version and
+  resolved content the model saw. Retired or replaced entries refuse the claim and clear any staged
+  reply carrying it. Known limitation: an approval or retirement after this read and before delivery
+  can still race the send; the check adds no locking.
+
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).

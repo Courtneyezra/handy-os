@@ -872,6 +872,33 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `[kb:${uncited}] is not an approved knowledge-base entry: cite only a key the knowledge base in your instructions lists, or say you will check and come back to them and flag_human with fact_not_approved`,
       );
+    const citedKeys = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    if (citedKeys.length) {
+      const live = await ctx.ports.knowledge();
+      const stale = citedKeys.find((key) => {
+        const seen = known.find((entry) => entry.key === key);
+        return (
+          !seen ||
+          !live.some(
+            (entry) =>
+              entry.key === key &&
+              entry.versionId === seen.versionId &&
+              entry.topic === seen.topic &&
+              entry.question === seen.question &&
+              entry.words === seen.words,
+          )
+        );
+      });
+      if (stale) {
+        ctx.state.reply = null;
+        ctx.state.cited = [];
+        for (let i = ctx.effects.length - 1; i >= 0; i--)
+          if (ctx.effects[i]!.kind === 'reply') ctx.effects.splice(i, 1);
+        return refuse(
+          `[kb:${stale}] is no longer the approved knowledge-base version you read: leave the claim out and flag_human with fact_not_approved`,
+        );
+      }
+    }
     if (cites.length && (await ladderLevel(ctx, 'business_facts')) === 'never')
       return atNever(
         'business_facts',

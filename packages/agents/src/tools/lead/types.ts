@@ -191,7 +191,7 @@ export interface LeadPorts {
   /**
    * The knowledge base's approved entries, in their approved words (@handy-os/desk
    * `approvedKnowledge`): read once a turn, for the instructions, `business_facts` and the citation
-   * check. A draft is never among them.
+   * check, with a live re-read at send acceptance. A draft is never among them.
    */
   knowledge(): Promise<ApprovedKnowledge[]> | ApprovedKnowledge[];
   /** A description of a photo or video on the thread. */

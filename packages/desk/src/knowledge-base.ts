@@ -91,6 +91,7 @@ export interface KnowledgeEntry {
 
 /** What an agent is handed: an approved entry's words, and the key it cites them by. */
 export interface ApprovedKnowledge {
+  versionId: string;
   key: string;
   topic: KbTopic;
   question: string;
@@ -230,7 +231,13 @@ export async function approvedKnowledge(
 ): Promise<ApprovedKnowledge[]> {
   const values = await knowledgeTokenValues(scope, now);
   const rows = await scope.tx
-    .select({ key: entries.key, topic: entries.topic, question: versions.question, words: versions.words })
+    .select({
+      versionId: versions.id,
+      key: entries.key,
+      topic: entries.topic,
+      question: versions.question,
+      words: versions.words,
+    })
     .from(entries)
     .innerJoin(versions, and(eq(versions.businessId, entries.businessId), eq(versions.entryId, entries.id)))
     .where(

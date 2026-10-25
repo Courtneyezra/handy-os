@@ -52,6 +52,7 @@ function turn(action: keyof typeof ACTIONS, level: AutonomyLevel, reads: string[
   const ports: LeadPorts = {
     knowledge: () => [
       {
+        versionId: 'insurance-v1',
         key: 'insurance',
         topic: 'insurance',
         question: 'Are you insured?',

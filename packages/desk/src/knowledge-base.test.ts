@@ -73,6 +73,7 @@ describe('the knowledge base store', () => {
     expect(approved).toMatchObject({ status: 'approved', draft: null });
     expect(approved.approved).toMatchObject({ version: 1, approvedBy: BEN });
     expect(await inFirst(approvedKnowledge)).toContainEqual({
+      versionId: approved.approved!.versionId,
       key: entry.key,
       topic: 'hours',
       question: 'Do you work Saturdays?',

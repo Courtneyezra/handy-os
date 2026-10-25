@@ -14,6 +14,7 @@ import {
   asBubbles,
   caseQuestionBudget,
   figuresIn,
+  knowledgeFor,
   morningCallInvitation,
   questionsIn,
   scopingStillNeeded,
@@ -1239,6 +1240,7 @@ describe('the guards', () => {
 });
 
 const INSURANCE = {
+  versionId: 'insurance-v1',
   key: 'insurance',
   topic: 'insurance' as const,
   question: 'Are you insured?',
@@ -1311,6 +1313,87 @@ describe('a business claim in a reply', () => {
     expect(c.state.reply).toBeNull();
   });
 
+  it.each(['retired', 'reapproved', 'changed words', 'changed question'])(
+    'refuses a citation whose approval became %s during the model call',
+    async (change) => {
+      let live = [INSURANCE];
+      let reads = 0;
+      const c = toolContext(leadCase(), {
+        ports: {
+          knowledge: () => {
+            reads++;
+            return live;
+          },
+        },
+      });
+      await knowledgeFor(c);
+      live =
+        change === 'retired'
+          ? []
+          : [
+              {
+                ...INSURANCE,
+                ...(change === 'reapproved' ? { versionId: 'insurance-v2' } : {}),
+                ...(change === 'changed words' ? { words: 'We have different cover.' } : {}),
+                ...(change === 'changed question' ? { question: 'Are your tools insured?' } : {}),
+              },
+            ];
+      const run = await runLeadTool(
+        'send_message',
+        { text: 'We are fully insured. [kb:insurance]', template: null },
+        ALL,
+        c,
+      );
+      expect(run.refused).toMatch(/no longer the approved knowledge-base version/);
+      expect(c.state.reply).toBeNull();
+      expect(c.effects.some((e) => e.kind === 'reply')).toBe(false);
+      expect(reads).toBe(2);
+    },
+  );
+
+  it('accepts an unchanged live approval with one re-read', async () => {
+    let reads = 0;
+    const c = toolContext(leadCase(), {
+      ports: {
+        knowledge: () => {
+          reads++;
+          return [{ ...INSURANCE }];
+        },
+      },
+    });
+    await knowledgeFor(c);
+    const run = await runLeadTool(
+      'send_message',
+      { text: 'We are fully insured. [kb:insurance]', template: null },
+      ALL,
+      c,
+    );
+    expect(run.refused).toBeUndefined();
+    expect(c.state.reply?.text).toBe('We are fully insured.');
+    expect(reads).toBe(2);
+  });
+
+  it('clears earlier cited bubbles when their approval is retired before another send', async () => {
+    let live = [INSURANCE];
+    const c = toolContext(leadCase(), { ports: { knowledge: () => live } });
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'We are fully insured. [kb:insurance]', template: null },
+          ALL,
+          c,
+        )
+      ).refused,
+    ).toBeUndefined();
+    live = [];
+    const run = await runLeadTool('send_message', { text: 'Is the tap dripping?', template: null }, ALL, c);
+    expect(run.refused).toMatch(/no longer the approved knowledge-base version/);
+    expect(c.state.reply).toBeNull();
+    expect(c.state.cited).toEqual([]);
+    expect(c.effects.some((e) => e.kind === 'reply')).toBe(false);
+  });
+
   it('is refused when it cites an entry that is not approved (a draft is never handed in)', async () => {
     const c = ctx();
     const run = await runLeadTool(
@@ -1336,6 +1419,7 @@ describe('a business claim in a reply', () => {
 
   it('lets a figure or a time the cited entry says stand, and no other', async () => {
     const reschedule = {
+      versionId: 'reschedule-v1',
       key: 'reschedule',
       topic: 'booking' as const,
       question: 'Can I change my booking date?',

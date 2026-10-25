@@ -92,7 +92,7 @@ export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = 
     knowledge: () =>
       tools.businessFacts.facts.flatMap((f) =>
         (KB_TOPICS as readonly string[]).includes(f.key)
-          ? [{ key: f.key, topic: f.key as KbTopic, question: f.question, words: f.answer }]
+          ? [{ versionId: f.key, key: f.key, topic: f.key as KbTopic, question: f.question, words: f.answer }]
           : [],
       ),
     analyseMedia: async (mediaId) => {
