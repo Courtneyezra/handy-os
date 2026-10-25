@@ -5,7 +5,7 @@ import {
   type MoneySettingKey,
   type MoneySettingValue,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import type { VatAccounting } from './vat';
 
@@ -50,28 +50,8 @@ export async function setMoneySetting<K extends MoneySettingKey>(
 ): Promise<{ changed: boolean }> {
   const parsed = MONEY_SETTINGS[key].safeParse(value);
   if (!parsed.success) throw new MoneySettingError(key, `${JSON.stringify(value)} is not a valid value`);
-  const [found] = await row(scope, key);
-  if (found && JSON.stringify(found.value) === JSON.stringify(parsed.data)) return { changed: false };
-
-  const id = found?.id ?? randomUUID();
-  if (found) {
-    await scope.tx
-      .update(settings)
-      .set({ value: parsed.data, changedBy: by, changedAt: new Date() })
-      .where(and(eq(settings.businessId, scope.businessId), eq(settings.id, id)));
-  } else {
-    await scope.tx
-      .insert(settings)
-      .values({ id, businessId: scope.businessId, key, value: parsed.data, changedBy: by });
-  }
-  await appendEvent(scope, {
-    type: 'setting.changed',
-    actor: by,
-    subjectId: id,
-    payload: { key },
-    idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
-  });
-  return { changed: true };
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, by });
+  return { changed };
 }
 
 /**

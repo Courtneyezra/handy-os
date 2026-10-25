@@ -16,7 +16,7 @@ import {
   type JobCard,
   type JobStage,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   raiseComplaint,
   raiseCommunicationRecovery,
@@ -3422,22 +3422,7 @@ it('prefills Ben’s live call and permits only the desk to confirm its facts in
       .from(schema.settings)
       .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.ben_e164')));
     if (existing) return;
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key: 'call.ben_e164',
-      kind: 'value',
-      value: '+441632960811',
-      changedBy: systemActor('test'),
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: systemActor('test'),
-      subjectId: id,
-      payload: { key: 'call.ben_e164' },
-      idempotencyKey: `test:${id}`,
-    });
+    await writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') });
   });
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   await beginInboundCall(

@@ -76,9 +76,11 @@ what is owed to HMRC for that payment, and takes the rest to income at the same 
 rates. On the Flat Rate Scheme it is the flat percentage of the whole VAT-inclusive payment; the
 customer's paperwork still shows VAT at the lines' rates.
 
-**The deposit** is all of the materials plus 30% of the labour, rounded to the pound.
-**Paying in full** at acceptance takes 3% off, spread over every line so each keeps its own VAT rate.
-These are today's rules (`TODAYS_PAYMENT_TERMS`).
+**The deposit** is all of the materials plus the business's share of the labour (30% until it sets
+`pricing.deposit_percent`), rounded to the pound. **Paying in full** at acceptance takes the
+business's discount off (3% until it sets `pricing.pay_in_full_discount_percent`), spread over every
+line so each keeps its own VAT rate. `loadPaymentTerms` is the one place the terms are read; a
+checkout opened without terms takes them from there and keeps them (`checkout.test.ts`).
 
 **The Construction Industry Scheme is applied per job.** A job with any construction operation in it
 is wholly within the scheme; a job with none is wholly outside. The flag is derived from the line

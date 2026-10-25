@@ -10,6 +10,7 @@
  * (shared/pricing-settings.ts); see docs/pricing-provenance.md.
  */
 import { z } from 'zod';
+import { DEFAULT_DEPOSIT_PERCENT, DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   DEFAULT_MAX_STEPS,
@@ -25,6 +26,8 @@ export interface PricingSettings {
   materialsMarginPercent: number;
   /** The share of the labour taken as a deposit, on top of all of the materials. */
   depositPercent: number;
+  /** What paying the whole job at acceptance takes off the price, as a percentage. */
+  payInFullDiscountPercent: number;
   /**
    * A uniform uplift on every category's reference rate and minimum charge. It builds a buffer into
    * the price without padding the time, so a small overrun needs no re-quote. 0 is off.
@@ -72,7 +75,8 @@ export interface PricingSettings {
 
 export const DEFAULT_PRICING_SETTINGS: PricingSettings = {
   materialsMarginPercent: 27,
-  depositPercent: 30,
+  depositPercent: DEFAULT_DEPOSIT_PERCENT,
+  payInFullDiscountPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
   referenceContingencyPercent: 0,
   depositSplitThresholdPence: 15_000,
   maxBatchDiscountPercent: 15,
@@ -129,6 +133,7 @@ const timeSteps = z
 const SETTING_SCHEMAS: { [K in keyof PricingSettings]: z.ZodType<PricingSettings[K]> } = {
   materialsMarginPercent: z.number().min(0).max(200),
   depositPercent: percent,
+  payInFullDiscountPercent: z.number().min(0).max(20),
   referenceContingencyPercent: z.number().min(0).max(50),
   depositSplitThresholdPence: pence,
   maxBatchDiscountPercent: z.number().min(0).max(50),

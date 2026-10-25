@@ -14,7 +14,7 @@
  * takes the job's row lock first, so two steps on one job run one after the other, and the database
  * itself refuses a second open offer on a job (`offers_open_key`).
  *
- * THE CLOCK. An offer lasts `DEFAULT_OFFER_TIMEOUT_MINUTES` (thirty) counted inside
+ * THE CLOCK. An offer lasts the business's `matching.offer_timeout_minutes` (thirty by default) counted inside
  * `DEFAULT_OFFER_CLOCK`; out of hours the count waits for the next opening (08:00). An acceptance
  * that arrives once the time is up is refused, even before the clock has been applied, so the job
  * still goes to the next handyman.
@@ -54,7 +54,7 @@ import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
 import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
-import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
+import { DEFAULT_OFFER_CLOCK, readOfferTimeoutMinutes } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -65,11 +65,13 @@ export interface OfferClockReading {
   workingSecondsTotal: number;
 }
 
-export function offerClockAt(expiresAt: Date, now: Date): OfferClockReading {
+export function offerClockAt(offer: { offeredAt: Date; expiresAt: Date }, now: Date): OfferClockReading {
   return {
     paused: !isWithinClock(now, DEFAULT_OFFER_CLOCK),
-    workingSecondsLeft: Math.floor(workingMillisBetween(now, expiresAt, DEFAULT_OFFER_CLOCK) / 1000),
-    workingSecondsTotal: DEFAULT_OFFER_TIMEOUT_MINUTES * 60,
+    workingSecondsLeft: Math.floor(workingMillisBetween(now, offer.expiresAt, DEFAULT_OFFER_CLOCK) / 1000),
+    workingSecondsTotal: Math.floor(
+      workingMillisBetween(offer.offeredAt, offer.expiresAt, DEFAULT_OFFER_CLOCK) / 1000,
+    ),
   };
 }
 
@@ -341,7 +343,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     rank: Math.max(0, ...made.map((o) => o.rank)) + 1,
     reasons: reasonsFor(next),
     offeredAt: now,
-    expiresAt: addWorkingMinutes(now, DEFAULT_OFFER_TIMEOUT_MINUTES, DEFAULT_OFFER_CLOCK),
+    expiresAt: addWorkingMinutes(now, await readOfferTimeoutMinutes(scope), DEFAULT_OFFER_CLOCK),
   };
   await scope.tx.insert(offers).values(offer);
   if (step.after) {

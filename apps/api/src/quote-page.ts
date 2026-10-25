@@ -122,16 +122,14 @@ import {
   settleBalancePayment,
   refundCustomer,
   expireCheckout,
-  TODAYS_PAYMENT_TERMS,
   type DocumentStore,
   type PaymentProvider,
-  type PaymentTerms,
+  loadPaymentTerms,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
   findQuoteLink,
   loadPriceLock,
-  loadPricingSettings,
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
@@ -385,10 +383,6 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
  * the pricing setting the quote's own deposit was worked from, so the handyman's screen, the page
  * and the charge are one rule.
  */
-async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
-  const { settings } = await loadPricingSettings(scope);
-  return { ...TODAYS_PAYMENT_TERMS, depositLabourBps: Math.round(settings.depositPercent * 100) };
-}
 
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
@@ -428,7 +422,7 @@ async function quoteOnPage(
   } = {},
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
-  const terms = await paymentTerms(scope);
+  const terms = await loadPaymentTerms(scope);
   const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
   const totals = await totalsOf(scope, lines, terms);
   const full = paymentPlan(lines, 'pay_in_full', terms);
@@ -909,7 +903,7 @@ async function startCheckout(
         paymentOption: request.paymentOption,
         expiresAt: held.holdExpiresAt,
         by,
-        terms: await paymentTerms(scope),
+        terms: await loadPaymentTerms(scope),
         welcomeGift: gift,
       },
       now,
@@ -1432,7 +1426,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
-        const totals = await totalsOf(scope, [...charged.lines, ...added.lines], await paymentTerms(scope));
+        const totals = await totalsOf(
+          scope,
+          [...charged.lines, ...added.lines],
+          await loadPaymentTerms(scope),
+        );
         const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -1451,7 +1449,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           dates,
           addDays(ukDay(now), 1),
-          await paymentTerms(scope),
+          await loadPaymentTerms(scope),
           nextWorkingDay,
           adding,
         );

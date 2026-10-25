@@ -7,7 +7,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JOB_CATEGORIES, LINE_CATEGORIES, type PricedLine } from '@handy-os/contracts';
-import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  appendEvent,
+  queueSchema,
+  schema,
+  withBusiness,
+  writeSetting,
+  type BusinessScope,
+} from '@handy-os/db';
 import {
   createTestDatabase,
   failure,
@@ -28,10 +35,10 @@ import {
 } from './checkout';
 import { invoiceBalance } from './invoices';
 import { accountBalance } from './ledger';
-import { depositFor } from './payment-terms';
+import { depositFor, loadPaymentTerms } from './payment-terms';
 import { createFakePaymentProvider, signFakeWebhook } from './provider';
 import { JOB_CATEGORY_LINE, pricedLinesOfQuote } from './quote-lines';
-import { newJob, REPAIR_LINES, TEST } from './test-support';
+import { newJob, REPAIR_LINES, TEST, TEST_PAYMENT_TERMS } from './test-support';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -168,7 +175,7 @@ describe('a quote’s lines as money charges them', () => {
     ]);
     expect(lines.reduce((sum, l) => sum + l.grossPence, 0)).toBe(20_400);
     // The deposit rule on those lines: all £11 of materials and 30% of £193 of labour, to the pound.
-    expect(depositFor(lines)).toBe(6_900);
+    expect(depositFor(lines, TEST_PAYMENT_TERMS)).toBe(6_900);
   });
 
   it('carries no VAT rate for a business that was not registered, and never a negative line', () => {
@@ -213,6 +220,34 @@ describe('a quote’s lines as money charges them', () => {
 });
 
 describe('a checkout', () => {
+  it("is opened under the business's own payment terms when none are handed to it, and keeps them", async () => {
+    await inFirst(async (scope) => {
+      expect(await loadPaymentTerms(scope)).toEqual(TEST_PAYMENT_TERMS);
+      await writeSetting(scope, { key: 'pricing.deposit_percent', value: 50, by: TEST });
+      await writeSetting(scope, { key: 'pricing.pay_in_full_discount_percent', value: 5, by: TEST });
+      try {
+        const opened = await openCheckout(
+          scope,
+          {
+            ...(await readyToPay(scope)),
+            lines: REPAIR_LINES,
+            paymentOption: 'deposit_then_balance',
+            by: TEST,
+          },
+          NOW,
+        );
+        // All £15 of materials and half of £86 of labour.
+        expect(opened.checkout).toMatchObject({
+          amountPence: 5_800,
+          terms: { depositMaterialsBps: 10_000, depositLabourBps: 5_000, payInFullDiscountBps: 500 },
+        });
+      } finally {
+        await writeSetting(scope, { key: 'pricing.deposit_percent', value: 30, by: TEST });
+        await writeSetting(scope, { key: 'pricing.pay_in_full_discount_percent', value: 3, by: TEST });
+      }
+    });
+  });
+
   it('waits on one payment: nothing is invoiced or posted until the money arrives', async () => {
     await inFirst(async (scope) => {
       const ready = await readyToPay(scope);

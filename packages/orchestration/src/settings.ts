@@ -25,8 +25,10 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 /** Thirty minutes to answer an offer: the captain's decision Q1 of 5 Oct 2026. */
 export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
+/** The business's own figure for it, in working minutes, when it has set one. */
+export const OFFER_TIMEOUT_SETTING = 'matching.offer_timeout_minutes';
 /**
- * The hours the thirty minutes are counted in. The decision fixes the opening ("out of hours the
+ * The hours the offer timeout is counted in. The decision fixes the opening ("out of hours the
  * clock waits until 8am") and not the close or the days, so the default is the business's contact
  * hours: every day, 08:00 to 20:00.
  */
@@ -48,6 +50,17 @@ const positiveInt = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+
+/** How long a handyman has to answer an offer, in working minutes. A missing or unreadable row is the default. */
+export async function readOfferTimeoutMinutes(scope: BusinessScope): Promise<number> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, OFFER_TIMEOUT_SETTING)),
+    );
+  return positiveInt(row?.value, DEFAULT_OFFER_TIMEOUT_MINUTES);
+}
 
 /** The day-plan settings for this business. A missing or unreadable row is the default, never an error. */
 export async function readDayPlanSettings(scope: BusinessScope): Promise<RoutingSettings> {

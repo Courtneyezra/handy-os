@@ -19,7 +19,7 @@ import {
 } from '@handy-os/comms';
 import { eraseParty, RETENTION_ENABLED_SETTING, sweepRetention } from '@handy-os/compliance';
 import { seedCustomerHistory, type CustomerHistory } from '@handy-os/compliance/testing';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -119,20 +119,7 @@ function complianceDoor(): JourneyDoor {
   }
 
   const setting = (key: string, value: unknown) =>
-    withBusiness(t.db, business, async (scope) => {
-      const [row] = await scope.tx
-        .insert(schema.settings)
-        .values({ businessId: business.businessId, key, value, changedBy: systemActor('test') })
-        .onConflictDoUpdate({ target: [schema.settings.businessId, schema.settings.key], set: { value } })
-        .returning({ id: schema.settings.id });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: systemActor('test'),
-        subjectId: row!.id,
-        payload: { key },
-        idempotencyKey: `test:${key}:${randomUUID()}`,
-      });
-    });
+    withBusiness(t.db, business, (scope) => writeSetting(scope, { key, value, by: systemActor('test') }));
 
   return {
     async prepare(journey) {

@@ -56,7 +56,7 @@ import {
   type FakeProviders,
 } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
 import {
   CaseFileConflictError,
@@ -1265,20 +1265,10 @@ export function createV1Door(
           and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
         );
       if (origin) return;
-      const id = randomUUID();
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
+      await writeSetting(scope, {
         key: 'app.public_origin',
         value: 'https://quotes.example.invalid',
-        changedBy: FIXTURE,
-      });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: FIXTURE,
-        subjectId: id,
-        payload: { key: 'app.public_origin' },
-        idempotencyKey: `v1:setting:${id}`,
+        by: FIXTURE,
       });
     });
     handymanPhones.set(business.parties.contractor, business.contractorPhone);
@@ -1329,27 +1319,7 @@ export function createV1Door(
             ? { handy_handyman_notice: { id: `HX${'8'.repeat(32)}`, approved: true } }
             : {},
       })) {
-        const [existing] = await scope.tx
-          .select({ id: schema.settings.id })
-          .from(schema.settings)
-          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
-        const id = existing?.id ?? randomUUID();
-        if (existing)
-          await scope.tx
-            .update(schema.settings)
-            .set({ value, changedBy: FIXTURE })
-            .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
-        else
-          await scope.tx
-            .insert(schema.settings)
-            .values({ id, businessId: scope.businessId, key, value, changedBy: FIXTURE });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: FIXTURE,
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: `v1:setting:${randomUUID()}`,
-        });
+        await writeSetting(scope, { key, value, by: FIXTURE });
       }
       return partyId;
     });
@@ -1514,24 +1484,9 @@ export function createV1Door(
         { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
         now(),
       );
-      await withBusiness(db, business, async (scope) => {
-        const id = randomUUID();
-        await scope.tx.insert(schema.settings).values({
-          id,
-          businessId: scope.businessId,
-          key: 'call.business_fallback_e164',
-          kind: 'value',
-          value: '+441632960810',
-          changedBy: FIXTURE,
-        });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: FIXTURE,
-          subjectId: id,
-          payload: { key: 'call.business_fallback_e164' },
-          idempotencyKey: `v1:setting:${id}`,
-        });
-      });
+      await withBusiness(db, business, (scope) =>
+        writeSetting(scope, { key: 'call.business_fallback_e164', value: '+441632960810', by: FIXTURE }),
+      );
     }
     const phone = nextPhone();
     const opened = await withBusiness(db, business, async (scope) => {
@@ -2835,49 +2790,11 @@ export function createV1Door(
         ].includes(journey.id)
       )
         await withBusiness(db, business, async (scope) => {
-          const [existing] = await scope.tx
-            .select()
-            .from(schema.settings)
-            .where(
-              and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.ben_e164')),
-            );
           const benPhone =
             journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text'
               ? '+441632960810'
               : '+441632960811';
-          if (existing) {
-            if (existing.value === benPhone) return;
-            await scope.tx
-              .update(schema.settings)
-              .set({ value: benPhone, changedBy: FIXTURE })
-              .where(
-                and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, existing.id)),
-              );
-            await appendEvent(scope, {
-              type: 'setting.changed',
-              subjectId: existing.id,
-              actor: FIXTURE,
-              payload: { key: 'call.ben_e164' },
-              idempotencyKey: `v1:ben-phone:${randomUUID()}`,
-            });
-            return;
-          }
-          const id = randomUUID();
-          await scope.tx.insert(schema.settings).values({
-            id,
-            businessId: scope.businessId,
-            key: 'call.ben_e164',
-            kind: 'value',
-            value: benPhone,
-            changedBy: FIXTURE,
-          });
-          await appendEvent(scope, {
-            type: 'setting.changed',
-            actor: FIXTURE,
-            subjectId: id,
-            payload: { key: 'call.ben_e164' },
-            idempotencyKey: `v1:setting:${id}`,
-          });
+          await writeSetting(scope, { key: 'call.ben_e164', value: benPhone, by: FIXTURE });
         });
     },
     play: async (beat, journey) => {

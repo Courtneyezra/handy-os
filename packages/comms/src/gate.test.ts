@@ -6,7 +6,7 @@ import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, inboundHoldingBody, partyActor, systemActor, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   failure,
@@ -170,22 +170,7 @@ const eventsOf = (subjectId: string) =>
 
 const off = async (sender: SenderKey, business: SeededBusiness = seeded.first) =>
   withBusiness(t.db, business, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key: senderSwitchKey(sender),
-      kind: 'switch',
-      value: false,
-      changedBy: TEST,
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: TEST,
-      subjectId: id,
-      payload: { key: senderSwitchKey(sender) },
-      idempotencyKey: `test:setting:${id}`,
-    });
+    await writeSetting(scope, { key: senderSwitchKey(sender), value: false, by: TEST });
   });
 
 function expectRefused(result: SendResult, reason: string) {
@@ -1203,18 +1188,7 @@ describe('the opt-out ledger at the gate', () => {
     const business = seeded.second;
     const setRequirement = (value: boolean) =>
       withBusiness(t.db, business, async (s) => {
-        const [row] = await s.tx
-          .insert(schema.settings)
-          .values({ businessId: business.businessId, key: MARKETING_CONSENT_SETTING, value, changedBy: TEST })
-          .onConflictDoUpdate({ target: [schema.settings.businessId, schema.settings.key], set: { value } })
-          .returning({ id: schema.settings.id });
-        await appendEvent(s, {
-          type: 'setting.changed',
-          actor: TEST,
-          subjectId: row!.id,
-          payload: { key: MARKETING_CONSENT_SETTING },
-          idempotencyKey: `test:${MARKETING_CONSENT_SETTING}:${value}`,
-        });
+        await writeSetting(s, { key: MARKETING_CONSENT_SETTING, value, by: TEST });
       });
     const customer = await whatsappCustomer(business);
     const benReply = await reply(customer.partyId, { approver: partyActor(business.parties.operator) });

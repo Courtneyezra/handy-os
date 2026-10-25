@@ -3604,11 +3604,7 @@ export async function recordImportedQuote(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job) throw new JobNotFoundError(input.jobId);
-  const [business] = await scope.tx
-    .select({ vatRegistered: businesses.vatRegistered })
-    .from(businesses)
-    .where(eq(businesses.id, scope.businessId));
-  const vatRateBps = business?.vatRegistered ? 2000 : 0;
+  const vatRateBps = await vatRateFor(scope, (await loadPricingSettings(scope)).settings);
   const quoteId = randomUUID();
   const versionId = randomUUID();
   const approvedBy = input.standing === 'approved' ? partyActor(input.approvedByPartyId ?? '') : null;

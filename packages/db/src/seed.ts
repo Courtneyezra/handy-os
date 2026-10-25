@@ -28,6 +28,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { withBusiness, type Database } from './client';
 import { appendEvent } from './events';
+import { writeSetting } from './settings';
 import * as s from './schema';
 import { FIXTURE_SKUS } from './sku-fixtures';
 
@@ -621,25 +622,12 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: erasedPartyId },
     );
 
-    const templateSettingId = randomUUID();
-    await tx.insert(s.settings).values({
-      id: templateSettingId,
-      businessId,
-      key: APPROVED_TEMPLATE_SETTING,
-      value: APPROVED_TEMPLATES,
-      changedBy: SEED,
-    });
-    await record('setting.changed', templateSettingId, { key: APPROVED_TEMPLATE_SETTING });
-
-    const settingId = randomUUID();
-    await tx.insert(s.settings).values({
-      id: settingId,
-      businessId,
+    await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: APPROVED_TEMPLATES, by: SEED });
+    const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,
-      changedBy: SEED,
+      by: SEED,
     });
-    await record('setting.changed', settingId, { key: 'matching.offer_timeout_minutes' });
 
     // The lead agent's entry for scoping in chat, so the table is seeded like every other. The
     // repository's own entries are synced over it by version (@handy-os/desk, `syncStateConfig`).

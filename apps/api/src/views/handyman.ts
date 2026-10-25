@@ -182,7 +182,7 @@ export async function handymanWork(
       job: record.card,
       offeredAt: offer.offeredAt.toISOString(),
       expiresAt: offer.expiresAt.toISOString(),
-      ...offerClockAt(offer.expiresAt, now),
+      ...offerClockAt(offer, now),
       clockAt: now.toISOString(),
       ...reasons(offer.reasons),
       payPence,

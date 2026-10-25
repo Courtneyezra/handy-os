@@ -29,6 +29,7 @@ export * from './queue';
 export * from './roles';
 export * from './router';
 export * from './send-lines';
+export * from './settings';
 export * from './vocabulary';
 export * from './approved-templates';
 export * from './scoping';

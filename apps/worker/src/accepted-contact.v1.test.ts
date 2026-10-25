@@ -26,6 +26,7 @@ import {
   appendEvent,
   schema,
   withBusiness,
+  writeSetting,
   type BusinessScope,
   type Database,
   type Transaction,
@@ -70,27 +71,7 @@ afterAll(() => t.close());
 const inside = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
 async function setting(key: string, value: unknown) {
   await inside(async (scope) => {
-    const [existing] = await scope.tx
-      .select({ id: schema.settings.id })
-      .from(schema.settings)
-      .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
-    const id = existing?.id ?? randomUUID();
-    if (existing)
-      await scope.tx
-        .update(schema.settings)
-        .set({ value, changedBy: TEST })
-        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
-    else
-      await scope.tx
-        .insert(schema.settings)
-        .values({ id, businessId: scope.businessId, key, value, changedBy: TEST });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: TEST,
-      subjectId: id,
-      payload: { key },
-      idempotencyKey: `test:setting:${randomUUID()}`,
-    });
+    await writeSetting(scope, { key, value, by: TEST });
   });
 }
 async function fixture() {

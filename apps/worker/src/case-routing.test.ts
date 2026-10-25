@@ -22,7 +22,7 @@ import {
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -114,22 +114,7 @@ async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' 
 
 async function setting(key: string, value: unknown) {
   await withBusiness(t.db, business, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key,
-      kind: 'value',
-      value,
-      changedBy: systemActor('test'),
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      subjectId: id,
-      actor: systemActor('test'),
-      payload: { key },
-      idempotencyKey: `test:${id}`,
-    });
+    await writeSetting(scope, { key, value, by: systemActor('test') });
   });
 }
 

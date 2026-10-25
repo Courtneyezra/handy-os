@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -234,17 +234,7 @@ describe('a retention pass', () => {
         [RETENTION_ENABLED_SETTING, true],
         [retentionSetting('call_recording'), 7],
       ] as const) {
-        const [row] = await scope.tx
-          .insert(schema.settings)
-          .values({ businessId: business.businessId, key, value, changedBy: systemActor('test') })
-          .returning({ id: schema.settings.id });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: systemActor('test'),
-          subjectId: row!.id,
-          payload: { key },
-          idempotencyKey: `test:${key}`,
-        });
+        await writeSetting(scope, { key, value, by: systemActor('test') });
       }
     });
     const report = await sweepRetention(t.db, business, {

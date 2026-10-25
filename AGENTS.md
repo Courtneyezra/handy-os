@@ -57,15 +57,16 @@ The dependency rule:
 
 Each of these things happens in exactly one place. Do not add a second.
 
-| Rule                     | The one place                                                                                                                 | State                               |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **One event path**       | `appendEvent` in `packages/db`. Every state change is a row change and its typed event in the same `withBusiness` transaction | built, and enforced by the database |
-| **One business scope**   | `withBusiness` in `packages/db`. The only way to query: one transaction, one business                                         | built, and enforced by the database |
-| **One permission check** | `can` in `packages/identity`, over the role table in `packages/contracts`                                                     | built                               |
-| **One gate**             | `sendMessage` in `packages/comms`. A message leaves the system only through it                                                | built, and enforced by the lint     |
-| **One price writer**     | A price is written only by `packages/quoting`'s price writer (`price-writer.ts`)                                              | built, and enforced by the lint     |
-| **One resolver**         | A date or a contractor's capacity is read only through `dayCapacity` and `capacityOverDays` in `packages/scheduling`          | built                               |
-| **One ledger**           | Money moves only as postings written by `postEntry` in `packages/money`                                                       | built, and enforced by the database |
+| Rule                     | The one place                                                                                                                                                            | State                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| **One event path**       | `appendEvent` in `packages/db`. Every state change is a row change and its typed event in the same `withBusiness` transaction                                            | built, and enforced by the database              |
+| **One business scope**   | `withBusiness` in `packages/db`. The only way to query: one transaction, one business                                                                                    | built, and enforced by the database              |
+| **One permission check** | `can` in `packages/identity`, over the role table in `packages/contracts`                                                                                                | built                                            |
+| **One gate**             | `sendMessage` in `packages/comms`. A message leaves the system only through it                                                                                           | built, and enforced by the lint                  |
+| **One price writer**     | A price is written only by `packages/quoting`'s price writer (`price-writer.ts`)                                                                                         | built, and enforced by the lint                  |
+| **One resolver**         | A date or a contractor's capacity is read only through `dayCapacity` and `capacityOverDays` in `packages/scheduling`                                                     | built                                            |
+| **One ledger**           | Money moves only as postings written by `postEntry` in `packages/money`                                                                                                  | built, and enforced by the database              |
+| **One settings writer**  | A business setting changes only through `writeSetting` in `packages/db`, for a key in `SETTINGS_REGISTRY` (`packages/contracts`), with its history in `setting_versions` | built, and enforced by the lint and the database |
 
 ### How the event path is enforced
 
@@ -108,6 +109,10 @@ type to `EVENT_REGISTRY` in `packages/contracts`. Run `pnpm db:generate`, then
 
 **Change state.** Inside `withBusiness`, change the row and call `appendEvent` with the row's id as
 `subjectId`. Give the event an idempotency key that is the same when the same change is retried.
+
+**Add a setting.** Add its key to `SETTINGS_REGISTRY` in `packages/contracts/src/settings.ts`, give it
+a typed reader with a default in the package that owns it, and write it only through that package's
+setter, which checks the value and calls `writeSetting`. Never insert or update a `settings` row.
 
 **Add a role or a capability.** Edit `ROLES`, `CAPABILITIES` and `ROLE_CAPABILITIES` in
 `packages/contracts/src/roles.ts`. Never compare a role's name to decide access; ask `can`.

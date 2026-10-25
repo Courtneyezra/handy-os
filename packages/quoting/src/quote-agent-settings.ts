@@ -2,12 +2,14 @@
  * The quote agent's settings (WP5), typed rows in `settings` under `quoting.<name>`:
  *
  *   quoting.flex_tiers   the date tiers, discounts and premium; the repository's `flex-tiers.json` when unset
- *   quoting.rate_card    the rate card a handyman with none of his own is paid at
+ *   quoting.rate_card    the rate card a handyman with none of his own is paid at: its labour
+ *                        figures; the materials markup is `pricing.materials_margin_percent`
  *   quoting.drafter      who drafts a scoped job's quote: `quote_agent` (WP5, priced by the rules
  *                        below, no model in the price), or `engine` (the estimator and pricing engine).
  *                        The quote agent is the default (call C4a, 22 Oct 2026)
  *   quoting.price_card   Handy's own price card: what the customer pays, per category, with the
- *                        per-area hook (call C5a). `DEFAULT_PRICE_CARD` when unset
+ *                        per-area hook (call C5a). `DEFAULT_PRICE_CARD` when unset. Its materials
+ *                        markup is the business's one markup, `pricing.materials_margin_percent`
  *   quoting.price_factors  which of the price factors a quote agent draft is priced with, and at what
  *                        figures (`priceWithFactors` in @handy-os/domain). A row names only the rules
  *                        it changes; the rest keep `DEFAULT_PRICE_FACTORS`, the launch set
@@ -20,9 +22,9 @@
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
  */
-import { randomUUID } from 'node:crypto';
 import { FLEX_TIERS, JOB_CATEGORIES, SERVICE_OPTIONS, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
 import {
   DEFAULT_PRICE_FACTORS,
   JOB_ACCOUNT_TYPES,
@@ -90,20 +92,27 @@ export const DEFAULT_FLEX_CONFIG: FlexConfig = FlexConfigSchema.parse(flexTiersF
 export const RateCardSchema = z.strictObject({
   hourlyPence: z.number().int().positive(),
   minimumChargePence: z.number().int().min(0),
-  materialsMarkupBps: z.number().int().min(0).max(10_000),
+  materialsMarkupBps: z.number().int().min(0).max(20_000),
 });
 
 /**
  * The business's default rate card: the labour figures are an invented placeholder until the real
- * rate card is written (PRD.md section 11, "Rate card and materials catalogue"). The materials markup
- * is the captain's one flat 27% on the cost ex VAT (22 Oct 2026), the same as the pricing engine's
- * `materialsMarginPercent`. A handyman's own card overrides it.
+ * rate card is written (PRD.md section 11, "Rate card and materials catalogue"). Its materials markup
+ * is the business's one markup, `pricing.materials_margin_percent` (the captain's one flat 27% on the
+ * cost ex VAT, 22 Oct 2026), filled in when the card is read. A handyman's own card overrides it.
  */
 export const DEFAULT_RATE_CARD: RateCard = {
   hourlyPence: 4500,
   minimumChargePence: 6000,
-  materialsMarkupBps: 2700,
+  materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
 };
+
+/**
+ * A stored business card names its labour figures only. A row written before the markup became one
+ * setting may still carry its own; it is read past, and the setter refuses a new one.
+ */
+const legacyMarkup = { materialsMarkupBps: z.number().int().min(0).max(10_000).optional() };
+const RateCardSettingSchema = RateCardSchema.extend(legacyMarkup);
 
 /**
  * The welcome gift's rules (the old app's welcome offer): one small job done free on the same
@@ -307,11 +316,11 @@ export const PriceFactorInputsSchema: z.ZodType<PriceFactorInputs> = z.strictObj
  * The handyman's own rate card sets his pay and nothing else. Versioned: bump `version` with a change,
  * and a quote keeps the version it was priced at.
  */
-export const PriceCardSchema: z.ZodType<PriceCard> = z.strictObject({
+const PriceCardObject = z.strictObject({
   version,
   hourlyPence: z.number().int().positive(),
   minimumChargePence: pence,
-  materialsMarkupBps: z.number().int().min(0).max(10_000),
+  materialsMarkupBps: z.number().int().min(0).max(20_000),
   categoryHourlyPence: z.partialRecord(z.enum(JOB_CATEGORIES), z.number().int().positive()),
   categoryMinimumPence: z.partialRecord(z.enum(JOB_CATEGORIES), pence),
   areas: z.strictObject({
@@ -330,6 +339,8 @@ export const PriceCardSchema: z.ZodType<PriceCard> = z.strictObject({
       .max(50),
   }),
 });
+export const PriceCardSchema: z.ZodType<PriceCard> = PriceCardObject;
+const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
 
 /**
  * Handy's default price card: the placeholder business rate card's labour figures, the same for every
@@ -341,7 +352,7 @@ export const DEFAULT_PRICE_CARD: PriceCard = {
   version: 1,
   hourlyPence: 4500,
   minimumChargePence: 6000,
-  materialsMarkupBps: 2700,
+  materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
   categoryHourlyPence: {},
   categoryMinimumPence: {},
   areas: { enabled: false, rules: [] },
@@ -364,15 +375,16 @@ export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
 const QUOTING_SETTINGS = {
   'quoting.flex_tiers': FlexConfigSchema,
-  'quoting.rate_card': RateCardSchema,
+  'quoting.rate_card': RateCardSettingSchema,
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.price_factors': PriceFactorsSettingSchema,
-  'quoting.price_card': PriceCardSchema,
+  'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
   'quoting.service_options': ServiceOptionsConfigSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
+export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
 type Value<K extends QuotingSettingKey> = z.input<(typeof QUOTING_SETTINGS)[K]>;
 
 async function stored(scope: BusinessScope, key: QuotingSettingKey) {
@@ -393,8 +405,14 @@ async function read<K extends QuotingSettingKey>(scope: BusinessScope, key: K) {
 export const loadFlexConfig = async (scope: BusinessScope): Promise<FlexConfig> =>
   (await read(scope, 'quoting.flex_tiers')) ?? DEFAULT_FLEX_CONFIG;
 
-export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCard> =>
-  (await read(scope, 'quoting.rate_card')) ?? DEFAULT_RATE_CARD;
+/** The business's one materials markup, in basis points: `pricing.materials_margin_percent`. */
+const businessMarkupBps = async (scope: BusinessScope): Promise<number> =>
+  Math.round((await loadPricingSettings(scope)).settings.materialsMarginPercent * 100);
+
+export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCard> => ({
+  ...((await read(scope, 'quoting.rate_card')) ?? DEFAULT_RATE_CARD),
+  materialsMarkupBps: await businessMarkupBps(scope),
+});
 
 export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<WelcomeGiftConfig> =>
   (await read(scope, 'quoting.welcome_gift')) ?? DEFAULT_WELCOME_GIFT;
@@ -402,8 +420,10 @@ export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<Welco
 export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFactorsConfig> =>
   (await read(scope, 'quoting.price_factors')) ?? DEFAULT_PRICE_FACTORS;
 
-export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> =>
-  (await read(scope, 'quoting.price_card')) ?? DEFAULT_PRICE_CARD;
+export const loadPriceCard = async (scope: BusinessScope): Promise<PriceCard> => ({
+  ...((await read(scope, 'quoting.price_card')) ?? DEFAULT_PRICE_CARD),
+  materialsMarkupBps: await businessMarkupBps(scope),
+});
 
 export const loadEmergencyRate = async (scope: BusinessScope): Promise<EmergencyRateSetting | null> =>
   read(scope, 'quoting.emergency_rate');
@@ -436,24 +456,15 @@ export async function setQuotingSetting<K extends QuotingSettingKey>(
   const parsed = QUOTING_SETTINGS[key].safeParse(value);
   if (!parsed.success)
     throw new QuotingSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
+  if (
+    (key === 'quoting.rate_card' || key === 'quoting.price_card') &&
+    'materialsMarkupBps' in (value as object)
+  )
+    throw new QuotingSettingError(
+      key,
+      "the materials markup is the business's one markup: set pricing.materials_margin_percent",
+    );
   // The row keeps what was asked for, so the file's note and the tier order survive a round trip.
-  const found = await stored(scope, key);
-  if (found && JSON.stringify(found.value) === JSON.stringify(value)) return { changed: false };
-  const id = found?.id ?? randomUUID();
-  if (found) {
-    await scope.tx
-      .update(settings)
-      .set({ value, changedBy: by, changedAt: new Date() })
-      .where(and(eq(settings.businessId, scope.businessId), eq(settings.id, id)));
-  } else {
-    await scope.tx.insert(settings).values({ id, businessId: scope.businessId, key, value, changedBy: by });
-  }
-  await appendEvent(scope, {
-    type: 'setting.changed',
-    actor: by,
-    subjectId: id,
-    payload: { key },
-    idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
-  });
-  return { changed: true };
+  const { changed } = await writeSetting(scope, { key, value, by });
+  return { changed };
 }

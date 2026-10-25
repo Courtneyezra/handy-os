@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -123,22 +123,8 @@ describe('notifyHandyman', () => {
   });
 
   it('uses the public origin when the business has set one', async () => {
-    const id = randomUUID();
     await withBusiness(t.db, seeded.first, async (scope) => {
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
-        key: 'app.public_origin',
-        value: 'https://app.example.invalid',
-        changedBy: TEST,
-      });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: TEST,
-        subjectId: id,
-        payload: { key: 'app.public_origin' },
-        idempotencyKey: `test:setting.changed:${id}`,
-      });
+      await writeSetting(scope, { key: 'app.public_origin', value: 'https://app.example.invalid', by: TEST });
     });
     const { jobId, parties } = seeded.first;
     await notifyHandyman(

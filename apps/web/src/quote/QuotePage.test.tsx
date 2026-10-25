@@ -1040,6 +1040,11 @@ describe('changing a booked date', () => {
   });
 });
 
+it('displays the saving supplied by the payment terms', async () => {
+  renderQuote([view({ quote: { ...OPEN.quote!, payInFull: { duePence: 19380, discountPence: 1020 } } })]);
+  expect(await screen.findByRole('radio', { name: 'Pay in full — save £10.20' })).toBeInTheDocument();
+});
+
 it('charges the API pay-in-full amount when selected', async () => {
   const user = userEvent.setup();
   const harness = renderQuote([OPEN]);

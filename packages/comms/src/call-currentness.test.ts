@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -41,22 +41,7 @@ beforeEach(async () => {
       },
       new Date('2026-10-06T10:00:00Z'),
     );
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key: 'call.ben_e164',
-      kind: 'value',
-      value: '+441632960811',
-      changedBy: systemActor('test'),
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      subjectId: id,
-      actor: systemActor('test'),
-      payload: { key: 'call.ben_e164' },
-      idempotencyKey: `test:${id}`,
-    });
+    await writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') });
   });
 });
 afterEach(() => t.close());

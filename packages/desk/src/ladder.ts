@@ -8,7 +8,8 @@
  * The arithmetic over that list (agreement, unedited and edit rates, approval time, whether
  * promotion holds) is @handy-os/domain's, the same functions the eval harness reads.
  *
- * A level lives in a `settings` row (`autonomy.level:<action>:<segment or *>`), written with
+ * A level lives in a `settings` row (`autonomy.level:<action>:<segment or *>`), written by the one
+ * settings writer with
  * `setting.changed` and `autonomy.level_changed` in one transaction; with no row an action records
  * its launch level (`LAUNCH_AUTONOMY`). An explicit global setting caps segment levels. Promotion
  * to auto requires the decision-log threshold; returning from never to approve does not. Neither
@@ -35,7 +36,7 @@ import {
   type LadderDecision,
   type LadderMetrics,
 } from '@handy-os/domain';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, like, sql } from 'drizzle-orm';
 
 const { caseFiles, events, quoteLines, quoteVersions, quotes, settings } = schema;
@@ -251,33 +252,14 @@ async function writeLevel(
     at?: Date;
   },
 ): Promise<void> {
-  const key = autonomySettingKey(change.action, change.segment);
-  const found = await levelRow(scope, key);
-  const id = found?.id ?? randomUUID();
   const at = change.at ?? new Date();
-  if (found)
-    await scope.tx
-      .update(settings)
-      .set({ value: change.to, changedBy: change.by, changedAt: at })
-      .where(and(eq(settings.businessId, scope.businessId), eq(settings.id, id)));
-  else
-    await scope.tx.insert(settings).values({
-      id,
-      businessId: scope.businessId,
-      key,
-      value: change.to,
-      changedBy: change.by,
-      changedAt: at,
-    });
-  const stamp = randomUUID();
-  await appendEvent(scope, {
-    type: 'setting.changed',
-    actor: change.by,
-    subjectId: id,
-    payload: { key },
-    idempotencyKey: `setting.changed:${id}:${stamp}`,
-    occurredAt: at,
+  const { settingId: id } = await writeSetting(scope, {
+    key: autonomySettingKey(change.action, change.segment),
+    value: change.to,
+    by: change.by,
+    at,
   });
+  const stamp = randomUUID();
   await appendEvent(scope, {
     type: 'autonomy.level_changed',
     actor: change.by,
