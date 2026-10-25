@@ -103,7 +103,8 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   keyterms: DEFAULT_CALL_KEYTERMS,
 };
 
-const KEYS = {
+/** The call settings' keys in `settings`, each in the settings registry. */
+export const CALL_SETTING_KEYS = {
   enabled: 'call.bridge_enabled',
   recording: 'call.recording',
   recordingNotice: 'call.recording_notice',
@@ -153,24 +154,28 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     .from(settings)
     .where(and(eq(settings.businessId, scope.businessId), like(settings.key, 'call.%')));
   const stored = new Map(rows.map((row) => [row.key, row.value]));
-  const fallback = stored.get(KEYS.businessFallback);
-  const voice = stored.get(KEYS.voice);
-  const ben = stored.get(KEYS.benPhone);
+  const fallback = stored.get(CALL_SETTING_KEYS.businessFallback);
+  const voice = stored.get(CALL_SETTING_KEYS.voice);
+  const ben = stored.get(CALL_SETTING_KEYS.benPhone);
   return {
-    enabled: stored.get(KEYS.enabled) !== false,
-    recording: stored.get(KEYS.recording) !== false,
-    recordingNotice: text(stored.get(KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
+    enabled: stored.get(CALL_SETTING_KEYS.enabled) !== false,
+    recording: stored.get(CALL_SETTING_KEYS.recording) !== false,
+    recordingNotice: text(stored.get(CALL_SETTING_KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
     benPhone:
       (typeof ben === 'string' ? parsePhone(ben) : null) ??
       (typeof fallback === 'string' ? parsePhone(fallback) : null),
-    missedCallText: text(stored.get(KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
-    customerMissedText: text(stored.get(KEYS.customerMissedText), DEFAULT_CUSTOMER_MISSED_TEXT, 480),
+    missedCallText: text(stored.get(CALL_SETTING_KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
+    customerMissedText: text(
+      stored.get(CALL_SETTING_KEYS.customerMissedText),
+      DEFAULT_CUSTOMER_MISSED_TEXT,
+      480,
+    ),
     voice: typeof voice === 'string' && VOICE.test(voice) ? voice : DEFAULT_CALL_VOICE,
-    poolNumbers: poolOf(stored.get(KEYS.poolNumbers)),
-    maskedGraceDays: graceDays(stored.get(KEYS.maskedGraceDays)),
-    callbackTargetMinutes: target(stored.get(KEYS.callbackTargetMinutes)),
-    keyterms: keytermsOf(stored.get(KEYS.keyterms)),
+    poolNumbers: poolOf(stored.get(CALL_SETTING_KEYS.poolNumbers)),
+    maskedGraceDays: graceDays(stored.get(CALL_SETTING_KEYS.maskedGraceDays)),
+    callbackTargetMinutes: target(stored.get(CALL_SETTING_KEYS.callbackTargetMinutes)),
+    keyterms: keytermsOf(stored.get(CALL_SETTING_KEYS.keyterms)),
   };
 }
 

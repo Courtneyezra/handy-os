@@ -2,14 +2,13 @@ import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { and, eq } from 'drizzle-orm';
 import { sendMessage } from './gate';
 import { createFakeProviders } from './providers/fakes';
 
@@ -68,25 +67,10 @@ describe('approved templates at the outbound gate', () => {
   it('reads the ContentSid override for exactly one business', async () => {
     const sid = 'HX00000000000000000000000000000001';
     await withBusiness(t.db, seeded.first, async (scope) => {
-      const [row] = await scope.tx
-        .select({ id: schema.settings.id })
-        .from(schema.settings)
-        .where(
-          and(
-            eq(schema.settings.businessId, scope.businessId),
-            eq(schema.settings.key, APPROVED_TEMPLATE_SETTING),
-          ),
-        );
-      await scope.tx
-        .update(schema.settings)
-        .set({ value: { post_call_followup_v1: sid } })
-        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, row!.id)));
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: systemActor('test'),
-        subjectId: row!.id,
-        payload: { key: APPROVED_TEMPLATE_SETTING },
-        idempotencyKey: randomUUID(),
+      await writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { post_call_followup_v1: sid },
+        by: systemActor('test'),
       });
     });
     await send({});
@@ -126,20 +110,7 @@ describe('approved templates at the outbound gate', () => {
       const id = randomUUID();
       const sid = `HX${id.replaceAll('-', '')}`;
       await withBusiness(t.db, seeded.first, async (scope) => {
-        await scope.tx.insert(schema.settings).values({
-          businessId: scope.businessId,
-          id,
-          key,
-          value: { id: sid },
-          changedBy: systemActor('test'),
-        });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: systemActor('test'),
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: randomUUID(),
-        });
+        await writeSetting(scope, { key, value: { id: sid }, by: systemActor('test') });
       });
       expect(await send({ '1': 'Invoice reference' }, seeded.first, sid)).toMatchObject({
         outcome: 'sent',

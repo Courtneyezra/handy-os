@@ -44,7 +44,7 @@ import {
 } from './errors';
 import { issueInvoice, recordCustomerPayment } from './invoices';
 import { credit, debit, postEntry } from './ledger';
-import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentPlan, type PaymentTerms } from './payment-terms';
+import { loadPaymentTerms, paymentPlan, type PaymentPlan, type PaymentTerms } from './payment-terms';
 
 const { checkouts, invoices, jobs, quoteVersions } = schema;
 
@@ -100,6 +100,7 @@ export interface OpenCheckout {
    */
   expiresAt: Date;
   by: Actor;
+  /** The terms the customer was shown; the business's own as they stand (`loadPaymentTerms`) when absent. The checkout keeps them. */
   terms?: PaymentTerms;
   /** The welcome gift the customer picked, checked by the caller: done free on the booked visit. */
   welcomeGift?: WelcomeGiftGrant | null;
@@ -177,7 +178,7 @@ export async function openCheckout(
   if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
-  const terms = input.terms ?? TODAYS_PAYMENT_TERMS;
+  const terms = input.terms ?? (await loadPaymentTerms(scope));
   const plan = paymentPlan(parsed.data, input.paymentOption, terms);
   if (plan.dueOnAcceptancePence === 0) throw new MoneyRuleError('a checkout takes more than nothing');
 

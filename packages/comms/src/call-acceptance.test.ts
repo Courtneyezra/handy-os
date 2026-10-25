@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type Actor, type EventType, type EventPayload } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -65,11 +65,7 @@ beforeAll(async () => {
       ['call.ben_e164', BEN],
       ['call.business_fallback_e164', OFFICE],
     ]) {
-      const id = randomUUID();
-      await scope.tx
-        .insert(schema.settings)
-        .values({ id, businessId: scope.businessId, key: key!, value, kind: 'value', changedBy: TEST });
-      await event(scope, 'setting.changed', id, { key: key! });
+      await writeSetting(scope, { key: key!, value, by: TEST, at: NOW });
     }
   });
 });

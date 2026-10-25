@@ -1,5 +1,5 @@
 /** V1 customer journeys through the real quote routes and job services, with fake providers only. */
-import { randomUUID, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sendMessage } from '@handy-os/comms';
@@ -19,7 +19,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -253,27 +253,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
     const share = async (value: number) =>
       withBusiness(t.db, business, async (scope) => {
         const key = 'pricing.handyman_labour_share_percent';
-        const [row] = await scope.tx
-          .select()
-          .from(schema.settings)
-          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
-        const id = row?.id ?? randomUUID();
-        if (row)
-          await scope.tx
-            .update(schema.settings)
-            .set({ value, changedBy: BY })
-            .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
-        else
-          await scope.tx
-            .insert(schema.settings)
-            .values({ id, businessId: scope.businessId, key, value, changedBy: BY });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: BY,
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: `journey:setting:${randomUUID()}`,
-        });
+        await writeSetting(scope, { key, value, by: BY });
       });
     const door: JourneyDoor = {
       prepare: async () => {

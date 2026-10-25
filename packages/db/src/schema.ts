@@ -1995,6 +1995,33 @@ export const settings = pgTable(
 );
 
 /**
+ * Every value a setting has held, in order: written by the one settings writer (`writeSetting`) with
+ * the change itself, never updated, so who set what and when, and why, can always be read back.
+ */
+export const settingVersions = pgTable(
+  'setting_versions',
+  {
+    id: id(),
+    businessId: businessId(),
+    settingId: uuid('setting_id').notNull(),
+    key: text('key').notNull(),
+    version: integer('version').notNull(),
+    value: jsonb('value').notNull(),
+    reason: text('reason'),
+    changedBy: text('changed_by').notNull(),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('setting_versions_setting_fk', [t.businessId, t.settingId], [settings.businessId, settings.id]),
+    unique('setting_versions_number').on(t.businessId, t.settingId, t.version),
+    check('setting_versions_version_check', sql`${t.version} > 0`),
+    check('setting_versions_reason_check', sql`${t.reason} is null or length(${t.reason}) between 1 and 500`),
+    isActor('setting_versions_changed_by_check', t.changedBy),
+  ],
+);
+
+/**
  * The lead agent's state config (@handy-os/desk, `putStateConfig`): one row per lead state, holding
  * the instruction block, the tools mounted, the budgets and the nudge schedule the agent works under
  * in that state. The entries are written in the repository and reviewed like code, then synced here;

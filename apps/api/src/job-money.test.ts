@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
 import {
   CisVerificationRequiredError,
@@ -74,21 +74,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
       payload: { from: 'quoted', to: 'done' },
       idempotencyKey: `test:done:${fixture.jobId}`,
     });
-    const setting = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id: setting,
-      businessId: first.businessId,
-      key: 'pricing.handyman_labour_share_percent',
-      value: 99,
-      changedBy: by,
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: by,
-      subjectId: setting,
-      payload: { key: 'pricing.handyman_labour_share_percent' },
-      idempotencyKey: `test:setting:${setting}`,
-    });
+    await writeSetting(scope, { key: 'pricing.handyman_labour_share_percent', value: 99, by });
     const assignment = randomUUID();
     await scope.tx.insert(schema.assignments).values({
       id: assignment,

@@ -19,10 +19,9 @@
  *   materials.apify_max_charge_usd    the most one run may cost at Apify, in US dollars (25)
  *   materials.catalogue_limit         how many items the quote agent is shown (40)
  *
- * The markup is not here: it is the pricing engine's `pricing.materials_margin_percent` and the
- * default rate card's `materialsMarkupBps` (`quoting.rate_card`), both 27% on the cost ex VAT.
+ * The markup is not here: it is the business's one materials markup, `pricing.materials_margin_percent`
+ * (27% on the cost ex VAT), which the engine, the price card and the default rate card all read.
  */
-import { randomUUID } from 'node:crypto';
 import {
   JOB_CATEGORIES,
   MATERIAL_GROUPS,
@@ -32,7 +31,7 @@ import {
   type MaterialGroup,
   type SupplyRoute,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import seedFile from '../../materials-seed.json' with { type: 'json' };
@@ -228,27 +227,6 @@ export async function setMaterialsSetting<K extends keyof MaterialsSettings>(
   const parsed = SETTING_SCHEMAS[name].safeParse(value);
   if (!parsed.success)
     throw new MaterialsSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
-  const [found] = await scope.tx
-    .select({ id: settings.id, value: settings.value })
-    .from(settings)
-    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, key)));
-  if (found && JSON.stringify(found.value) === JSON.stringify(parsed.data)) return { changed: false };
-  const id = found?.id ?? randomUUID();
-  if (found)
-    await scope.tx
-      .update(settings)
-      .set({ value: parsed.data, changedBy: by, changedAt: new Date() })
-      .where(and(eq(settings.businessId, scope.businessId), eq(settings.id, id)));
-  else
-    await scope.tx
-      .insert(settings)
-      .values({ id, businessId: scope.businessId, key, value: parsed.data, changedBy: by });
-  await appendEvent(scope, {
-    type: 'setting.changed',
-    actor: by,
-    subjectId: id,
-    payload: { key },
-    idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
-  });
-  return { changed: true };
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, by });
+  return { changed };
 }

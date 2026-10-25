@@ -22,12 +22,12 @@ import {
   type Subcontractor,
 } from './documents';
 import { MissingDocumentFactError } from './errors';
-import { depositFor, payInFull, paymentPlan, TODAYS_PAYMENT_TERMS } from './payment-terms';
+import { depositFor, payInFull, paymentPlan } from './payment-terms';
 import { payoutAmounts, payoutBlockers } from './payout-rules';
 import { allocate, formatPounds, NotPenceError, pence, portion, ratio, toNearestPound } from './pence';
 import { createFakePaymentProvider } from './provider';
 import { renderDocument } from './render';
-import { BLINDS_LINES, REPAIR_LINES } from './test-support';
+import { BLINDS_LINES, REPAIR_LINES, TEST_PAYMENT_TERMS } from './test-support';
 import { thresholdWatch } from './threshold-watch';
 import {
   lineTotals,
@@ -160,29 +160,23 @@ describe('VAT on every line', () => {
 });
 
 describe('the deposit and pay-in-full rules', () => {
-  it('today: all of the materials, 30% of the labour, 3% off for paying in full', () => {
-    expect(TODAYS_PAYMENT_TERMS).toEqual({
-      depositMaterialsBps: 10_000,
-      depositLabourBps: 3000,
-      payInFullDiscountBps: 300,
-    });
-  });
+  const terms = TEST_PAYMENT_TERMS;
 
   it('takes all of the materials and 30% of the labour as deposit, rounded to the pound', () => {
-    expect(depositFor(REPAIR_LINES)).toBe(4100); // £15 + £25.80 = £40.80
-    expect(depositFor([pricedLine('carpentry', 'labour', 10000)])).toBe(3000);
-    expect(depositFor([pricedLine('carpentry', 'labour', 9800)])).toBe(2900); // £29.40
-    expect(depositFor([pricedLine('carpentry', 'labour', 9950)])).toBe(3000); // £29.85
-    expect(depositFor([pricedLine('carpentry', 'materials', 12345)])).toBe(12300);
-    expect(depositFor([])).toBe(0);
+    expect(depositFor(REPAIR_LINES, terms)).toBe(4100); // £15 + £25.80 = £40.80
+    expect(depositFor([pricedLine('carpentry', 'labour', 10000)], terms)).toBe(3000);
+    expect(depositFor([pricedLine('carpentry', 'labour', 9800)], terms)).toBe(2900); // £29.40
+    expect(depositFor([pricedLine('carpentry', 'labour', 9950)], terms)).toBe(3000); // £29.85
+    expect(depositFor([pricedLine('carpentry', 'materials', 12345)], terms)).toBe(12300);
+    expect(depositFor([], terms)).toBe(0);
   });
 
   it('never asks for a deposit larger than the job', () => {
-    expect(depositFor([pricedLine('sealant', 'materials', 50)])).toBe(50);
+    expect(depositFor([pricedLine('sealant', 'materials', 50)], terms)).toBe(50);
   });
 
   it('takes 3% off every line in proportion for paying in full, to the penny', () => {
-    const { lines, discountPence } = payInFull(REPAIR_LINES);
+    const { lines, discountPence } = payInFull(REPAIR_LINES, terms);
     expect(discountPence).toBe(303);
     expect(lines.map((l) => l.grossPence)).toEqual([8342, 1455]);
     expect(lines.map((l) => l.vatRateBps)).toEqual([2000, 2000]);
@@ -192,13 +186,13 @@ describe('the deposit and pay-in-full rules', () => {
   });
 
   it('plans the payments for either choice', () => {
-    expect(paymentPlan(REPAIR_LINES, 'deposit_then_balance')).toMatchObject({
+    expect(paymentPlan(REPAIR_LINES, 'deposit_then_balance', terms)).toMatchObject({
       totalGrossPence: 10100,
       discountPence: 0,
       dueOnAcceptancePence: 4100,
       balancePence: 6000,
     });
-    expect(paymentPlan(REPAIR_LINES, 'pay_in_full')).toMatchObject({
+    expect(paymentPlan(REPAIR_LINES, 'pay_in_full', terms)).toMatchObject({
       totalGrossPence: 9797,
       discountPence: 303,
       dueOnAcceptancePence: 9797,

@@ -153,6 +153,7 @@ export const DOMAIN_TABLES = [
   'material_imports',
   'knowledge_base_entries',
   'knowledge_base_versions',
+  'setting_versions',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -424,7 +425,21 @@ export const EVENT_REGISTRY = {
   },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
-  'setting.changed': { subject: 'settings', version: 1, payload: z.strictObject({ key: z.string().min(1) }) },
+  /**
+   * A business setting has a new value (`writeSetting` in @handy-os/db). Version 2 added the number
+   * of the value in the key's history (`setting_versions`); a version 1 event names the key alone.
+   */
+  'setting.changed': {
+    subject: 'settings',
+    version: 2,
+    payload: z.strictObject({ key: z.string().min(1), version: z.number().int().positive().optional() }),
+  },
+  /** One value in a setting's history, written with the change that made it. The value stays in the row. */
+  'setting.version_recorded': {
+    subject: 'setting_versions',
+    version: 1,
+    payload: z.strictObject({ key: z.string().min(1), version: z.number().int().positive() }),
+  },
   'consent.recorded': {
     subject: 'consents',
     version: 1,

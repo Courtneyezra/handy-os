@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   failure,
@@ -326,23 +326,7 @@ describe('declined, or not answered', () => {
 /** A business setting, as the operator would set it: the row and its event. */
 const setSetting = (key: string, value: unknown) =>
   inFirst(async (scope) => {
-    const [held] = await scope.tx
-      .select({ id: schema.settings.id })
-      .from(schema.settings)
-      .where(eq(schema.settings.key, key));
-    const id = held?.id ?? randomUUID();
-    if (held) await scope.tx.update(schema.settings).set({ value }).where(eq(schema.settings.id, id));
-    else
-      await scope.tx
-        .insert(schema.settings)
-        .values({ id, businessId: scope.businessId, key, value, changedBy: DESK });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: DESK,
-      subjectId: id,
-      payload: { key },
-      idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
-    });
+    await writeSetting(scope, { key, value, by: DESK });
   });
 
 /** A job only these handymen can do, nearest first: one a mile further north than the last. */
@@ -484,10 +468,28 @@ describe('the clock', () => {
     );
   });
 
+  it("gives the business's own time to answer when it has set one, and reads the clock from the offer", async () => {
+    await setSetting('matching.offer_timeout_minutes', 45);
+    try {
+      const { jobId } = await twoHandymenAndAJob();
+      const offeredAt = uk('2026-10-07T10:00:00');
+      const first = { ...offeredTo(await start(jobId, offeredAt)), offeredAt };
+      expect(first.expiresAt).toEqual(uk('2026-10-07T10:45:00'));
+      expect(offerClockAt(first, uk('2026-10-07T10:15:00'))).toEqual({
+        paused: false,
+        workingSecondsLeft: 30 * 60,
+        workingSecondsTotal: 45 * 60,
+      });
+    } finally {
+      await setSetting('matching.offer_timeout_minutes', 30);
+    }
+  });
+
   it('reads an overnight offer as paused with all thirty working minutes left', async () => {
     const { jobId } = await twoHandymenAndAJob();
-    const first = offeredTo(await start(jobId, uk('2026-10-06T22:15:00')));
-    expect(offerClockAt(first.expiresAt, uk('2026-10-06T22:15:00'))).toEqual({
+    const offeredAt = uk('2026-10-06T22:15:00');
+    const first = { ...offeredTo(await start(jobId, offeredAt)), offeredAt };
+    expect(offerClockAt(first, uk('2026-10-06T22:15:00'))).toEqual({
       paused: true,
       workingSecondsLeft: 1800,
       workingSecondsTotal: 1800,
@@ -496,16 +498,17 @@ describe('the clock', () => {
 
   it('reads an offer carried to the morning by its working minutes, running or paused', async () => {
     const { jobId } = await twoHandymenAndAJob();
-    const first = offeredTo(await start(jobId, uk('2026-10-06T19:50:00')));
-    expect(offerClockAt(first.expiresAt, uk('2026-10-06T19:55:00'))).toMatchObject({
+    const offeredAt = uk('2026-10-06T19:50:00');
+    const first = { ...offeredTo(await start(jobId, offeredAt)), offeredAt };
+    expect(offerClockAt(first, uk('2026-10-06T19:55:00'))).toMatchObject({
       paused: false,
       workingSecondsLeft: 25 * 60,
     });
-    expect(offerClockAt(first.expiresAt, uk('2026-10-06T21:00:00'))).toMatchObject({
+    expect(offerClockAt(first, uk('2026-10-06T21:00:00'))).toMatchObject({
       paused: true,
       workingSecondsLeft: 20 * 60,
     });
-    expect(offerClockAt(first.expiresAt, uk('2026-10-07T08:10:00'))).toMatchObject({
+    expect(offerClockAt(first, uk('2026-10-07T08:10:00'))).toMatchObject({
       paused: false,
       workingSecondsLeft: 10 * 60,
     });

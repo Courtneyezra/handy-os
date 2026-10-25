@@ -323,6 +323,11 @@ export type InvoiceWhatsAppTemplate = z.infer<typeof InvoiceWhatsAppTemplate>;
  * The settings money reads, each with the shape of its value. Rates that the business chooses or
  * HMRC assigns to it live here, in the settings table, and never in code.
  */
+/** The share of the labour taken as deposit, as a percentage, until the business sets `pricing.deposit_percent`. */
+export const DEFAULT_DEPOSIT_PERCENT = 30;
+/** What paying in full takes off, as a percentage, until the business sets `pricing.pay_in_full_discount_percent`. */
+export const DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT = 3;
+
 export const MONEY_SETTINGS = {
   /** How a VAT-registered business accounts for it. Unset means standard accounting. */
   'vat.scheme': z.enum(REGISTERED_VAT_SCHEMES),

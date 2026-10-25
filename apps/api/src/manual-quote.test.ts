@@ -12,7 +12,7 @@ import {
   systemActor,
   type ManualQuoteRequest,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -319,18 +319,8 @@ it('refuses unknown or foreign materials and receipts and reprices when pricing 
     await (await api.fetch(request('deskManualQuotePreview', jobId, inputs))).json(),
   );
   await withBusiness(t.db, seeded.first, async (scope) => {
-    const id = randomUUID();
     const key = pricingSettingKey('referenceContingencyPercent');
-    await scope.tx
-      .insert(schema.settings)
-      .values({ id, businessId: scope.businessId, key, value: 10, changedBy: systemActor('test') });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: systemActor('test'),
-      subjectId: id,
-      payload: { key },
-      idempotencyKey: `test:setting:${id}`,
-    });
+    await writeSetting(scope, { key, value: 10, by: systemActor('test') });
   });
   expect(
     (await api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey: priced.previewKey })))

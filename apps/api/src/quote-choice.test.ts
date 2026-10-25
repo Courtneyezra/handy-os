@@ -22,7 +22,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeDocumentStore, createFakePaymentProvider, TODAYS_PAYMENT_TERMS } from '@handy-os/money';
+import { createFakeDocumentStore, createFakePaymentProvider, paymentTermsOf } from '@handy-os/money';
 import {
   approveOrEditQuote,
   draftAgentQuote,
@@ -629,7 +629,7 @@ describe('Priority', () => {
     await withBusiness(t.db, business, async (scope) => {
       const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
       const accepted = version.lines.map((line) => line.lineKey);
-      const terms = { ...TODAYS_PAYMENT_TERMS, depositLabourBps: 3_000 };
+      const terms = paymentTermsOf(30, 3);
       const full = await tiersOnPage(
         scope,
         recordedQuoteChoices,

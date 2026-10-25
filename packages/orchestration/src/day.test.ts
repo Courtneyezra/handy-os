@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { systemActor } from '@handy-os/contracts';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { eq } from 'drizzle-orm';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -556,22 +556,7 @@ describe('day settings that cannot be read', () => {
         ['routing.day_aim_pence', 'lots'],
         ['routing.outside_provider', 'google'],
       ] as const) {
-        const id = randomUUID();
-        await scope.tx.insert(schema.settings).values({
-          id,
-          businessId: scope.businessId,
-          key,
-          kind: 'value',
-          value,
-          changedBy: FIXTURE,
-        });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: FIXTURE,
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: `test:setting:${id}`,
-        });
+        await writeSetting(scope, { key, value, by: FIXTURE });
       }
     });
     const settings = await inFirst((scope) => readDayPlanSettings(scope));

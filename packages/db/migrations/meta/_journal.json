@@ -547,6 +547,20 @@
       "when": 1792914772244,
       "tag": "0077_guard_knowledge_base",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1792934909946,
+      "tag": "0078_fearless_thanos",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1792934913136,
+      "tag": "0079_guard_setting_versions",
+      "breakpoints": true
     }
   ]
 }
