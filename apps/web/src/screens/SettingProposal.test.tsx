@@ -147,4 +147,56 @@ describe('a setting change waiting for its co-sign', () => {
       districts: ['NG1', 'NG2', 'S1'],
     });
   });
+  it('removes a saved district outside the map when its text is deleted', async () => {
+    const view: FounderSettingsView = {
+      groups: [
+        {
+          id: 'area',
+          title: 'Where we work and what we do',
+          settings: [
+            {
+              id: 'service_area',
+              label: 'Service area',
+              source: 'default',
+              signer: 'ben',
+              summary: 'Not set',
+              facts: [],
+              edit: { districts: ['NG1', 'S1'] },
+              lastChange: null,
+              pending: null,
+            },
+          ],
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderSettings', view),
+        ...answer(
+          'founderSettingPreview',
+          {
+            previewKey: 'key-area',
+            changes: [{ label: 'Districts', before: 'not set', after: 'NG1, NG2, S1' }],
+            quotes: [],
+            notes: ['Customers asking where we work are told: we cover Nottingham postcodes NG1 and NG2.'],
+          },
+          { settingId: 'service_area' },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show service area' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change service area' }));
+    const map = screen.getByRole('group', { name: 'Postcode districts on the map' });
+    expect(within(map).getByRole('checkbox', { name: 'NG1' })).toHaveAttribute('aria-checked', 'true');
+    const extra = screen.getByLabelText('Other districts, not on the map (separated by commas)');
+    expect(extra).toHaveValue('S1');
+    await userEvent.clear(extra);
+    await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+    expect(await screen.findByRole('button', { name: 'Send to Ben to co-sign' })).toBeInTheDocument();
+    expect(calls.find((call) => call.path.endsWith('/service_area/preview'))?.body).toEqual({
+      districts: ['NG1'],
+    });
+  });
 });

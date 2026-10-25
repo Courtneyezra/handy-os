@@ -12,6 +12,7 @@
  * staff signer's), which comes with the co-sign in the queue.
  */
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   areaWords,
   cancellationWords,
@@ -743,6 +744,17 @@ export async function decideProposal(
   proposalId: string,
   input: { decision: 'approve' | 'decline'; by: Actor; mayCosign: (signer: CosignSigner) => boolean },
 ): Promise<'approved' | 'declined' | 'stale'> {
+  const [identified] = await scope.tx
+    .select({ settingId: schema.settingProposals.settingId })
+    .from(schema.settingProposals)
+    .where(
+      and(
+        eq(schema.settingProposals.businessId, scope.businessId),
+        eq(schema.settingProposals.id, proposalId),
+      ),
+    );
+  if (!identified) throw new ProposalClosedError('not found');
+  await lockSetting(scope, identified.settingId);
   const proposal = await lockProposal(scope, proposalId);
   if (!proposal) throw new ProposalClosedError('not found');
   if (proposal.status !== 'pending') throw new ProposalClosedError(proposal.status);
@@ -755,9 +767,8 @@ export async function decideProposal(
   }
   const id = proposal.settingId as FounderSettingEditId;
   const editable = EDITABLE[id] as Editable<typeof id>;
-  await lockSetting(scope, id);
   const current = await editable.current(scope);
-  if (JSON.stringify(current) !== JSON.stringify(proposal.base)) {
+  if (!isDeepStrictEqual(current, proposal.base)) {
     // Kept as stale, not thrown, so the record of it survives the transaction.
     await closeProposal(scope, proposal, 'stale', input.by);
     return 'stale';

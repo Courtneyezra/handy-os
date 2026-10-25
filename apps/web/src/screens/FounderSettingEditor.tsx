@@ -101,7 +101,7 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.share = String((edit as FounderSettingEdit<'pay_share'>).percent);
   } else if (id === 'service_area') {
     const chosen = (edit as FounderSettingEdit<'service_area'>).districts;
-    for (const district of chosen) flags[`d:${district}`] = true;
+    for (const district of chosen) if (district in POSTCODE_DISTRICT_POINTS) flags[`d:${district}`] = true;
     fields.extra = chosen.filter((d) => !(d in POSTCODE_DISTRICT_POINTS)).join(', ');
   } else if (id === 'cancellation') {
     const e = edit as FounderSettingEdit<'cancellation'>;
@@ -183,7 +183,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       .filter(Boolean);
     if (typed.some((d) => !POSTCODE_DISTRICT_PATTERN.test(d))) return null;
     const picked = Object.keys(flags)
-      .filter((k) => k.startsWith('d:') && flags[k])
+      .filter((k) => k.startsWith('d:') && k.slice(2) in POSTCODE_DISTRICT_POINTS && flags[k])
       .map((k) => k.slice(2));
     const districts = [...new Set([...picked, ...typed])].sort();
     return districts.length ? { districts } : null;

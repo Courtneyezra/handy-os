@@ -3482,6 +3482,12 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     });
     expect((await decide(waiting.id, 'approve', 'operator')).status).toBe(409);
 
+    const cancellation = { freeHours: 72, after: 'keep_deposit', keptPence: null };
+    await ask_('cancellation', cancellation);
+    const cancelling = (await waitingFor('cancellation', 'operator'))!;
+    expect(await (await decide(cancelling.id, 'approve', 'operator')).json()).toEqual({ status: 'approved' });
+    expect((await settingOf('cancellation')).edit).toEqual(cancellation);
+
     // A change asked for over a value the setting no longer holds goes stale, not live.
     await ask_('service_area', { districts: ['NG1', 'NG2'] });
     const area = (await waitingFor('service_area', 'operator'))!;

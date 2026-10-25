@@ -100,6 +100,32 @@ describe('the knowledge base page', () => {
     expect(within(ordinary).getByRole('button', { name: 'Approve' })).toBeEnabled();
   });
 
+  it.each(['admin', 'operator', 'owner'] as const)(
+    'limits bot approval to the founder for %s',
+    async (role) => {
+      const bot: KnowledgeEntryView = {
+        ...insurance,
+        key: 'are_you_a_bot',
+        topic: 'other',
+        signs: 'founder',
+        factCheck: 'checked',
+      };
+      at(role, {
+        ...answer('deskKnowledge', { entries: [bot] }),
+        [`POST /v1/desk/knowledge/${bot.id}/approve`]: refusal(403, 'not_signer'),
+      });
+      const card = await screen.findByRole('listitem', { name: bot.question });
+      if (role === 'owner') {
+        await userEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+        expect(await within(card).findByRole('alert')).toHaveTextContent(
+          'Only the founder signs this entry.',
+        );
+      } else {
+        expect(within(card).queryByRole('button', { name: 'Approve' })).toBeNull();
+      }
+    },
+  );
+
   it('lets Ben approve a checked draft, naming the version he read', async () => {
     const { calls } = at('operator', {
       ...answer('deskKnowledgeApprove', { ...area, draft: null }, { entryId: area.id }),
