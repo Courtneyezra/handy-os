@@ -27,7 +27,9 @@ import {
   memoryObjectStore,
 } from '@handy-os/money';
 
-const now = () => new Date('2026-10-07T10:00:00Z');
+// Distinct instants for diary writes, including repeated saves in one browser journey.
+let clockTick = 0;
+const now = () => new Date(Date.parse('2026-10-07T10:00:00Z') + clockTick++);
 const secret = 'iphone_synthetic_webhook_only';
 const database = await createTestDatabase();
 const business = (await seedTestBusinesses(database.db)).first;

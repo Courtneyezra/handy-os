@@ -122,7 +122,7 @@ describe('a handyman’s working days', () => {
             startTime: '08:00',
             endTime: '17:00',
           })),
-          { dayOfWeek: 6, isActive: false, startTime: '08:00', endTime: '07:00' },
+          { dayOfWeek: 6, isActive: false, startTime: '08:00', endTime: '17:00' },
           { dayOfWeek: 0, isActive: false, startTime: '08:00', endTime: '17:00' },
         ],
       },

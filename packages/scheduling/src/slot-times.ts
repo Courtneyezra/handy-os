@@ -1,11 +1,7 @@
 /**
- * The slots of a working day: the one place their times and sizes are written. Lifted from
- * handyservices-app (`shared/slot-times.ts`).
- *
- *   Morning:    09:00 to 13:00  (4 working hours)
- *   Lunch:      13:00 to 14:00  (never given to work)
- *   Afternoon:  14:00 to 18:00  (4 working hours)
- *   Full day:   09:00 to 18:00  (the two halves either side of lunch)
+ * Standard slot defaults, lifted from handyservices-app (`shared/slot-times.ts`).
+ * `dayHalves` below owns how a handyman's own working hours become capacity and route windows;
+ * those windows can differ from these defaults, including their lunch gap.
  *
  * A time of day is 'HH:MM', so two of them compare as text.
  */

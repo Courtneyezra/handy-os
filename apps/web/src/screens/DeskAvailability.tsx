@@ -104,7 +104,16 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
                 <input
                   type="checkbox"
                   checked={row.isActive}
-                  onChange={(event) => change(row.dayOfWeek, { isActive: event.target.checked })}
+                  onChange={(event) =>
+                    change(row.dayOfWeek, {
+                      isActive: event.target.checked,
+                      ...(!event.target.checked && !(row.startTime < row.endTime)
+                        ? held && held.startTime < held.endTime
+                          ? { startTime: held.startTime, endTime: held.endTime }
+                          : DEFAULT_HOURS
+                        : {}),
+                    })
+                  }
                 />
                 <b>{name}</b>
               </label>
