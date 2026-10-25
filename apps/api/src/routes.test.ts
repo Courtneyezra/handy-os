@@ -339,6 +339,7 @@ describe('GET /v1/me', () => {
       'knowledge.edit',
       'knowledge.approve',
       'knowledge.approve_reserved',
+      'diaries.manage',
     ]);
   });
 });

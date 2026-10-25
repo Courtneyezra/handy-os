@@ -423,6 +423,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean() }),
   },
+  'availability.exception_cleared': {
+    subject: 'availability_exceptions',
+    version: 1,
+    payload: z.strictObject({ partyId: id, day }),
+  },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   /**

@@ -1,0 +1,4 @@
+ALTER TABLE "availability_exceptions" ADD COLUMN "cleared_by" text;--> statement-breakpoint
+ALTER TABLE "availability_exceptions" ADD COLUMN "cleared_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "availability_exceptions" ADD CONSTRAINT "availability_exceptions_cleared_by_check" CHECK ("availability_exceptions"."cleared_by" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$');--> statement-breakpoint
+ALTER TABLE "availability_exceptions" ADD CONSTRAINT "availability_exceptions_cleared_check" CHECK (("availability_exceptions"."cleared_at" is null) = ("availability_exceptions"."cleared_by" is null));

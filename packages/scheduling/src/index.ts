@@ -17,6 +17,7 @@
  */
 export {
   blockDate,
+  clearTypedDay,
   importStandingDay,
   setStandingDay,
   setTypedDay,
@@ -72,10 +73,13 @@ export {
   type CapacityQuery,
 } from './resolver';
 export {
+  dayHalves,
   HALF_DAYS,
+  halfCapacity,
   SLOT_CAPACITY_MIN,
   SLOT_TIMES,
   timeRangeCoversSlot,
+  type DayPeriod,
   type DayWindow,
   type HalfDay,
   type SlotType,

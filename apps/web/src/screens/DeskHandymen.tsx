@@ -15,6 +15,7 @@ import {
 } from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { Muted, PageTitle } from '../ui/chrome';
@@ -270,6 +271,7 @@ function Handyman({ person }: { person: DeskHandyman }) {
           <Chip tone="a">No bank payee</Chip> The weekly run leaves him out until one is recorded.
         </p>
       )}
+      <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
       <details>
         <summary>Record HMRC verification</summary>
         {person.taxProfileOnFile ? (
@@ -298,7 +300,7 @@ export function DeskHandymen() {
       <DeskTabs />
       <PageTitle
         title="Handymen"
-        about="Who can be offered work, and what the weekly run needs to pay each of them."
+        about="Who can be offered work, the days each works, and what the weekly run needs to pay each of them."
       />
       {people.length ? (
         <ul aria-label="Handymen" className="hs-stack">

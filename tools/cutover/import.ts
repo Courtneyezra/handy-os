@@ -16,7 +16,7 @@ import { credit, debit, postEntry } from '@handy-os/money';
 import { recordImportedQuote } from '@handy-os/quoting';
 import { importStandingDay, recordImportedBooking, setTypedDay, type SlotType } from '@handy-os/scheduling';
 import { setContractorProfile } from '@handy-os/orchestration';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { CutoverError, type Snapshot, type SourceRow, type SourceTable } from './source';
 
 const by = systemActor('cutover');
@@ -433,6 +433,7 @@ export async function importSnapshot(
               eq(availabilityExceptions.businessId, scope.businessId),
               eq(availabilityExceptions.partyId, partyId),
               eq(availabilityExceptions.day, day),
+              isNull(availabilityExceptions.clearedAt),
             ),
           );
         if (currentDay) throw new Skip('destination already has a typed day; manual reconciliation required');

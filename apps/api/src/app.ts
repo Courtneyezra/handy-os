@@ -134,6 +134,7 @@ import { deskBrief } from './views/brief';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
+import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
 import {
   deskErasurePerson,
@@ -562,6 +563,29 @@ export function createApp(options: AppOptions): Hono<Env> {
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
   serve('deskHandymen', ({ scope }) => deskHandymen(scope));
+  serve('handymanAvailability', ({ scope, principal, params, now }) =>
+    handymanAvailability(scope, principal, params.partyId ?? '', now),
+  );
+  {
+    const route = API_ROUTES.setHandymanAvailability;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const now = auth.now?.() ?? new Date();
+        const view = await withBusiness(auth.db, principal, (scope) =>
+          changeHandymanAvailability(scope, principal, c.req.param('partyId') ?? '', parsed.data, now),
+        );
+        return c.json(route.response.parse(view));
+      } catch (error) {
+        if (error instanceof AvailabilityRefused)
+          return refuse(error.code === 'not_found' ? 404 : error.code === 'past_day' ? 422 : 400, error.code);
+        throw error;
+      }
+    });
+  }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;

@@ -751,10 +751,15 @@ export const availabilityExceptions = pgTable(
     endTime: text('end_time'),
     setBy: text('set_by').notNull(),
     setAt: at('set_at').notNull().defaultNow(),
+    /** Set when the typed day is taken back: the standing week decides the day again. Rows are never deleted. */
+    clearedBy: text('cleared_by'),
+    clearedAt: at('cleared_at'),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('availability_exceptions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    isActor('availability_exceptions_cleared_by_check', t.clearedBy),
+    check('availability_exceptions_cleared_check', sql`(${t.clearedAt} is null) = (${t.clearedBy} is null)`),
     unique('availability_exceptions_day_key').on(t.businessId, t.partyId, t.day),
     isTimeOfDay('availability_exceptions_start_check', t.startTime),
     isTimeOfDay('availability_exceptions_end_check', t.endTime),

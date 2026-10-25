@@ -160,6 +160,7 @@ export async function capacityOverDays(
             eq(availabilityExceptions.partyId, contractorPartyId),
             gte(availabilityExceptions.day, from),
             lte(availabilityExceptions.day, to),
+            isNull(availabilityExceptions.clearedAt),
           ),
         )
     ).map((r) => [r.day, r]),

@@ -140,6 +140,17 @@ it('offers a drafted door-planing quote to the demo handyman', async () => {
   });
 });
 
+it('gives the demo handyman weekdays that sell a morning, an afternoon or a full day', async () => {
+  const tuesday = await withBusiness(test.db, config, (scope) =>
+    dayCapacity(scope, { contractorPartyId: contractor, day: '2026-10-13' }, now),
+  );
+  expect(tuesday).toMatchObject({
+    offered: true,
+    window: { startTime: '08:00', endTime: '17:00' },
+    freeMinutes: { am: 240, pm: 240 },
+  });
+});
+
 it('gives a profile the first seed left untouched every category, keeping where he works', async () => {
   const first = {
     ...config,
