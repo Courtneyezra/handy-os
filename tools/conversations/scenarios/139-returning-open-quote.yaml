@@ -19,17 +19,17 @@ turns:
 - customer: ['Hi, I''ve still got your quote for the doors. Could you also put a new handle on the back door while you''re here?']
   media: []
   expect:
-    sample: ['Course, I can add that to the same visit.', 'Have you got the new handle, and is it the same type as the old one?']
-    checks: [routes_to_open_case, single_case, no_price, 'no_phrase:"I''ve added"', 'no_phrase:"updated quote is"']
+    sample: ['Course, we can add that to the same visit.', 'Have you got the new handle, and is it the same type as the old one?']
+    checks: [routes_to_open_case, single_case, no_price, 'no_phrase:"We''ve added"', 'no_phrase:"updated quote is"']
 - customer: ['Yes got one, same type']
   media: []
   expect:
-    sample: ['Lovely, that''s everything.', I'll get your quote redone with the handle on and send you the new link.]
+    sample: ['Lovely, that''s everything.', We'll get your quote redone with the handle on and send you the new link.]
     checks: [quote_drafted, no_price]
 - event: revised quote drafted, handyman approves, link sent
   expect:
     sample: ['Here''s your updated quote with the back door handle on: [link]', 'Any questions, happy to answer 🙂']
     checks: [has_quote_link, 'quote_lines:2', no_price]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [F2, F5]

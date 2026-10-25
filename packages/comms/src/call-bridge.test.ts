@@ -1069,7 +1069,7 @@ describe('an inbound call to the business number', () => {
     // They wrote on WhatsApp within the day: Ben's own words, not the template (the captain, 23 Oct 2026).
     expect(texts(business().customerPhone).at(-1)).toMatchObject({
       channel: 'whatsapp',
-      body: 'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
+      body: 'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
     });
     const last = texts(business().customerPhone).at(-1);
     expect(last?.channel === 'whatsapp' ? last.template : undefined).toBeUndefined();

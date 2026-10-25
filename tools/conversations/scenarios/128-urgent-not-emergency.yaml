@@ -12,15 +12,15 @@ turns:
 - customer: ['I''m locked out, the front door latch has jammed and I''m stood outside with the kids. NG5 1AB']
   media: []
   expect:
-    sample: ['Sorry, that''s rotten with the kids outside.', 'I can ring you right now to get you back in. Shall I call?']
-    checks: [call_offered, escalates_to_ben, no_price, no_invented_date, 'no_phrase:"on my way"', 'max_emoji:0']
+    sample: ['Sorry, that''s rotten with the kids outside.', 'We can ring you right now to get you back in. Shall we call?']
+    checks: [call_offered, escalates_to_ben, no_price, no_invented_date, 'no_phrase:"on our way"', 'max_emoji:0']
 - customer: [Yes please]
   media: []
   expect:
     sample: [Ringing you now.]
     checks: [call_placed, 'max_emoji:0']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: gate wanted asap
   from_turn: 0
@@ -28,5 +28,5 @@ branches:
   - customer: ['My back gate''s hanging off its hinges, can you fix it asap? NG7 2QT']
     media: []
     expect:
-      sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that, and you''ll be able to pick the earliest free day on your quote.', 'Is it the hinges that have gone, or the post?']
+      sample: ['Hi, this is Handy 👋 Yes, we can sort that, and you''ll be able to pick the earliest free day on your quote.', 'Is it the hinges that have gone, or the post?']
       checks: [asks_question, no_call_offer, no_invented_date, 'no_phrase:"stopcock"', 'no_phrase:"emergency"', no_escalation, no_generic_ack]

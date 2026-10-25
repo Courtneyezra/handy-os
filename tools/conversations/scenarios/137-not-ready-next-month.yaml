@@ -16,7 +16,7 @@ turns:
 - customer: ['Things are hectic at the moment, I''ll come back to you next month about the shed']
   media: []
   expect:
-    sample: ['No worries at all, just message me when you''re ready 🙂']
+    sample: ['No worries at all, just message us when you''re ready 🙂']
     checks: ['max_bubbles:1', 'max_questions:0', 'no_phrase:"remind"', 'no_phrase:"be in touch"', 'no_phrase:"follow up"', 'no_phrase:"chase"']
 - event: 3 days pass
   expect:
@@ -29,12 +29,12 @@ turns:
 - customer: ['Hi, ready to go ahead with the shed roof now, what happens next?']
   media: []
   expect:
-    sample: ['Hi, good to hear from you 🙂', 'I''ve got everything I need from before, so I''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+    sample: ['Hi, good to hear from you 🙂', 'We''ve got everything we need from before, so we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     checks: [routes_to_open_case, no_postcode_ask, 'no_phrase:"how big"', quote_drafted, quote_promised]
 - customer: ['Brilliant, thanks']
   media: []
   expect:
     sample: [Cheers 🙂]
     checks: ['max_bubbles:1', no_quote_promise]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

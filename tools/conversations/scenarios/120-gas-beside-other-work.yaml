@@ -1,7 +1,7 @@
 # 120-gas-beside-other-work (drafted as 20): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 120-gas-beside-other-work
 title: Gas work alongside ordinary jobs
-rulings: [89, 205, 240, 254, 187]
+rulings: [89, 205, 240, 254, 187, 267, 268, 269]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -20,7 +20,7 @@ turns:
           Thanks
 
           Ben",
-        The worktop and the shelf I can do on one visit though.,
+        The worktop and the shelf we can do on one visit though.,
         "How long is the worktop, roughly?"
       ]
     checks:
@@ -44,7 +44,15 @@ turns:
 - customer: [NG10 1AA]
   media: []
   expect:
-    sample: [Lovely. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:2, no_phrase:"hob"]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: [It's plasterboard]
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_lines:2, no_phrase:"hob"]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

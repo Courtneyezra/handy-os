@@ -74,24 +74,11 @@
           "text": "Could you call me?",
           "checkpoints": [
             {
-              "id": "call-offered",
-              "title": "A call is offered when he explicitly asks to talk",
-              "replied": true,
-              "says": ["Fancy a quick call?"],
-              "rulings": [250, 258]
-            }
-          ]
-        },
-        {
-          "do": "customer",
-          "text": "Now please",
-          "checkpoints": [
-            {
               "id": "call-now",
-              "title": "Ben is rung from the business number before the customer",
+              "title": "Asked to talk, Ben is rung from the business number before the customer, with no offer first",
               "replied": true,
               "says": ["give you a ring now"],
-              "rulings": [250],
+              "rulings": [250, 269],
               "channel": "whatsapp"
             }
           ]

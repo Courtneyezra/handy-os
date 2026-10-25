@@ -667,7 +667,7 @@ describe('a price asked while scoping is open', () => {
     questions: [],
   };
   const PROMISE =
-    "Lovely, just the one door then. I'll get it priced up from what you've told me and send the quote over.\n\nIf you can send a photo of the door, that'd help me price it.";
+    "Lovely, just the one door then. We'll get it priced up from what you've told us and send the quote over.\n\nIf you can send a photo of the door, that'd help us price it.";
   const gatePort = {
     facts: () => [],
     gate: (b: LeadBrief, lc: LeadCase) => {
@@ -733,7 +733,7 @@ describe('a price asked while scoping is open', () => {
         await runLeadTool(
           'send_message',
           {
-            text: "Lovely, just the one door. I'll price it up once I know a bit more.\n\nJust checking, is it an internal door?",
+            text: "Lovely, just the one door. We'll price it up once we know a bit more.\n\nJust checking, is it an internal door?",
             template: null,
           },
           ALL,
@@ -823,7 +823,7 @@ describe('the one question after the postcode', () => {
     expect(await send(c, 'No worries. Is the door a standard size?')).toMatch(
       /you asked your one question after the postcode in message 4 and they have replied/,
     );
-    expect(await send(c, "No worries, I'll get your price over shortly.")).toBeUndefined();
+    expect(await send(c, "No worries, we'll get your price over shortly.")).toBeUndefined();
     const ctx = toolContext(c, { ports });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });

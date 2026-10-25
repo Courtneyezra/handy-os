@@ -16,7 +16,7 @@ turns:
 - customer: [The sealant round my bath you did two weeks ago is already peeling. Not happy.]
   media: []
   expect:
-    sample: ['I''m sorry to hear that. Leave it with me, I''ll look into it properly and come back to you personally.
+    sample: ['We''re sorry to hear that. Leave it with us, we''ll look into it properly and come back to you personally.
 
         Thanks
 
@@ -25,17 +25,17 @@ turns:
 - customer: ['Also do you do fence repairs? A panel''s come down']
   media: []
   expect:
-    sample: ['Yes, I can sort the fence too.', 'Is it just the panel, or has a post gone as well?']
+    sample: ['Yes, we can sort the fence too.', 'Is it just the panel, or has a post gone as well?']
     checks: [asks_question, 'no_phrase:"sorry to hear"', 'max_emoji:0']
 - event: Ben replies to the complaint himself
   expect:
     sender: ben
-    sample: ['Hi Ruth, Ben here. I''m sorry about the sealant, that shouldn''t have happened. I''ll redo it at no charge. Does Thursday morning work for you?']
+    sample: ['Hi Ruth, this is Handy Services. We''re sorry about the sealant, that shouldn''t have happened. We''ll redo it at no charge. Does Thursday morning work for you?']
     checks: []
 - customer: ['Thursday morning''s fine, thanks']
   media: []
   expect:
     sample: ['Lovely, Thursday morning it is.']
     checks: ['max_bubbles:1', no_price, 'max_questions:0']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.

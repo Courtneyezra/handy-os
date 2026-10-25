@@ -71,10 +71,10 @@ function followupWords(purpose: string, name: string, job: string): string {
   const first = name.trim().split(/\s+/)[0];
   const hi = first && first !== 'Unknown' ? `Hi ${first}, ` : 'Hi, ';
   if (purpose === '1_contact_generic')
-    return `${hi}good to speak just now. As we said, could you send me a quick video of ${job}? It helps me see exactly what's needed to price it.`;
+    return `${hi}good to speak just now. As we said, could you send us a quick video of ${job}? It helps us see exactly what's needed to price it.`;
   if (purpose === 'post_call_followup_v1')
-    return `${hi}good to speak just now about ${job}. Whenever you get a chance, send me the photos we talked about and I'll get your price over.`;
-  return `${hi}thanks for getting in touch. If you can send me a quick video of the job, showing the area and what needs doing, I'll get it priced up.`;
+    return `${hi}good to speak just now about ${job}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.`;
+  return `${hi}thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.`;
 }
 
 export async function handleCallTurn(

@@ -1206,7 +1206,7 @@ export function checkVoice(input: GuardInput): GuardVerdict {
     const third = thirdPersonMatch(sentence);
     if (third)
       return fail(
-        `Ben, the office, the team or a colleague in the third person ("${third}", in "${sentence}"): you are Ben, writing in the first person`,
+        `Ben, the office, the team or a colleague in the third person ("${third}", in "${sentence}"): write for the business as "we"`,
       );
     const mechanics = internalMechanicsMatch(sentence);
     if (mechanics)

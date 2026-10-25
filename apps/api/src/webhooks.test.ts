@@ -1058,7 +1058,7 @@ describe('the call bridge webhooks', () => {
       expect.objectContaining({
         channel: 'whatsapp',
         to: seeded.second.customerPhone,
-        body: 'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
+        body: 'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
       }),
     ]);
     await twilio(

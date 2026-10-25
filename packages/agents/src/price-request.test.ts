@@ -87,7 +87,7 @@ describe('just need a price after the facts', () => {
     });
     expect(out.result.delivered).toBe(true);
     expect(out.received.join(' ')).toMatch(/TV bracket removal/);
-    expect(out.received.join(' ')).toMatch(/quote.*handyman.*checked/i);
+    expect(out.received.join(' ')).toMatch(/quote.*checked/i);
   });
 
   it('clears its own review hold when a later turn succeeds', async () => {
@@ -136,7 +136,7 @@ describe('just need a price after the facts', () => {
     expect(write).toHaveBeenCalledOnce();
     expect(out.file.job.quoteRef).toBe('quote-1');
     expect(out.result.delivered).toBe(true);
-    expect(out.received.join(' ')).toMatch(/handyman.*checked/i);
+    expect(out.received.join(' ')).toMatch(/once it's been checked/i);
   });
 
   it.each(['scope hold', 'draft throw', 'lookup throw', 'intake throw', 'missing drafter'])(
@@ -184,7 +184,7 @@ describe('just need a price after the facts', () => {
       expect(out.file.job.quoteRef).toBeNull();
       expect(out.file.held.some((item) => item.reason.startsWith('quote_needs_review:'))).toBe(true);
       expect(out.result.delivered).toBe(true);
-      expect(out.received.join(' ')).toMatch(/check.*Ben.*price/i);
+      expect(out.received.join(' ')).toMatch(/quick check.*price/i);
       expect(out.received.join(' ')).not.toMatch(/get a price sorted/i);
     },
   );

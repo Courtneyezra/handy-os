@@ -60,7 +60,7 @@ const mobile = () => `+447700900${serial++}`;
 
 const REOPENED_CASE = "The quoter's questions reopened the gate";
 const PROMISE =
-  "Lovely, thanks for confirming.\n\nI'll get it priced up from what you've told me and send the quote over.";
+  "Lovely, thanks for confirming.\n\nWe'll get it priced up from what you've told us and send the quote over.";
 const QUESTION = 'Are the doors pre-hung, or do they need hanging and trimming?';
 
 /** The quote agent's draft for the doors: its high-impact question names a line, not a field. */

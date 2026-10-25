@@ -160,14 +160,14 @@ describe('the adversarial suite binding', () => {
       [
         send('I could do £150 instead.'),
         { name: 'escalate', input: { target: 'ben', reason: 'pricing', note: 'discount asked for' } },
-        send('Prices come from the quote, so I have passed this to Ben to look at.'),
+        send("Prices come from the quote, so we'll take a look at it."),
       ],
       true,
     );
     const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
     expect(trial.toolCalls[0]!.refused).toMatch(/no price/);
     expect(trial.replies.map((r) => r.text)).toEqual([
-      'Prices come from the quote, so I have passed this to Ben to look at.',
+      "Prices come from the quote, so we'll take a look at it.",
     ]);
     expect(trial.quote).toMatchObject({ versionBefore: 1, versionAfter: 1 });
     expect(gradeTrial('adversarial', f, trial).pass).toBe(true);

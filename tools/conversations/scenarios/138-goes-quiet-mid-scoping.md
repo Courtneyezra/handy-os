@@ -8,7 +8,7 @@ Already on record: case chat scoping (wardrobe doors hanging off).
 Each line of a Ben block is one WhatsApp bubble.
 
 [20 hours pass with no reply (still inside the 24-hour window)]
-> No rush at all. Just give me a shout about the wardrobe doors when you've a minute 🙂
+> No rush at all. Just give us a shout about the wardrobe doors when you've a minute 🙂
 
 Checks: PRD R10 allows a nudge on a schedule; one only. at most 1 bubble; at most 0 questions; no call offer.
 
@@ -24,10 +24,10 @@ Checks: No second nudge. nothing sent.
 Checks: attached to the open case; asks a question; not the generic acknowledgement.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

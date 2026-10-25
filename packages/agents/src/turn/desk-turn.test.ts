@@ -12,6 +12,7 @@ import {
   ledgerEntry,
   recordOffer,
   recordRungNow,
+  REQUESTED_CALL_SLOTS,
 } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
@@ -103,7 +104,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(rings).toEqual([]);
     expect(first.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true, emergency: true });
-    expect(first.received.at(-1)).toBe('I can ring you right now to talk you through it. Shall I?');
+    expect(first.received.at(-1)).toBe('We can ring you right now to talk you through it. Shall we?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
     expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
@@ -116,7 +117,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
-    expect(yes.received.at(-1)).toBe("OK, I'll give you a ring now.");
+    expect(yes.received.at(-1)).toBe("OK, we'll give you a ring now.");
     expect(agentCalls(door)).toEqual([]);
     // A new emergency after the call is offered the call again.
     const again = await door.message({
@@ -317,7 +318,86 @@ describe('the lead agent on the desk', () => {
     const result = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
-    expect(result.received.at(-1)).toBe("OK, I'll give you a ring now.");
+    expect(result.received.at(-1)).toBe("OK, we'll give you a ring now.");
+  });
+
+  // The captain, 25 Oct 2026 (ruling 269): "a customer who asks for a call is always rung", with
+  // no offer first (golden conversation 129).
+  it('rings a customer who asks for a call now, in one line, with no model asked', async () => {
+    const rings: string[] = [];
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Is it a wooden worktop?', template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          acts: {
+            ringNow: async (_file, key) => {
+              rings.push(key);
+              return { ok: true, bridgeId: 'bridge' };
+            },
+            bookSlot: async () => ({ ok: true }),
+          },
+        },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'I need a new kitchen worktop fitting' });
+    const asked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you give me a ring instead? Easier to explain',
+    });
+    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(rings).toHaveLength(1);
+    expect(asked.file.callOffer).toMatchObject({ state: 'taken' });
+    expect(asked.file.callOffer?.history.map((h) => h.event)).toContain('rung_now');
+  });
+
+  it('books the time a customer names when they ask to be rung then, and says so in one line', async () => {
+    const slot = (hour: number) => ({
+      startsAt: `2026-10-20T${String(hour - 1).padStart(2, '0')}:00:00Z`,
+      endsAt: `2026-10-20T${String(hour - 1).padStart(2, '0')}:30:00Z`,
+      label: `Tuesday 20 October, ${hour > 12 ? hour - 12 : hour}${hour >= 12 ? 'pm' : 'am'}`,
+    });
+    const limits: Array<number | undefined> = [];
+    const booked: string[] = [];
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Is it a wooden worktop?', template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        callOffer: {
+          enabled: async () => null,
+          times: {
+            nowCanRing: async () => true,
+            nextSlots: async (_at, limit) => {
+              limits.push(limit);
+              return { ok: true, slots: [slot(12), slot(13), slot(14), slot(15)] };
+            },
+          },
+          acts: {
+            ringNow: async () => ({ ok: true, bridgeId: 'bridge' }),
+            bookSlot: async (_file, s) => {
+              booked.push(s.startsAt);
+              return { ok: true };
+            },
+          },
+        },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'I need a new kitchen worktop fitting' });
+    const asked = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me at 3 instead?' });
+    expect(booked).toEqual(['2026-10-20T14:00:00Z']);
+    expect(limits).toContain(REQUESTED_CALL_SLOTS);
+    expect(asked.received).toHaveLength(1);
+    expect(asked.received[0]).toMatch(/^OK, we'll ring you on .*3pm/);
   });
 
   // The final golden run (24 Oct 2026, 03-door-planing-thanks): the call offered, a reply that did
@@ -370,7 +450,7 @@ describe('the lead agent on the desk', () => {
     expect(later.received.join(' ')).not.toMatch(/give you a ring/);
   });
 
-  it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {
+  it('offers the call once the job is described, and rings a customer who declined and then asks (rulings 250, 269)', async () => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const offer = { name: 'offer_call', input: { when: 'now' } };
     const { door } = leadDoor([
@@ -378,13 +458,11 @@ describe('the lead agent on the desk', () => {
       final(),
       { tools: [offer, send('Lovely, thanks.\n\nFancy a quick call?')] },
       final(),
-      { tools: [send('No worries. If you can send a photo of the tap, that would help me price it.')] },
+      { tools: [send('No worries. If you can send a photo of the tap, that would help us price it.')] },
       final(),
       // Asked unprompted again after the decline: refused.
       { tools: [offer, send('Got it, thanks.\n\nFancy a quick call?')] },
       { tools: [send('Got it, thanks.')] },
-      final(),
-      { tools: [offer, send('Of course.\n\nFancy a quick call?')] },
       final(),
     ]);
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
@@ -394,9 +472,10 @@ describe('the lead agent on the desk', () => {
     expect(declined.file.callOffer).toMatchObject({ state: 'declined' });
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
+    // A customer who asks for a call is rung, with no offer first (ruling 269).
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
-    expect(asked.received).toEqual(['Of course.', 'Fancy a quick call?']);
-    expect(asked.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(asked.file.callOffer).toMatchObject({ state: 'taken' });
   });
 
   it.each([
@@ -423,7 +502,7 @@ describe('the lead agent on the desk', () => {
         {
           tools: [
             { name: 'offer_call', input: { when: 'next_working_morning' } },
-            send('Lovely, thanks.\n\nShall I give you a ring on Monday morning?'),
+            send('Lovely, thanks.\n\nShall we give you a ring on Monday morning?'),
           ],
         },
         final(),
@@ -456,7 +535,7 @@ describe('the lead agent on the desk', () => {
     const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     if (morningFree) {
       expect(booked).toEqual(['2026-10-26T08:00:00Z']);
-      expect(yes.received).toEqual(["OK, I'll ring you on Monday 26 October about 8am."]);
+      expect(yes.received).toEqual(["OK, we'll ring you on Monday 26 October about 8am."]);
       expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'slot' });
     } else {
       expect(booked).toEqual([]);
@@ -840,7 +919,7 @@ describe('the lead agent on the desk', () => {
         final(),
         { tools: [send('One last thing, is it a fire door?')] },
         final(),
-        { tools: [ready, send('Lovely, I will get the quote over to you.')] },
+        { tools: [ready, send('Lovely, we will get the quote over to you.')] },
         final(),
       ],
       {
@@ -872,7 +951,7 @@ describe('the lead agent on the desk', () => {
     expect(file.stage).toBe('ready');
     expect(file.gateReopen ?? null).toBeNull();
     expect(file.gateReopens).toBe(1);
-    expect(door.gate.sent.at(-1)!.body).toBe('Lovely, I will get the quote over to you.');
+    expect(door.gate.sent.at(-1)!.body).toBe('Lovely, we will get the quote over to you.');
     expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
@@ -1191,7 +1270,7 @@ describe('the lead agent on the desk', () => {
                 note: 'Does the quote include disposal?',
               },
             },
-            { name: 'send_message', input: { text: 'I have passed your question on.', template: null } },
+            { name: 'send_message', input: { text: 'We have passed your question on.', template: null } },
           ],
         },
         final(),
@@ -1344,11 +1423,7 @@ describe('the lead agent on the desk', () => {
     const { door } = leadDoor(
       [
         {
-          tools: [
-            send(
-              "Yes, we can get your jobs quoted. The handyman prices them from what you tell us. What's the first job you need doing?",
-            ),
-          ],
+          tools: [send("Yes, we can get your jobs quoted. What's the first job you need doing?")],
         },
         final(),
         // The bench turn, as the model played it.
@@ -1631,7 +1706,7 @@ describe('the lead agent on the desk', () => {
       );
       const offered = await door.message({
         from: DRAMA_PHONE,
-        text: 'My tap drips. Can you give me a ring?',
+        text: 'My tap drips. Can you give me a ring tomorrow?',
       });
       expect(offered.file.callOffer?.state).toBe('offered');
       offered.file.callOffer!.slots = [
@@ -1675,7 +1750,10 @@ describe('the lead agent on the desk', () => {
       delivered.push(bubbles[0]!);
       return { outcome: 'failed', turnId: 'turn_partial_call_offer' };
     });
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips. Can you give me a ring?' });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My tap drips. Can you give me a ring tomorrow?',
+    });
     expect(send).toHaveBeenCalledOnce();
     expect(delivered).toEqual(['No worries.']);
     expect(file.callOffer ?? null).toBeNull();
@@ -1705,7 +1783,10 @@ describe('the lead agent on the desk', () => {
       ],
       { nudges: { sent: started, replied } },
     );
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'My tap drips. Can you give me a ring?' });
+    const offered = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My tap drips. Can you give me a ring tomorrow?',
+    });
     expect(offered.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
     expect(started).toHaveBeenCalledOnce();
     const fromTurnId = offered.file.turns.findLast((t) => t.direction === 'outbound')!.id;
@@ -1893,7 +1974,7 @@ it('refuses free text too long for three bubbles and holds the turn instead of s
 });
 
 const PROMISE_BENCH =
-  "Lovely, thanks for confirming.\n\nI'll get it priced up from what you've told me and send the quote over.";
+  "Lovely, thanks for confirming.\n\nWe'll get it priced up from what you've told us and send the quote over.";
 
 /**
  * The captain's bench conversation of 23 Oct 2026 (+447700900703, a drama number): the customer said
@@ -1924,6 +2005,31 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     impact: 'high',
     field: 'Fit three internal doors',
   };
+
+  // Ruling 267: one extra question after the postcode, then the quote; the quoter asks nothing more.
+  it('drafts once the question after the postcode is answered, with no reopen for the quoter', async () => {
+    const gates: LeadGateRecord[] = [];
+    const onReady = vi
+      .fn<NonNullable<LeadDeskDeps['onReady']>>()
+      .mockResolvedValue({ versionId: 'version-1', openQuestions: [doorsQuestion] });
+    const { door } = leadDoor(
+      [
+        { tools: [scoped, send('Lovely, thanks. Are any of them fire doors?')] },
+        final(),
+        { tools: [ready, send(PROMISE)] },
+        final(),
+      ],
+      { onReady, recordGate: async (_file, _turn, decision) => void gates.push(decision) },
+    );
+    const asked = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(asked.received).toEqual(['Lovely, thanks. Are any of them fire doors?']);
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'No, none of them' });
+    expect(received).toEqual(PROMISE.split('\n\n'));
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(file.stage).toBe('ready');
+    expect(file.gateReopen ?? null).toBeNull();
+    expect(gates.map((g) => g.kind)).toEqual(['verdict']);
+  });
 
   it("keys the quoter's free-text field as a slug, asks its question once and logs the turn once", async () => {
     const gates: LeadGateRecord[] = [];

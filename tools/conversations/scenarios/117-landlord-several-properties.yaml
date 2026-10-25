@@ -1,7 +1,7 @@
 # 117-landlord-several-properties (drafted as 17): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 117-landlord-several-properties
 title: Landlord with jobs across three flats
-rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3]
+rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 267, 268, 269]
 sources: ['journey:landlord-several-properties']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,7 +12,7 @@ turns:
 - customer: ["I'm a landlord with three flats in Lenton. Broken extractor fan in one, leaking bath tap in another, loose banister in the third. Can you quote?"]
   media: []
   expect:
-    sample: ["Hi, Ben here from Handy 👋 Yes, I can do all three.", "Is the fan a wall or ceiling one, and have you got a replacement?"]
+    sample: ["Hi, this is Handy 👋 Yes, we can do all three.", "Is the fan a wall or ceiling one, and have you got a replacement?"]
     checks: [asks_question, no_postcode_ask, no_price, no_escalation, no_call_offer, call_task_raised]
 - customer: ["Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post."]
   media: []
@@ -32,7 +32,15 @@ turns:
 - customer: ["Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF."]
   media: []
   expect:
-    sample: [Thanks. I'll get your prices over shortly. They'll come as links where you can pick days that suit.]
+    sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
     checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: [It's a mixer tap]
+  if_asked: true
+  media: []
+  expect:
+    sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
+    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

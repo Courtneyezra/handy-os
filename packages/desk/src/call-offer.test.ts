@@ -40,6 +40,8 @@ import {
   type CallOfferDeps,
   type CallSlot,
   type OfferMoment,
+  callRequestOf,
+  requestedSlot,
 } from './call-offer';
 import { recordFact, type CaseFile, type Party, type Turn } from './case-file';
 
@@ -159,12 +161,12 @@ describe('the words', () => {
 
   it('keeps the one nudge and the connected-call acknowledgement short', () => {
     expect(CALL_OFFER_NUDGE_LINE).toBe('Just checking, fancy a quick call?');
-    expect(CALL_NOW_LINE).toBe("OK, I'll give you a ring now.");
+    expect(CALL_NOW_LINE).toBe("OK, we'll give you a ring now.");
   });
 
   it('offers a call without a slot menu', () => {
     const s = slots(TUESDAY);
-    expect(offerLineText(true, s)).toBe('Fancy a quick call? I can ring you now if that suits.');
+    expect(offerLineText(true, s)).toBe('Fancy a quick call? We can ring you now if that suits.');
     expect(offerLineText(false, s)).toBe('Fancy a quick call?');
     expect(pickLineText(s, true)).toBe(
       'Sorry, that time has just gone. When would suit you for a quick call?',
@@ -172,8 +174,10 @@ describe('the words', () => {
     expect(realPersonLineText(true, s)).toBe('Want a quick call with Ben? He can ring now if that suits.');
     expect(realPersonLineText(false, s)).toBe('Want a quick call with Ben?');
     expect(pickLineText(s, false)).toBe('When would suit you for a quick call?');
-    expect(benOnAJobLineText(s)).toBe("Sorry, I'm on a job right now. When would suit you for a quick call?");
-    expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
+    expect(benOnAJobLineText(s)).toBe(
+      "Sorry, we're on a job right now. When would suit you for a quick call?",
+    );
+    expect(bookedLineText(s[1]!)).toBe("OK, we'll ring you on Tuesday 29 September about 11am.");
   });
 });
 
@@ -1016,4 +1020,25 @@ it('keeps the named morning and callback date together across the autumn clock c
   expect(morning).toEqual({ ahead: 1, weekday: 1, day: '2026-10-26' });
   const monday = slot('2026-10-26T08:00:00Z', 'Monday morning');
   expect(morningSlot([monday], morning.day)).toEqual(monday);
+});
+
+// The captain, 25 Oct 2026 (ruling 269): a customer who asks for a call is always rung.
+describe('a call request with no offer standing', () => {
+  it('reads a request to ring now, a request for a named time, and no request', () => {
+    expect(callRequestOf('Can you give me a ring instead? Easier to explain')).toBe('now');
+    expect(callRequestOf('Could you ring me at 3 instead?')).toBe('timed');
+    expect(callRequestOf('Call me tomorrow morning please')).toBe('timed');
+    expect(callRequestOf("Please don't call me, text is fine")).toBeNull();
+    expect(callRequestOf('My tap drips')).toBeNull();
+  });
+
+  it('finds the one free slot at the time named, today unless another day is named', () => {
+    const now = new Date('2026-10-23T09:15:00Z');
+    const today = slot('2026-10-23T14:00:00Z', 'Friday 23 October, 3pm');
+    const monday = slot('2026-10-26T15:00:00Z', 'Monday 26 October, 3pm');
+    expect(requestedSlot('Could you ring me at 3?', [today, monday], now)).toEqual(today);
+    expect(requestedSlot('Ring me at 3 on Monday', [today, monday], now)).toEqual(monday);
+    expect(requestedSlot('Ring me at 5', [today, monday], now)).toBeNull();
+    expect(requestedSlot('Ring me later', [today, monday], now)).toBeNull();
+  });
 });

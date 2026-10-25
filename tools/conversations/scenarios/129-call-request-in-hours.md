@@ -14,7 +14,7 @@ Checks: `call_placed`; `max_bubbles:1`.
 
 [call ended; transcript says she will send photos of the worktop]
 > Good to speak just now.
-> Send those photos over whenever you get a chance and I'll get your price sorted.
+> Send those photos over whenever you get a chance and we'll get your price sorted.
 
 Checks: `asks_photo`; `no_call_offer`; `no_price`.
 
@@ -23,8 +23,8 @@ Checks: `asks_photo`; `no_call_offer`; `no_price`.
 _After turn 1 above._
 
 [bridge unanswered by Ben, retried after 5 minutes, unanswered again]
-> Sorry, I'm on a job and couldn't get to the phone.
-> When's good for me to ring you back?
+> Sorry, we're on a job and couldn't get to the phone.
+> When's good for us to ring you back?
 
 Checks: `asks_question`; `no_phrase:"within the hour"`.
 
@@ -33,15 +33,15 @@ Checks: `asks_question`; `no_phrase:"within the hour"`.
 _Instead of the turns above, with the same setup._
 
 **Customer:** Could you ring me at 3 instead?
-> No problem, I'll ring you at 3.
+> No problem, we'll ring you at 3.
 
 Checks: `says_any:"3"`; `max_bubbles:1`.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

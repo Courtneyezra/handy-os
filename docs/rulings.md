@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 25 Oct 2026, this record holds 267 answers, the highest being 267. A copy that does not
+AS AT 25 Oct 2026, this record holds 269 answers, the highest being 269. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -352,7 +352,7 @@ Given on the bearings board, captured result lavish-d6356d3e6027f92c sequence 5,
 - complaint: "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally. / Thanks / Ben"
 - refund: "Understood. Let me go through the job and the payment, and I'll come back to you on it personally. / Thanks / Ben"
 - trust: "That's a fair question. Let me get you a proper answer rather than a quick one, and I'll come back to you. / Thanks / Ben"
-No timeframe in any of them. Still open as follow-up: the desk's other fixed lines in code (money_to_ben, held_ack, no_source and the rest) also name Ben in the third person.
+No timeframe in any of them. Still open as follow-up: the desk's other fixed lines in code (money_to_ben, held_ack, no_source and the rest) also name Ben in the third person. The first-person "I" of these lines is SUPERSEDED by answer 268: the desk speaks as "we".
 
 ## Batch 11, answered 16 Sep ([customer name removed] case study, hsa-comms-case-study-[removed])
 
@@ -1223,7 +1223,7 @@ call first". Answers 250, 258 and 259 stand again for the call offer: a new job 
 has described every job they want done and is not still listing more, never in the first reply, and not to a customer who
 has already rung or prefers text; a yes rings Ben through the bridge; a no or no answer goes on to photos in chat; the call
 is not offered again unless they ask. The rest of answer 264 (emojis, the postcode last, "Any questions, happy to answer")
-stands.
+stands. The offer to every new enquiry is SUPERSEDED by answer 269: a call only where it helps.
 
 **267. One extra question after the postcode is fine.** Captain, 25 Oct 2026, on the golden-conversation tuning, asked
 whether one more question after the customer gives their postcode (gate access, or a hidden detail the price turns on) is
@@ -1231,3 +1231,20 @@ acceptable: "One extra question after the postcode is fine". Once the postcode i
 may ask one more question about the job before the quote, and only one; once the customer has answered it, nothing more
 is asked and the quote is drafted, with anything still unsaid for the handyman to confirm on arrival. The postcode clause
 of answer 264 (asked once scoping is otherwise done) stands.
+
+**268. The desk speaks as "we", the business (supersedes the first-person voice of answers 89 and 264).** Captain, 25 Oct
+2026, on the golden-conversation tuning: "We need to chnage the overall tone wokrind from "i" and "the handyman" to "we"."
+Every customer-facing message the desk writes, and the fixed lines it sends, speaks for the business in the first person
+plural: "we", "us", "our" ("We can get that priced up", "We'll give you a ring"), never "I" or "me", and never "the
+handyman" for the person doing the work. Ben is still never named in the third person, and nothing faceless or
+corporate is said ("the team", "your enquiry has been received"). The tone otherwise stands: plain, warm, local
+("Lovely", "Cheers", "No worries"), and the emoji rule of answer 264.
+
+**269. A call is offered only where it helps (supersedes answer 266's offer on every new enquiry).** Captain, 25 Oct
+2026, having said the call offer "may seem overkill and become a bottle kneck. Smaller jobs with no need  may need no
+offer", then, on the rule put to him: "call offer  -yes proceed". The rule he accepted: a call is offered only for
+several jobs, a job hard to judge from a description and photos, work likely to come to more than about £300, or a
+customer who is struggling to explain; a small, clear single job gets no offer and goes straight to photos and the
+quote. A customer who asks for a call is always rung. When it is offered, answers 250, 258 and 259 stand for how: once
+the jobs are described, never in the first reply, not to a customer who has already rung or prefers text, a yes rings
+Ben through the bridge, and a no or no answer goes on to photos.

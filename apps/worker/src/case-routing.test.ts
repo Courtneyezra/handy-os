@@ -199,7 +199,7 @@ describe('SMS and email are not conversational', () => {
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
     expect(reply!.body).toBe(
-      `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
+      `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
     );
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     const card = open.find(
@@ -244,7 +244,7 @@ describe('SMS and email are not conversational', () => {
     expect(routedCalls(client)).toEqual([]);
     const sent = providers.email.sent.filter((m) => m.to === address);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text).toMatch(/I'm on WhatsApp at/);
+    expect(sent[0]!.text).toMatch(/We're on WhatsApp at/);
     expect(sent[0]!.inReplyTo).toBe(`<${emailId}@mail.example.invalid>`);
     const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(open.some((item) => item.conversationId === arrived.conversationId)).toBe(true);
@@ -288,8 +288,8 @@ describe('routing a message to a case', () => {
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      'I can talk you through the next steps on the phone.',
-      'I can ring you right now to talk you through it. Shall I?',
+      'We can talk you through the next steps on the phone.',
+      'We can ring you right now to talk you through it. Shall we?',
     ]);
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
@@ -316,7 +316,7 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     // The safety advice stays verbatim, followed by the approved emergency call offer.
     expect(words(sentTo(phone))).toBe(
-      `${SAFETY_LINES.gas} I can ring you right now to talk you through it. Shall I?`,
+      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
     );
     expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
@@ -389,7 +389,7 @@ describe('routing a message to a case', () => {
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Thanks, I've got your message and I'm looking at it now.",
+      "Thanks, we've got your message and we're looking at it now.",
     ]);
   });
 
@@ -409,7 +409,7 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
     expect(words(sentTo(phone).slice(1))).toBe(
-      `${SAFETY_LINES.gas} I can ring you right now to talk you through it. Shall I?`,
+      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
     );
   });
 
@@ -738,7 +738,7 @@ describe('case attachment controls intake', () => {
     await workDeskQueue(t.db, business, worker(client));
     // Ben's sign-off is a bubble of its own, as his fixed line is written (answer 89).
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Sorry to hear that. I'll go through what's happened and come back to you myself.",
+      "Sorry to hear that. We'll go through what's happened and come back to you ourselves.",
       'Thanks\nBen',
     ]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
@@ -825,7 +825,7 @@ it('holds SMS on a live job before routing to its handyman', async () => {
       .slice(count)
       .map((m) => m.body),
   ).toEqual([
-    `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
+    `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
   ]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
@@ -850,7 +850,7 @@ it('acknowledges an ambiguous complaint without asking which job', async () => {
     sentTo(phone)
       .slice(count)
       .map((m) => m.body),
-  ).toEqual(["Thanks, I've got your message and I'm looking at it now."]);
+  ).toEqual(["Thanks, we've got your message and we're looking at it now."]);
   const [decision] = await routingOf(turn.turnId);
   expect(decision!.payload.arguments).toMatchObject({
     attachment: 'ambiguous',

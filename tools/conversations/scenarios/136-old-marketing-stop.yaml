@@ -1,7 +1,7 @@
 # 136-old-marketing-stop (drafted as 36): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 136-old-marketing-stop
 title: Old marketing STOP, new enquiry
-rulings: [196, 213, 227, 23]
+rulings: [196, 213, 227, 23, 267, 268, 269]
 sources: ['journey:old-stop-new-enquiry']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,22 +13,32 @@ turns:
 - customer: ["Hi, how much to box in the pipes in my bathroom? NG11 8DR"]
   media: []
   expect:
-    sample: ["Hi, Ben here from Handy 👋 I can box those in for you.", "Are they running along the floor, or up the wall?"]
+    sample: ["Hi, this is Handy 👋 We can box those in for you.", "Are they running along the floor, or up the wall?"]
     checks: [asks_question, no_price, no_escalation, no_postcode_ask, no_call_offer, call_task_raised]
 - customer: ["Along the floor behind the toilet, about a metre"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", Fancy a quick call?]
-    checks: [call_offered, no_photo_ask, no_postcode_ask]
-- customer: ["No call thanks, happy to text"]
+    sample: ["Lovely, thanks.", "If you can send a photo of the pipes, that helps us price it."]
+    # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
+    checks: [asks_photo, no_call_offer, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: two copper pipes running along the floor behind a toilet}
+  expect:
+    sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['Can you supply the boarding?']
+  if_asked: true
   media: []
   expect:
-    sample: [I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: [Yes, we can supply it. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
 - event: quote drafted, handyman approves, link sent
   expect:
     sample: ["Here's your quote for boxing in the pipes: [link]", "Any questions, happy to answer 🙂"]
     checks: [has_quote_link]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [F2]
