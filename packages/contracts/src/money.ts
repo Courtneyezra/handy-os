@@ -297,6 +297,14 @@ export interface MonthlyCisStatementDocument {
   payments: CisStatementPaymentRecord[];
 }
 
+/**
+ * Moving a booked date (rulings 136, 230): free until the booked visit is this close, then the late
+ * fee. Read by the scheduling rule that charges it, the invoice line that bills it and the knowledge
+ * base's words that tell a customer about it, so the three never disagree.
+ */
+export const DATE_CHANGE_FREE_HOURS = 24;
+export const DATE_CHANGE_FEE_PENCE = 1500;
+
 /** What a balance notice can fill a WhatsApp template's variables with. */
 export const INVOICE_TEMPLATE_FIELDS = ['number', 'balance', 'due_on', 'pay_url'] as const;
 export type InvoiceTemplateField = (typeof INVOICE_TEMPLATE_FIELDS)[number];

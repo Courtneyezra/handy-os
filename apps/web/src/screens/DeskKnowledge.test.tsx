@@ -29,8 +29,9 @@ const insurance: KnowledgeEntryView = {
   factCheck: 'needed',
   factCheckNote: 'The website says AXA; check the policy schedule.',
   approved: null,
-  draft: version({}),
-  history: [version({})],
+  draft: version({ words: 'Yes, we are fully insured: {insurance_cover}.' }),
+  history: [version({ words: 'Yes, we are fully insured: {insurance_cover}.' })],
+  tokens: { insurance_cover: null },
 };
 
 const approvedWords = version({
@@ -57,6 +58,7 @@ const area: KnowledgeEntryView = {
     words: 'Yes, Beeston is fine.',
   }),
   history: [approvedWords],
+  tokens: {},
 };
 
 const at = (role: Parameters<typeof meAs>[0], extra = {}) =>
@@ -81,6 +83,9 @@ describe('the knowledge base page', () => {
     expect(screen.queryByRole('listitem', { name: 'Do you cover Beeston?' })).toBeNull();
     const needs = screen.getByRole('listitem', { name: 'Are you insured?' });
     expect(needs).toHaveTextContent('To check: The website says AXA');
+    expect(needs).toHaveTextContent(
+      '{insurance_cover} has no value yet, so the agents do not say this entry',
+    );
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'beeston');
     expect(screen.getByText('Nothing here')).toBeInTheDocument();
   });

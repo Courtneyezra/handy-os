@@ -119,7 +119,9 @@ describe('the knowledge base routes', () => {
     const approved = await entry(await approve('operator'));
     expect(approved).toMatchObject({ status: 'approved', draft: null });
     expect(approved.approved?.approvedBy).toBeTruthy();
-    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).map((e) => e.key)).toContain(
+    // Its cover comes from the insurance policy setting, which is not set: the agents do not say it yet.
+    expect(approved.tokens).toEqual({ insurance_cover: null });
+    expect((await withBusiness(t.db, seeded.first, approvedKnowledge)).map((e) => e.key)).not.toContain(
       'insurance',
     );
   });

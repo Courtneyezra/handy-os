@@ -267,7 +267,18 @@ export const ScenarioFile = z
         .optional(),
       /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
       knowledge_base: z
-        .strictObject({ approve: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)).min(1) })
+        .strictObject({
+          approve: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)).min(1),
+          /** The insurance policy setting the insurance entry's {insurance_cover} is filled from. */
+          insurance_policy: z
+            .strictObject({
+              insurer: z.string().min(1),
+              valid_from: z.iso.date(),
+              valid_until: z.iso.date(),
+              limits: z.array(z.string().min(1)).min(1),
+            })
+            .optional(),
+        })
         .optional(),
     }),
     turns: z.array(turn).min(1),

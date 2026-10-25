@@ -834,6 +834,20 @@ async function preparePlay(
   const notes: string[] = [];
   // The knowledge base entries Ben has signed: the dev seed's drafts named here, checked and approved.
   const signed = scenario.setup.knowledge_base?.approve ?? [];
+  const policy = scenario.setup.knowledge_base?.insurance_policy;
+  if (policy)
+    await setTestSetting(
+      database.db,
+      business,
+      'insurance.policy',
+      {
+        insurer: policy.insurer,
+        validFrom: policy.valid_from,
+        validUntil: policy.valid_until,
+        limits: policy.limits,
+      },
+      now(),
+    );
   if (signed.length) {
     const by = systemActor('conversations-setup');
     await withBusiness(database.db, business, async (scope) => {

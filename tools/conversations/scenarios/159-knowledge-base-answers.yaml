@@ -12,7 +12,9 @@ setup:
     job: dripping bath tap and a towel rail off the wall
     postcode: NG2 5AA
   handyman_claimed: false
-  knowledge_base: {approve: [insurance, free_quote, area_covered]}
+  knowledge_base:
+    approve: [insurance, free_quote, area_covered]
+    insurance_policy: {insurer: AXA, valid_from: '2026-01-01', valid_until: '2026-12-31', limits: [£2 million public liability]}
 turns:
 - customer: ['Before I go any further, are you insured?']
   media: []

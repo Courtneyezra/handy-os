@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KNOWLEDGE_BASE_SEED, systemActor, type KbSigner } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -24,6 +24,7 @@ import {
   KnowledgeBaseRefusedError,
   listKnowledgeBase,
   loadKnowledgeBaseSeed,
+  knowledgeTokenValues,
   markKnowledgeFactChecked,
   retireKnowledgeEntry,
 } from './knowledge-base';
@@ -281,6 +282,70 @@ describe('the knowledge base store', () => {
     expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, grown))).toEqual({ added: 0 });
     const parking = (await inFirst(listKnowledgeBase)).find((e) => e.key === 'parking');
     expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
+  });
+
+  it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {
+    const at = new Date('2026-10-25T10:00:00Z');
+    const values = await inFirst((scope) => knowledgeTokenValues(scope, at));
+    expect(values).toMatchObject({
+      office_hours: 'Monday to Friday, 8am to 6pm',
+      reschedule_terms:
+        "free up to 24 hours before your booked day; inside 24 hours there's a £15 reschedule fee",
+      reissue_uplift: '5%',
+      insurance_cover: null,
+    });
+    const insured = await inFirst(async (scope) => {
+      const made = await createKnowledgeEntry(
+        scope,
+        { topic: 'insurance', question: 'Who insures you?', words: 'We are covered: {insurance_cover}.' },
+        BEN,
+      );
+      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+    });
+    expect(insured.tokens).toEqual({ insurance_cover: null });
+    expect((await inFirst((scope) => approvedKnowledge(scope, at))).map((e) => e.key)).not.toContain(
+      insured.key,
+    );
+    await inFirst(async (scope) => {
+      await scope.tx.insert(schema.settings).values({
+        businessId: scope.businessId,
+        key: 'insurance.policy',
+        value: {
+          insurer: 'AXA',
+          validFrom: '2026-01-01',
+          validUntil: '2026-12-31',
+          limits: ['£2M public liability'],
+        },
+        changedBy: BEN,
+      });
+      const [row] = await scope.tx
+        .select({ id: schema.settings.id })
+        .from(schema.settings)
+        .where(
+          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'insurance.policy')),
+        );
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        actor: BEN,
+        subjectId: row!.id,
+        payload: { key: 'insurance.policy' },
+        idempotencyKey: `test:insurance:${row!.id}`,
+      });
+    });
+    const said = (await inFirst((scope) => approvedKnowledge(scope, at))).find((e) => e.key === insured.key);
+    expect(said?.words).toBe('We are covered: £2M public liability, underwritten by AXA.');
+    // A lapsed policy is claimed by no one.
+    const later = new Date('2027-02-01T10:00:00Z');
+    expect((await inFirst((scope) => approvedKnowledge(scope, later))).map((e) => e.key)).not.toContain(
+      insured.key,
+    );
+    expect(
+      await refusal(
+        inFirst((scope) =>
+          createKnowledgeEntry(scope, { topic: 'other', question: 'Fee?', words: 'It is {made_up}.' }, BEN),
+        ),
+      ),
+    ).toBe('unknown_token');
   });
 
   it('makes a key from the question', () => {

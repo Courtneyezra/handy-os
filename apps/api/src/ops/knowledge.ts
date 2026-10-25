@@ -30,7 +30,7 @@ import { can } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
-const STATUS: Record<KnowledgeBaseRefusedError['code'], 404 | 409 | 403> = {
+const STATUS: Record<KnowledgeBaseRefusedError['code'], 403 | 404 | 409 | 422> = {
   not_found: 404,
   key_taken: 409,
   no_draft: 409,
@@ -40,6 +40,7 @@ const STATUS: Record<KnowledgeBaseRefusedError['code'], 404 | 409 | 403> = {
   already_retired: 409,
   needs_fact_check: 409,
   not_for_fact_check: 409,
+  unknown_token: 422,
 };
 
 async function refused<T>(work: () => Promise<T>): Promise<T> {
@@ -57,7 +58,7 @@ async function namesOf(scope: BusinessScope): Promise<(actor: string) => string>
     .select({ id: schema.parties.id, name: schema.parties.displayName })
     .from(schema.parties)
     .where(eq(schema.parties.businessId, scope.businessId));
-  const names = new Map(parties.map((p) => [partyActor(p.id), p.name]));
+  const names = new Map<string, string>(parties.map((p) => [partyActor(p.id), p.name]));
   return (actor) =>
     names.get(actor) ?? (actor.startsWith('system:') ? 'Repository seed' : actor.replace(/^\w+:/, ''));
 }
@@ -86,6 +87,7 @@ function viewOf(entry: KnowledgeEntry, name: (actor: string) => string): Knowled
     approved: entry.approved ? version(entry.approved) : null,
     draft: entry.draft ? version(entry.draft) : null,
     history: entry.history.map(version),
+    tokens: entry.tokens,
   };
 }
 
@@ -95,9 +97,9 @@ const entryId = (params: Record<string, string>) => {
 };
 
 export function mountKnowledge(ctx: OpsContext): void {
-  opsRead(ctx, 'deskKnowledge', async ({ scope }) => {
+  opsRead(ctx, 'deskKnowledge', async ({ scope, now }) => {
     const name = await namesOf(scope);
-    return { entries: (await listKnowledgeBase(scope)).map((e) => viewOf(e, name)) };
+    return { entries: (await listKnowledgeBase(scope, now)).map((e) => viewOf(e, name)) };
   });
 
   opsWrite(ctx, 'deskKnowledgeCreate', async ({ scope, principal, now, body }) => {

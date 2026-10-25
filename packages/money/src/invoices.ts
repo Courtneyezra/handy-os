@@ -1,6 +1,7 @@
 import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
+  DATE_CHANGE_FEE_PENCE,
   PAYMENT_OPTIONS,
   PricedLine,
   isUuid,
@@ -483,7 +484,7 @@ export async function addLateDateChangeFee(
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
   if (seen) return;
-  const lines = [...invoice.lines, pricedLine('reschedule_fee', 'fee', 1500)];
+  const lines = [...invoice.lines, pricedLine('reschedule_fee', 'fee', DATE_CHANGE_FEE_PENCE)];
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const paid = await paidSoFar(scope, invoice.id);
   await scope.tx

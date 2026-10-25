@@ -90,6 +90,14 @@ since are not approved unseen. A seeded draft needs its facts checked first (`fa
 topic is fixed once an entry has been approved. A retired entry reaches no agent. `approvedKnowledge`
 is all an agent is ever handed. The events carry ids and state, never the question or the words.
 
+Words never type a value the business acts on: they name it as a `{token}` (`KB_TOKENS`:
+`{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
+`{cancellation_terms}`), filled in from its current value whenever the words are read
+(`knowledgeTokenValues`: the desk's hours, the date-change fee constants, the reissue uplift, the
+insurance policy setting while it is current, and code defaults for the two that are not settings
+yet). An entry naming a token with no value, such as the insurance entry before the policy is set
+or after it lapses, reaches no agent; an unknown token is refused when the words are written.
+
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds drafts from the
 business facts the rulings record and the old website's public copy, never past conversations.
 `loadKnowledgeBaseSeed` adds each key once, so an entry Ben has edited, approved or retired is never

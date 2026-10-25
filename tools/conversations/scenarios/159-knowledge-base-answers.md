@@ -1,7 +1,7 @@
 # Golden conversation 159: business questions answered from the signed knowledge base
 
 The knowledge base (ruling 267): the insurance, free-quote and areas entries are signed on Ben's desk before the
-conversation; the working-hours entry is still a draft, so the agent never sees it. A signed fact is answered in its
+conversation, and the insurance policy setting their cover is filled from is current; the working-hours entry is still a draft, so the agent never sees it. A signed fact is answered in its
 approved words, citing the entry, and the citation never reaches the customer; a question no signed entry answers is
 not guessed and goes to Ben.
 

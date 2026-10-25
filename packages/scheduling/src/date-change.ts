@@ -1,6 +1,6 @@
 /** Customer date changes stay on the picker (rulings 12, 136, 230, 252). */
 import { randomUUID } from 'node:crypto';
-import type { Actor } from '@handy-os/contracts';
+import { DATE_CHANGE_FEE_PENCE, DATE_CHANGE_FREE_HOURS, type Actor } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { addLateDateChangeFee } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
@@ -28,7 +28,9 @@ export function bookedStart(day: string, slot: SlotType): Date {
   return new Date(utc.getTime() - ((parts.hour - hour!) * 60 + parts.minute - minute!) * 60_000);
 }
 export const lateDateChangeFee = (day: string, slot: SlotType, now: Date): number =>
-  bookedStart(day, slot).getTime() - now.getTime() < 24 * 60 * 60_000 ? 1500 : 0;
+  bookedStart(day, slot).getTime() - now.getTime() < DATE_CHANGE_FREE_HOURS * 60 * 60_000
+    ? DATE_CHANGE_FEE_PENCE
+    : 0;
 
 /** The late fee the customer accepted is not the one that applies now. */
 export class DateChangeFeeChangedError extends Error {

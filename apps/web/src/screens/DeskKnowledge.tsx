@@ -6,6 +6,7 @@
  * one. The API refuses whatever this page offers wrongly; the page only hides what nobody may press.
  */
 import {
+  KB_TOKENS,
   KB_TOPICS,
   KB_TOPIC_TABLE,
   kbApproveCapability,
@@ -39,6 +40,7 @@ const REFUSAL_WORDS: Record<string, string> = {
   key_taken: 'An entry with that id already exists.',
   topic_fixed: 'The topic cannot change once the entry has been approved.',
   already_retired: 'It is already retired.',
+  unknown_token: 'One of the {names} is not a setting the page knows: use one listed under the box.',
   forbidden: 'You cannot do that here.',
 };
 
@@ -129,6 +131,13 @@ function NewEntry() {
           onChange={(e) => setWords(e.target.value)}
         />
       </label>
+      <Muted>
+        Name a setting instead of typing its value, so the answer follows it:{' '}
+        {Object.keys(KB_TOKENS)
+          .map((token) => `{${token}}`)
+          .join(', ')}
+        .
+      </Muted>
       <Button variant="dark" type="submit" disabled={create.isPending || !question.trim() || !words.trim()}>
         Add as a draft
       </Button>
@@ -184,6 +193,14 @@ function EntryCard({
           <p>{entry.draft.words}</p>
         </div>
       ) : null}
+      {Object.entries(entry.tokens).map(([token, value]) => (
+        <Muted key={token}>
+          {`{${token}}`}{' '}
+          {value === null
+            ? 'has no value yet, so the agents do not say this entry'
+            : `is filled in now as “${value}”`}
+        </Muted>
+      ))}
       {entry.factCheckNote ? <Muted>To check: {entry.factCheckNote}</Muted> : null}
       <Muted>Source: {entry.source}</Muted>
       {editing ? (

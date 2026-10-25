@@ -57,6 +57,8 @@ export const KnowledgeEntryView = z.object({
   draft: KnowledgeVersionView.nullable(),
   /** Every version, newest first. */
   history: z.array(KnowledgeVersionView),
+  /** Each `{token}` the words name, with the value it is filled with now; null: none yet, so the agents do not say it. */
+  tokens: z.record(z.string(), z.string().nullable()),
 });
 export type KnowledgeEntryView = z.infer<typeof KnowledgeEntryView>;
 

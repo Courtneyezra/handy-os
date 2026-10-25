@@ -6,15 +6,16 @@
       "key": "insurance",
       "topic": "insurance",
       "question": "Are you insured?",
-      "words": "Yes, we're fully insured: £2 million public liability cover, underwritten by AXA, and everyone we send is DBS checked.",
+      "words": "Yes, we're fully insured: {insurance_cover}, and everyone we send is DBS checked.",
       "source": "Rulings 140 (public liability current, everyone DBS checked) and 168 (name AXA); handyservices-app public website copy: AXA badge and landing pages (£2M public liability, underwritten by AXA).",
-      "factCheck": "needed"
+      "factCheck": "needed",
+      "factCheckNote": "The cover is filled in from the insurance policy setting, so the agents say nothing about it until the policy (insurer AXA and its limits; the website says £2M public liability) is set and current."
     },
     {
       "key": "area_covered",
       "topic": "coverage",
       "question": "Which areas do you cover?",
-      "words": "We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.",
+      "words": "We cover {area_summary}.",
       "source": "handyservices-app public website copy: landing page footers (Nottingham and Derby), the cleaning page (the only stated radius, 20 miles) and the named neighbourhoods.",
       "factCheck": "needed",
       "factCheckNote": "Only the cleaning page states a radius (20 miles); Chesterfield and Grantham pages exist but are unpublished."
@@ -40,9 +41,10 @@
       "key": "working_hours",
       "topic": "hours",
       "question": "What days and hours do you work? Do you work weekends?",
-      "words": "TO CONFIRM (Ben to write): the days and hours we work, and whether evenings or weekends can be arranged.",
-      "source": "Placeholder. No ruling records the hours, and the website disagrees with itself (business page: evenings and weekends; search data: open 24/7).",
-      "factCheck": "needed"
+      "words": "We work {office_hours}.",
+      "source": "The desk's working hours (OFFICE_HOURS). No ruling records the hours customers are told.",
+      "factCheck": "needed",
+      "factCheckNote": "Whether evenings or weekends can be arranged is still to confirm; the website disagrees with itself (business page: evenings and weekends; search data: open 24/7)."
     },
     {
       "key": "payment",
@@ -57,7 +59,7 @@
       "key": "deposit_refund",
       "topic": "deposit_refund",
       "question": "Do I get my deposit back if I cancel?",
-      "words": "If you cancel more than 48 hours before your booked day, you get your full deposit back. Inside 48 hours we keep £75 of it to cover the slot, and if we ever have to cancel, you get a full refund.",
+      "words": "If you need to, {cancellation_terms}. And if we ever have to cancel, you get a full refund.",
       "source": "handyservices-app public website copy: the cancellation policy page. No ruling settles cancellation terms; ruling 139 keeps refund requests with Ben.",
       "factCheck": "needed",
       "factCheckNote": "Only the website's cancellation page states these terms; no ruling settles them."
@@ -83,7 +85,7 @@
       "key": "price_rise",
       "topic": "pricing",
       "question": "Why has my price gone up?",
-      "words": "Our prices are dynamic and based on availability. If a quote you've opened runs out before you book, it's reissued at 5% above the first price, but if the delay was ours, we keep the price we first quoted.",
+      "words": "Our prices are dynamic and based on availability. If a quote you've opened runs out before you book, it's reissued at {reissue_uplift} above the first price, but if the delay was ours, we keep the price we first quoted.",
       "source": "Rulings 180 and 184 (the price-rise explanation goes in the knowledge base), 142 and 229 (the automatic 5% reissue, published as written) and 141 (held price when the delay was ours).",
       "factCheck": "needed"
     },
@@ -99,7 +101,7 @@
       "key": "reschedule",
       "topic": "booking",
       "question": "Can I change my booking date?",
-      "words": "Yes, you can move it from your quote page. It's free up to 24 hours before your booked day; inside 24 hours there's a £15 reschedule fee.",
+      "words": "Yes, you can move it from your quote page. It's {reschedule_terms}.",
       "source": "Rulings 136 and 230 (free to move up to 24 hours before, £15 inside 24 hours); handyservices-app public website copy: the cancellation policy page says the same.",
       "factCheck": "needed"
     },

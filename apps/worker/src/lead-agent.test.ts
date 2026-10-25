@@ -34,6 +34,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  AREA_SUMMARY_DEFAULT,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -203,17 +204,18 @@ describe('the lead agent in the worker', () => {
   it('shows the agent every approved knowledge-base entry and never a draft', async () => {
     const by = systemActor('test');
     const approved = await withBusiness(t.db, business, async (scope) => {
-      const insurance = (await listKnowledgeBase(scope)).find((e) => e.key === 'insurance')!;
-      await markKnowledgeFactChecked(scope, insurance.id, by);
-      return approveKnowledgeEntry(scope, insurance.id, insurance.draft!.versionId, by, () => true);
+      const area = (await listKnowledgeBase(scope)).find((e) => e.key === 'area_covered')!;
+      await markKnowledgeFactChecked(scope, area.id, by);
+      return approveKnowledgeEntry(scope, area.id, area.draft!.versionId, by, () => true);
     });
     const phone = mobile();
     const client = scriptedLead(['Is it a mixer tap with one lever?']);
-    await writesIn(phone, 'Are you insured? My kitchen tap drips all the time. NG9 2AB');
+    await writesIn(phone, 'Do you cover Beeston? My kitchen tap drips all the time. NG9 2AB');
     later(QUIET_MS);
     await workDeskQueue(t.db, business, worker(client));
     const system = leadCalls(client).find((c) => c.role === 'lead')!.system;
-    expect(system).toContain(`[kb:insurance] ${approved.question} ${approved.approved!.words}`);
+    // Its {area_summary} is filled in from the current value.
+    expect(system).toContain(`[kb:area_covered] ${approved.question} We cover ${AREA_SUMMARY_DEFAULT}.`);
     const materials = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'materials')!;
     expect(system).toContain(`[kb:materials] ${materials.question} ${materials.words}`);
     const drafts = (await withBusiness(t.db, business, listKnowledgeBase)).filter(

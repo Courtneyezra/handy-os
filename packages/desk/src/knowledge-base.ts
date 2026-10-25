@@ -15,18 +15,27 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  DATE_CHANGE_FEE_PENCE,
+  DATE_CHANGE_FREE_HOURS,
+  KB_TOKENS,
   KB_TOPIC_TABLE,
   KnowledgeBaseSeed,
+  MONEY_SETTINGS,
   systemActor,
+  tokensIn,
+  unknownToken,
   type Actor,
   type KbEntryStatus,
   type KbFactCheck,
+  type KbToken,
   type KbSigner,
   type KbTopic,
   type KbVersionStatus,
 } from '@handy-os/contracts';
+import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq } from 'drizzle-orm';
+import { OFFICE_HOURS } from './uk-clock';
 
 const { knowledgeBaseEntries: entries, knowledgeBaseVersions: versions } = schema;
 
@@ -39,7 +48,8 @@ export type KnowledgeRefusal =
   | 'topic_fixed'
   | 'already_retired'
   | 'needs_fact_check'
-  | 'not_for_fact_check';
+  | 'not_for_fact_check'
+  | 'unknown_token';
 
 /** A change the knowledge base refuses; the code says why. */
 export class KnowledgeBaseRefusedError extends Error {
@@ -74,6 +84,8 @@ export interface KnowledgeEntry {
   draft: KnowledgeVersion | null;
   /** Newest first. */
   history: KnowledgeVersion[];
+  /** Each token the approved words or the draft name, with the value it is filled with now (null: none yet). */
+  tokens: Record<string, string | null>;
 }
 
 /** What an agent is handed: an approved entry's words, and the key it cites them by. */
@@ -98,7 +110,11 @@ const versionOf = (row: VersionRow): KnowledgeVersion => ({
 });
 
 /** Every entry of the business with its versions, by topic then question. */
-export async function listKnowledgeBase(scope: BusinessScope): Promise<KnowledgeEntry[]> {
+export async function listKnowledgeBase(
+  scope: BusinessScope,
+  now: Date = new Date(),
+): Promise<KnowledgeEntry[]> {
+  const values = await knowledgeTokenValues(scope, now);
   const rows = await scope.tx
     .select()
     .from(entries)
@@ -111,6 +127,10 @@ export async function listKnowledgeBase(scope: BusinessScope): Promise<Knowledge
     .orderBy(desc(versions.version));
   return rows.map((row) => {
     const history = all.filter((v) => v.entryId === row.id).map(versionOf);
+    const named = history
+      .filter((v) => v.status !== 'superseded')
+      .flatMap((v) => tokensIn(v.words))
+      .filter((token): token is KbToken => token in KB_TOKENS);
     return {
       id: row.id,
       key: row.key,
@@ -124,6 +144,7 @@ export async function listKnowledgeBase(scope: BusinessScope): Promise<Knowledge
       approved: history.find((v) => v.status === 'approved') ?? null,
       draft: history.find((v) => v.status === 'draft') ?? null,
       history,
+      tokens: Object.fromEntries(named.map((token) => [token, values[token]])),
     };
   });
 }
@@ -132,12 +153,80 @@ export async function knowledgeEntry(scope: BusinessScope, entryId: string): Pro
   return (await listKnowledgeBase(scope)).find((entry) => entry.id === entryId) ?? null;
 }
 
+/** The area we cover, until it is a setting (the old website's copy; ruling 267's seed). */
+export const AREA_SUMMARY_DEFAULT =
+  'Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover';
+/** What cancelling costs, until it is a setting (the old website's cancellation page). */
+export const CANCELLATION_TERMS_DEFAULT =
+  'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours we keep £75 of it to cover the slot';
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const clock = (hour: number) => (hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`);
+const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
+
+/** OFFICE_HOURS in words: "Monday to Friday, 8am to 6pm". */
+function officeHoursWords(): string {
+  const days = [...OFFICE_HOURS.days].sort();
+  const run = days.every((d, i) => i === 0 || d === days[i - 1]! + 1);
+  const named =
+    run && days.length > 2
+      ? `${DAY_NAMES[days[0]!]} to ${DAY_NAMES[days.at(-1)!]}`
+      : days.map((d) => DAY_NAMES[d]).join(', ');
+  return `${named}, ${clock(OFFICE_HOURS.startHour)} to ${clock(OFFICE_HOURS.endHour)}`;
+}
+
+/** The insurance policy setting in words, while it is current; null when unset or lapsed. */
+async function insuranceCover(scope: BusinessScope, now: Date): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'insurance.policy')),
+    );
+  const policy = row ? MONEY_SETTINGS['insurance.policy'].safeParse(row.value) : null;
+  if (!policy?.success) return null;
+  const today = now.toISOString().slice(0, 10);
+  if (today < policy.data.validFrom || today > policy.data.validUntil) return null;
+  return `${policy.data.limits.join(' and ')}, underwritten by ${policy.data.insurer}`;
+}
+
+/** Each token's value now (`KB_TOKENS`); null where it has none yet. */
+export async function knowledgeTokenValues(
+  scope: BusinessScope,
+  now: Date = new Date(),
+): Promise<Record<KbToken, string | null>> {
+  return {
+    office_hours: officeHoursWords(),
+    reschedule_terms: `free up to ${DATE_CHANGE_FREE_HOURS} hours before your booked day; inside ${DATE_CHANGE_FREE_HOURS} hours there's a ${pounds(DATE_CHANGE_FEE_PENCE)} reschedule fee`,
+    reissue_uplift: `${REISSUE_UPLIFT_BPS / 100}%`,
+    insurance_cover: await insuranceCover(scope, now),
+    area_summary: AREA_SUMMARY_DEFAULT,
+    cancellation_terms: CANCELLATION_TERMS_DEFAULT,
+  };
+}
+
+/** Words with every token filled; null when a token has no value, so the words are not said. */
+export function fillKnowledgeTokens(words: string, values: Record<KbToken, string | null>): string | null {
+  let missing = false;
+  const filled = words.replace(/\{([a-z_]+)\}/g, (_, token: string) => {
+    const value = token in values ? values[token as KbToken] : null;
+    if (value === null) missing = true;
+    return value ?? '';
+  });
+  return missing ? null : filled;
+}
+
 /**
- * The approved entries, each in its approved words: all an agent may say about the business. A
- * draft, a retired entry and an entry never approved are never in it. Ordered by key, so the block
- * an agent is shown stays the same from turn to turn until an approval changes it.
+ * The approved entries, each in its approved words with their tokens filled: all an agent may say
+ * about the business. A draft, a retired entry, an entry never approved and one naming a token with
+ * no value yet are never in it. Ordered by key, so the block an agent is shown stays the same from
+ * turn to turn until an approval or a value changes it.
  */
-export async function approvedKnowledge(scope: BusinessScope): Promise<ApprovedKnowledge[]> {
+export async function approvedKnowledge(
+  scope: BusinessScope,
+  now: Date = new Date(),
+): Promise<ApprovedKnowledge[]> {
+  const values = await knowledgeTokenValues(scope, now);
   const rows = await scope.tx
     .select({ key: entries.key, topic: entries.topic, question: entries.question, words: versions.words })
     .from(entries)
@@ -150,7 +239,10 @@ export async function approvedKnowledge(scope: BusinessScope): Promise<ApprovedK
       ),
     )
     .orderBy(asc(entries.key));
-  return rows;
+  return rows.flatMap((row) => {
+    const words = fillKnowledgeTokens(row.words, values);
+    return words === null ? [] : [{ ...row, words }];
+  });
 }
 
 /** A key made from the question: its first words, lower case, joined by underscores. */
@@ -248,6 +340,7 @@ export async function createKnowledgeEntry(
   by: Actor,
   at: Date = new Date(),
 ): Promise<KnowledgeEntry> {
+  if (unknownToken(input.words)) throw new KnowledgeBaseRefusedError('unknown_token');
   const key = input.key ?? (await freeKey(scope, keyFor(input.question)));
   const [row] = await scope.tx
     .insert(entries)
@@ -319,6 +412,7 @@ export async function editKnowledgeEntry(
     });
   }
   const words = edit.words?.trim();
+  if (words && unknownToken(words)) throw new KnowledgeBaseRefusedError('unknown_token');
   if (words) {
     const draft = history.find((v) => v.status === 'draft');
     const approved = history.find((v) => v.status === 'approved');

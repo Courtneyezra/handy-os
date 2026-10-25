@@ -70,6 +70,33 @@ export type KbFactCheck = (typeof KB_FACT_CHECKS)[number];
 export const KB_VERSION_STATUSES = ['draft', 'approved', 'superseded'] as const;
 export type KbVersionStatus = (typeof KB_VERSION_STATUSES)[number];
 
+/**
+ * The values an entry's words may name as `{token}` instead of typing them: a setting or a rule the
+ * business acts on, filled in from its current value whenever the words are read (@handy-os/desk
+ * `knowledgeTokenValues`). One fact, one home: Ben cannot type a figure that contradicts the rule,
+ * and a change to the rule never leaves a stale entry. A token with no value yet keeps its entry from
+ * every agent.
+ */
+export const KB_TOKENS = {
+  office_hours: 'The working week and hours the desk keeps (OFFICE_HOURS)',
+  reschedule_terms:
+    'When moving a booked date is free, and the late fee (DATE_CHANGE_FREE_HOURS, DATE_CHANGE_FEE_PENCE)',
+  reissue_uplift: 'What a lapsed quote goes up by when it is reissued (REISSUE_UPLIFT_BPS)',
+  insurance_cover: 'The insurance policy setting, while it is current (insurance.policy)',
+  area_summary: 'The area we cover (a default in code until it is a setting)',
+  cancellation_terms: 'What cancelling a booking costs (a default in code until it is a setting)',
+} as const;
+export type KbToken = keyof typeof KB_TOKENS;
+
+/** The `{token}`s words name, each once. */
+export const tokensIn = (words: string): string[] => [
+  ...new Set(Array.from(words.matchAll(/\{([a-z_]+)\}/g), (m) => m[1]!)),
+];
+
+/** A token the vocabulary does not hold, or null. */
+export const unknownToken = (words: string): string | null =>
+  tokensIn(words).find((token) => !(token in KB_TOKENS)) ?? null;
+
 /** An entry's key: the short id an agent cites. */
 export const KB_KEY_PATTERN = /^[a-z][a-z0-9_]{1,47}$/;
 export const KbKey = z.string().regex(KB_KEY_PATTERN);
@@ -91,7 +118,12 @@ export const KnowledgeBaseSeed = z.strictObject({
       key: KbKey,
       topic: z.enum(KB_TOPICS),
       question: z.string().trim().min(1).max(KB_QUESTION_MAX),
-      words: z.string().trim().min(1).max(KB_WORDS_MAX),
+      words: z
+        .string()
+        .trim()
+        .min(1)
+        .max(KB_WORDS_MAX)
+        .refine((words) => !unknownToken(words), { message: 'names a token the vocabulary does not hold' }),
       source: z.string().min(1),
       factCheck: z.enum(KB_FACT_CHECKS).optional(),
       /** What to check: where the sources disagree. */
