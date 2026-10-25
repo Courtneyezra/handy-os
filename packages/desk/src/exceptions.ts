@@ -353,7 +353,16 @@ export async function resolveException(
     const item = stored?.file.held.find((held) => held.id === link.itemId);
     const closure =
       item?.missing.kind === 'rule' && item.missing.name === missingFor('not_serviceable_proposed').name;
-    if (stored && item && (open.kind === 'escalation' || closure)) {
+    if (
+      stored &&
+      item &&
+      (open.kind === 'escalation' ||
+        closure ||
+        (open.kind === 'held' &&
+          (toOpen(open) as OpenException<'held'>).context.recovery?.failureKind === 'unresolved_hold' &&
+          !(toOpen(open) as OpenException<'held'>).context.recovery?.communicationReview &&
+          !item.proposal))
+    ) {
       if (
         !input.by.startsWith('party:') ||
         item.approver.kind !== 'human' ||
@@ -387,6 +396,16 @@ export async function resolveException(
       });
       if (!released.ok) throw new TypeError(released.reason);
       await saveCaseFile(scope, stored, { by: input.by, now: at });
+      if (!closure && !item.proposal && input.resolution !== 'declined')
+        await enqueueJob(
+          scope,
+          {
+            type: 'case.released',
+            payload: { caseFileId: stored.file.id, itemId: item.id },
+            dedupeKey: `case.released:${item.id}`,
+          },
+          at,
+        );
     }
   }
   return toOpen(open);

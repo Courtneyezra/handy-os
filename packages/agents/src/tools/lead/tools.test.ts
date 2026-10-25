@@ -1628,3 +1628,24 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
     }
   }
 });
+
+it('allows the contextual web acknowledgement only for a new form enquiry and stages its call offer', async () => {
+  const form = leadCase({ channel: 'form', window: { open: false } });
+  const ctx = toolContext(form);
+  expect(
+    await runLeadTool('send_message', { text: '', template: 'web_enquiry_ack_context' }, ALL, ctx),
+  ).toMatchObject({ result: { staged: 'template', template: 'web_enquiry_ack_context' } });
+  expect(ctx.effects).toContainEqual({ kind: 'offer_call', when: 'now' });
+  for (const changed of [
+    { channel: 'whatsapp' as const },
+    { prefersText: true },
+    { thread: thread(['customer', 'My tap drips'], ['agent', 'Can you send a photo?']) },
+  ]) {
+    const other = toolContext(leadCase({ ...form, ...changed }));
+    expect(
+      (await runLeadTool('send_message', { text: '', template: 'web_enquiry_ack_context' }, ALL, other))
+        .refused,
+    ).toBeTruthy();
+    expect(other.effects).toEqual([]);
+  }
+});

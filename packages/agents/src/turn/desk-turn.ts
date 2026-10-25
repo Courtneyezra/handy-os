@@ -334,6 +334,35 @@ export async function leadDeskTurn(
     callFirst: hooks.callFirst,
   });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
+  if (trigger === 'released')
+    leadCase.thread = [
+      ...leadCase.thread,
+      { n: leadCase.thread.length + 1, from: 'customer', text: turn.body, at: turn.at, media: [] },
+    ];
+
+  if (trigger === 'released' && !leadCase.window.open) {
+    const channel: ReplyChannel =
+      turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
+    const window = windowOf(party, channel, hooks.now);
+    const template = {
+      id: 'answer_ready_reopen_v1',
+      variables: { '1': party.name ?? 'there', '2': turn.body },
+    };
+    const sent = await hooks.send({
+      channel,
+      window,
+      template,
+      key: hooks.runId,
+      bubbles: [{ text: filled(template.id, template.variables), gapMs: 0 }],
+    });
+    if (!sent.ok) throw new Error(`released reply was not sent: ${sent.reason}`);
+    return {
+      result: null,
+      sent: { ...sent, window },
+      held: false,
+      note: 'released question: reopening template sent',
+    };
+  }
   const config = await lead.config(leadCase.state);
   if (!config) {
     await lead.recordDecisions(
@@ -589,7 +618,14 @@ export async function leadDeskTurn(
     !undrafted && result.reply.template
       ? {
           id: result.reply.template,
-          variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
+          variables: {
+            '1': party.name ?? 'there',
+            '2':
+              result.reply.template === 'web_enquiry_ack_context' ? turn.body : (file.job.type ?? 'your job'),
+            ...(result.reply.template === 'web_enquiry_ack_context'
+              ? { '3': leadCase.workingHours ? 'today' : 'on the next working morning' }
+              : {}),
+          },
         }
       : null;
   const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
@@ -607,9 +643,11 @@ export async function leadDeskTurn(
   // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
   const key = hooks.nudge
     ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
-    : trigger === 'scoped'
-      ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
-      : `${turn.id}:lead`;
+    : trigger === 'released'
+      ? hooks.runId
+      : trigger === 'scoped'
+        ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
+        : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(

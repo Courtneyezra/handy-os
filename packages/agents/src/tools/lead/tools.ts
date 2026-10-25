@@ -110,7 +110,11 @@ export const DAILY_REPLY_CAP = 8;
  * that reopens the conversation truthfully. The desk fills their variables (the customer's name, the
  * job); the agent names only which. Staff templates and marketing templates are never the agent's.
  */
-export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as const;
+export const LEAD_TEMPLATES = [
+  'answer_ready_reopen_v1',
+  'holding_line_v1',
+  'web_enquiry_ack_context',
+] as const;
 
 /** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
 export const RE_CONTACT_DETAIL =
@@ -821,7 +825,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
     const asked = customerAskedForCall(c);
     // Call first (rulings 250, 258, 266): once the job is described, never on the first reply.
-    if (!asked && !c.thread.some((m) => m.from !== 'customer'))
+    if (!asked && c.channel !== 'form' && !c.thread.some((m) => m.from !== 'customer'))
       return refuse('not on your first reply: offer the call once they have described the job');
     if (!asked && c.spokeToPerson)
       return refuse('they have already spoken to you, so no call is offered unless they ask (ruling 259)');
@@ -910,7 +914,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         return refuse('a marketing template needs marketing consent, which service contact is not');
       if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
         return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
-      if (ctx.effects.some((e) => e.kind === 'offer_call'))
+      if (args.template === 'web_enquiry_ack_context') {
+        if (c.channel !== 'form' || c.state !== 'chat_scoping' || c.thread.some((m) => m.from !== 'customer'))
+          return refuse('the contextual acknowledgement is only for a new web-form enquiry');
+        if (!ctx.effects.some((e) => e.kind === 'offer_call')) {
+          const offer = await offerCall.run({ when: c.workingHours ? 'now' : 'next_working_morning' }, ctx);
+          if (!offer.ok) return offer;
+        }
+      } else if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
       ctx.state.reply = { text: template.body, template: args.template };
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });

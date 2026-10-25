@@ -1033,13 +1033,13 @@ export function createV1Door(
     handlers: queueHandlers({
       db,
       // Ben's mark runs the lead agent's scoped turn, as the production worker does.
-      scopedCase: () => (context, caseFileId) =>
+      scopedCase: () => (context, caseFileId, releasedItemId) =>
         leadScopedTurn(
           db,
           context,
           (assertCurrent) => deskFor(db, context, { ...deskDeps, assertCurrent }),
           now,
-        )(caseFileId),
+        )(caseFileId, releasedItemId),
       notifier: {
         offerMade: (notice) =>
           handymanPhones.has(notice.contractorPartyId)

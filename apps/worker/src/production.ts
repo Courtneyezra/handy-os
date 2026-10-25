@@ -190,10 +190,10 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     undefined,
     env,
     () => deskDeps.leadNudges,
-    () => (context, caseFileId) =>
+    () => (context, caseFileId, releasedItemId) =>
       leadScopedTurn(handle.db, context, (assertCurrent) =>
         deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
-      )(caseFileId),
+      )(caseFileId, releasedItemId),
   );
   let started = false;
   const server = startHealthServer({

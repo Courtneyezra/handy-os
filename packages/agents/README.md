@@ -763,3 +763,5 @@ The development fixture evaluator runs with `pnpm exec tsx tools/v1/communicatio
 under the existing machine-wide spend guard. It records classifier-only results, raw model
 responses and costs in pence under a new `eval-results/communication-*` directory. It does
 not prove downstream consent, delivery, or the separately required M1/M2 integration replay.
+
+New web-form enquiries can use the contextual utility template `web_enquiry_ack_context`. Its approved registry entry includes a Twilio Content SID; any replacement copy or SID needs Twilio/Meta approval before production use.

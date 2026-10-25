@@ -490,3 +490,37 @@ describe('job timeframe persistence', () => {
     expect(await withBusiness(t.db, seeded.second, (scope) => loadCaseFile(scope, held.file.id))).toBeNull();
   });
 });
+
+it('releasing an ordinary held question queues exactly that item once', async () => {
+  const stored = await kept(seeded.first.parties.admin);
+  const held = holdItem(stored.file, {
+    approver: { kind: 'human', id: 'ben' },
+    asked: 'Do you do wallpapering?',
+    reason: 'lead_flag: question_for_ben',
+    missing: { kind: 'rule', name: 'question_for_ben' },
+  });
+  if (!held.ok) throw new Error(held.reason);
+  await inBusiness((scope) => saveCaseFile(scope, stored, { by: TEST }));
+  const card = (await inBusiness(listOpenExceptions)).find(
+    (row) => row.kind === 'held' && row.context.recovery?.itemId === held.value.id,
+  );
+  expect(card).toBeDefined();
+  const close = () =>
+    inBusiness((scope) =>
+      resolveException(scope, {
+        key: card!.key,
+        resolution: 'cleared',
+        by: partyActor(seeded.first.parties.operator),
+        note: 'Please answer this question',
+      }),
+    );
+  await close();
+  await close();
+  const queued = await t.admin<{ payload: unknown }>(
+    "select payload from queue.jobs where business_id=$1 and type='case.released' and dedupe_key=$2",
+    [seeded.first.businessId, `case.released:${held.value.id}`],
+  );
+  expect(queued).toEqual([{ payload: { caseFileId: stored.file.id, itemId: held.value.id } }]);
+  const read = await inBusiness((scope) => loadCaseFile(scope, stored.file.id));
+  expect(read!.file.held.some((item) => item.id === held.value.id)).toBe(false);
+});

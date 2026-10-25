@@ -79,7 +79,9 @@ export interface HandlerDependencies {
    * The lead agent's turn on a case Ben marked scoped (`leadScopedTurn` in ./lead-agent.ts), for
    * the business the work is for. Absent, the work is retried until the desk is configured.
    */
-  scopedCase?: () => ((context: { businessId: string }, caseFileId: string) => Promise<unknown>) | undefined;
+  scopedCase?: () =>
+    | ((context: { businessId: string }, caseFileId: string, releasedItemId?: string) => Promise<unknown>)
+    | undefined;
   /** The Apify client the weekly Screwfix crawl runs through. Null when `APIFY_TOKEN` is not set: the import is off. */
   screwfix?: ScrewfixApify | null;
 }
@@ -115,6 +117,11 @@ export function queueHandlers({
         client: communicationClient,
         gate: comms ?? { providers: providers! },
       });
+    },
+    'case.released': async (work) => {
+      const run = scopedCase?.();
+      if (!run) throw new Error('the released turn is not configured');
+      return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
     },
     'case.scoped': async (work) => {
       const run = scopedCase?.();

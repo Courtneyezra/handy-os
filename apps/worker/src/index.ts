@@ -47,3 +47,5 @@ export {
   type QueuePass,
 } from './desk-queue';
 export { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
+
+export { leadScopedTurn } from './lead-agent';

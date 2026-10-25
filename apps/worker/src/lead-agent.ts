@@ -595,8 +595,8 @@ export function leadScopedTurn(
   context: BusinessContext,
   deskOf: (assertCurrent: (scope: BusinessScope) => Promise<void>) => Desk,
   now: () => Date = () => new Date(),
-): (caseFileId: string) => Promise<'ran' | 'skipped'> {
-  return async (caseFileId) => {
+): (caseFileId: string, releasedItemId?: string) => Promise<'ran' | 'skipped'> {
+  return async (caseFileId, releasedItemId) => {
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       const party = stored?.file.parties[0];
@@ -604,15 +604,23 @@ export function leadScopedTurn(
         await syncControl(scope, stored.file, party.personId, stored.conversationId, now());
       return stored;
     });
-    if (!held?.file.benMarkedScoped) return 'skipped';
-    if (held.file.stage !== 'first_contact' && held.file.stage !== 'scoping') return 'skipped';
+    if (!held) return 'skipped';
+    if (releasedItemId) {
+      if (!held.file.releases.some((r) => r.itemId === releasedItemId)) return 'skipped';
+    } else {
+      if (!held.file.benMarkedScoped) return 'skipped';
+      if (held.file.stage !== 'first_contact' && held.file.stage !== 'scoping') return 'skipped';
+    }
     const assertCurrent = deskInputGuard(
       { assertCurrent: async () => {} },
       { held, turnIds: [], holder: 'lead-scoped' },
     );
     try {
       await withBusiness(db, context, assertCurrent);
-      const result = await deskOf(assertCurrent).scoped(held.file);
+      const desk = deskOf(assertCurrent);
+      const result = releasedItemId
+        ? await desk.released(held.file, releasedItemId)
+        : await desk.scoped(held.file);
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
         await saveCaseFile(scope, held, { by: systemActor('lead-scoped'), runId: result.runId, now: now() });

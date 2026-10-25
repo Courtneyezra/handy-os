@@ -61,6 +61,8 @@ import {
   createWorker,
   queueHandlers,
   workDeskQueue,
+  deskFor,
+  leadScopedTurn,
   PRODUCTION_DESK_FLAGS,
   type DeskWorkerDeps,
   type Worker,
@@ -317,6 +319,13 @@ async function preparePlay(
     handlers: queueHandlers({
       db: database.db,
       communicationClient: routed,
+      scopedCase: () => (context, caseFileId, releasedItemId) =>
+        leadScopedTurn(
+          database.db,
+          context,
+          (assertCurrent) => deskFor(database.db, context, { ...deskDeps, assertCurrent }),
+          now,
+        )(caseFileId, releasedItemId),
       notifier: createHandymanNotifier(database.db, providers),
       providers,
       payments,

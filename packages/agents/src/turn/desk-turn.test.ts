@@ -7,6 +7,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   JOB_LIST_SUBJECT,
+  holdItem,
+  releaseItem,
   SAFETY_LINES,
   appendTurn,
   ledgerEntry,
@@ -2144,4 +2146,78 @@ describe('a reply with the quote promise taken out', () => {
     ["Thanks. I'll prepare the quote and send it over.", 'Thanks.'],
     ['Thanks. Which room is it?', 'Thanks. Which room is it?'],
   ])('%j becomes %j', (text, kept) => expect(withoutQuotePromise(text)).toBe(kept));
+});
+
+it.each([false, true])(
+  'answers only the released question, using a reopening template when expired: %s',
+  async (expired) => {
+    let now = new Date('2026-10-20T10:00:00Z');
+    const { door } = leadDoor(
+      [
+        {
+          tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check wallpapering' } }],
+        },
+        final('silent'),
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: 'Yes, we do wallpapering. How many walls is it?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      { now: () => now },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do wallpapering?' });
+    const item = file.held[0]!;
+    const other = holdItem(file, {
+      approver: item.approver,
+      asked: 'Check the separate date',
+      reason: 'date_unconfirmed',
+      missing: { kind: 'rule', name: 'date_unconfirmed' },
+    });
+    if (!other.ok) throw new Error(other.reason);
+    const released = releaseItem(file, item.id, item.approver, 'Please answer this question');
+    if (!released.ok) throw new Error(released.reason);
+    if (expired) now = new Date('2026-10-23T10:00:00Z');
+    const callsBeforeRelease = agentCalls(door).length;
+    const result = await door.desk.released(file, item.id);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(1);
+    const sent = door.gate.sent[0]!;
+    if (expired) {
+      expect(sent.template).toMatchObject({
+        id: 'answer_ready_reopen_v1',
+        variables: { '2': 'Do you do wallpapering?' },
+      });
+      expect(agentCalls(door)).toHaveLength(callsBeforeRelease);
+    } else {
+      expect(sent.body).toBe('Yes, we do wallpapering. How many walls is it?');
+    }
+    expect(file.held.map((held) => held.id)).toContain(other.value.id);
+    await door.desk.released(file, item.id);
+    expect(door.gate.sent).toHaveLength(1);
+  },
+);
+
+it('fills every contextual web acknowledgement variable from the enquiry and clock', async () => {
+  const { door } = leadDoor([
+    { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] },
+    final(),
+  ]);
+  await door.message({
+    from: DRAMA_PHONE,
+    channel: 'form',
+    text: 'Two internal doors to hang and a lock to fit',
+  });
+  expect(door.gate.sent).toHaveLength(1);
+  expect(door.gate.sent[0]!.template).toMatchObject({
+    id: 'web_enquiry_ack_context',
+    variables: { '2': 'Two internal doors to hang and a lock to fit', '3': 'today' },
+  });
+  expect(door.gate.sent[0]!.body).not.toContain('{{');
 });

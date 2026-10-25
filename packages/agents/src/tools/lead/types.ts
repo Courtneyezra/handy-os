@@ -135,7 +135,7 @@ export interface LeadCase {
 }
 
 /** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */
-export type LeadTrigger = 'inbound' | 'nudge' | 'scoped';
+export type LeadTrigger = 'inbound' | 'nudge' | 'scoped' | 'released';
 
 export interface QuoteLineSummary {
   id: string;
