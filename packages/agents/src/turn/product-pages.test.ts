@@ -16,6 +16,7 @@ import { runLeadTurn } from './loop';
 import {
   latestLinks,
   linksIn,
+  namedProductsIn,
   productNamedIn,
   PRODUCT_LINK_READS_PER_TURN,
   readLinkedProducts,
@@ -80,6 +81,59 @@ describe('the links a turn reads', () => {
   it('names the product a link’s path names, for a page that cannot be read', () => {
     expect(productNamedIn(LINK)).toBe('brimley 2 door wardrobe');
     expect(productNamedIn('https://shop.example.invalid/p/12345')).toBeNull();
+  });
+});
+
+describe('a product named without a link', () => {
+  it('reads a brand with a model, a range or a size, and nothing looser', () => {
+    const cases: [string, string[]][] = [
+      ['Can you fit a Velux GGL CK02 blind?', ['Velux GGL CK02']],
+      ['I need an IKEA PAX 200cm wardrobe built', ['IKEA PAX 200cm']],
+      ['Samsung QE55Q80C on the wall please', ['Samsung QE55Q80C']],
+      ['Sony Bravia XR-55A80L', ['Sony Bravia XR-55A80L']],
+      ['Vogels WALL 3345 bracket', ['Vogels WALL 3345']],
+      ['IKEA wardrobe please', []],
+      ['Ring doorbell', []],
+      ['Hi, my tap drips. NG9 2AB', []],
+      ['Nottingham NG9 please', []],
+      ['Monday 3pm works', []],
+      ['Flat 2B, Lenton', []],
+      ['call me on 07700 900123', []],
+      ['The Brimley wardrobe', []],
+    ];
+    for (const [text, named] of cases) expect(namedProductsIn(text), text).toEqual(named);
+  });
+
+  it('searches for it inside the same cap, after the links, and not again when a link already names it', async () => {
+    const searched: string[] = [];
+    await readLinkedProducts(withLink('Could you put up an IKEA PAX 200cm wardrobe?'), ports(null, searched));
+    expect(searched).toEqual([
+      'IKEA PAX 200cm assembly or fitting instructions: time, people and fixings needed',
+    ]);
+
+    const capped: string[] = [];
+    await readLinkedProducts(
+      withLink(`${LINK} and ${LINK}-oak, plus a Velux GGL CK02 blind`),
+      ports(BARE, capped),
+    );
+    expect(capped).toHaveLength(2);
+    expect(capped.join(' ')).not.toContain('Velux');
+
+    const once: string[] = [];
+    await readLinkedProducts(withLink(`${LINK} it's the Brimley 2 door one`), ports(BARE, once));
+    expect(once).toHaveLength(1);
+  });
+
+  it('shows a named product with its search, and leaves out one that was not searched', async () => {
+    const [named] = await readLinkedProducts(withLink('Can you fit a Velux GGL CK02 blind?'), ports(null));
+    expect(named).toMatchObject({ url: null, named: 'Velux GGL CK02', message: 3 });
+    const shown = renderLinkedProducts([named!])!;
+    expect(shown).toContain('"named_by_the_customer": "Velux GGL CK02"');
+    expect(shown).toMatch(/two-person build/);
+    expect(renderLinkedProducts([{ ...named!, search: null }])).toBeNull();
+    expect(
+      await readLinkedProducts(withLink('Can you fit a Velux GGL CK02 blind?'), { facts: () => [] }),
+    ).toEqual([]);
   });
 });
 
@@ -175,7 +229,7 @@ describe('the turn loop and a linked product', () => {
     expect(searches).toEqual([expect.objectContaining({ role: 'lead', maxSearches: 1 })]);
     expect(result.calls.some((c) => c.costPence === 0.8 && c.inputTokens === 900)).toBe(true);
     const lead = client.calls.find((c) => c.role === 'lead')!;
-    expect(lead.user).toContain('Product pages the customer linked');
+    expect(lead.user).toContain('Products the customer linked or named');
     expect(lead.user).toContain('About three hours, two people.');
     expect(lead.system).not.toContain('Brimley');
     expect(JSON.stringify(result.decisions)).not.toContain('example.invalid');

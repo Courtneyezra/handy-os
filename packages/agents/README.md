@@ -428,7 +428,12 @@ ask what they already say, and to ask only what a page cannot know, such as the 
   when the gateway cannot be reached. Each call runs at most one search. Its tokens and the
   $10-a-thousand search fee are on its record, on the turn's calls and on the spend meter; a gateway
   call with the plugin is metered as at least one search.
-- **Caps.** Two links and two searches a turn (`PRODUCT_LINK_READS_PER_TURN`,
+- **A product named without a link** (the captain, 25 Oct 2026: "yes add search when they name a
+  product") is searched for the same way, after the links: `namedProductsIn` reads a listed brand
+  followed by a model code, a range or a size (Velux GGL CK02, IKEA PAX 200cm), or any capitalised
+  word followed by a longer model code, and never a brand with only a common noun after it, a time,
+  a flat number or a postcode district. Its search goes in the case beside the pages.
+- **Caps.** Two links and two searches a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
   `WEB_SEARCHES_PER_TURN`).
 - **The words are data.** Page and search text reach the model only in the case, the turn's first
   message, marked as the retailer's and the web's words; never in the system prompt and never on an
@@ -438,7 +443,7 @@ ask what they already say, and to ask only what a page cannot know, such as the 
 - **The runner** serves invented pages from `tools/conversations/fixtures/pages/` (`setup.pages`), so
   no test fetches a retailer. Proved by [`product-links.test.ts`](src/product-links/product-links.test.ts),
   [`product-pages.test.ts`](src/turn/product-pages.test.ts), [`search.test.ts`](src/models/search.test.ts)
-  and the golden conversations 159 and 160.
+  and the golden conversations 159 to 161.
 
 ## The case router (WP1)
 

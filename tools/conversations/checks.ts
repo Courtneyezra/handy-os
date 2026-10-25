@@ -52,6 +52,8 @@ export interface TurnObservation {
   callTask: boolean;
   /** Product links the lead agent's turn read (`readProductLink`). */
   linksRead?: number;
+  /** Web searches for a product the customer linked or named that answered during the turn. */
+  productSearches?: number;
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
@@ -162,6 +164,8 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(o.callsPlaced > 0, `${o.callsPlaced} calls`);
     case 'product_link_read':
       return result((o.linksRead ?? 0) > 0, `${o.linksRead ?? 0} product links read`);
+    case 'product_searched':
+      return result((o.productSearches ?? 0) > 0, `${o.productSearches ?? 0} product searches`);
     case 'call_task_raised':
       return result(o.callTask);
     case 'routes_to_handyman':

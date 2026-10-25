@@ -271,13 +271,19 @@ async function preparePlay(
   // ---- the worker: the desk as production runs it, and the queue's handlers ----------------------
   // The models: scripted while the customer's history is seeded, then the run's own client.
   let models: ModelClient = client;
+  let searchesMade = 0;
+  let seenSearches = 0;
   const routed: ModelClient = {
     structured: (call) => models.structured(call),
     step: (call) => {
       if (!models.step) throw new Error('this model client cannot run the lead agent');
       return models.step(call);
     },
-    search: (call) => (models.search ? models.search(call) : Promise.resolve(cannotSearch(call))),
+    search: async (call) => {
+      const found = models.search ? await models.search(call) : cannotSearch(call);
+      if (found.answer) searchesMade += 1;
+      return found;
+    },
   };
   // A link the customer sends reads as the scenario's invented page, through the real extractor; any
   // other link is not found, and nothing reaches the network.
@@ -670,6 +676,8 @@ async function preparePlay(
     seenCalls = voice.placed.length;
     const links = linksRead - seenLinks;
     seenLinks = linksRead;
+    const searches = searchesMade - seenSearches;
+    seenSearches = searchesMade;
     const handed = [...(await handedToBen())].filter(([key]) => !before.has(key));
     const cards = handed.filter(([key]) => key.startsWith('card:')).map(([, label]) => label);
     const held = handed.filter(([key]) => key.startsWith('held:')).map(([, label]) => label);
@@ -690,6 +698,7 @@ async function preparePlay(
         held,
         callsPlaced,
         linksRead: links,
+        productSearches: searches,
         callTask: false,
         notServiceable: false,
         optedOut: false,
@@ -807,6 +816,7 @@ async function preparePlay(
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
       callsPlaced,
       linksRead: links,
+      productSearches: searches,
       callTask: (callTask?.n ?? 0) > 0,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
@@ -869,6 +879,7 @@ async function preparePlay(
     seenSends = providers.messaging.sent.length;
     seenCalls = voice.placed.length;
     seenLinks = linksRead;
+    seenSearches = searchesMade;
     models = client;
   }
   if (errors.length) notes.push(...errors.splice(0).map((e) => `while seeding: ${e}`));

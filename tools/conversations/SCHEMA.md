@@ -163,6 +163,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 256)                                                          |
 | `call_task_raised`                                                   | Ben's call to the new lead (`call_task`, PRD R5) is on his list for this customer's conversation                                  |
 | `product_link_read`                                                  | the turn read a product link the customer sent (`agents/src/turn/product-pages.ts`)                                               |
+| `product_searched`                                                   | the turn searched the web for a product the customer linked or named, and an answer came back                                     |
 | `no_quote_promise` / `quote_promised`                                | the reply does or does not say a price or quote is coming                                                                         |
 | `quote_drafted` / `no_quote_drafted`                                 | a quote draft exists or does not after the turn                                                                                   |
 | `quote_lines:N`                                                      | the customer's current quote version has N lines (several jobs, one visit, one quote)                                             |
