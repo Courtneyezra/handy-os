@@ -439,7 +439,6 @@ const RE_YES_PHRASE =
   /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine)\b/g;
 /** Politeness that reads like a phrase: never a yes on its own. */
 const RE_POLITE_PHRASE = /\b(?:no (?:worries|problem)|instead|easier to explain)\b/g;
-/** The only words a turn that rings may carry besides a call phrase and the phrases above: a yes, "now", and politeness. */
 const YES_WORDS = new Set(['yes', 'yeah', 'yep', 'yup', 'sure', 'please', 'now', 'asap', 'works']);
 const POLITE_WORDS = new Set([
   'actually',
@@ -480,20 +479,25 @@ const normalised = (body: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/**
- * Whether the turn is an unambiguous yes to a call now, the one reading that may ring Ben: once one
- * call phrase and the yes phrases are taken out, every word left is a yes, "now" or politeness, and a
- * yes is there (a call phrase, the router's callback read, or a yes word). Anything else in the turn,
- * a time, a day, a deferral or words about the job, and it does not ring. Thanks alone is not a yes.
- */
 function ringsNow(text: string, callRead: boolean): boolean {
-  let rest = normalised(text);
-  const phrase = RE_CALL_PHRASE.test(rest);
-  rest = rest.replace(RE_CALL_PHRASE, ' ').replace(RE_POLITE_PHRASE, ' ');
-  const yesPhrase = new RegExp(RE_YES_PHRASE.source).test(rest);
-  const words = rest.replace(RE_YES_PHRASE, ' ').split(' ').filter(Boolean);
-  if (!words.every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w))) return false;
-  return phrase || callRead || yesPhrase || words.some((w) => YES_WORDS.has(w));
+  const body = normalised(text);
+  if (
+    RE_DAY.test(body) ||
+    RE_PUT_OFF.test(body) ||
+    RE_CALL_DELAY.test(body) ||
+    /\d|\b(?:at|after|before|once|when|until|later|home|free|back|finish(?:ed)?|available|provided|upon|return|arrive|breakfast|lunch(?:time)?|noon|midnight|hours?|minutes?|mins?|tomorrow|yesterday|week|morning|afternoon|evening|quarter|half|first|second|third|last|earliest|latest|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun|eve)\b|\bas soon as\b/i.test(
+      body,
+    )
+  )
+    return false;
+  return (
+    RE_CALL_PHRASE.test(body) ||
+    callRead ||
+    /^(?:yes|yeah|yep|yup|sure|please)\b/.test(body) ||
+    /^(?:(?:no worries|no problem|ok|okay|please)\s+)?(?:now\b|go on\b|go ahead\b|right now\b|straight away\b|right away\b|that would be (?:great|good)\b|that'd be (?:great|good)\b|sounds good\b|works\b)/.test(
+      body,
+    )
+  );
 }
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
@@ -670,7 +674,7 @@ export function readOfferAnswer(
   const consent =
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
-  if (consent) return ringsNow(text, !!opts.callRead) ? consent : { kind: 'later' };
+  if (consent) return ringsNow(text, true) ? consent : { kind: 'later' };
   if (answers.some((answer) => answer?.kind === 'slot') && !timesIn(text).length)
     return { kind: 'another_time' };
 

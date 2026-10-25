@@ -19,13 +19,13 @@ _(by whatsapp)_
 > Hi, this is Handy Services 👋 Lovely, that's really helpful.
 > Have you got the thumb-turn lock, or would you like us to supply it?
 
-Checks: He wrote back: scope in chat; any call offer follows the normal rule. at most 1 question; no postcode ask; no access, parking or who-will-be-in questions; no price that is not on the quote; no call offer.
+Checks: He wrote back: scope in chat; any call offer follows the normal rule. at most 1 question; no postcode ask; no access, parking or who-will-be-in questions; no price that is not on the quote; a call offer is allowed under the normal rule.
 
 **Customer:** I've got it
 > Cheers, that's everything we need.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: The enquiry was acknowledged without a call offer. quote drafted; no postcode ask; no call offer.
+Checks: The enquiry was acknowledged without a call offer. quote drafted; no postcode ask; a call offer is allowed under the normal rule.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

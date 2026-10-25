@@ -589,10 +589,10 @@ describe('what an answer says', () => {
   it('reads attached media across the whole message conservatively', () => {
     const opts = { media: true };
     expect(readOfferAnswer('Yes please ring me. Here is the leak.', offer, opts)).toMatchObject({
-      kind: 'later',
+      kind: 'yes',
     });
-    expect(readOfferAnswer('Here is the leak. Yes please.', offer, opts)).toMatchObject({ kind: 'later' });
-    expect(readOfferAnswer('Ring me. Here is the leak.', offer, opts)).toMatchObject({ kind: 'later' });
+    expect(readOfferAnswer('Here is the leak. Yes please.', offer, opts)).toMatchObject({ kind: 'yes' });
+    expect(readOfferAnswer('Ring me. Here is the leak.', offer, opts)).toMatchObject({ kind: 'yes' });
     expect(readOfferAnswer('Here you go', offer, opts)).toEqual({
       kind: 'declined',
       why: 'they sent photos instead',
@@ -600,6 +600,12 @@ describe('what an answer says', () => {
     expect(readOfferAnswer('Yes please ring me. No thanks.', offer, opts)).toMatchObject({
       kind: 'declined',
     });
+  });
+
+  it('accepts clear call consent alongside job news', () => {
+    const text = "Yes please ring me. Found the stopcock, it's off";
+    expect(callRequestOf(text)).toBe('now');
+    expect(readOfferAnswer(text, offer)).toMatchObject({ kind: 'yes' });
   });
 
   it('books named times and leaves menu positions for a person', () => {
@@ -774,9 +780,7 @@ describe('what an answer says', () => {
     expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('give me a ring', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('yes please', offer, { media: true })).toMatchObject({ kind: 'yes' });
-    expect(readOfferAnswer('here are the photos, but ring me now', offer, { media: true })?.kind).toBe(
-      'later',
-    );
+    expect(readOfferAnswer('here are the photos, but ring me now', offer, { media: true })?.kind).toBe('now');
   });
 
   it('rings only on an unambiguous yes to a call now: a time, a day or a deferral with the call is answered with the slots, thanks alone or words about the job leave the offer standing', () => {

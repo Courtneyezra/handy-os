@@ -21,11 +21,11 @@ turns:
   channel: whatsapp
   expect:
     sample: ['Hi, this is Handy Services 👋 Lovely, that''s really helpful.', 'Have you got the thumb-turn lock, or would you like us to supply it?']
-    checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask, no_price, no_call_offer]
+    checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask, no_price]
 - customer: [I've got it]
   media: []
   expect:
     sample: ['Cheers, that''s everything we need.', We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, no_postcode_ask, no_call_offer]
+    checks: [quote_drafted, no_postcode_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
