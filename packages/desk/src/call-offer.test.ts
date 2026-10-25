@@ -1066,3 +1066,39 @@ it.each([
     kind: 'later',
   });
 });
+
+it.each([
+  'at noon',
+  'at midday',
+  'at midnight',
+  'at three',
+  'at half past three',
+  'quarter to four',
+  'later',
+  'tonight',
+])('keeps an unplaceable requested time out of the immediate and exact-slot paths: %s', (timing) => {
+  const now = new Date('2026-10-23T09:15:00Z');
+  const today = slot('2026-10-23T14:00:00Z', 'Friday 23 October, 3pm');
+  const text = `Could you call me ${timing}?`;
+  expect(callRequestOf(text)).toBe('timed');
+  expect(requestedSlot(text, [today], now)).toBeNull();
+  expect(pickedSlot(text, [today], now)).toBeNull();
+  for (const reply of [text, `Yes please. ${text}`]) {
+    expect(readOfferAnswer(reply, { slots: [today], nowOffered: true }, { now })?.kind).toMatch(
+      /^(later|another_time)$/,
+    );
+  }
+});
+
+it('preserves the supported half-hour clock format', () => {
+  const now = new Date('2026-10-23T08:15:00Z');
+  const morning = slot('2026-10-23T09:30:00Z', 'Friday 23 October, 10:30am');
+  const text = 'Could you call me at half 10?';
+  expect(callRequestOf(text)).toBe('timed');
+  expect(requestedSlot(text, [morning], now)).toEqual(morning);
+  expect(pickedSlot(text, [morning], now)).toEqual(morning);
+  expect(readOfferAnswer(text, { slots: [morning], nowOffered: true }, { now })).toEqual({
+    kind: 'slot',
+    slot: morning,
+  });
+});

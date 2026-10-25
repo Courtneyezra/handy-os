@@ -523,3 +523,17 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
       expect(moneyBesidePaying(said), said).toBeNull();
   });
 });
+
+it.each([
+  ['You fitted my tap last year, now a bathroom tile has cracked, can you replace it?', false],
+  ['You fitted my tap last year and now a bathroom tile has cracked.', false],
+  ['You fitted my tap last year, also a bathroom tile has cracked.', false],
+  ['You fitted my tap last year, another tile has cracked.', false],
+  ['You fitted my tap last year, a bathroom tile has cracked.', false],
+  ['You fitted my tap. A bathroom tile has cracked.', false],
+  ['You fitted it, a tile cracked.', false],
+  ['The tap you fitted is leaking again.', true],
+  ['You fitted my tap last year, now it has cracked.', true],
+] as const)('keeps complaint attribution on the same subject: %s', (text, complaint) => {
+  expect(complaintMatch(text) !== null).toBe(complaint);
+});

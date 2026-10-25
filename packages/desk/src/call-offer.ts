@@ -462,6 +462,8 @@ const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
 const RE_QUALIFIED_CALL_TIME =
   /\b(?:after|before|around|about|between|until|from|by|past|not at)\s+(?:\d|half\b|noon\b|midnight\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)/i;
+const RE_UNPLACED_CLOCK_TIME =
+  /\b(?:at\s+(?:half(?!\s+\d)|quarter|noon|midday|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|(?:half|quarter)\s+(?:past|to)\b)/i;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
 const RE_ROUTINE_TIMING =
@@ -546,7 +548,8 @@ function slotPickOnly(text: string): boolean {
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
-  if (RE_QUALIFIED_CALL_TIME.test(text)) return [];
+  if (RE_QUALIFIED_CALL_TIME.test(text) || RE_UNPLACED_CLOCK_TIME.test(text) || RE_CALL_DELAY.test(text))
+    return [];
   text = callTimeWords(text);
   const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
   for (const m of Array.from(text.matchAll(RE_TIME))) {
@@ -627,6 +630,8 @@ export const REQUESTED_CALL_SLOTS = 30;
 export function callRequestOf(text: string): 'now' | 'timed' | null {
   if (!asksForCall(text)) return null;
   return RE_QUALIFIED_CALL_TIME.test(text) ||
+    RE_UNPLACED_CLOCK_TIME.test(text) ||
+    RE_ROUTINE_TIMING.test(text) ||
     timesIn(text).length ||
     RE_DAY.test(text) ||
     RE_CALL_DELAY.test(text) ||
@@ -676,12 +681,10 @@ export function readOfferAnswer(
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
   if (consent) {
+    if (RE_QUALIFIED_CALL_TIME.test(text) || RE_UNPLACED_CLOCK_TIME.test(text)) return { kind: 'later' };
     if (
       !opts.emergency &&
-      (RE_QUALIFIED_CALL_TIME.test(text) ||
-        RE_ROUTINE_TIMING.test(text) ||
-        RE_CALL_DELAY.test(text) ||
-        timesIn(text).length > 0)
+      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
     )
       return { kind: 'later' };
     return consent;
@@ -715,7 +718,7 @@ function readOfferSentence(
     (namesTheCall || RE_TIMING_START.test(body))
   )
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
-  if (RE_QUALIFIED_CALL_TIME.test(body)) return { kind: 'another_time' };
+  if (RE_QUALIFIED_CALL_TIME.test(body) || RE_UNPLACED_CLOCK_TIME.test(body)) return { kind: 'another_time' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);
