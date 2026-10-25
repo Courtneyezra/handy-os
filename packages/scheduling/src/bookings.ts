@@ -16,11 +16,25 @@ import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays } from './resolver';
-import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
-import { isDay, weekdayOf } from './uk-time';
+import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
+import { isDay, ukParts, weekdayOf } from './uk-time';
 
 const { bookings, tasks } = schema;
 
+/** UK slot start as an instant, including summer time. Slot starts never land in a DST gap. */
+export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Date {
+  const halves = dayHalves(window);
+  const period = halves[slot === 'pm' ? 'pm' : 'am'];
+  const start = period?.start;
+  const time =
+    start === undefined
+      ? SLOT_TIMES[slot].start
+      : `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`;
+  const [hour, minute] = time.split(':').map(Number);
+  const utc = new Date(`${day}T${time}:00Z`);
+  const parts = ukParts(utc);
+  return new Date(utc.getTime() - ((parts.hour - hour!) * 60 + parts.minute - minute!) * 60_000);
+}
 /** How long a place is kept for a customer who has pressed pay. */
 export const SLOT_HOLD_MINUTES = 20;
 
@@ -277,6 +291,7 @@ export async function holdSlot(
     heldBy: input.by,
     heldAt: now,
     holdExpiresAt,
+    startsAt: bookedStart(days[0]!, slot, capacities[0]?.window),
     earlyStartRequest: input.earlyStartRequest
       ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
       : null,
@@ -573,7 +588,7 @@ async function placeAt(
   booking: BookingRow,
   minutes: number,
   now: Date,
-): Promise<{ slot: SlotType; days: string[] } | null> {
+): Promise<{ slot: SlotType; days: string[]; window?: DayCapacity['window'] } | null> {
   const capacities = await capacityOverDays(
     scope,
     {
@@ -589,14 +604,15 @@ async function placeAt(
     const other = preferred === 'am' ? 'pm' : 'am';
     for (const capacity of capacities) {
       for (const slot of [preferred, other] as const) {
-        if (capacity.freeMinutes[slot] >= minutes) return { slot, days: [capacity.day] };
+        if (capacity.freeMinutes[slot] >= minutes)
+          return { slot, days: [capacity.day], window: capacity.window };
       }
     }
     return null;
   }
   for (let i = 0; i < capacities.length; i++) {
     const days = workingDaysFrom(capacities.slice(i), minutes);
-    if (days) return { slot: 'full_day', days };
+    if (days) return { slot: 'full_day', days, window: capacities[i]!.window };
   }
   return null;
 }
@@ -644,6 +660,11 @@ export async function rewalkBooking(
       firstDay: day,
       lastDay: placed.days.at(-1)!,
       minutes: input.minutes,
+      // The same day and part keeps the start it was given; a new place starts as his hours there say.
+      startsAt:
+        day === booking.firstDay && placed.slot === booking.slot
+          ? booking.startsAt
+          : bookedStart(day, placed.slot, placed.window),
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
   await appendEvent(scope, {
@@ -760,6 +781,8 @@ export async function recordImportedBooking(
     heldBy: input.by,
     heldAt: now,
     holdExpiresAt,
+    // The current app books the standard slot times, so that is when an imported visit starts.
+    startsAt: bookedStart(input.days[0]!, input.slot),
     confirmedAt: now,
   });
   await appendEvent(scope, {

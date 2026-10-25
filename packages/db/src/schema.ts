@@ -1810,6 +1810,13 @@ export const bookings = pgTable(
     heldAt: at('held_at').notNull(),
     /** When an unpaid hold stops counting. */
     holdExpiresAt: at('hold_expires_at').notNull(),
+    /**
+     * When the visit starts: the morning, afternoon or full day of his own hours on its first day,
+     * kept when the place is given (held, moved, imported) so a later change to his diary cannot
+     * move it. Null on a booking made before 25 Oct 2026, under the standard slot times: its start
+     * is that standard slot's (`bookingStart`, @handy-os/scheduling).
+     */
+    startsAt: at('starts_at'),
     confirmedAt: at('confirmed_at'),
     releasedAt: at('released_at'),
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),

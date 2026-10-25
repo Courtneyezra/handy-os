@@ -568,6 +568,13 @@
       "when": 1792937030388,
       "tag": "0080_availability_exception_cleared",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1792950115572,
+      "tag": "0081_booking_starts_at",
+      "breakpoints": true
     }
   ]
 }
