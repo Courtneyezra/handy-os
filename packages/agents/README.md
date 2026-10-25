@@ -259,7 +259,7 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
 - **Product links.** On a scoping turn, a product link in the customer's latest messages is read,
-  and the web searched for what it leaves out, before the first round; see
+  and the web searched for how it is assembled or fitted, before the first round; see
   [product links](#product-links). Proved by [`product-pages.test.ts`](src/turn/product-pages.test.ts).
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
@@ -400,7 +400,7 @@ below names the test or journey that proves it.
 A customer who sends a link to something they want assembled or fitted (flat-pack furniture, a TV
 bracket, a light, a door, a blind) has told us what the page says (the captain, 25 Oct 2026). On a
 scoping turn, before the lead agent's first round, the loop reads each link in the customer's
-latest messages and searches the web for what the page leaves out
+latest messages and searches the web for how it is assembled or fitted
 ([`product-pages.ts`](src/turn/product-pages.ts)); the agent is told to scope from the facts, never to
 ask what they already say, and to ask only what a page cannot know, such as the wall.
 
@@ -419,8 +419,9 @@ ask what they already say, and to ask only what a page cannot know, such as the 
   OpenGraph and product meta tags, then the page's readable text trimmed to a budget: name, brand,
   retailer, the retailer's price, dimensions, weight, assembly and fitting lines, what is in the box,
   and instruction documents by title and address only.
-- **The search** runs only when a page gives no assembly or fitting lines, or cannot be read (then
-  for the product its link names), with a query naming the product and nothing of the customer. It
+- **The search** runs beside each link read, for how the product is assembled or fitted, by the
+  name the page gives or, when it cannot be read, the name its link carries; the query names the
+  product and nothing of the customer. It
   is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
   direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
   engine, which is Anthropic's search for a Claude model, under `DATA_POLICY`; the standby takes it

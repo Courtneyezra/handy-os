@@ -16,7 +16,7 @@
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
  *               instead of sending it; at `auto` it goes as it always has.
  *   links       on a scoping turn, a product link in the customer's latest words is read, and the
- *               web searched for what it leaves out, before the first round (`product-pages.ts`);
+ *               web searched for how it is assembled or fitted, before the first round (`product-pages.ts`);
  *               the facts go in the case as the retailer's and the web's words.
  *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
  *               while the loop runs, and on a turn that did not escalate its brief is recorded

@@ -3,8 +3,9 @@
  * 2026: a customer who links to something they want assembled or fitted has told us what the page
  * says). On a scoping turn, each link in the customer's latest messages is read through the
  * `readProductLink` port (the safe fetcher, `../product-links`), and the web is searched through
- * `webSearch` only for what the page leaves out: how it is assembled or fitted when the page does
- * not say, or the product named in the link when the page cannot be read. Both are capped a turn.
+ * `webSearch` for how the product is assembled or fitted (the captain: "general web search would
+ * help"), by the name the page gives or, when it cannot be read, the name its link carries. Both
+ * are capped a turn.
  *
  * Read in code, not by a tool the model calls: the scoping state's request is at the provider's
  * grammar limit, and one more tool of any kind, strict or not, had every round refused live
@@ -99,8 +100,8 @@ export async function readLinkedProducts(c: LeadCase, ports: LeadPorts): Promise
   for (const product of read) {
     if (!ports.webSearch || searches >= WEB_SEARCHES_PER_TURN) break;
     const name = product.page?.name ?? productNamedIn(product.url);
-    if (!name || (product.page && product.page.assembly.length)) continue;
-    const query = safeQuery(`${name} assembly or fitting: time, people and fixings needed`);
+    if (!name) continue;
+    const query = safeQuery(`${name} assembly or fitting instructions: time, people and fixings needed`);
     if (!query) continue;
     searches++;
     const found = await ports.webSearch(query).catch(() => null);

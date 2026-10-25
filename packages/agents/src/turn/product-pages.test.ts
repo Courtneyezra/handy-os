@@ -83,25 +83,25 @@ describe('the links a turn reads', () => {
 });
 
 describe('reading a linked product', () => {
-  it('searches nothing when the page says how it is assembled', async () => {
+  it('searches the web for how it is assembled, naming the product and nothing else', async () => {
     const searched: string[] = [];
     const [product] = await readLinkedProducts(withLink(), ports(ASSEMBLED, searched));
     expect(product).toMatchObject({
       url: LINK,
       message: 3,
       page: { name: 'Brimley 2 door wardrobe', assembly: ['Two person assembly, about 3 hours.'] },
-      search: null,
     });
-    expect(searched).toEqual([]);
-  });
-
-  it('searches for the assembly when the page does not say, naming the product and nothing else', async () => {
-    const searched: string[] = [];
-    const [product] = await readLinkedProducts(withLink(), ports(BARE, searched));
     expect(searched).toEqual([
-      'Brimley 2 door wardrobe assembly or fitting: time, people and fixings needed',
+      'Brimley 2 door wardrobe assembly or fitting instructions: time, people and fixings needed',
     ]);
     expect(product!.search?.answer).toMatch(/two-person build/);
+  });
+
+  it('searches no more than the turn allows', async () => {
+    const searched: string[] = [];
+    const c = withLink(`${LINK} and ${LINK}-oak and ${LINK}-white`);
+    await readLinkedProducts(c, ports(BARE, searched));
+    expect(searched).toHaveLength(2);
   });
 
   it('searches for the product the link names when the page cannot be read', async () => {
@@ -109,7 +109,7 @@ describe('reading a linked product', () => {
     const [product] = await readLinkedProducts(withLink(), ports(null, searched));
     expect(product).toMatchObject({ page: null, unread: 'the retailer answered 404' });
     expect(searched).toEqual([
-      'brimley 2 door wardrobe assembly or fitting: time, people and fixings needed',
+      'brimley 2 door wardrobe assembly or fitting instructions: time, people and fixings needed',
     ]);
   });
 
