@@ -633,11 +633,18 @@ async function preparePlay(
     );
     for (const r of rows) out.set(`card:${r.id}`, r.reason);
     const files = await database.admin<{
-      record: { held?: { id: string; exception?: { kind?: string } | null }[] };
+      record: {
+        held?: { id: string; exception?: { kind?: string } | null }[];
+        runs?: { runId: string; decision: string | null; summary?: string | null }[];
+      };
     }>('select record from case_files where business_id=$1 and party_id=$2', [business.businessId, partyId]);
-    for (const f of files)
+    for (const f of files) {
       for (const h of f.record.held ?? [])
         out.set(`held:${h.id}`, `held${h.exception?.kind ? `:${h.exception.kind}` : ''}`);
+      // What the desk wrote about each run, for reading a turn back: not a check.
+      for (const r of f.record.runs ?? [])
+        out.set(`run:${r.runId}`, `${r.decision ?? 'no decision'}: ${(r.summary ?? '').slice(0, 300)}`);
+    }
     return out;
   }
 
@@ -651,6 +658,7 @@ async function preparePlay(
     const handed = [...(await handedToBen())].filter(([key]) => !before.has(key));
     const cards = handed.filter(([key]) => key.startsWith('card:')).map(([, label]) => label);
     const held = handed.filter(([key]) => key.startsWith('held:')).map(([, label]) => label);
+    const deskRuns = handed.filter(([key]) => key.startsWith('run:')).map(([, label]) => label);
     const routedOn = burst.some((id) => routedToHandyman.has(id));
     if (!partyId)
       return {
@@ -663,6 +671,7 @@ async function preparePlay(
         bookedFor: null,
         routerAttachments: [],
         routerReadings: [],
+        deskRuns,
         routedToHandyman: routedOn,
         cards,
         held,
@@ -779,6 +788,7 @@ async function preparePlay(
         : null,
       routerAttachments: routed.map((r) => r.attachment),
       routerReadings: [...communication, ...routed].map((r) => r.reading),
+      deskRuns,
       routedToHandyman: routedOn,
       cards,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],

@@ -40,6 +40,8 @@ export interface TurnObservation {
   routerAttachments: string[];
   /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
   routerReadings: string[];
+  /** What the desk recorded about each run of the turn (its decision and summary), for reading it back. */
+  deskRuns: string[];
   /** The burst went to the handyman who holds the job, not to the desk. */
   routedToHandyman: boolean;
   /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */
