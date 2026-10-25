@@ -154,6 +154,7 @@ export const DOMAIN_TABLES = [
   'knowledge_base_entries',
   'knowledge_base_versions',
   'setting_versions',
+  'setting_proposals',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -438,6 +439,21 @@ export const EVENT_REGISTRY = {
     subject: 'settings',
     version: 2,
     payload: z.strictObject({ key: z.string().min(1), version: z.number().int().positive().optional() }),
+  },
+  /** A founder setting change asked for, waiting for its co-sign. The value stays in the row. */
+  'setting.proposed': {
+    subject: 'setting_proposals',
+    version: 1,
+    payload: z.strictObject({ settingId: z.string().min(1), signer: z.enum(['ben', 'second_signer']) }),
+  },
+  /** A waiting change co-signed (and made live), declined, withdrawn by a newer one, or gone stale. */
+  'setting.proposal_decided': {
+    subject: 'setting_proposals',
+    version: 1,
+    payload: z.strictObject({
+      settingId: z.string().min(1),
+      status: z.enum(['approved', 'declined', 'withdrawn', 'stale']),
+    }),
   },
   /** One value in a setting's history, written with the change that made it. The value stays in the row. */
   'setting.version_recorded': {

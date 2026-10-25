@@ -4,7 +4,14 @@
  * change itself, with a reason if the founder gives one. A change goes live only as previewed: if
  * the value or the setting moved since, the preview is asked for again.
  */
-import type { FounderSettingEdit, FounderSettingEditId, FounderSettingPreview } from '@handy-os/contracts';
+import {
+  POSTCODE_DISTRICT_PATTERN,
+  POSTCODE_DISTRICT_POINTS,
+  type FounderSettingEdit,
+  type FounderSettingEditId,
+  type FounderSettingPreview,
+  type FounderSettingSigner,
+} from '@handy-os/contracts';
 import { Button, KeyValue } from '@handy-os/ui';
 import { useRef, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api/client';
@@ -86,6 +93,21 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
       fields[`${option.option}.price`] = asPounds(option.fixedPence);
       fields[`${option.option}.percent`] = String(option.percent);
     }
+  } else if (id === 'deposit') {
+    const e = edit as FounderSettingEdit<'deposit'>;
+    fields.labour = String(e.labourPercent);
+    fields.payInFull = String(e.payInFullPercent);
+  } else if (id === 'pay_share') {
+    fields.share = String((edit as FounderSettingEdit<'pay_share'>).percent);
+  } else if (id === 'service_area') {
+    const chosen = (edit as FounderSettingEdit<'service_area'>).districts;
+    for (const district of chosen) flags[`d:${district}`] = true;
+    fields.extra = chosen.filter((d) => !(d in POSTCODE_DISTRICT_POINTS)).join(', ');
+  } else if (id === 'cancellation') {
+    const e = edit as FounderSettingEdit<'cancellation'>;
+    fields.freeHours = String(e.freeHours);
+    fields.after = e.after;
+    fields.kept = e.keptPence === null ? '' : asPounds(e.keptPence);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -146,8 +168,95 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       options.flatMap((o) => [o.fixedPence, o.percent]),
     );
   }
+  if (id === 'deposit') {
+    const [labour, payInFull] = [toWhole(fields.labour!), toWhole(fields.payInFull!)];
+    return all({ labourPercent: labour, payInFullPercent: payInFull }, [labour, payInFull]);
+  }
+  if (id === 'pay_share') {
+    const share = toWhole(fields.share!);
+    return all({ percent: share }, [share]);
+  }
+  if (id === 'service_area') {
+    const typed = fields
+      .extra!.split(/[\s,]+/)
+      .map((d) => d.trim().toUpperCase())
+      .filter(Boolean);
+    if (typed.some((d) => !POSTCODE_DISTRICT_PATTERN.test(d))) return null;
+    const picked = Object.keys(flags)
+      .filter((k) => k.startsWith('d:') && flags[k])
+      .map((k) => k.slice(2));
+    const districts = [...new Set([...picked, ...typed])].sort();
+    return districts.length ? { districts } : null;
+  }
+  if (id === 'cancellation') {
+    const hours = toWhole(fields.freeHours!);
+    const after = fields.after as FounderSettingEdit<'cancellation'>['after'];
+    const kept = after === 'keep_part' ? toPence(fields.kept!) : null;
+    return all({ freeHours: hours, after, keptPence: kept }, [hours, after === 'keep_part' ? kept : 0]);
+  }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
+}
+
+/** The districts to pick from, as dots placed by their approximate middles: a map, not a list. */
+function AreaMap({
+  chosen,
+  toggle,
+}: {
+  chosen: (district: string) => boolean;
+  toggle: (district: string) => void;
+}) {
+  const points = Object.entries(POSTCODE_DISTRICT_POINTS);
+  const lats = points.map(([, p]) => p.latitude);
+  const lons = points.map(([, p]) => p.longitude);
+  const [minLat, maxLat, minLon, maxLon] = [
+    Math.min(...lats),
+    Math.max(...lats),
+    Math.min(...lons),
+    Math.max(...lons),
+  ];
+  const x = (lon: number) => 20 + ((lon - minLon) / (maxLon - minLon)) * 360;
+  const y = (lat: number) => 20 + ((maxLat - lat) / (maxLat - minLat)) * 200;
+  return (
+    <svg
+      viewBox="0 0 400 240"
+      role="group"
+      aria-label="Postcode districts on the map"
+      style={{ width: '100%', maxWidth: 520 }}
+    >
+      {points.map(([district, p]) => {
+        const on = chosen(district);
+        return (
+          <g
+            key={district}
+            role="checkbox"
+            aria-checked={on}
+            aria-label={district}
+            tabIndex={0}
+            style={{ cursor: 'pointer' }}
+            onClick={() => toggle(district)}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                toggle(district);
+              }
+            }}
+          >
+            <circle
+              cx={x(p.longitude)}
+              cy={y(p.latitude)}
+              r={13}
+              fill={on ? 'var(--amber-500, #f59e0b)' : 'var(--slate-100, #f1f5f9)'}
+              stroke="var(--slate-500, #64748b)"
+            />
+            <text x={x(p.longitude)} y={y(p.latitude) + 3} fontSize={8} textAnchor="middle">
+              {district}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
 
 const words = (name: string) => name.replaceAll('_', ' ');
@@ -274,6 +383,76 @@ function Fields({
         ))}
       </>
     );
+  if (id === 'deposit')
+    return (
+      <>
+        <Amount label="Deposit on labour" unit="%" value={form.fields.labour!} onChange={field('labour')} />
+        <Amount
+          label="Off for paying in full"
+          unit="%"
+          value={form.fields.payInFull!}
+          onChange={field('payInFull')}
+        />
+      </>
+    );
+  if (id === 'pay_share')
+    return (
+      <Amount
+        label="Handyman pay share of labour"
+        unit="%"
+        value={form.fields.share!}
+        onChange={field('share')}
+      />
+    );
+  if (id === 'service_area')
+    return (
+      <>
+        <p className="hs-tiny">Tap the districts we work in.</p>
+        <AreaMap
+          chosen={(district) => form.flags[`d:${district}`] ?? false}
+          toggle={(district) =>
+            set((f) => ({
+              ...f,
+              flags: { ...f.flags, [`d:${district}`]: !(f.flags[`d:${district}`] ?? false) },
+            }))
+          }
+        />
+        <Field label="Other districts, not on the map (separated by commas)">
+          <input
+            className="hs-field"
+            value={form.fields.extra!}
+            onChange={(e) => field('extra')(e.target.value)}
+          />
+        </Field>
+      </>
+    );
+  if (id === 'cancellation')
+    return (
+      <>
+        <Field label="Free to cancel until this many hours before the booked day">
+          <input
+            className="hs-field"
+            inputMode="numeric"
+            value={form.fields.freeHours!}
+            onChange={(e) => field('freeHours')(e.target.value)}
+          />
+        </Field>
+        <Field label="After that">
+          <select
+            className="hs-field"
+            value={form.fields.after!}
+            onChange={(e) => field('after')(e.target.value)}
+          >
+            <option value="keep_deposit">The deposit is kept</option>
+            <option value="keep_part">Part of the deposit is kept</option>
+            <option value="refund_all">The deposit is refunded anyway</option>
+          </select>
+        </Field>
+        {form.fields.after === 'keep_part' ? (
+          <Amount label="Kept of the deposit" unit="£" value={form.fields.kept!} onChange={field('kept')} />
+        ) : null}
+      </>
+    );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />
   );
@@ -327,11 +506,14 @@ export function FounderSettingEditor({
   id,
   label,
   edit,
+  signer = 'founder',
   onDone,
 }: {
   id: FounderSettingEditId;
   label: string;
   edit: unknown;
+  /** Who co-signs a change: none, Ben, or a second staff signer. */
+  signer?: FounderSettingSigner;
   onDone: () => void;
 }) {
   const revision = useRef(0);
@@ -339,7 +521,11 @@ export function FounderSettingEditor({
   const [previewed, setPreviewed] = useState<{ value: unknown; preview: FounderSettingPreview } | null>(null);
   const [reason, setReason] = useState('');
   const preview = usePost('founderSettingPreview', { settingId: id }, []);
-  const save = usePost('founderSettingSave', { settingId: id }, ['founderSettings', 'founderView']);
+  const save = usePost('founderSettingSave', { settingId: id }, [
+    'founderSettings',
+    'founderView',
+    'settingProposals',
+  ]);
   const value = valueOf(id, edit, form);
   const set = (change: (f: Form) => Form) => {
     revision.current += 1;
@@ -403,8 +589,21 @@ export function FounderSettingEditor({
                 .then(onDone, () => undefined)
             }
           >
-            Make it live
+            {signer === 'ben'
+              ? 'Send to Ben to co-sign'
+              : signer === 'second_signer'
+                ? 'Send for a second signer'
+                : 'Make it live'}
           </Button>
+          {signer !== 'founder' ? (
+            <p className="hs-tiny hs-mut">
+              It goes live once{' '}
+              {signer === 'ben'
+                ? 'Ben co-signs it'
+                : 'another member of staff who can change settings co-signs it'}
+              .
+            </p>
+          ) : null}
           {save.isError ? (
             <p role="alert" className="hs-alert">
               {failureWords(save.error)}

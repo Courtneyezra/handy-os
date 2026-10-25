@@ -34,6 +34,7 @@ import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
+import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { MarkScoped } from './MarkScoped';
@@ -990,6 +991,21 @@ function OpeningInvoices() {
   );
 }
 
+/** The founder setting changes waiting for Ben's co-sign (D8): his to make live, or to decline. */
+function SettingsToCosign() {
+  const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const forBen = proposals.data?.proposals.filter((proposal) => proposal.signer === 'ben') ?? [];
+  if (!forBen.length) return null;
+  return (
+    <section aria-label="Settings to co-sign" className="hs-stack">
+      <h2>Settings to co-sign</h2>
+      {forBen.map((proposal) => (
+        <SettingProposalCard key={proposal.id} proposal={proposal} />
+      ))}
+    </section>
+  );
+}
+
 export function DeskExceptions() {
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const me = useRoute('me');
@@ -1015,6 +1031,7 @@ export function DeskExceptions() {
             : 'Only what needs a decision shows here.'
         }
       />
+      <SettingsToCosign />
       {!!queue.data.leads?.length && (
         <section aria-label="Speed to lead" className="hs-stack">
           <h2>Speed to lead</h2>

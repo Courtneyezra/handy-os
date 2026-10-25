@@ -575,6 +575,20 @@
       "when": 1792950115572,
       "tag": "0081_booking_starts_at",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1792967330022,
+      "tag": "0082_faithful_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1792967333344,
+      "tag": "0083_guard_setting_proposals",
+      "breakpoints": true
     }
   ]
 }

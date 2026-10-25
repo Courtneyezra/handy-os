@@ -11,7 +11,12 @@ import {
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { ROUTER_ESCALATIONS } from './router';
-import { FOUNDER_SETTING_GROUPS, FOUNDER_SETTING_SIGNERS } from './settings';
+import {
+  CancellationPolicy,
+  FOUNDER_SETTING_GROUPS,
+  FOUNDER_SETTING_SIGNERS,
+  ServiceAreaDistricts,
+} from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
@@ -1153,6 +1158,28 @@ export type FounderView = z.infer<typeof FounderView>;
 export const FOUNDER_SETTING_SOURCES = ['set', 'default', 'code'] as const;
 export type FounderSettingSource = (typeof FOUNDER_SETTING_SOURCES)[number];
 
+/**
+ * A change waiting for its co-sign (the captain's answer D8): Ben's for the settings that touch his
+ * working day or money, a second staff signer's for the handyman pay share. It goes live only when a
+ * person other than the one who asked co-signs it, and only if the setting has not changed since.
+ */
+export const SETTING_PROPOSAL_STATUSES = ['pending', 'approved', 'declined', 'withdrawn', 'stale'] as const;
+export type SettingProposalStatus = (typeof SETTING_PROPOSAL_STATUSES)[number];
+export const SettingProposalView = z.object({
+  id: z.string().min(1),
+  settingId: z.string().min(1),
+  label: z.string().min(1),
+  signer: z.enum(FOUNDER_SETTING_SIGNERS),
+  changes: z.array(z.object({ label: z.string().min(1), before: z.string(), after: z.string() })),
+  notes: z.array(z.string().min(1)),
+  reason: z.string().nullable(),
+  proposedBy: z.string().min(1),
+  proposedAt: at,
+  /** Whether the person asking may co-sign it: they hold the signer's capability and did not ask for it. */
+  canDecide: z.boolean(),
+});
+export type SettingProposalView = z.infer<typeof SettingProposalView>;
+
 /** One founder setting as it stands: what it is now, in plain words, and its last change. */
 export const FounderSettingView = z.object({
   id: z.string().min(1),
@@ -1167,6 +1194,8 @@ export const FounderSettingView = z.object({
   edit: z.unknown().nullable(),
   /** The latest change to any of its keys; null while nobody has changed it. */
   lastChange: z.object({ by: z.string().min(1), at, versions: z.number().int().nonnegative() }).nullable(),
+  /** A change asked for and waiting for its co-sign; null when none waits. */
+  pending: SettingProposalView.nullable().optional(),
 });
 export type FounderSettingView = z.infer<typeof FounderSettingView>;
 
@@ -1222,6 +1251,13 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  deposit: z.strictObject({
+    labourPercent: z.number().int().min(0).max(50),
+    payInFullPercent: z.number().int().min(0).max(10),
+  }),
+  pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
+  service_area: z.strictObject({ districts: ServiceAreaDistricts }),
+  cancellation: CancellationPolicy,
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<
@@ -2671,6 +2707,20 @@ export const API_ROUTES = {
     anyOf: ['settings.manage'],
     body: FounderSettingSave,
     response: FounderSettingView,
+  },
+  /** The changes waiting for a co-sign: Ben's on his queue, a second signer's on the settings page. */
+  settingProposals: {
+    path: '/v1/settings/proposals',
+    anyOf: ['approvals.decide', 'settings.manage'],
+    response: z.object({ proposals: z.array(SettingProposalView) }),
+  },
+  /** Co-sign a change, or decline it. Whoever asked for it may not. */
+  settingProposalDecide: {
+    path: '/v1/settings/proposals/:proposalId',
+    method: 'POST',
+    anyOf: ['approvals.decide', 'settings.manage'],
+    body: z.strictObject({ decision: z.enum(['approve', 'decline']) }),
+    response: z.object({ status: z.enum(SETTING_PROPOSAL_STATUSES) }),
   },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',

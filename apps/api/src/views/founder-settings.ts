@@ -12,9 +12,19 @@ import {
   type FounderSettingSource,
   type FounderSettingsView,
   type FounderSettingView,
+  type SettingProposalView,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { approvedKnowledge, knowledgeTokenValues, readRefundLimit } from '@handy-os/desk';
+import {
+  approvedKnowledge,
+  knowledgeTokenValues,
+  listPendingProposals,
+  readCancellationPolicy,
+  readRefundLimit,
+  readServiceArea,
+  type CosignSigner,
+  type SettingProposal,
+} from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
 import {
   loadEmergencyRate,
@@ -73,8 +83,12 @@ async function statements(
   const { settings: pricing } = await loadPricingSettings(scope);
   const autonomy = [...stored.keys()].filter((key) => key.startsWith('autonomy.level:')).length;
   const callFirst = stored.get('call.first_enabled') !== false;
-  const approved = (await approvedKnowledge(scope)).length;
+  const knowledge = await approvedKnowledge(scope);
+  const approved = knowledge.length;
+  const botLineSigned = knowledge.some((entry) => entry.key === 'are_you_a_bot');
   const told = await knowledgeTokenValues(scope);
+  const area = await readServiceArea(scope);
+  const cancelling = await readCancellationPolicy(scope);
   const offered = Object.values(options).filter((option) => option.enabled);
 
   return {
@@ -91,7 +105,18 @@ async function statements(
       ],
     },
     signed_lines: {
-      summary: `${approved} approved ${approved === 1 ? 'answer' : 'answers'} in the knowledge base; the lines you sign join them in a later release`,
+      summary: botLineSigned
+        ? `${approved} approved ${approved === 1 ? 'answer' : 'answers'} in the knowledge base, the bot line you signed among them`
+        : `${approved} approved ${approved === 1 ? 'answer' : 'answers'} in the knowledge base; the bot line waits for your signature`,
+      facts: [
+        { label: 'Where they are signed', value: 'The Knowledge base page on the desk' },
+        {
+          label: 'The bot line',
+          value: botLineSigned
+            ? 'Signed'
+            : 'Drafted in the captain’s words, waiting for its facts checked and your signature',
+        },
+      ],
     },
     call_offer: {
       summary: callFirst
@@ -166,14 +191,24 @@ async function statements(
     },
     pay_share: { summary: `${percent(pricing.handymanLabourSharePercent)} of the labour` },
     service_area: {
-      summary: 'Not set: each handyman’s own radius decides who is offered a job',
-      facts: told.area_summary ? [{ label: 'What customers are told', value: told.area_summary }] : [],
+      summary: area
+        ? `${area.length} ${area.length === 1 ? 'district' : 'districts'}: ${area.join(', ')}`
+        : 'Not set: customers are told the website’s area, and each handyman’s radius decides who is offered a job',
+      facts: told.area_summary
+        ? [{ label: 'What customers are told', value: `We cover ${told.area_summary}.` }]
+        : [],
     },
     work_we_cover: {
       summary: 'Gas, electrical installation, regulated, structural and outside work are turned away',
     },
     cancellation: {
-      summary: 'As the knowledge base tells customers, until it is a setting',
+      summary: `Free until ${cancelling.freeHours} hours before; ${
+        cancelling.after === 'keep_deposit'
+          ? 'after that the deposit is kept'
+          : cancelling.after === 'keep_part'
+            ? `after that ${pounds(cancelling.keptPence!)} of the deposit is kept`
+            : 'the deposit is always refunded'
+      }`,
       facts: [
         ...(told.cancellation_terms ? [{ label: 'Cancelling', value: told.cancellation_terms }] : []),
         ...(told.reschedule_terms ? [{ label: 'Moving the date', value: told.reschedule_terms }] : []),
@@ -200,13 +235,59 @@ async function changedByLabel(scope: BusinessScope, actor: string): Promise<stri
   return actor.startsWith('system:') ? 'The system' : actor;
 }
 
+/** Who is looking: whether they may co-sign a waiting change is theirs to know. */
+export interface SettingsViewer {
+  actor: string;
+  mayCosign: (signer: CosignSigner) => boolean;
+}
+
+/** A waiting change as the queue and the settings page show it. */
+async function proposalView(
+  scope: BusinessScope,
+  proposal: SettingProposal,
+  viewer: SettingsViewer,
+): Promise<SettingProposalView> {
+  const preview = proposal.preview as { changes?: SettingProposalView['changes']; notes?: string[] };
+  return {
+    id: proposal.id,
+    settingId: proposal.settingId,
+    label: FOUNDER_SETTINGS.find((entry) => entry.id === proposal.settingId)?.label ?? proposal.settingId,
+    signer: proposal.signer,
+    changes: preview.changes ?? [],
+    notes: preview.notes ?? [],
+    reason: proposal.reason,
+    proposedBy: await changedByLabel(scope, proposal.proposedBy),
+    proposedAt: proposal.proposedAt.toISOString(),
+    canDecide: proposal.proposedBy !== viewer.actor && viewer.mayCosign(proposal.signer),
+  };
+}
+
+/** The changes waiting for a co-sign, oldest first. */
+export async function settingProposals(
+  scope: BusinessScope,
+  viewer: SettingsViewer,
+): Promise<{ proposals: SettingProposalView[] }> {
+  const proposals: SettingProposalView[] = [];
+  for (const proposal of await listPendingProposals(scope))
+    proposals.push(await proposalView(scope, proposal, viewer));
+  return { proposals };
+}
+
 /** One founder setting as it stands; null for an id that is not one. */
-export async function founderSetting(scope: BusinessScope, id: string): Promise<FounderSettingView | null> {
-  const view = await founderSettings(scope);
+export async function founderSetting(
+  scope: BusinessScope,
+  id: string,
+  viewer: SettingsViewer,
+): Promise<FounderSettingView | null> {
+  const view = await founderSettings(scope, viewer);
   return view.groups.flatMap((group) => group.settings).find((setting) => setting.id === id) ?? null;
 }
 
-export async function founderSettings(scope: BusinessScope): Promise<FounderSettingsView> {
+export async function founderSettings(
+  scope: BusinessScope,
+  viewer: SettingsViewer,
+): Promise<FounderSettingsView> {
+  const waiting = new Map((await listPendingProposals(scope)).map((p) => [p.settingId, p]));
   const keys = FOUNDER_SETTINGS.flatMap((entry) => entry.keys);
   const rows = await scope.tx
     .select({
@@ -257,6 +338,7 @@ export async function founderSettings(scope: BusinessScope): Promise<FounderSett
       summary: it.summary,
       facts: it.facts ?? [],
       edit: isFounderSettingEditId(entry.id) ? await currentEdit(scope, entry.id) : null,
+      pending: waiting.has(entry.id) ? await proposalView(scope, waiting.get(entry.id)!, viewer) : null,
       lastChange: latest
         ? {
             by: await changedByLabel(scope, latest.changedBy),

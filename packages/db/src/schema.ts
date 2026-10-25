@@ -96,6 +96,7 @@ import {
   ROLES,
   SENDER_CHANNELS,
   SETTING_KINDS,
+  SETTING_PROPOSAL_STATUSES,
   SKU_KINDS,
   KB_ENTRY_STATUSES,
   KB_FACT_CHECKS,
@@ -2021,6 +2022,8 @@ export const settingVersions = pgTable(
     value: jsonb('value').notNull(),
     reason: text('reason'),
     changedBy: text('changed_by').notNull(),
+    /** Who co-signed the change, where it needed a co-sign (`setting_proposals`); null otherwise. */
+    cosignedBy: text('cosigned_by'),
     changedAt: at('changed_at').notNull().defaultNow(),
   },
   (t) => [
@@ -2030,6 +2033,50 @@ export const settingVersions = pgTable(
     check('setting_versions_version_check', sql`${t.version} > 0`),
     check('setting_versions_reason_check', sql`${t.reason} is null or length(${t.reason}) between 1 and 500`),
     isActor('setting_versions_changed_by_check', t.changedBy),
+    check(
+      'setting_versions_cosigned_by_check',
+      sql`${t.cosignedBy} is null or (${t.cosignedBy} ~ '^party:' and ${t.cosignedBy} <> ${t.changedBy})`,
+    ),
+  ],
+);
+
+/**
+ * A founder setting change waiting for its co-sign (the captain's answer D8): the value asked for in
+ * the settings page's terms, the value it replaces, and what its preview showed. One waits per setting
+ * at a time; a newer one withdraws it. It goes live only when someone other than the person who asked
+ * co-signs it, and only while the setting still holds the value it replaces.
+ */
+export const settingProposals = pgTable(
+  'setting_proposals',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The founder setting (`FOUNDER_SETTINGS` in @handy-os/contracts). */
+    settingId: text('setting_id').notNull(),
+    signer: text('signer', { enum: ['ben', 'second_signer'] }).notNull(),
+    edit: jsonb('edit').notNull(),
+    base: jsonb('base').notNull(),
+    preview: jsonb('preview').notNull(),
+    reason: text('reason'),
+    status: text('status', { enum: SETTING_PROPOSAL_STATUSES }).notNull().default('pending'),
+    proposedBy: text('proposed_by').notNull(),
+    proposedAt: at('proposed_at').notNull().defaultNow(),
+    decidedBy: text('decided_by'),
+    decidedAt: at('decided_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    uniqueIndex('setting_proposals_pending_key')
+      .on(t.businessId, t.settingId)
+      .where(sql`${t.status} = 'pending'`),
+    oneOf('setting_proposals_status_check', t.status, SETTING_PROPOSAL_STATUSES),
+    oneOf('setting_proposals_signer_check', t.signer, ['ben', 'second_signer']),
+    isActor('setting_proposals_proposed_by_check', t.proposedBy),
+    check(
+      'setting_proposals_reason_check',
+      sql`${t.reason} is null or length(${t.reason}) between 1 and 500`,
+    ),
+    check('setting_proposals_decided_check', sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`),
   ],
 );
 

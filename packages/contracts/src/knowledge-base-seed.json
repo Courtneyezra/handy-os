@@ -137,6 +137,15 @@
       "words": "Yes, we tidy up and take away the debris from the job when we finish.",
       "source": "handyservices-app public website copy: /v2 included items (tidy-up and debris removal after we finish).",
       "factCheck": "needed"
+    },
+    {
+      "key": "are_you_a_bot",
+      "topic": "other",
+      "question": "Am I talking to a bot or a real person?",
+      "words": "You're chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you'd rather talk.",
+      "source": "The captain's answer D7 to the settings design report, 25 Oct 2026: an honest one-line answer, these words, signed by the founder on the Knowledge base page.",
+      "factCheck": "needed",
+      "factCheckNote": "The captain's own words (D7); before signing, check it is true that Ben and the team see every conversation."
     }
   ]
 }

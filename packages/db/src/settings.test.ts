@@ -113,7 +113,14 @@ describe('writeSetting', () => {
         changedAt: at,
       });
       expect(await readSettingHistory(scope, 'pricing.deposit_percent')).toEqual([
-        { version: 1, value: 35, reason: 'More of the labour up front', changedBy: founder, changedAt: at },
+        {
+          version: 1,
+          value: 35,
+          reason: 'More of the labour up front',
+          changedBy: founder,
+          cosignedBy: null,
+          changedAt: at,
+        },
       ]);
       expect(await eventsFor(scope, written.settingId)).toEqual([
         { type: 'setting.changed', payload: { key: 'pricing.deposit_percent', version: 1 }, actor: founder },

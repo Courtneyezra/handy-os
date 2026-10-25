@@ -278,6 +278,16 @@ export const ScenarioFile = z
               limits: z.array(z.string().min(1)).min(1),
             })
             .optional(),
+          /** The service area setting (area.districts) the area entry's {area_summary} is filled from. */
+          service_area: z.array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/)).min(1).optional(),
+          /** The cancellation terms setting (policy.cancellation) {cancellation_terms} is filled from. */
+          cancellation: z
+            .strictObject({
+              free_hours: z.number().int().min(0).max(168),
+              after: z.enum(['keep_deposit', 'keep_part', 'refund_all']),
+              kept_pence: z.number().int().positive().nullable().default(null),
+            })
+            .optional(),
         })
         .optional(),
     }),

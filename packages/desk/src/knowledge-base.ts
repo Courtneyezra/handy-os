@@ -15,6 +15,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  areaWords,
+  cancellationWords,
   DATE_CHANGE_FEE_PENCE,
   DATE_CHANGE_FREE_HOURS,
   KB_TOKENS,
@@ -36,6 +38,7 @@ import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { OFFICE_HOURS } from './uk-clock';
+import { readCancellationPolicy, readServiceArea } from './business-policy';
 
 const { knowledgeBaseEntries: entries, knowledgeBaseVersions: versions } = schema;
 
@@ -156,12 +159,9 @@ export async function knowledgeEntry(scope: BusinessScope, entryId: string): Pro
   return (await listKnowledgeBase(scope)).find((entry) => entry.id === entryId) ?? null;
 }
 
-/** The area we cover, until it is a setting (the old website's copy; ruling 267's seed). */
+/** The area we cover until the business sets its districts (the old website's copy; ruling 267's seed). */
 export const AREA_SUMMARY_DEFAULT =
   'Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover';
-/** What cancelling costs, until it is a setting (the old website's cancellation page). */
-export const CANCELLATION_TERMS_DEFAULT =
-  'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours we keep £75 of it to cover the slot';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const clock = (hour: number) => (hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`);
@@ -193,6 +193,12 @@ async function insuranceCover(scope: BusinessScope, now: Date): Promise<string |
   return `${policy.data.limits.join(' and ')}, underwritten by ${policy.data.insurer}`;
 }
 
+/** The area in words: the business's districts once it has set them, the website's copy until then. */
+async function areaSummary(scope: BusinessScope): Promise<string> {
+  const districts = await readServiceArea(scope);
+  return districts ? areaWords(districts) : AREA_SUMMARY_DEFAULT;
+}
+
 /** Each token's value now (`KB_TOKENS`); null where it has none yet. */
 export async function knowledgeTokenValues(
   scope: BusinessScope,
@@ -203,8 +209,8 @@ export async function knowledgeTokenValues(
     reschedule_terms: `free up to ${DATE_CHANGE_FREE_HOURS} hours before your booked day; inside ${DATE_CHANGE_FREE_HOURS} hours there's a ${pounds(DATE_CHANGE_FEE_PENCE)} reschedule fee`,
     reissue_uplift: `${REISSUE_UPLIFT_BPS / 100}%`,
     insurance_cover: await insuranceCover(scope, now),
-    area_summary: AREA_SUMMARY_DEFAULT,
-    cancellation_terms: CANCELLATION_TERMS_DEFAULT,
+    area_summary: await areaSummary(scope),
+    cancellation_terms: cancellationWords(await readCancellationPolicy(scope)),
   };
 }
 

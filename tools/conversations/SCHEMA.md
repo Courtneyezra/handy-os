@@ -123,6 +123,9 @@ exit code and the run's status) until the captain answers and the line is remove
     their [seeded state](../../packages/desk/README.md#the-knowledge-base).
     `insurance_policy: {insurer, valid_from, valid_until, limits}` sets the insurance policy setting
     the insurance entry's `{insurance_cover}` is filled from.
+    `service_area: [districts]` sets the service area (`area.districts`) the area entry's
+    `{area_summary}` is filled from, and `cancellation: {free_hours, after, kept_pence}` the
+    cancellation terms (`policy.cancellation`) `{cancellation_terms}` is filled from.
   - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
     on WhatsApp unless a turn says otherwise.
   - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a

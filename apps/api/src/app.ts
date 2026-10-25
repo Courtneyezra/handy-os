@@ -134,9 +134,17 @@ import {
 import { deskBrief } from './views/brief';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
-import { founderSetting, founderSettings } from './views/founder-settings';
 import {
+  founderSetting,
+  founderSettings,
+  settingProposals,
+  type SettingsViewer,
+} from './views/founder-settings';
+import {
+  CosignRefused,
+  decideProposal,
   previewSettingEdit,
+  ProposalClosedError,
   saveSettingEdit,
   SettingEditRefused,
   StalePreviewError,
@@ -566,6 +574,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   // The founder's settings: what a change would do, then the change itself, only as previewed.
+  const viewerOf = (principal: Principal): SettingsViewer => ({
+    actor: partyActor(principal.partyId),
+    mayCosign: (signer) => can(principal, signer === 'ben' ? 'approvals.decide' : 'settings.manage'),
+  });
   for (const key of ['founderSettingPreview', 'founderSettingSave'] as const) {
     const route = API_ROUTES[key];
     app.post(route.path, async (c) => {
@@ -585,7 +597,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         if (!body.success) return refuse(400, 'invalid');
         const saved = await withBusiness(auth.db, principal, async (scope) => {
           await saveSettingEdit(scope, settingId, { ...body.data, by: partyActor(principal.partyId) });
-          return founderSetting(scope, settingId);
+          return founderSetting(scope, settingId, viewerOf(principal));
         });
         return c.json(API_ROUTES.founderSettingSave.response.parse(saved));
       } catch (error) {
@@ -597,6 +609,36 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   }
+  serve('settingProposals', ({ scope, principal }) => settingProposals(scope, viewerOf(principal)));
+  // A co-sign makes the waiting change live, or declines it; never by the person who asked for it.
+  app.post(API_ROUTES.settingProposalDecide.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.settingProposalDecide;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const proposalId = c.req.param('proposalId');
+    if (!isUuid(proposalId)) return refuse(404, 'not_found');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const status = await withBusiness(auth.db, principal, (scope) =>
+        decideProposal(scope, proposalId, {
+          decision: body.data.decision,
+          by: partyActor(principal.partyId),
+          mayCosign: viewerOf(principal).mayCosign,
+        }),
+      );
+      if (status === 'stale')
+        return c.json({ error: 'stale', reason: 'the setting changed since this was asked for' }, 409);
+      return c.json(route.response.parse({ status }));
+    } catch (error) {
+      if (error instanceof CosignRefused) return c.json({ error: 'forbidden', reason: error.message }, 403);
+      if (error instanceof ProposalClosedError)
+        return error.status === 'not found'
+          ? refuse(404, 'not_found')
+          : c.json({ error: 'closed', reason: error.message }, 409);
+      throw error;
+    }
+  });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
@@ -627,7 +669,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
-  serve('founderSettings', ({ scope }) => founderSettings(scope));
+  serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;

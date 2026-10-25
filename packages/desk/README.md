@@ -94,8 +94,10 @@ Words never type a value the business acts on: they name it as a `{token}` (`KB_
 `{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
 `{cancellation_terms}`), filled in from its current value whenever the words are read
 (`knowledgeTokenValues`: the desk's hours, the date-change fee constants, the reissue uplift, the
-insurance policy setting while it is current, and code defaults for the two that are not settings
-yet). An entry naming a token with no value, such as the insurance entry before the policy is set
+insurance policy setting while it is current, the service area (`area.districts`, in words by
+`areaWords`; the website's copy until the business sets its districts) and the cancellation terms
+(`policy.cancellation`, in words by `cancellationWords`; the captain's terms until set). Both are read
+in `business-policy.ts` (`business-policy.test.ts`). An entry naming a token with no value, such as the insurance entry before the policy is set
 or after it lapses, reaches no agent; an unknown token is refused when the words are written.
 
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
@@ -283,3 +285,14 @@ decisions for turns attributed to that case's job (`apps/worker/src/case-routing
 Existing human-controlled threads are backfilled by migration 0059, retaining the actor from their
 latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
 executes the migration and proves actor selection, business separation and the unchanged desk threads.
+
+## Founder setting changes waiting for a co-sign
+
+A founder setting that touches Ben's working day or money (the deposit, the service area, the
+cancellation terms) or what handymen are paid (the pay share) does not go live when the founder saves
+it: `proposeSettingChange` (`setting-proposals.ts`) records the change with the value it replaces and
+what its preview showed, withdrawing any change already waiting on that setting, and it waits for its
+co-sign (the captain's answer D8). Ben co-signs on his queue; a second staff signer co-signs the pay
+share. The settings page's edits make it live, with both names in the setting's history, only when
+someone other than the asker co-signs it and only while the setting still holds the value it
+replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).

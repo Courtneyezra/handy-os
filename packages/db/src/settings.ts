@@ -31,6 +31,8 @@ export interface SettingWrite {
   reason?: string | null;
   /** When the change happened, for a clock that is not the wall clock. */
   at?: Date;
+  /** Who co-signed it, where the change needed a co-sign: a person other than `by`. */
+  cosignedBy?: Actor | null;
 }
 
 export interface SettingWritten {
@@ -45,6 +47,7 @@ export interface SettingVersion {
   value: unknown;
   reason: string | null;
   changedBy: string;
+  cosignedBy: string | null;
   changedAt: Date;
 }
 
@@ -66,6 +69,7 @@ async function recordVersion(
   changedBy: string,
   changedAt: Date,
   by: Actor,
+  cosignedBy: string | null = null,
 ): Promise<void> {
   const id = randomUUID();
   await scope.tx.insert(settingVersions).values({
@@ -77,6 +81,7 @@ async function recordVersion(
     value: row.value,
     reason: row.reason,
     changedBy,
+    cosignedBy,
     changedAt,
   });
   await appendEvent(scope, {
@@ -147,6 +152,7 @@ export async function writeSetting(scope: BusinessScope, write: SettingWrite): P
     write.by,
     at,
     write.by,
+    write.cosignedBy ?? null,
   );
   await appendEvent(scope, {
     type: 'setting.changed',
@@ -167,6 +173,7 @@ export async function readSettingHistory(scope: BusinessScope, key: string): Pro
       value: settingVersions.value,
       reason: settingVersions.reason,
       changedBy: settingVersions.changedBy,
+      cosignedBy: settingVersions.cosignedBy,
       changedAt: settingVersions.changedAt,
     })
     .from(settingVersions)
