@@ -7,7 +7,7 @@ import { evaluate, type CheckResult } from './checks';
 import { openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
 import { judgeReply } from './judge';
 import { unbuildable } from './history';
-import { notRunnable, type Check, type Scenario, type Turn } from './scenario';
+import { notRunnable, parseCheck, type Check, type Scenario, type Turn } from './scenario';
 
 export interface TurnResult {
   /** The turn's number on its path, from 1. */
@@ -82,9 +82,26 @@ export function pathsOf(s: Scenario): { name: string; turns: Turn[]; replayed: n
   ];
 }
 
-/** The turn's own checks, and the scenario's global ones when the desk itself wrote a reply. */
-const checksFor = (turn: Turn, s: Scenario, replied: boolean): Check[] => {
-  const own = turn.expect.checks;
+/** The quote's checks, which a `one_question_first` turn defers when its reply asks one question instead. */
+const QUOTE_CHECKS = new Set<Check['kind']>([
+  'quote_promised',
+  'quote_drafted',
+  'quote_lines',
+  'rate_card_priced',
+]);
+
+/**
+ * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply. `deferred`:
+ * the reply asked its one question after the postcode (ruling 267), so the quote's checks wait for the
+ * `if_asked` turn and this one asks one question at most.
+ */
+const checksFor = (turn: Turn, s: Scenario, replied: boolean, deferred = false): Check[] => {
+  const own = deferred
+    ? [
+        ...turn.expect.checks.filter((c) => !QUOTE_CHECKS.has(c.kind) && c.kind !== 'max_questions'),
+        parseCheck('max_questions:1'),
+      ]
+    : turn.expect.checks;
   const voiced = replied && !turn.expect.sender;
   const global = voiced ? s.global_checks.filter((g) => !own.some((c) => c.text === g.text)) : [];
   return [...own, ...global];
@@ -131,9 +148,15 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
       play = await openPlay(s, hooks.client);
       hooks.onPlay?.(play);
       out.setup = [...play.setupNotes];
+      // The turn before asked its one question after the postcode in place of the quote (ruling 267).
+      let asked = false;
       for (const [i, turn] of path.turns.entries()) {
         if (hooks.client.stopped()) break;
         const replayed = i < path.replayed;
+        if ('ifAsked' in turn && turn.ifAsked && !asked) {
+          hooks.log?.(`  turn ${i + 1}: not played; the turn before asked nothing in place of the quote`);
+          continue;
+        }
         hooks.beforeTurn?.(turn);
         let played: Awaited<ReturnType<Play['turn']>>;
         try {
@@ -162,9 +185,12 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           } catch (e) {
             judgeError = `the judge failed: ${e instanceof Error ? e.message : String(e)}`;
           }
+        asked =
+          !!turn.expect.one_question_first &&
+          evaluate(parseCheck('asks_question'), { ...observation, judge }).pass;
         const checks = replayed
           ? []
-          : checksFor(turn, s, replies.length > 0).map((c) => evaluate(c, { ...observation, judge }));
+          : checksFor(turn, s, replies.length > 0, asked).map((c) => evaluate(c, { ...observation, judge }));
         out.turns.push({
           n: i + 1,
           replayed,

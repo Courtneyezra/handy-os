@@ -402,7 +402,7 @@ describe('the lead turn loop', () => {
     });
     const text = renderCase(c, 'inbound', configFor('chat_scoping'));
     expect(text).toMatch(
-      /questions after a reminder .*q2\.1.*If the reply answers one, record the supplied fact/,
+      /questions to let go, after a reminder .*q2\.1.*If the reply answers one, record the supplied fact/,
     );
     expect(text).toMatch(/questions the customer has not answered yet: none/);
     const scoped = leadCase({

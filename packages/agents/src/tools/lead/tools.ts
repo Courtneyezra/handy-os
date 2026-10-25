@@ -38,7 +38,13 @@ import {
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
-import { gate, questionBudgetOf, transition as jobTransition, type GateMissingField } from '@handy-os/domain';
+import {
+  gate,
+  questionBudgetOf,
+  requiredFields,
+  transition as jobTransition,
+  type GateMissingField,
+} from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { FACT_TOPICS } from './business-facts';
@@ -260,18 +266,52 @@ export function scopingQuestionsIn(text: string): string[] {
   return questionsIn(text).filter((q) => !isCallInvitation(q));
 }
 
+type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
+  Partial<Pick<LeadCase, 'location' | 'benMarkedScoped' | 'state'>>;
+
 /** The questions the agent asked that still wait on the customer (`questions.ts`). */
-export function unansweredQuestions(
-  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-): OpenQuestion[] {
-  return openQuestionsOf(leadCase, (q) => isCallInvitation(q));
+export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
+  return openQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
 }
 
-/** Reminded questions to settle from the reply or let go as not known (`letGoQuestionsOf`). */
-export function letGoQuestions(
-  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-): OpenQuestion[] {
-  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q));
+/**
+ * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones, and
+ * every one with a later reply once the question after the postcode has its answer (ruling 267).
+ */
+export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
+  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+}
+
+/**
+ * The one question after the postcode (ruling 267, the captain, 25 Oct 2026: "One extra question
+ * after the postcode is fine"): the first of the agent's messages to ask the customer something once
+ * the postcode and every detail the gate needs were on the thread, and whether the customer has
+ * replied since. Null while scoping still needs something, and until it is asked. Once it has a
+ * reply nothing more is asked: what is still open is let go for the handyman to confirm on arrival,
+ * and the case moves to ready.
+ */
+export function questionAfterPostcode(
+  leadCase: QuestionsCase,
+): { message: number; answered: boolean } | null {
+  const c = leadCase;
+  if (c.state && c.state !== 'chat_scoping') return null;
+  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c) || scopingStillNeeded(c).length)
+    return null;
+  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
+  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
+  const address = c.brief.notes?.service_address;
+  const doneAt = Math.max(
+    c.brief.fields.postcode ? at(c.brief.fields.postcode) : at(address),
+    ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
+  );
+  const asked = c.thread.find(
+    (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
+  );
+  if (!asked) return null;
+  return {
+    message: asked.n,
+    answered: c.thread.some((m) => m.from === 'customer' && m.n > asked.n),
+  };
 }
 
 /** A detail the customer did not give after one reminder: the gate takes it, the handyman confirms on arrival. */
@@ -934,6 +974,24 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
+    // One question after the postcode, and only one (ruling 267).
+    const afterPostcode = ctx.trigger === 'scoped' ? null : questionAfterPostcode(c);
+    if (scoped.length && afterPostcode?.answered)
+      return refuse(
+        `you asked your one question after the postcode in message ${afterPostcode.message} and they have replied: ask nothing more about the job (ruling 267). Record what they said, settle or let go what is still open, move the case to ready with transition and say you'll get their price over`,
+      );
+    if (
+      scoped.length > 1 &&
+      !afterPostcode &&
+      ctx.trigger !== 'scoped' &&
+      c.state === 'chat_scoping' &&
+      c.brief.category &&
+      briefHasPostcode(c) &&
+      !scopingStillNeeded(c).length
+    )
+      return refuse(
+        'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 267); ask only the one that matters most to the price, or move the case to ready',
+      );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
     const stillNeeded =

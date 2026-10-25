@@ -1,4 +1,4 @@
-import { DAILY_REPLY_CAP, scopingQuestionsIn } from './tools/lead';
+import { DAILY_REPLY_CAP, questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -3575,6 +3575,7 @@ export class Desk implements DeskLike {
                     now: this.now,
                     file: this.fileDeps(),
                     gatePassed: true,
+                    ...(questionAfterPostcode(leadCase) ? { questionAfterPostcode: true } : {}),
                     onDrafted: (d) => {
                       stored = d;
                     },

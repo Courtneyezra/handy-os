@@ -216,6 +216,11 @@ export interface QuotingLane {
 export interface QuotingDeps {
   /** The lead agent's case passed the gate: the draft is asked for in the gate's terms (`DraftInput.gate`). */
   gatePassed?: boolean;
+  /**
+   * The customer has had the one question after the postcode (ruling 267): the draft's questions are
+   * its assumptions, as once the case has had its reopen.
+   */
+  questionAfterPostcode?: boolean;
   /** Told of the draft once it is stored. */
   onDrafted?(drafted: DraftedLines): void;
   lane: QuotingLane;
@@ -424,7 +429,7 @@ async function quoteThrough(
     ? {
         redraftOf: file.gateReopen?.versionId ?? null,
         answers: reopenAnswers(file),
-        ...(quoterReopensSpent(file) ? { reopenSpent: true } : {}),
+        ...(quoterReopensSpent(file) || deps.questionAfterPostcode ? { reopenSpent: true } : {}),
       }
     : undefined;
   /** The draft on the case: the quote it is, and the turn's quote request answered by it. */
