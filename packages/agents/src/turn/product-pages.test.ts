@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '../models/clients';
+import { TurnModelWatch } from '../turn-watch';
 import type { SearchCall, SearchResult } from '../models/shape';
 import { extractProductPage, type ProductLinkRead } from '../product-links';
 import { leadToolDefinitions } from '../tools/lead';
@@ -178,6 +179,47 @@ describe('the turn loop and a linked product', () => {
     expect(lead.user).toContain('About three hours, two people.');
     expect(lead.system).not.toContain('Brimley');
     expect(JSON.stringify(result.decisions)).not.toContain('example.invalid');
+  });
+
+  it("keeps the search through the desk's per-turn client, stamped with the turn", async () => {
+    const seen: SearchCall[] = [];
+    const inner = {
+      structured: async () => ({}) as never,
+      search: async (call: SearchCall): Promise<SearchResult> => {
+        seen.push(call);
+        return {
+          answer: 'About three hours.',
+          sources: [],
+          searches: 1,
+          record: {
+            role: 'lead',
+            model: call.model,
+            effort: null,
+            inputTokens: 1,
+            outputTokens: 1,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            costPence: 0.8,
+            durationMs: 1,
+          },
+          error: null,
+        };
+      },
+    };
+    const context = { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' };
+    const out = await new TurnModelWatch(inner, context).search({
+      role: 'lead',
+      model: 'claude-haiku-5-5',
+      query: 'Brimley wardrobe assembly',
+      maxSearches: 1,
+    });
+    expect(seen[0]?.context).toEqual(context);
+    expect(out.record).toMatchObject({ caseId: 'case-1', turnId: 'turn-1', costPence: 0.8 });
+    expect(
+      await new TurnModelWatch({ structured: async () => ({}) as never }).search(seen[0]!),
+    ).toMatchObject({
+      answer: null,
+    });
   });
 
   it('mounts no new tool, so the scoping request compiles as it did before', () => {
