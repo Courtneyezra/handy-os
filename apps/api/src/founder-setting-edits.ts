@@ -427,7 +427,7 @@ const serviceOptions: Editable<'service_options'> = {
         afterPence: price(option),
       })),
       notes: [
-        'These are option prices added to the quote; disabled options are not offered. Quotes already sent keep their options.',
+        'These are option prices added to the quote; disabled options are not offered. The new prices and offered options apply to every quote not yet booked, including quotes already sent.',
       ],
     };
   },

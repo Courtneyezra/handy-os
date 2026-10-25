@@ -3551,6 +3551,9 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     };
     const next = options.options.map((option) => ({ ...option, fixedPence: 4_000, percent: 10 }));
     const services = await preview('service_options', { options: next });
+    expect(services.notes).toEqual([
+      'These are option prices added to the quote; disabled options are not offered. The new prices and offered options apply to every quote not yet booked, including quotes already sent.',
+    ]);
     expect(services.quotes).toEqual(
       options.options.map((option) => ({
         title: `${option.option.replaceAll('_', ' ')} on a £240 quote`,
