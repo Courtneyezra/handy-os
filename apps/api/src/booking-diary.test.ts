@@ -81,13 +81,18 @@ const quoted = async (
   const handyman = await seedFixtureHandyman(t.db, seeded.first, name, NOW);
   return { handyman, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, ...options })) };
 };
-const pay = async (token: string, request: QuoteCheckoutRequest, before?: () => Promise<unknown>) => {
+const pay = async (
+  token: string,
+  request: QuoteCheckoutRequest,
+  before?: () => Promise<unknown>,
+  delay = 6,
+) => {
   const started = await post(path('checkout', token), request);
   expect(started.status).toBe(200);
   const reference = ((await started.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
   await before?.();
   payments.settlePayment(reference, minutesOn(5));
-  now = minutesOn(6);
+  now = minutesOn(delay);
   const delivery = payments.webhookFor(reference, SECRET, now);
   const hook = await routes(
     new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
@@ -127,13 +132,17 @@ describe('booking against his diary', () => {
     expect(await openCards(jobId)).toEqual([]);
   });
 
-  it('still books a day he took off while the customer was paying, and puts the clash in front of Ben', async () => {
+  it.each([6, 25])('still books a since-closed day with a webhook delayed %i minutes', async (delay) => {
     now = NOW;
     const { token, jobId, handyman } = await quoted('Test Handyman Two');
-    const outcome = await pay(token, { day: THU, slot: 'am', paymentOption: 'deposit_then_balance' }, () =>
-      withBusiness(t.db, seeded.first, (scope) =>
-        setTypedDay(scope, { partyId: handyman, day: THU, isAvailable: false, by: BEN }, minutesOn(3)),
-      ),
+    const outcome = await pay(
+      token,
+      { day: THU, slot: 'am', paymentOption: 'deposit_then_balance' },
+      () =>
+        withBusiness(t.db, seeded.first, (scope) =>
+          setTypedDay(scope, { partyId: handyman, day: THU, isAvailable: false, by: BEN }, minutesOn(3)),
+        ),
+      delay,
     );
     expect(outcome).toEqual({ ok: true, outcome: 'booked' });
     expect(await t.admin('select status from bookings where job_id = $1', [jobId])).toEqual([
@@ -198,16 +207,15 @@ describe('stale Flex and Relax days', () => {
     expect(opened.datesRefreshing).toBe(true);
     expect(await queued('quote.flex_renew', `quote.flex_renew:${fixture.versionId}:%`)).toEqual([
       {
-        dedupe_key: `quote.flex_renew:${fixture.versionId}:2026-10-06`,
+        dedupe_key: expect.stringContaining(`quote.flex_renew:${fixture.versionId}:`),
         payload: { versionId: fixture.versionId },
       },
     ]);
-    // A later look the same day asks nothing more: one renewal a day.
     await page(fixture.token);
     expect(await queued('quote.flex_renew', `quote.flex_renew:${fixture.versionId}:%`)).toHaveLength(1);
   });
 
-  it('are suggested afresh once none is left in reach, and the fresh days are written once a day', async () => {
+  it('are suggested afresh again after completed suggestions close the same day', async () => {
     now = NOW;
     const fixture = await quoted('Test Handyman Five', choice);
     await offerFlexDays(
@@ -227,9 +235,7 @@ describe('stale Flex and Relax days', () => {
       view.quote!.dateTiers.find((option) => option.tier === tier)!.days.map((day) => day.day);
     expect(tiers(stale, 'flex')).toEqual([]);
     expect(stale.datesRefreshing).toBe(true);
-    expect(await queued('quote.flex_renew', `quote.flex_renew:${fixture.versionId}:2026-10-10`)).toHaveLength(
-      1,
-    );
+    expect(await queued('quote.flex_renew', `quote.flex_renew:${fixture.versionId}:%`)).toHaveLength(1);
 
     // What the worker writes: fresh days from his diary, kept to those it still takes.
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
@@ -253,5 +259,31 @@ describe('stale Flex and Relax days', () => {
     const renewed = await page(fixture.token);
     expect(tiers(renewed, 'flex')).toEqual(['2026-10-13', '2026-10-14']);
     expect(renewed.datesRefreshing).toBeUndefined();
+    now = new Date('2026-10-10T14:00:00Z');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const day of ['2026-10-13', '2026-10-14'])
+        await setTypedDay(scope, { partyId: fixture.handyman, day, isAvailable: false, by: BEN }, now);
+    });
+    expect((await page(fixture.token)).datesRefreshing).toBe(true);
+    await page(fixture.token);
+    expect(await queued('quote.flex_renew', `quote.flex_renew:${fixture.versionId}:%`)).toHaveLength(2);
+    expect(
+      await renewQuoteFlexDays(
+        t.db,
+        seeded.first,
+        {
+          versionId: version.id,
+          pricedFor: version.pricedFor!,
+          minutes,
+          days: {
+            flex: [{ date: '2026-10-15', routeReason: 'A clear day' }],
+            relax: [{ date: '2026-10-15', routeReason: 'A clear day' }],
+          },
+        },
+        now,
+      ),
+    ).toBe(true);
+    await t.admin(`update queue.jobs set status = 'done' where type = 'quote.flex_renew'`);
+    expect(tiers(await page(fixture.token), 'flex')).toEqual(['2026-10-15']);
   });
 });

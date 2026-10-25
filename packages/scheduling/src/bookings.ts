@@ -15,7 +15,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
-import { capacityOverDays } from './resolver';
+import { capacityOverDays, takenMinutes } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
 import { isDay, ukParts, weekdayOf } from './uk-time';
 
@@ -506,19 +506,23 @@ export async function confirmBooking(
 
   await lockDiary(scope, booking.contractorPartyId);
   if (booking.holdExpiresAt <= now) {
-    const capacities = await capacityOverDays(
+    const taken = await takenMinutes(
       scope,
       {
         contractorPartyId: booking.contractorPartyId,
         from: booking.firstDay,
-        days: daysNeeded(booking.minutes) + MULTI_DAY_SLACK_DAYS,
+        to: booking.lastDay,
         ignoreBookingId: booking.id,
       },
       now,
     );
-    const days = daysFor(capacities, booking.slot, booking.minutes);
-    // The same days, or none: a paid job is never moved to days its customer did not choose.
-    if (!days || days.join() !== booking.days.join()) {
+    const lost = booking.days.some((day) => {
+      const room = taken.get(day) ?? { am: 0, pm: 0 };
+      return booking.slot === 'full_day'
+        ? room.am > 0 || room.pm > 0
+        : room[booking.slot] + booking.minutes > SLOT_CAPACITY_MIN[booking.slot];
+    });
+    if (lost) {
       await release(scope, booking, 'slot_taken', input.by, now);
       return { ...answer, booked: false };
     }

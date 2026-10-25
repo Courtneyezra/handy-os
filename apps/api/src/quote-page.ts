@@ -45,6 +45,7 @@
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
   APPROVED_TEMPLATES,
@@ -177,7 +178,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
@@ -814,7 +815,6 @@ async function keepBen(scope: BusinessScope, jobId: string, versionId: string, h
 /**
  * Flex and Relax offer the days suggested when the quote was drafted, kept to those his diary still
  * takes. On the customer's first open, or once one of them has no day left, fresh ones are suggested
- * (captain, 25 Oct 2026), once a day; the page says so while they are. True while that is under way.
  */
 async function renewStaleFlexDays(
   scope: BusinessScope,
@@ -827,20 +827,34 @@ async function renewStaleFlexDays(
     (tier) => tier.chooser !== 'exact_date' && !tier.premiumPence,
   );
   if (!routed.length) return false;
-  const dedupeKey = `quote.flex_renew:${versionId}:${ukDay(now)}`;
-  if (firstOpen || routed.some((tier) => tier.days.length === 0))
-    await enqueueJob(scope, { type: 'quote.flex_renew', payload: { versionId }, dedupeKey }, now);
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`quote.flex_renew:${versionId}`}, 0))`,
+  );
   const [pending] = await scope.tx
     .select({ id: queueSchema.queueJobs.id })
     .from(queueSchema.queueJobs)
     .where(
       and(
         eq(queueSchema.queueJobs.businessId, scope.businessId),
-        eq(queueSchema.queueJobs.dedupeKey, dedupeKey),
+        eq(queueSchema.queueJobs.type, 'quote.flex_renew'),
+        sql`${queueSchema.queueJobs.payload}->>'versionId' = ${versionId}`,
         eq(queueSchema.queueJobs.status, 'pending'),
       ),
     );
-  return Boolean(pending);
+  if (pending) return true;
+  if (firstOpen || routed.some((tier) => tier.days.length === 0)) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.flex_renew',
+        payload: { versionId },
+        dedupeKey: `quote.flex_renew:${versionId}:${randomUUID()}`,
+      },
+      now,
+    );
+    return true;
+  }
+  return false;
 }
 
 interface Diary {

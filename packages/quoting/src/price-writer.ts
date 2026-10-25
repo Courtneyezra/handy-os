@@ -77,7 +77,7 @@ import {
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { closeCheckoutsOfVersion, noteReplacedPaidVersion, pricedLinesOfQuote } from '@handy-os/money';
-import { dayCapacity, dayFits, SLOT_CAPACITY_MIN, ukDay } from '@handy-os/scheduling';
+import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -399,8 +399,6 @@ async function fittingFlexDays(
 /**
  * How a write of suggested days treats the days the version holds: `set` the first suggestion (once
  * per version), `retain` the inherited days the planner still verifies (once per version), or
- * `renew` them with fresh suggestions for a sent quote whose days have gone stale (once per version
- * a day; captain, 25 Oct 2026).
  */
 type FlexWrite = 'set' | 'retain' | 'renew';
 
@@ -430,7 +428,7 @@ async function writeQuoteFlexDays(
       return false;
     const key =
       mode === 'renew'
-        ? `quote.flex_renewed:${version.id}:${ukDay(now)}`
+        ? `quote.flex_renewed:${version.id}:${randomUUID()}`
         : retainInherited
           ? `quote.flex_refresh:${version.id}`
           : `quote.flex_options_set:${version.id}`;
@@ -464,6 +462,7 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
+    if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
       .set({

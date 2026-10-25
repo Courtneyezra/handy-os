@@ -334,6 +334,16 @@ describe('a day off over Handy work is never silent', () => {
     });
   });
 
+  it('names work when a typed working bank holiday is taken back', async () => {
+    const day = '2026-12-28';
+    await write(imported, { days: [{ day, isAvailable: true, startTime: '08:00', endTime: '17:00' }] });
+    const { jobId } = await booked(imported, day);
+    expect(await changed(await write(imported, { clearDays: [day] }))).toMatchObject({
+      saved: false,
+      clashes: [{ jobId, day, status: 'confirmed' }],
+    });
+  });
+
   it('keeps the work on a weekday switched off when told to, and raises nothing', async () => {
     const FRI = '2026-10-30';
     const { jobId } = await booked(imported, FRI);

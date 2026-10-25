@@ -119,6 +119,7 @@ export { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from '.
 export {
   bookedStart,
   bookingStart,
+  backfillBookingStarts,
   lateDateChangeFee,
   dateChangePicker,
   holdDateChange,

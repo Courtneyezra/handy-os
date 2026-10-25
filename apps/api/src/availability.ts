@@ -25,6 +25,7 @@ import {
   capacityOverDays,
   clearTypedDay,
   lockDiary,
+  resolveDay,
   setStandingDay,
   setTypedDay,
   standingWeek,
@@ -235,11 +236,8 @@ async function clashesOf(
         isNull(availabilityExceptions.clearedAt),
       ),
     );
+  const standing = await standingWeek(scope, partyId, now);
   const wasActive = new Set(week.filter((row) => row.isActive).map((row) => row.dayOfWeek));
-  const willBeActive = new Set(wasActive);
-  for (const row of change.week ?? [])
-    if (row.isActive) willBeActive.add(row.dayOfWeek);
-    else willBeActive.delete(row.dayOfWeek);
   const typedOff = new Set(typed.filter((row) => !row.isAvailable).map((row) => row.day));
   const typedOn = new Set(typed.filter((row) => row.isAvailable).map((row) => row.day));
   const cleared = new Set(change.clearDays ?? []);
@@ -249,7 +247,17 @@ async function clashesOf(
   ];
   const days = [
     ...(change.days ?? []).filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
-    ...[...cleared].filter((day) => typedOn.has(day) && !willBeActive.has(weekdayOf(day))),
+    ...[...cleared].filter((day) => {
+      if (!typedOn.has(day)) return false;
+      const weekday = weekdayOf(day);
+      const changed = change.week?.find((row) => row.dayOfWeek === weekday);
+      const window = changed
+        ? changed.isActive
+          ? changed
+          : null
+        : (standing.publishableDays.get(weekday) ?? null);
+      return !resolveDay({ day, engaged: true, blocked: false, standing: window }, now).window;
+    }),
   ];
   const weekdays = (change.week ?? [])
     .filter((row) => !row.isActive && wasActive.has(row.dayOfWeek))

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DATE_CHANGE_FEE_PENCE, DATE_CHANGE_FREE_HOURS, type Actor } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { addLateDateChangeFee } from '@handy-os/money';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   BookingNotConfirmedError,
   daysFor,
@@ -19,9 +19,9 @@ import {
 
 export { bookedStart };
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';
-import { capacityOverDays } from './resolver';
-import { SLOT_CAPACITY_MIN, type DayWindow, type SlotType } from './slot-times';
-import { addDays, isDay, ukDay } from './uk-time';
+import { capacityOverDays, standingWeek } from './resolver';
+import { dayHalves, SLOT_CAPACITY_MIN, type DayWindow, type SlotType } from './slot-times';
+import { addDays, isDay, ukDay, weekdayOf } from './uk-time';
 const { bookings, jobs } = schema;
 
 export const lateDateChangeFee = (day: string, slot: SlotType, now: Date, window?: DayWindow): number =>
@@ -31,13 +31,77 @@ export const lateDateChangeFee = (day: string, slot: SlotType, now: Date, window
 const feeBefore = (start: Date, now: Date): number =>
   start.getTime() - now.getTime() < DATE_CHANGE_FREE_HOURS * 60 * 60_000 ? DATE_CHANGE_FEE_PENCE : 0;
 
-/**
- * When a booked visit starts: the start kept on the booking when its place was given, so a day
- * off typed since (which leaves the day no hours) cannot move it. A booking made before starts were
- * kept was made under the standard slot times, so its start is the standard slot's.
- */
-export const bookingStart = (booking: Pick<BookingRow, 'startsAt' | 'firstDay' | 'slot'>): Date =>
-  booking.startsAt ?? bookedStart(booking.firstDay, booking.slot);
+export async function bookingStart(scope: BusinessScope, booking: BookingRow): Promise<Date> {
+  if (booking.startsAt) return booking.startsAt;
+  const [capacity] = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId: booking.contractorPartyId,
+      from: booking.firstDay,
+      days: 1,
+      ignoreBookingId: booking.id,
+    },
+    new Date(`${booking.firstDay}T00:00:00Z`),
+  );
+  if (
+    capacity?.window?.startTime &&
+    capacity.window.endTime &&
+    dayHalves(capacity.window)[booking.slot === 'pm' ? 'pm' : 'am']
+  )
+    return bookedStart(booking.firstDay, booking.slot, capacity.window);
+  const week = await standingWeek(scope, booking.contractorPartyId);
+  const window = capacity?.window ?? week.publishableDays.get(weekdayOf(booking.firstDay));
+  const opening = window?.startTime ?? '00:00';
+  return bookedStart(booking.firstDay, opening >= '13:00' ? 'pm' : 'am', {
+    startTime: opening,
+    endTime: opening < '13:00' ? '13:00' : '23:59',
+  });
+}
+
+export async function backfillBookingStarts(scope: BusinessScope): Promise<void> {
+  const rows = await scope.tx
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.businessId, scope.businessId), isNull(bookings.startsAt)))
+    .for('update');
+  for (const booking of rows) {
+    const [capacity] = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: booking.contractorPartyId,
+        from: booking.firstDay,
+        days: 1,
+        ignoreBookingId: booking.id,
+      },
+      new Date(`${booking.firstDay}T00:00:00Z`),
+    );
+    if (
+      !capacity?.window?.startTime ||
+      !capacity.window.endTime ||
+      !dayHalves(capacity.window)[booking.slot === 'pm' ? 'pm' : 'am']
+    )
+      continue;
+    const startsAt = bookedStart(booking.firstDay, booking.slot, capacity.window);
+    await scope.tx
+      .update(bookings)
+      .set({ startsAt })
+      .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+    await appendEvent(scope, {
+      type: 'booking.moved',
+      actor: 'system:booking-start-migration',
+      subjectId: booking.id,
+      payload: {
+        day: booking.firstDay,
+        slot: booking.slot,
+        days: booking.days.length,
+        minutes: booking.minutes,
+      },
+      idempotencyKey: `booking.starts_backfilled:${booking.id}`,
+      jobId: booking.jobId,
+      partyId: booking.contractorPartyId,
+    });
+  }
+}
 
 /** The late fee the customer accepted is not the one that applies now. */
 export class DateChangeFeeChangedError extends Error {
@@ -64,7 +128,7 @@ async function bookedJob(scope: BusinessScope, jobId: string) {
 
 export async function dateChangePicker(scope: BusinessScope, jobId: string, now: Date = new Date()) {
   const booking = await bookedJob(scope, jobId);
-  const start = bookingStart(booking);
+  const start = await bookingStart(scope, booking);
   if (start <= now) throw new BookingNotConfirmedError(booking.id);
   const dates = openDays(
     await capacityOverDays(
@@ -101,7 +165,10 @@ export async function holdDateChange(
   const standing = await bookedJob(scope, input.jobId);
   await lockDiary(scope, standing.contractorPartyId);
   const original = await lockedBooking(scope, standing.id);
-  if (bookingStart(original) <= now || (input.day === original.firstDay && input.slot === original.slot))
+  if (
+    (await bookingStart(scope, original)) <= now ||
+    (input.day === original.firstDay && input.slot === original.slot)
+  )
     throw new SlotUnavailableError(input.day, input.slot);
   const [previous] = await scope.tx
     .select()
@@ -165,7 +232,7 @@ export async function holdDateChange(
   return {
     changeId: id,
     holdExpiresAt: holdExpiresAt.toISOString(),
-    feePence: feeBefore(bookingStart(original), now),
+    feePence: feeBefore(await bookingStart(scope, original), now),
   };
 }
 
@@ -186,9 +253,13 @@ export async function confirmDateChange(
       return { moved: false, feePence: 0, bookingId: current.id };
     throw new SlotUnavailableError(held.firstDay, held.slot);
   }
-  const feePence = feeBefore(bookingStart(current), now);
+  const feePence = feeBefore(await bookingStart(scope, current), now);
   if (input.acceptedFeePence !== feePence) throw new DateChangeFeeChangedError(input.jobId, feePence);
-  if (held.holdExpiresAt <= now || current.minutes !== held.minutes || bookingStart(current) <= now)
+  if (
+    held.holdExpiresAt <= now ||
+    current.minutes !== held.minutes ||
+    (await bookingStart(scope, current)) <= now
+  )
     throw new SlotUnavailableError(held.firstDay, held.slot);
   const capacities = await capacityOverDays(
     scope,
