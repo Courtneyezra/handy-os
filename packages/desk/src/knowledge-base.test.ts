@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KNOWLEDGE_BASE_SEED, systemActor, type KbSigner } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -336,8 +336,7 @@ describe('the knowledge base store', () => {
       insured.key,
     );
     await inFirst(async (scope) => {
-      await scope.tx.insert(schema.settings).values({
-        businessId: scope.businessId,
+      await writeSetting(scope, {
         key: 'insurance.policy',
         value: {
           insurer: 'AXA',
@@ -345,20 +344,7 @@ describe('the knowledge base store', () => {
           validUntil: '2026-12-31',
           limits: ['£2M public liability'],
         },
-        changedBy: BEN,
-      });
-      const [row] = await scope.tx
-        .select({ id: schema.settings.id })
-        .from(schema.settings)
-        .where(
-          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'insurance.policy')),
-        );
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: BEN,
-        subjectId: row!.id,
-        payload: { key: 'insurance.policy' },
-        idempotencyKey: `test:insurance:${row!.id}`,
+        by: BEN,
       });
     });
     const said = (await inFirst((scope) => approvedKnowledge(scope, at))).find((e) => e.key === insured.key);
