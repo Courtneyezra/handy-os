@@ -399,6 +399,7 @@ async function fittingFlexDays(
 /**
  * How a write of suggested days treats the days the version holds: `set` the first suggestion (once
  * per version), `retain` the inherited days the planner still verifies (once per version), or
+ * `renew` the suggestions on the standing version whenever they need refreshing.
  */
 type FlexWrite = 'set' | 'retain' | 'renew';
 
@@ -506,7 +507,7 @@ export async function retainQuoteFlexDays(
   return writeQuoteFlexDays(db, context, input, now, 'retain');
 }
 
-/** Replace a sent quote's suggested days with fresh ones, each still one his diary takes. Once a day. */
+/** Replace a sent quote's suggested days with fresh ones, each still one his diary takes. */
 export async function renewQuoteFlexDays(
   db: Database,
   context: BusinessContext,
