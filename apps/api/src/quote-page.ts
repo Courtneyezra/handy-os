@@ -191,7 +191,17 @@ import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
-const { assignments, businesses, documents, invoices, jobs, objectives, parties, senderIdentities } = schema;
+const {
+  assignments,
+  businesses,
+  contractorProfiles,
+  documents,
+  invoices,
+  jobs,
+  objectives,
+  parties,
+  senderIdentities,
+} = schema;
 
 export interface QuotePageDeps {
   db: Database;
@@ -235,6 +245,10 @@ export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
 
 const PROVIDER_ACTOR = systemActor('payment-provider');
 
+/** An http or https address the customer's browser can load, or null. */
+const webAddress = (value: string | null): string | null =>
+  value && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol) ? value : null;
+
 /** The first name of a person as recorded: what a customer is shown of a handyman, and greeted by. */
 export const firstNameOf = (displayName: string): string => displayName.trim().split(/\s+/)[0] ?? '';
 
@@ -248,9 +262,12 @@ interface Standing {
   customerName: string;
   jobTitle: string;
   repeatHandymanUnavailable: boolean;
-  business: { name: string; vatNumber: string | null; whatsapp: string | null };
-  /** The job's lead: the handyman whose diary the date comes from. */
-  handyman: { partyId: string; name: string } | null;
+  business: { name: string; vatNumber: string | null; whatsapp: string | null; phone: string | null };
+  /**
+   * The job's lead: the handyman who accepted it, whose diary the date comes from and whose skin
+   * the page wears (ruling 45): his photo and introduction, each null until the business sets them.
+   */
+  handyman: { partyId: string; name: string; photoUrl: string | null; intro: string | null } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -284,6 +301,16 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .from(businesses)
     .where(eq(businesses.id, businessId));
   if (!job || !business) return null;
+  const [phone] = await tx
+    .select({ address: senderIdentities.address })
+    .from(senderIdentities)
+    .where(
+      and(
+        eq(senderIdentities.businessId, businessId),
+        eq(senderIdentities.channel, 'call'),
+        isNull(senderIdentities.retiredAt),
+      ),
+    );
   const [whatsapp] = await tx
     .select({ address: senderIdentities.address })
     .from(senderIdentities)
@@ -295,11 +322,23 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       ),
     );
   const [lead] = await tx
-    .select({ partyId: assignments.contractorPartyId, name: parties.displayName })
+    .select({
+      partyId: assignments.contractorPartyId,
+      name: parties.displayName,
+      photoUrl: contractorProfiles.photoUrl,
+      intro: contractorProfiles.intro,
+    })
     .from(assignments)
     .innerJoin(
       parties,
       and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .leftJoin(
+      contractorProfiles,
+      and(
+        eq(contractorProfiles.businessId, assignments.businessId),
+        eq(contractorProfiles.partyId, assignments.contractorPartyId),
+      ),
     )
     .where(
       and(
@@ -334,6 +373,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       name: business.name,
       vatNumber: business.vatRegistered ? business.vatNumber : null,
       whatsapp: whatsapp?.address ?? null,
+      phone: phone?.address ?? null,
     },
     handyman: lead ?? null,
     version: current?.status === 'approved' ? current : null,
@@ -577,6 +617,13 @@ async function pageOf(
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
     customerFirstName: firstNameOf(standing.customerName),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
+    skin: standing.handyman
+      ? {
+          name: firstNameOf(standing.handyman.name),
+          photoUrl: webAddress(standing.handyman.photoUrl),
+          intro: standing.handyman.intro,
+        }
+      : null,
     jobTitle: standing.jobTitle,
     priceLockedUntil: null,
     canRefresh: false,

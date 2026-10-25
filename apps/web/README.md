@@ -162,38 +162,50 @@ tracker and the web form:
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
-  approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
-  in one step.
+  approved quote, the dates the assigned handyman's diary can offer, and books with payment in one step.
+  It is a port of the old system's contextual quote, markup and classes included, with Tailwind scoped
+  to the page (`tailwind.config.js`, `src/quote/tailwind.css`); the quote app loads only on a quote
+  link. It wears the skin of the handyman who accepted the job (ruling 45): his first name, and his
+  photo and introduction where his profile has them; with no handyman yet it is the business's own.
+  The parity checklist, the screenshot pairs and every unavoidable difference are in
+  [the port record](../../docs/quote-page-port/README.md).
   - A first visit opens with the loading animation, then an eligible welcome gift offer before the
     quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.
     The quote leads with its plain-English explanation, where it has one.
   - A selected gift appears as a £0 line and can be removed. If the kept work falls below the gift
-    floor, it is paused until the floor is met again. Active gift minutes count in the displayed
-    visit duration and availability preview. Eligibility and checkout rules belong to the
+    floor, it is paused until the floor is met again. Active gift and selected service-option minutes
+    count in the displayed visit duration and availability preview. Eligibility and checkout rules belong to the
     [API guide](../api/README.md#the-customers-choices-wp7); the port's sources and classification
     are in [the provenance record](../../docs/quote-flow-provenance.md).
-  - The customer approves or declines each unanswered line, and the last kept line cannot be declined.
+  - The customer crosses off any unanswered line to save it for another visit (declining it), and the
+    last kept line cannot be crossed off.
     Recorded answers remain fixed when a revision adds new lines.
-  - Where the quote offers date tiers, the customer picks Priority (while the diary has a day in its
-    reach, at its premium), Pick a Day, Flex (Most popular, the default) or Relax, then that tier's
-    days. Priority books only once the customer ticks the express request to start inside the
+  - Where the quote offers date tiers, they are tiles under "When suits you?", in the old card's
+    "Flexible" style: Pick a Day, Flex (Most popular, the default), Relax and Priority (while the diary
+    has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and
+    its part for Pick a Day and Priority, up to the tier's number of dates for Flex, none for Relax. Priority books only once the customer ticks the express request to start inside the
     14-day cancellation period (`EARLY_START_REQUEST`).
   - Selection previews refresh dates for the kept work and cache prices by quote version. A refreshed
     quote drops selected keys that no longer exist; a refused checkout refreshes partial prices and
     availability. Proved by `QuoteChoice.test.tsx`.
-  - The price shown is the API's for the lines kept at that tier. Their place is held while they pay,
-    and the deposit confirms it.
-  - **Add to your visit** lists the priced service options the API offers: a photo report, tenant
+  - The price shown is the API's for the lines kept at that tier. The customer chooses deposit then
+    balance or pay in full;
+    [the money guide](../../packages/money/README.md#the-rules) owns the payment terms.
+    Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
+    recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
+    owns that response contract.
+  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
     liaison, a guaranteed arrival window and key collection, each at the business's one price. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API
     for the total, the deposit and the days again. The options chosen are booked with the visit and
     shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
     [API guide](../api/README.md#the-customers-choices-wp7)'s.
   - Once booked, the job status reads approved, booked, on the way and complete. "Message us" asks the
-    business to WhatsApp them from its own number.
+    business to WhatsApp them from its own number. The paid card also offers calendar, call and policy
+    actions, described in [the port record](../../docs/quote-page-port/README.md#accepted-differences).
   - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are
-    in [the API guide](../api/README.md#the-customers-choices-wp7). The balance is said under the button. There is no pay-later option. Once booked, the
+    in [the API guide](../api/README.md#the-customers-choices-wp7). Any remaining balance is said under the button. There is no pay-later option. Once booked, the
     same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
     work is accepted or declined (its scope list omits declined lines), then the finished work and
     the balance. Beside the price and on the finished job, one short note explains what booking

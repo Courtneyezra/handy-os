@@ -5,6 +5,7 @@
  * status with "message us". The client answers the contract; no session, no network.
  */
 import '@testing-library/jest-dom/vitest';
+import '../test/dom';
 import {
   EARLY_START_REQUEST,
   QuotePageView,
@@ -122,6 +123,12 @@ const CHOOSING = QuotePageView.parse({
   extraWork: null,
 });
 
+/** The old card's cross on a job: it saves the job for another visit. */
+const cross = (job: string) =>
+  screen.findByRole('button', { name: `Cross off ${job}: save it for another visit` });
+/** The same button once crossed: it puts the job back on this visit. */
+const crossed = (job: string) => screen.queryByRole('button', { name: `Add ${job} back to this visit` });
+
 interface Asked {
   checkouts: QuoteCheckoutRequest[];
   prices: QuoteChoicePriceRequest[];
@@ -202,6 +209,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('Most popular');
     expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('−10% on labour');
+    expect(screen.getByRole('radio', { name: /Flex/ })).toHaveTextContent('£238 in all.');
     expect(screen.getByRole('radio', { name: /Relax/ })).toHaveTextContent('−15% on labour');
     expect(screen.getByRole('radio', { name: /Pick a Day/ })).toHaveTextContent('Full price');
     expect(price).toHaveTextContent('£238');
@@ -211,25 +219,23 @@ describe('the quote page with lines to answer and date tiers', () => {
   it('declines a line, re-prices what is kept, keeps the last line, and holds the Flex dates', async () => {
     const user = userEvent.setup();
     const asked = renderPage(CHOOSING);
-    const door = await screen.findByRole('group', {
-      name: 'Ease the sticking back door: approve or decline',
-    });
-    await user.click(within(door).getByRole('button', { name: 'Decline' }));
-    expect(within(door).getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByText(/One job left for another visit. Full quote £264./)).toBeInTheDocument();
+    await user.click(await cross('Ease the sticking back door'));
+    expect(crossed('Ease the sticking back door')).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText(/1 job saved for another visit. Full quote £264./)).toBeInTheDocument();
     expect(asked.prices).toEqual([{ declined: ['line_3'], tier: 'flex' }]);
-    expect(await screen.findByText('£184')).toBeInTheDocument();
+    expect((await screen.findAllByText('£184')).length).toBeGreaterThan(0);
 
     // With the shelves declined too, the tap is the last line: it cannot be declined.
-    const shelves = screen.getByRole('group', { name: 'Put up three shelves: approve or decline' });
-    await user.click(within(shelves).getByRole('button', { name: 'Decline' }));
-    const tap = screen.getByRole('group', { name: 'Fix the dripping kitchen tap: approve or decline' });
-    expect(within(tap).getByRole('button', { name: 'Decline' })).toBeDisabled();
-    await user.click(within(shelves).getByRole('button', { name: 'Approve' }));
+    await user.click(await cross('Put up three shelves'));
+    expect(
+      screen.queryByRole('button', { name: /Cross off Fix the dripping kitchen tap/ }),
+    ).not.toBeInTheDocument();
+    await user.click(crossed('Put up three shelves')!);
 
     // Flex: up to three dates, numbered, each with its route reason; a fourth drops the oldest.
-    const hold = () => screen.getByRole('button', { name: /Hold my dates|Pick your dates/ });
-    expect(hold()).toBeDisabled();
+    const hold = () => screen.getByRole('button', { name: /Hold my dates/ });
+    expect(screen.queryByRole('button', { name: /Hold my dates/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Pick your dates to hold and pay/)).toBeInTheDocument();
     expect(screen.getByText(/Already nearby that morning/)).toBeInTheDocument();
     for (const day of ['Fri 9 Oct', 'Wed 7 Oct', 'Mon 12 Oct', 'Tue 13 Oct'])
       await user.click(screen.getByRole('button', { name: new RegExp(day) }));
@@ -276,10 +282,14 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(card);
     expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Priority adds £30');
     expect(screen.getByText(/within 48 hours, for £30 more \(\+20% on labour\)/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
+    await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    const book = screen.getByRole('button', { name: /Book and pay the deposit|Book Wed 7 Oct/ });
-    expect(book).toBeDisabled();
+    // Not bookable until they ask us to start inside the cancellation period.
+    expect(screen.queryByRole('button', { name: /Book Wed 7 Oct/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await user.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
     expect(asked.checkouts).toEqual([
@@ -357,15 +367,13 @@ describe('the quote page with lines to answer and date tiers', () => {
         },
       },
     );
-    const door = await screen.findByRole('group', {
-      name: 'Ease the sticking back door: approve or decline',
-    });
-    await user.click(within(door).getByRole('button', { name: 'Decline' }));
-    expect(await screen.findByText('£180')).toBeInTheDocument();
+    const door = await cross('Ease the sticking back door');
+    await user.click(door);
+    expect((await screen.findAllByText('£180')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates · pay £60 deposit/ }));
-    expect(await screen.findByText('£210')).toBeInTheDocument();
+    expect((await screen.findAllByText('£210')).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     expect(screen.getByRole('button', { name: /Hold my dates · pay £70 deposit/ })).toBeEnabled();
     expect(priceCalls).toBeGreaterThanOrEqual(2);
@@ -405,15 +413,13 @@ describe('the quote page with lines to answer and date tiers', () => {
         },
       },
     });
-    const door = await screen.findByRole('group', {
-      name: 'Ease the sticking back door: approve or decline',
-    });
-    await user.click(within(door).getByRole('button', { name: 'Decline' }));
+    const door = await cross('Ease the sticking back door');
+    await user.click(door);
     await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
     await screen.findByRole('button', { name: /Mon 12 Oct/ });
     expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pick your dates to hold and pay/ })).toBeDisabled();
+    expect(screen.getByText(/Pick your dates to hold and pay/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Mon 12 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
     expect(checkouts.at(-1)?.days).toEqual(['2026-10-12']);
@@ -462,19 +468,16 @@ describe('the quote page with lines to answer and date tiers', () => {
       },
     });
     for (const name of ['Put up three shelves', 'Ease the sticking back door']) {
-      const group = await screen.findByRole('group', { name: `${name}: approve or decline` });
-      await user.click(within(group).getByRole('button', { name: 'Decline' }));
+      const group = await cross(name);
+      await user.click(group);
     }
-    expect(await screen.findByText('£184')).toBeInTheDocument();
+    expect((await screen.findAllByText('£184')).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
-    expect(await screen.findByText('£150')).toBeInTheDocument();
+    expect((await screen.findAllByText('£150')).length).toBeGreaterThan(0);
     expect(prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_2'] });
-    expect(
-      screen.queryByRole('group', { name: 'Ease the sticking back door: approve or decline' }),
-    ).not.toBeInTheDocument();
-    const shelves = screen.getByRole('group', { name: 'Put up three shelves: approve or decline' });
-    expect(within(shelves).getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: /Ease the sticking back door/ })).not.toBeInTheDocument();
+    expect(crossed('Put up three shelves')).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
     expect(checkouts.at(-1)).toEqual({
@@ -530,12 +533,12 @@ describe('the quote page with lines to answer and date tiers', () => {
       },
     });
     const asked = renderPage(mixed);
-    const patch = await screen.findByRole('group', { name: 'Paint a patch: approve or decline' });
-    expect(screen.getAllByRole('group', { name: /approve or decline/ })).toHaveLength(1);
+    const patch = await cross('Paint a patch');
+    expect(screen.getAllByRole('button', { name: /^Cross off/ })).toHaveLength(1);
     expect(screen.getAllByText('Approved')).toHaveLength(2);
     expect(screen.getByText('Declined: left for another visit')).toBeInTheDocument();
-    await user.click(within(patch).getByRole('button', { name: 'Decline' }));
-    expect(await screen.findByText('£184')).toBeInTheDocument();
+    await user.click(patch);
+    expect((await screen.findAllByText('£184')).length).toBeGreaterThan(0);
     expect(asked.prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_3', 'patch'] });
     await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
@@ -560,7 +563,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     const jobs = await screen.findByRole('list', { name: 'The jobs on your quote' });
     expect(within(jobs).getAllByText('Approved')).toHaveLength(2);
     expect(within(jobs).getByText('Declined: left for another visit')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Cross off/ })).not.toBeInTheDocument();
   });
 });
 

@@ -1,4 +1,4 @@
-Handy OS has two surfaces with one voice. Customer pages (the quote page, the tracker, the updated quote, the job-done page, the web form) wear the **Handy Services** brand: a `navy` top bar, `amber` price, cream notes, on `page-customer`. The handyman app, Ben's desk and the founder view are **slate and amber** (ruling 95): a `slate-900` top bar on `slate-50`, with `amber-400` for what matters. Poppins runs across both, so a screen that moves from the van to the desk does not change voice.
+Handy OS has two surfaces with one voice. The quote-link experience follows [the contextual port](../quote-page-port/README.md). Other customer pages (including the web form) wear the **Handy Services** brand: a `navy` top bar, `amber` price, cream notes, on `page-customer`. The handyman app, Ben's desk and the founder view are **slate and amber** (ruling 95): a `slate-900` top bar on `slate-50`, with `amber-400` for what matters. Poppins runs across both, so a screen that moves from the van to the desk does not change voice.
 
 ## Content fundamentals
 
@@ -6,7 +6,7 @@ Handy OS has two surfaces with one voice. Customer pages (the quote page, the tr
 - Labels name the outcome: "Book Thu 8 Oct · pay £61 deposit", "Accept job", "Approve and send to Priya", "Refund £60", "Ask Ben for more time".
 - Say the consequence next to the choice: "Then it goes to the next handyman. Saying no costs you nothing." "Balance £183 when the work is done."
 - For money on handyman screens, follow the [settled pay and materials decision](../../README.md#handyman-pay-and-materials) and [the money guide](../../packages/money/README.md#the-balance-invoice).
-- The customer sees who is coming, by first name and initial, with "ID checked · insured · rated 4.9".
+- The customer sees who is coming by first name, with a photo when set or an initial. Trust claims come only from recorded business settings; see [the quote port](../quote-page-port/README.md).
 - Area, not address, until the job is booked ("Beeston NG9 · 2.1 miles from you").
 - For customer-message voice, bubbles and holding lines, follow the [product guide's message rules](../../README.md#notification-and-message-tone).
 - Middle dot ` · ` separates facts on one line. Times as "10:30 to 11:00". Money to the penny once it is on a quote. No emoji.

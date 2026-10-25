@@ -75,7 +75,7 @@ These are the choices from the prototype review. The variants that were not chos
 
 | Choice                          | What to design                                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                              |
+| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the chosen amount.                                        |
 | Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
 | Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
 | Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |
@@ -362,10 +362,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Purpose.** Show the fixed price and take the booking. One visit, one payment.
 - **Who.** The homeowner, from the link in S1. The same page, iterated, is the updated quote in S13-B.
 - **Shown.** The business mark. One fixed price and a line for each job, with a way to see what the
-  line includes. The handyman's name, that his identity and insurance have been checked, and his rating.
+  line includes. The accepting handyman's name and configured profile, with trust claims only where recorded.
   Real slots from his diary (day and arrival window) and how long the job takes. One button that names
-  the chosen slot and the deposit. The balance, in words, under the button. A guarantee line.
-- **Actions.** Pick a slot, including more dates over the next three weeks. Book and pay the deposit.
+  the chosen slot and amount due. Any remaining balance, in words, under the button. A guarantee line.
+- **Actions.** Pick a slot, including more dates over the next three weeks. Choose deposit then balance
+  or pay in full, and book and pay. [The money guide](packages/money/README.md#the-rules) owns payment terms.
   Ask a question (back into the thread). Ask to change something (a revision, journey `quote-revision`).
 - **Empty.** The diary has no bookable slot. The quote still shows. No date and no timing is invented.
   The gap goes to Ben (ruling 144).

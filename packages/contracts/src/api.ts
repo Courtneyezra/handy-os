@@ -1136,6 +1136,8 @@ export const QuoteDateTier = z.object({
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
+  /** The pay-in-full amount and saving at this tier with every line in it. */
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
   depositPence: pence,
   /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
@@ -1152,10 +1154,25 @@ export const QuotePageView = z.object({
     vatNumber: z.string().nullable(),
     /** The number the customer messages the business on, in E.164. */
     whatsapp: z.string().nullable(),
+    phone: z.string().nullable().optional(),
   }),
   customerFirstName: z.string(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
+  /**
+   * The quote's skin: the handyman who accepted the job, as the customer meets him (ruling 45). His
+   * first name, and the photo and introduction the business has set on his profile, each null until
+   * set. Null while no handyman holds the job: the page is then the business's own. Absent from a
+   * page served before it was carried.
+   */
+  skin: z
+    .object({
+      name: z.string().min(1),
+      photoUrl: z.url({ protocol: /^https?$/ }).nullable(),
+      intro: z.string().min(1).max(400).nullable(),
+    })
+    .nullable()
+    .optional(),
   jobTitle: z.string(),
   /** Null only when the page is `unavailable`. */
   quote: z
@@ -1394,6 +1411,7 @@ export const QuoteChoicePrice = z.object({
    * chosen. The total and every tier's total include the ones chosen.
    */
   serviceOptions: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), pricePence: pence })).optional(),
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,
